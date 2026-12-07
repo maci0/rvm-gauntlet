@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -86,7 +88,10 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 }
 
 func (c *Client) poll(ctx context.Context, topic string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+topic+"/json?poll=1", nil)
+	// PathEscape: a topic containing '/', '?' or '#' (only possible from a
+	// direct Client caller; NewTopic never produces one) must stay one
+	// path segment, not reshape the request URL.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+neturl.PathEscape(topic)+"/json?poll=1", nil)
 	if err != nil {
 		return "", err
 	}
@@ -100,6 +105,14 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		// Same shape as the GitHub and Connect clients: status plus a capped,
+		// trimmed body snippet, so a 400/404/429 from the server is actionable
+		// instead of a bare status line. WaitAddress retries every poll error
+		// until its timeout, so the detail lands in the timeout message.
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if s := strings.TrimSpace(string(msg)); s != "" {
+			return "", fmt.Errorf("ntfy: %s: %s", resp.Status, s)
+		}
 		return "", fmt.Errorf("ntfy: %s", resp.Status)
 	}
 	var addr string

@@ -123,6 +123,24 @@ func transient(code int) bool {
 	return code == http.StatusTooManyRequests || code >= 500
 }
 
+// statusError is a non-2xx API response. Callers match the numeric code
+// (errors.As) instead of substring-matching the rendered status text, whose
+// wording is the peer's, not ours.
+type statusError struct {
+	Method string
+	Path   string
+	Code   int
+	Status string // e.g. "404 Not Found"
+	Body   string // trimmed response body, already capped by the caller
+}
+
+func (e *statusError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("GitHub %s %s: %s: %s", e.Method, e.Path, e.Status, e.Body)
+	}
+	return fmt.Sprintf("GitHub %s %s: %s", e.Method, e.Path, e.Status)
+}
+
 func (c *Client) api(ctx context.Context, method, path string, body, out any) error {
 	var payload []byte
 	if body != nil {
@@ -151,6 +169,12 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			req.Header.Set("Authorization", "Bearer "+c.token)
 		}
 		req.Header.Set("Accept", "application/vnd.github+json")
+		// Pin the REST version so an unannounced server-side change cannot move
+		// the contract under a released binary; request bodies are JSON.
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		hc := c.http
 		if hc == nil {
 			hc = &http.Client{Timeout: httpTimeout}
@@ -162,7 +186,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			err := fmt.Errorf("GitHub %s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(msg))}
 			if transient(resp.StatusCode) {
 				return err
 			}
@@ -378,9 +402,18 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	if err := c.api(ctx, http.MethodGet, "/repos/"+a.Repo+"/releases/latest", nil, &rel); err != nil {
 		return "", "", "", err
 	}
+	if rel.Tag == "" {
+		return "", "", "", fmt.Errorf("%s: release response has no tag_name", a.Repo)
+	}
 	bin, sums := a.Binary(rel.Tag), a.Checksums(rel.Tag)
 	urls := map[string]string{}
 	for _, x := range rel.Assets {
+		// Only the two assets this fetch downloads are ever followed; an
+		// unrelated asset on some other host must not fail an otherwise
+		// usable release. download/downloadTo re-check the URLs they use.
+		if x.Name != bin && x.Name != sums {
+			continue
+		}
 		if err := c.trustedURL(x.URL); err != nil {
 			// Test seams rewrite GitHub-host URLs to loopback: accept a URL the
 			// production allowlist itself blesses (safeDownloadURL) or the loopback
@@ -447,6 +480,9 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 	}
 	if err := c.api(ctx, http.MethodGet, "/repos/"+repo+"/releases/latest", nil, &rel); err != nil {
 		return "", err
+	}
+	if rel.Tag == "" {
+		return "", fmt.Errorf("%s: release response has no tag_name", repo)
 	}
 	return rel.Tag, nil
 }
@@ -556,7 +592,8 @@ func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (
 // DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.
 func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) error {
 	err := c.api(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/keys/%d", repo, id), nil, nil)
-	if err != nil && strings.Contains(err.Error(), "404 Not Found") {
+	var se *statusError
+	if errors.As(err, &se) && se.Code == http.StatusNotFound {
 		return nil
 	}
 	return err

@@ -149,9 +149,32 @@ func grokToken() (string, error) {
 	return auth["cursor::session"].Key, nil
 }
 
+// rpcReadOnly marks the Connect methods that are safe to retry: reads may
+// re-issue on transient failures, mutations (Archive*) get one attempt, like
+// the GitHub client's non-safe methods — a retry after a lost response could
+// re-issue a state change whose first outcome is unknown.
+var rpcReadOnly = map[string]bool{
+	"GetBackgroundComposerInfo": true,
+}
+
+func rpcAttempts(method string) int {
+	if rpcReadOnly[method] {
+		return retry.Network.Attempts
+	}
+	return 1
+}
+
+// Test seams (mirroring github.apiBase): tests point the client at a local
+// server and a fake login instead of ~/.grok/auth.json.
+var (
+	rpcToken      = grokToken
+	rpcEndpoint   = cursorRPC
+	rpcHTTPClient = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
+)
+
 // rpc calls an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
-	token, err := grokToken()
+	token, err := rpcToken()
 	if err != nil {
 		return err
 	}
@@ -159,9 +182,11 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	if err != nil {
 		return err
 	}
-	hc := &http.Client{Timeout: rpcTimeout}
-	return retry.Do(ctx, retry.Network, func() error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, cursorRPC+method, bytes.NewReader(payload))
+	hc := rpcHTTPClient()
+	policy := retry.Network
+	policy.Attempts = rpcAttempts(method)
+	return retry.Do(ctx, policy, func() error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint+method, bytes.NewReader(payload))
 		if err != nil {
 			return retry.Permanent(err)
 		}

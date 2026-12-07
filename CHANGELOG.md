@@ -24,6 +24,8 @@ fails rather than publishing a tag with no section here.
 ### Fixed
 
 - `ls` ages can no longer go hugely negative when the clock steps back between runs.
+- `rm` deploy-key cleanup now matches a 404 by status code instead of by the rendered error text, so a non-404 whose body mentions "404 Not Found" no longer reads as deleted, and a 404 worded differently still does. GitHub calls also send the pinned `X-GitHub-Api-Version` header and a JSON `Content-Type` on requests with a body, and a release response without `tag_name` is now an error instead of deriving asset names from an empty tag. Only the binary and checksum assets a fetch actually downloads are host-checked; an unrelated asset on another host no longer fails the fetch.
+- Grok status/release calls now apply one retry rule: the read-only status call retries transient failures, the mutating archive call gets a single attempt.
 
 ## 0.1.1
 
