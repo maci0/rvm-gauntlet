@@ -170,6 +170,36 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if trustedFolderPresent(b, cleanDir) {
 		return nil
 	}
+	// Repair a torn append: a crash mid-stderr-write can leave this
+	// folder's header (or part of its two lines) at EOF, after which
+	// trustedFolderPresent misses it and every rerun appends another
+	// half-section — the TOML stays invalid forever, so the folder can
+	// never be trusted. Drop the trailing partial section for this dir
+	// (up to the next header or EOF) and rewrite the file whole via a
+	// temp+rename, so the rerun converges on one complete entry below.
+	if fixed, torn := dropTornTrustSection(b, cleanDir); torn {
+		tmp, terr := os.CreateTemp(filepath.Dir(path), ".trusted-*.tmp")
+		if terr != nil {
+			return fmt.Errorf("grok trusted folders %s: %w", path, terr)
+		}
+		tmpPath := tmp.Name()
+		defer os.Remove(tmpPath)
+		if _, werr := tmp.Write(fixed); werr != nil {
+			tmp.Close()
+			return fmt.Errorf("grok trusted folders %s: %w", path, werr)
+		}
+		if serr := tmp.Sync(); serr != nil {
+			tmp.Close()
+			return fmt.Errorf("grok trusted folders %s: %w", path, serr)
+		}
+		if cerr := tmp.Close(); cerr != nil {
+			return fmt.Errorf("grok trusted folders %s: %w", path, cerr)
+		}
+		if rerr := os.Rename(tmpPath, path); rerr != nil {
+			return fmt.Errorf("grok trusted folders %s: %w", path, rerr)
+		}
+		b = fixed
+	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
@@ -230,6 +260,74 @@ func tomlQuote(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// dropTornTrustSection removes a trailing incomplete section for cleanDir:
+// a header line naming the folder whose following lines do not yet form a
+// complete entry (trusted = true and decided_at = <digits>) before the next
+// header or EOF — the shape a crash mid-append leaves. It reports the
+// rewritten bytes and whether anything was dropped. A complete section is
+// never dropped (trustedFolderPresent already returned true for it), and
+// sections for other folders are preserved verbatim.
+func dropTornTrustSection(b []byte, cleanDir string) ([]byte, bool) {
+	text := string(b)
+	lines := strings.SplitAfter(text, "\n")
+	start := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		const prefix = "[folders.\""
+		if !strings.HasPrefix(trimmed, prefix) || !strings.HasSuffix(trimmed, "\"]") {
+			continue
+		}
+		quoted := trimmed[len("[folders.") : len(trimmed)-1]
+		if p, err := tomlUnquote(quoted); err == nil && norm.NFC.String(filepath.Clean(p)) == cleanDir {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return b, false
+	}
+	// Section body runs to the next header or EOF; complete means both
+	// required lines present with sane values.
+	end := len(lines)
+	complete := true
+	haveTrusted, haveDecided := false, false
+	for i := start + 1; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "[") {
+			end = i
+			break
+		}
+		switch {
+		case trimmed == "trusted = true":
+			haveTrusted = true
+		case strings.HasPrefix(trimmed, "decided_at = "):
+			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "decided_at = "))
+			if _, err := strconv.ParseInt(rest, 10, 64); err == nil {
+				haveDecided = true
+			}
+		}
+	}
+	complete = haveTrusted && haveDecided
+	if complete {
+		return b, false
+	}
+	out := append([]byte{}, b[:len(text)-sumLineLens(lines[start:end])]...)
+	// Also drop the blank separator line the append writes before the
+	// header, when present, so the rewrite does not accumulate blanks.
+	if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
+		out = out[:len(out)-len(lines[start-1])]
+	}
+	return out, true
+}
+
+func sumLineLens(lines []string) int {
+	n := 0
+	for _, l := range lines {
+		n += len(l)
+	}
+	return n
 }
 
 // trustedFolderPresent reports whether b already trusts cleanDir, comparing

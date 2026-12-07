@@ -43,17 +43,35 @@ esac
 # The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
 GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
-# A complete clone is kept; anything else in $WORKDIR is debris from a
-# clone killed halfway (git clone refuses a non-empty target), so clear
-# it and clone again instead of failing every rerun on the same debris.
-# Retention is bounded: the debris is one checkout's worth, removed here.
 if [ ! -d "$WORKDIR/.git" ]; then
-  rm -rf "$WORKDIR"
+  # Clone into a per-process temp beside the destination and rename into
+  # place: two racing setup.sh runs (launch retry after an ambiguous
+  # failure) cloning straight to $WORKDIR make the loser fail with
+  # "destination path already exists" — and rollback then wipes the
+  # winner's good checkout. The temp is whole or absent; the rename
+  # publishes it atomically, and a rerun that finds .git present (the
+  # winner's) skips cloning entirely. The temp lives inside $D (same
+  # filesystem as $WORKDIR for every backend) and is removed on failure
+  # via the trap, so it cannot accumulate unbounded.
+  clone_tmp=$(mktemp -d "$D/clone-XXXXXX")
+  trap 'rm -rf "$clone_tmp"' EXIT
   if [ -n "$HAVE_KEY" ]; then
-    git -c core.sshCommand="$GIT_SSH" clone -q --branch "$BRANCH" "git@rvm-github:$REPO.git" "$WORKDIR"
+    git -c core.sshCommand="$GIT_SSH" clone -q --branch "$BRANCH" "git@rvm-github:$REPO.git" "$clone_tmp/repo"
   else
-    git clone -q --branch "$BRANCH" "https://github.com/$REPO.git" "$WORKDIR"
+    git clone -q --branch "$BRANCH" "https://github.com/$REPO.git" "$clone_tmp/repo"
   fi
+  # Publish only if still absent: a racer that won meanwhile keeps its
+  # checkout (same repo/branch); ours is discarded by the trap. A complete
+  # clone is kept; anything else in $WORKDIR is debris from a clone killed
+  # halfway, so clear it before publishing instead of nesting the checkout
+  # inside it. Retention is bounded: the debris is one checkout's worth.
+  if [ ! -d "$WORKDIR/.git" ]; then
+    rm -rf "$WORKDIR"
+    mkdir -p "$(dirname "$WORKDIR")"
+    mv "$clone_tmp/repo" "$WORKDIR" 2>/dev/null || [ -d "$WORKDIR/.git" ]
+  fi
+  rm -rf "$clone_tmp"
+  trap - EXIT
 fi
 cd "$WORKDIR"
 re=${REPO//./\\.}

@@ -312,6 +312,12 @@ func (a *App) rollback(s *session.Session, l *launch) {
 			errs = append(errs, fmt.Errorf("deploy key %d: %w", s.DeployKeyID, err))
 		}
 	}
+	// Same sweep as rm: covers a key created server-side whose ID never
+	// reached the session file (kill in the POST-to-Save window), which
+	// delete-by-ID above cannot name. Idempotent on rerun.
+	if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
+		errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
+	}
 	if err := errors.Join(errs...); err != nil {
 		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %v\n", s.ID, err)
 		return

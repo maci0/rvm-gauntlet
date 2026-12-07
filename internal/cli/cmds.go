@@ -458,7 +458,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	var ghErr error // one credential failure must not strand the other sessions in --all
 	var errs []error
 	for _, s := range targets {
-		if s.DeployKeyID != 0 && gh == nil && ghErr == nil {
+		if gh == nil && ghErr == nil {
 			var token string
 			token, ghErr = github.TokenCtx(ctx)
 			if ghErr == nil {
@@ -523,6 +523,16 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if s.DeployKeyID != 0 {
 		if err := gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
 			return fmt.Errorf("deploy key: %w", err)
+		}
+	}
+	// Sweep by the session title too: a kill between the create POST
+	// succeeding and its ID being saved strands a write key this
+	// session never recorded (DeleteDeployKey by ID cannot name it),
+	// and a racing retry may have created a second under the same
+	// title. The sweep is idempotent — a rerun finds none left.
+	if gh != nil {
+		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
+			return fmt.Errorf("deploy key sweep: %w", err)
 		}
 	}
 	if err := a.Store.Remove(s.ID); err != nil {

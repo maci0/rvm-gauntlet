@@ -31,7 +31,13 @@ code=$?
 # The exit-code file is how `wait` learns the result: a failed write must be
 # loud here (and the run counts as not-exited), never a silent missing file
 # that `wait` reports as "gone" with no run state at all.
-if ! echo "$code" > "$D/exit-code"; then
+# Record via temp + rename: a plain > truncation torn by a kill mid-write
+# leaves an empty/partial exit-code — which setup.sh's guard reads as
+# "finished" and wait misparses — while the rename publishes the whole
+# record or none, so a rerun (blocked by the guard anyway) can never
+# observe a half-written status.
+if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code"; }; then
+  rm -f "$D/.exit-code.tmp.$$"
   echo "rvm-gauntlet: failed to record exit code $code in $D/exit-code" >&2
 fi
 echo "gauntlet exited with $code"

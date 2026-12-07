@@ -883,6 +883,45 @@ func retrySafeDelete(method, path string) bool {
 	return method == http.MethodDelete && strings.HasPrefix(path, "/repos/") && strings.Contains(path, "/keys/")
 }
 
+// DeleteDeployKeysByTitle deletes every deploy key in repo carrying exactly
+// title (NFC-normalized), returning how many were deleted. It closes the
+// crash window between a create succeeding on GitHub and its ID being
+// recorded locally: the key exists, the session never learns its ID, and
+// delete-by-ID can never name it. Matching by the session's unique title
+// ("rvm-gauntlet <id>") sweeps any such orphan; a rerun after a partial
+// sweep finds none left, so it converges on "no key with this title".
+// IDs vanishing mid-sweep count as deleted (404).
+func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string) (int, error) {
+	titleNFC := norm.NFC.String(title)
+	var ids []int64
+	for page := 1; page <= 100; page++ {
+		var keys []deployKey
+		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", repo, page)
+		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
+			return 0, err
+		}
+		for _, k := range keys {
+			if norm.NFC.String(k.Title) == titleNFC {
+				ids = append(ids, k.ID)
+			}
+		}
+		if len(keys) < 100 {
+			break
+		}
+		if page == 100 {
+			return 0, fmt.Errorf("deploy key list for %s exceeds 100 pages", repo)
+		}
+	}
+	n := 0
+	for _, id := range ids {
+		if err := c.DeleteDeployKey(ctx, repo, id); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
 // DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.
 func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) error {
 	err := c.api(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/keys/%d", repo, id), nil, nil)
