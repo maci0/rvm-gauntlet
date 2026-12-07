@@ -83,11 +83,11 @@ func TestCloudPrompt(t *testing.T) {
 	// Structurally valid blob (type string + key material); content need
 	// not parse as a real key for the prompt-shape assertion.
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
-	p, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key+"\n", 540)
+	p, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key+"\n", 540, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540); err == nil {
+	if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540, ""); err == nil {
 		t.Error("cloud prompt accepted a key with shell metacharacters")
 	}
 	// Comment ("me", usually user@host) stays out of the prompt sent to the cloud agent.
@@ -140,16 +140,16 @@ func TestCloudPromptRejectsInjectedBaseAndTopic(t *testing.T) {
 		"https://ntfy.sh/?x=1",
 		"",
 	} {
-		if _, err := cloudPrompt(base, "rvm-abc", key, 540); err == nil {
+		if _, err := cloudPrompt(base, "rvm-abc", key, 540, ""); err == nil {
 			t.Errorf("cloudPrompt base %q succeeded, want error", base)
 		}
 	}
 	for _, topic := range []string{"rvm-abc; rm -rf ~", "rvm-a/b", "rvm-a?x=1", "evil", "rvm-a b", ""} {
-		if _, err := cloudPrompt("https://ntfy.sh/", topic, key, 540); err == nil {
+		if _, err := cloudPrompt("https://ntfy.sh/", topic, key, 540, ""); err == nil {
 			t.Errorf("cloudPrompt topic %q succeeded, want error", topic)
 		}
 	}
-	if _, err := cloudPrompt("http://127.0.0.1:1234/", "rvm-abc", key, 540); err != nil {
+	if _, err := cloudPrompt("http://127.0.0.1:1234/", "rvm-abc", key, 540, ""); err != nil {
 		t.Errorf("cloudPrompt loopback http base rejected: %v", err)
 	}
 }
@@ -193,8 +193,51 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 		"ssh-ed25519 AAAA\"; touch pwned",
 		"not-a-key",
 	} {
-		if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", bad, 540); err == nil {
+		if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", bad, 540, ""); err == nil {
 			t.Errorf("cloudPrompt(%q) succeeded, want error", bad)
+		}
+	}
+}
+
+// TestCloudPromptInstallAndMessage: step 2 asks for the repo's dependencies and
+// the ready file; a --rvm-message lands in step 2, before the ready file and
+// the hold loop, so the agent acts on it before holding.
+func TestCloudPromptInstallAndMessage(t *testing.T) {
+	t.Parallel()
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	plain, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key, 540, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"2. Then, only if step 1 succeeded", "language toolchains", "~/.profile", "to ~/.rvm-ready", "3. Then keep this turn open"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(plain, "which I added for this run") {
+		t.Error("prompt without a message has the message header")
+	}
+	msg := "Also install wine64.\nUse Python 3.12."
+	p, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key, 540, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, ready, hold := strings.Index(p, msg), strings.Index(p, "to ~/.rvm-ready"), strings.Index(p, "3. Then keep")
+	if at < 0 || at > ready || ready > hold {
+		t.Errorf("message at %d, ready file at %d, hold loop at %d: want message < ready < hold", at, ready, hold)
+	}
+}
+
+func TestValidateMessage(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"install wine", "line one\nline two\tindented", "über ✓"} {
+		if err := ValidateMessage(ok); err != nil {
+			t.Errorf("ValidateMessage(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"a\x1b[31mred", "nul\x00", "cr\r", "\xff", strings.Repeat("x", MaxMessage+1)} {
+		if err := ValidateMessage(bad); err == nil {
+			t.Errorf("ValidateMessage(%.20q) accepted", bad)
 		}
 	}
 }

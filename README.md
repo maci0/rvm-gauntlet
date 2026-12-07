@@ -59,6 +59,7 @@ rvm-gauntlet help [COMMAND]                    show help for the whole CLI or on
 --rvm-host=[USER@]HOST[:PORT]   server for the ssh backend
 --rvm-detach         start the run but do not attach
 --rvm-keep           keep a cloud VM alive after gauntlet exits
+--rvm-message=TEXT   extra instructions for a cloud agent (no secrets: the provider CLI gets it as an argument)
 --rvm-help           show help
 ```
 
@@ -80,8 +81,8 @@ A backend is one file in `internal/backend/` that registers itself; see [docs/ar
 
 1. Checks the repo (clean tree, branch pushed, GitHub origin) and fetches the latest gauntlet and microagent releases, checksum-verified and cached under the cache dir (see Usage). Nothing has started yet, so a mistake costs nothing.
 2. Tries to add a fresh write deploy key for this session to the GitHub repo (when the token lacks admin rights it warns and continues without one). A Grok VM's own GitHub token expires an hour after boot.
-3. Gets a machine. A cloud backend starts an agent whose prompt starts a key-only [tailcat](https://github.com/tailscale/tailcat) SSH server and posts its address to a random [ntfy.sh](https://ntfy.sh) topic, then keeps the turn open. The ssh backend just connects.
-4. Over SSH, uploads into `~/.rvm/ID/`: the binaries, your microagent config, the deploy key (if one was created), your git name and email, and two scripts. Setup clones or updates the repo, installs the Zig version `build.zig.zon` asks for, and starts `gauntlet <your flags>` in tmux session `rvm-ID`. For a review run (no subcommand, or `review`) it adds `--sandbox-write ~/.cache --log ~/.rvm/ID/gauntlet.log` unless you already pass `--no-sandbox` or `--log`; subcommands get neither flag.
+3. Gets a machine. A cloud backend starts an agent whose prompt starts a key-only [tailcat](https://github.com/tailscale/tailcat) SSH server and posts its address to a random [ntfy.sh](https://ntfy.sh) topic. The agent then installs what the repo needs to build and test (system packages, pinned toolchains, dependencies, worked out from the README, build files and CI), carries out your `--rvm-message` if you gave one, writes a summary to `~/.rvm-ready`, and keeps the turn open. The ssh backend just connects.
+4. Over SSH, uploads into `~/.rvm/ID/`: the binaries, your microagent config, the deploy key (if one was created), your git name and email, and two scripts. Setup clones or updates the repo, installs the Zig version `build.zig.zon` asks for, and starts `gauntlet <your flags>` in tmux session `rvm-ID`. On a cloud VM the tmux session first waits up to 45 minutes for `~/.rvm-ready`, shows the agent's summary, and loads `~/.profile` so the installed tools are on `PATH`. For a review run (no subcommand, or `review`) it adds `--sandbox-write ~/.cache --log ~/.rvm/ID/gauntlet.log` unless you already pass `--no-sandbox` or `--log`; subcommands get neither flag.
 5. Attaches, reconnecting while the network drops.
 6. When gauntlet exits, its status goes to `~/.rvm/ID/exit-code`. A cloud VM is released (the agent ends its turn at its next check) unless `--rvm-keep` was given.
 

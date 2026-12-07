@@ -30,6 +30,8 @@ type Vars struct {
 	GitName, GitEmail              string
 	HaveKey, Keep, Cloud           bool
 	Release                        string // release file a cloud VM's agent watches
+	Ready                          string // file a cloud agent writes once dependencies are installed; empty: no wait
+	ReadyWait                      int    // seconds run.sh waits for Ready before starting gauntlet anyway
 	Args                           []string
 }
 
@@ -48,6 +50,8 @@ func (v Vars) Render() []byte {
 	line("KEEP", flag(v.Keep))
 	line("CLOUD", flag(v.Cloud))
 	line("RELEASE", Path(v.Release))
+	line("READY", Path(v.Ready))
+	line("READY_WAIT", fmt.Sprint(v.ReadyWait))
 	q := make([]string, len(v.Args))
 	for i, a := range v.Args {
 		q[i] = Quote(a)

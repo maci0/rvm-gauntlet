@@ -15,6 +15,26 @@ if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; 
   exit 0
 fi
 cd "$WORKDIR" || exit 1
+# A cloud agent installs the repository's dependencies after posting its address: wait (bounded) for
+# its ready file, then load ~/.profile, where it may have put new tools on PATH. $D/bin stays first.
+if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
+  waited=0
+  [ -e "$READY" ] || echo "rvm-gauntlet: waiting up to $((READY_WAIT / 60)) min for the agent to install the repository's dependencies"
+  while [ ! -e "$READY" ] && [ "$waited" -lt "$READY_WAIT" ]; do
+    sleep 2
+    waited=$((waited + 2))
+  done
+  if [ -e "$READY" ]; then
+    echo "rvm-gauntlet: the agent reports:"
+    summary=$(head -c 4000 "$READY")
+    tr -d '\000-\010\013-\037\177' <<< "$summary"
+  else
+    echo "rvm-gauntlet: no report from the agent after $((READY_WAIT / 60)) min; starting gauntlet anyway"
+  fi
+  # shellcheck source=/dev/null
+  [ -r "$HOME/.profile" ] && . "$HOME/.profile"
+  export PATH="$D/bin:$PATH"
+fi
 mkdir -p "$HOME/.cache"
 extra=(--sandbox-write "$HOME/.cache")
 log=(--log "$D/gauntlet.log")

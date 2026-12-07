@@ -8,6 +8,13 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.3.0
+
+### Added
+
+- Cloud agents now install what the repository needs to build and test (system packages, pinned toolchains, dependencies) after posting their address, and write a summary to `~/.rvm-ready`. On a cloud VM, `run.sh` waits for that file (up to 45 minutes), shows the summary, and sources `~/.profile` before starting gauntlet; without the file it starts gauntlet anyway.
+- `--rvm-message=TEXT` adds your own instructions to a cloud agent's prompt, carried out after the dependency install and before gauntlet starts. Up to 4000 bytes of UTF-8 without control characters other than newline and tab; refused with the ssh backend.
+
 ## 0.2.1
 
 ### Fixed

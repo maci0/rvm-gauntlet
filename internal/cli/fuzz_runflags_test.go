@@ -116,6 +116,9 @@ func FuzzParseRunFlags(f *testing.F) {
 		if got.host != "" {
 			canon = append(canon, "--rvm-host="+got.host)
 		}
+		if got.message != "" {
+			canon = append(canon, "--rvm-message="+got.message)
+		}
 		if got.detach {
 			canon = append(canon, "--rvm-detach")
 		}
@@ -128,7 +131,7 @@ func FuzzParseRunFlags(f *testing.F) {
 		if err != nil {
 			t.Fatalf("parseRunFlags(%q) = %+v, canonical %q re-parse: %v", orig, got, canon, err)
 		}
-		if again.backend != got.backend || again.host != got.host ||
+		if again.backend != got.backend || again.host != got.host || again.message != got.message ||
 			again.detach != got.detach || again.keep != got.keep ||
 			!slices.Equal(again.gauntlet, got.gauntlet) {
 			t.Fatalf("parseRunFlags(%q) = %+v, canonical %q re-parses as %+v", orig, got, canon, again)

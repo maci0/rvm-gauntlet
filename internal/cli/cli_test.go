@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -84,6 +85,26 @@ func TestExtraArgsRejected(t *testing.T) {
 	} {
 		if err := app.dispatch(context.Background(), args); err == nil {
 			t.Errorf("dispatch %q succeeded; want a rejection", args)
+		}
+	}
+}
+
+func TestParseRunFlagsMessage(t *testing.T) {
+	t.Setenv("RVM_BACKEND", "")
+	f, err := parseRunFlags([]string{"--rvm-message", "install wine\nuse python 3.12", "-j", "4"})
+	if err != nil || f.message != "install wine\nuse python 3.12" || strings.Join(f.gauntlet, " ") != "-j 4" {
+		t.Fatalf("parsed %+v, %v", f, err)
+	}
+	for _, bad := range [][]string{
+		{"--rvm-backend=ssh", "--rvm-host=box", "--rvm-message=hi"}, // no agent to read it
+		{"--rvm-message=\x1b[2Jclear"},
+		{"--rvm-message="},
+		{"--rvm-message=" + strings.Repeat("x", 4001)},
+	} {
+		if _, err := parseRunFlags(bad); err == nil {
+			t.Errorf("parseRunFlags(%.40q) accepted", bad)
+		} else if _, ok := errors.AsType[usageError](err); !ok {
+			t.Errorf("parseRunFlags(%.40q) = %v, want a usage error", bad, err)
 		}
 	}
 }

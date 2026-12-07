@@ -126,3 +126,51 @@ func TestPath(t *testing.T) {
 		}
 	}
 }
+
+// TestRunScriptWaitsForReady: on a cloud VM, run.sh starts gauntlet only once the agent's ready file
+// exists, shows its summary without control characters, and loads ~/.profile so tools the agent put on
+// PATH are found. Without the file it gives up after READY_WAIT and starts gauntlet anyway.
+func TestRunScriptWaitsForReady(t *testing.T) {
+	t.Parallel()
+	for _, ready := range []bool{true, false} {
+		home := t.TempDir()
+		d := filepath.Join(home, ".rvm", "id1")
+		tools := filepath.Join(home, "tools")
+		for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work"), tools} {
+			if err := os.MkdirAll(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stub := "#!/bin/bash\ncommand -v mytool > \"$HOME/found\"\nexit 0\n"
+		vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
+			Cloud: true, Keep: true, Release: "~/.rvm-release", Ready: "~/.rvm-ready", ReadyWait: 2}
+		files := map[string][]byte{
+			".rvm/id1/bin/gauntlet": []byte(stub), ".rvm/id1/run.sh": Run(), ".rvm/id1/vars": vars.Render(),
+			"tools/mytool": []byte("#!/bin/sh\n"), ".profile": []byte("PATH=\"$HOME/tools:$PATH\"\n"),
+		}
+		if ready {
+			files[".rvm-ready"] = []byte("installed go 1.27\x1b[2J and zig\n")
+		}
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(home, name), body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("ready=%v: run.sh: %v\n%s", ready, err, out)
+		}
+		want := "no report from the agent"
+		if ready {
+			want = "installed go 1.27[2J and zig"
+		}
+		if !strings.Contains(string(out), want) || strings.Contains(string(out), "\x1b") {
+			t.Errorf("ready=%v: output lacks %q or keeps an escape:\n%q", ready, want, out)
+		}
+		if found, err := os.ReadFile(filepath.Join(home, "found")); err != nil || !strings.Contains(string(found), tools) {
+			t.Errorf("ready=%v: gauntlet did not run with ~/.profile's PATH: %q, %v", ready, found, err)
+		}
+	}
+}

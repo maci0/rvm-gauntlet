@@ -56,7 +56,10 @@ RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
   --rvm-detach         start the run but do not attach
   --rvm-keep           keep a cloud VM alive after gauntlet exits
-  --rvm-help           show this help
+  --rvm-message=TEXT   extra instructions for a cloud agent, carried out after it installs the
+                       repository's dependencies and before gauntlet starts (no secrets: the
+                       provider CLI receives it as an argument)
+  --rvm-help          show this help
 
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
@@ -462,6 +465,7 @@ func first(args []string) string {
 // runFlags are the --rvm-* flags; everything else is forwarded to gauntlet.
 type runFlags struct {
 	backend, host      string
+	message            string // extra instructions for a cloud agent's prompt
 	detach, keep, help bool
 	gauntlet           []string
 }
@@ -526,6 +530,12 @@ func parseRunFlags(args []string) (runFlags, error) {
 			f.backend, err = value()
 		case "host":
 			f.host, err = value()
+		case "message":
+			if f.message, err = value(); err == nil {
+				if verr := backend.ValidateMessage(f.message); verr != nil {
+					err = usageErrf("--rvm-message: %v", verr)
+				}
+			}
 		case "detach":
 			err = boolean(&f.detach)
 		case "keep":
@@ -544,6 +554,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 	}
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--rvm-host is for the ssh backend, not %s", f.backend)
+	}
+	if f.message != "" && f.backend == "ssh" {
+		return f, usageErrf("--rvm-message is for cloud backends; the ssh backend has no agent to read it")
 	}
 	return f, nil
 }

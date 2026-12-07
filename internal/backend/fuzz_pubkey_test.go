@@ -99,7 +99,7 @@ func FuzzValidPubKey(f *testing.F) {
 		// Cross the trust boundary validPubkey exists for: the value
 		// cloudPrompt embeds in a double-quoted shell argument must not
 		// be able to terminate that quoting or expand inside it.
-		prompt, err := cloudPrompt("https://ntfy.sh/", "rvm-fuzz", in, 1)
+		prompt, err := cloudPrompt("https://ntfy.sh/", "rvm-fuzz", in, 1, "")
 		if err != nil {
 			t.Fatalf("validPubkey accepted %q but cloudPrompt rejected it: %v", in, err)
 		}

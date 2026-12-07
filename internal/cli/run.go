@@ -272,7 +272,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	perr := l.backend.Provision(ctx, s, backend.Env{
 		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.Err, Persist: a.Store.Save,
-		TopicReader: a.TopicReader, Now: a.Now,
+		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message,
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
 		return s, errors.Join(perr, err)
@@ -309,6 +309,7 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 		ID: s.ID, Dir: d, Repo: s.Repo, Branch: s.Branch, Workdir: s.Workdir,
 		GitName: l.gitName, GitEmail: l.gitEmail, HaveKey: keyPEM != nil, Keep: s.Keep,
 		Cloud: l.backend.Cloud(), Release: backend.ReleaseFile, Args: s.Args,
+		Ready: backend.ReadyFile, ReadyWait: int(backend.ReadyWait.Seconds()),
 	}
 	type file struct {
 		path string

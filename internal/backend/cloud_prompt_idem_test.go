@@ -72,7 +72,7 @@ exit 0
 		t.Fatal(err)
 	}
 	topic := "rvm-test-" + hex.EncodeToString(raw)
-	prompt, err := cloudPrompt("https://ntfy.invalid/", topic, key, 540)
+	prompt, err := cloudPrompt("https://ntfy.invalid/", topic, key, 540, "")
 	if err != nil {
 		t.Fatal(err)
 	}

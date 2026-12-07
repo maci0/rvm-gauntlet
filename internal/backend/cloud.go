@@ -9,6 +9,7 @@ import (
 	neturl "net/url"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
@@ -26,7 +27,13 @@ const (
 	// orphanAfter past tailcat's start, so an abandoned launch (address lost, or rolled back) does not hold
 	// a provider slot: closing the local CLI does not end a remote agy turn.
 	ConnectedFile = "~/.rvm-connected"
-	orphanAfter   = 20 * time.Minute
+	// ReadyFile on a cloud VM holds the agent's summary of the dependencies it installed; run.sh waits
+	// for it (at most ReadyWait) before starting gauntlet.
+	ReadyFile   = "~/.rvm-ready"
+	ReadyWait   = 45 * time.Minute
+	orphanAfter = 20 * time.Minute
+	// MaxMessage bounds --rvm-message: it travels in the provider CLI's argv and the agent's prompt.
+	MaxMessage = 4000
 )
 
 // addressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
@@ -87,6 +94,24 @@ func validPubkey(pubkey string) (string, error) {
 	return fields[0] + " " + fields[1], nil
 }
 
+// ValidateMessage checks a --rvm-message for the cloud prompt: valid UTF-8, at most MaxMessage bytes,
+// and no control characters but newline and tab. It is prose for the agent, never spliced into the
+// prompt's shell blocks.
+func ValidateMessage(msg string) error {
+	if !utf8.ValidString(msg) {
+		return errors.New("message is not valid UTF-8")
+	}
+	if len(msg) > MaxMessage {
+		return fmt.Errorf("message is %d bytes, over the %d-byte limit", len(msg), MaxMessage)
+	}
+	for _, r := range msg {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return fmt.Errorf("message contains control character %U", r)
+		}
+	}
+	return nil
+}
+
 // cloudPrompt asks the agent to start a key-only tailcat SSH server, post its address to the ntfy topic
 // (retrying: providers share egress IPs that ntfy rate-limits), and hold its turn until released. It says
 // plainly who wants the access and why: an unexplained "set up access, no commentary" prompt was refused
@@ -112,7 +137,12 @@ func validPubkey(pubkey string) (string, error) {
 // ephemeral key gave every start a new address, so a tailcat that died
 // mid-run left the VM unreachable for good. tc.pid names the loop, which
 // setsid makes its process group leader.
-func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
+//
+// Step 2 has the agent install what the repository needs to build and test,
+// then follow message (the user's --rvm-message, may be empty), then write
+// ReadyFile. Step 1 already posted the address, so rvm-gauntlet connects and
+// sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
+func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
@@ -133,13 +163,18 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 		return "", errors.New("invalid ntfy topic for cloud prompt")
 	}
 	ntfyBase = strings.TrimSuffix(ntfyBase, "/") + "/"
-	return fmt.Sprintf(`I own this cloud workspace and want to run my code-review tool, gauntlet, on this VM from my own machine over SSH, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these two steps with no commentary between them:
+	if message != "" {
+		message = "\nAlso do this, which I added for this run:\n" + message + "\n"
+	}
+	return fmt.Sprintf(`I own this cloud workspace and want to run my code-review tool, gauntlet, on this VM from my own machine over SSH, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these three steps in order:
 1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[1]s, checks its SHA-256, saves a server key so the address stays the same, starts the server under a loop that restarts it if it exits, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
 tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && break; sleep $((i * 3 + 15)); done && [ -n "$(tc_addr "$tc_dir")" ]
-2. Then keep this turn open. Only if step 1 succeeded (its last command exited 0), run 'sleep %[6]d; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(stat -c %%Y /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[10]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
+2. Then, only if step 1 succeeded (its last command exited 0), install everything this repository needs to build, lint and test: system packages, the language toolchains at the versions the project pins, and the project's dependencies. Work out what is needed from the repository's README, CONTRIBUTING or AGENTS files, build and package files, and CI workflows. Install the tools system-wide or put them on PATH through ~/.profile, so a new login shell finds them. Do not edit tracked repository files.%[12]s
+When done, write a short plain-text summary of what you installed and anything that failed to %[11]s, even if some installs failed.
+3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[6]d; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(stat -c %%Y /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[10]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
 		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile, ConnectedFile,
-		int(orphanAfter.Seconds()), int(orphanAfter.Minutes())), nil
+		int(orphanAfter.Seconds()), int(orphanAfter.Minutes()), ReadyFile, message), nil
 }
 
 // validPromptBase reports whether base may be spliced into the cloud
@@ -207,7 +242,7 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	if err != nil {
 		return err
 	}
-	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
+	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message)
 	if err != nil {
 		return err
 	}
