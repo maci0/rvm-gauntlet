@@ -47,7 +47,7 @@ USAGE
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
   rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
-  rvm-gauntlet version                           print the version
+  rvm-gauntlet version|--version                  print the version
   rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
 
 RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
@@ -99,7 +99,7 @@ var cmdUsage = map[string]string{
 	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions and their machine state.\n",
 	"list":    "Usage: rvm-gauntlet list\n\nList sessions and their machine state.\n",
 	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
-	"version": "Usage: rvm-gauntlet version\n\nPrint the version.\n",
+	"version": "Usage: rvm-gauntlet version|--version\n\nPrint the version.\n",
 }
 
 // cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
@@ -222,9 +222,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			a.cmdHelp(cmd)
 			return nil
 		}
-		if id := first(rest); strings.HasPrefix(id, "-") && id != "-" {
+		if !hasDoubleDash(rest) && isFlagArg(first(rest)) {
 			return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
 		}
+		rest = stripDoubleDash(rest)
 		if len(rest) > 1 {
 			return usageErrf("%s: expected at most one session ID", cmd)
 		}
@@ -239,7 +240,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return a.withSession(ctx, rest, func(s *session.Session) error { return a.pull(ctx, s) })
 		}
 	case "ssh":
-		if isHelpArg(rest) {
+		if !hasDoubleDash(rest) && isHelpArg(rest) {
 			a.cmdHelp("ssh")
 			return nil
 		}
@@ -251,10 +252,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			a.cmdHelp(cmd)
 			return nil
 		}
+		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
+			return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
+		}
+		rest = stripDoubleDash(rest)
 		if len(rest) > 0 {
-			if strings.HasPrefix(rest[0], "-") {
-				return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
-			}
 			return usageErrf("%s takes no arguments", cmd)
 		}
 		return a.list(ctx)
@@ -269,10 +271,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			a.cmdHelp("version")
 			return nil
 		}
+		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
+			return usageErrf("%s: unknown flag (see rvm-gauntlet version --help)", cmd)
+		}
+		rest = stripDoubleDash(rest)
 		if len(rest) > 0 {
-			if strings.HasPrefix(rest[0], "-") {
-				return usageErrf("%s: unknown flag (see rvm-gauntlet version --help)", cmd)
-			}
 			return usageErrf("%s takes no arguments", cmd)
 		}
 		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
@@ -282,11 +285,13 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			a.help()
 			return nil
 		}
+		afterDashDash := hasDoubleDash(rest)
+		rest = stripDoubleDash(rest)
 		if len(rest) > 1 {
 			return usageErrf("%s expects at most one command", cmd)
 		}
 		if len(rest) == 1 {
-			if strings.HasPrefix(rest[0], "-") {
+			if !afterDashDash && isFlagArg(rest[0]) {
 				return usageErrf("%s: unknown flag (see rvm-gauntlet --help)", cmd)
 			}
 			if rest[0] == "help" {
@@ -351,6 +356,26 @@ func printFlagDefaults(fs *flag.FlagSet) {
 // isHelpArg reports whether the first argument asks for help.
 func isHelpArg(args []string) bool {
 	return len(args) > 0 && (args[0] == "-h" || args[0] == "--help")
+}
+
+// isFlagArg reports whether arg looks like a flag: a leading "-" followed by
+// at least one more character. A bare "-" is an ordinary argument (a bad
+// session ID, or an extra argument), never a flag. "--" also qualifies, but
+// callers strip it (stripDoubleDash) before checking what follows it.
+func isFlagArg(arg string) bool { return len(arg) > 1 && arg[0] == '-' }
+
+// hasDoubleDash reports whether args opens with the "--" terminator, after
+// which no argument is a flag.
+func hasDoubleDash(args []string) bool { return len(args) > 0 && args[0] == "--" }
+
+// stripDoubleDash drops a leading "--" terminator, mirroring flag.FlagSet:
+// the FlagSet subcommands (wait, rm, update) already accept it, so the
+// hand-parsed ones do too.
+func stripDoubleDash(args []string) []string {
+	if hasDoubleDash(args) {
+		return args[1:]
+	}
+	return args
 }
 
 // parseFlagsErr parses fs with output captured so help prints once to stdout

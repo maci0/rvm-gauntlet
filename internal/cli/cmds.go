@@ -124,11 +124,18 @@ func (a *App) logs(ctx context.Context, s *session.Session) error {
 // ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
 // with that name exists.
 func (a *App) ssh(ctx context.Context, args []string) error {
+	// A leading "--" means the next word is the remote COMMAND even when it
+	// looks like a flag (only the first word may be a session ID, and "--"
+	// is not one); dispatch passes it through unstripped for this check.
+	forced := hasDoubleDash(args)
+	if forced {
+		args = args[1:]
+	}
 	id := ""
-	if len(args) > 0 && a.Store.Exists(args[0]) {
+	if !forced && len(args) > 0 && a.Store.Exists(args[0]) {
 		id, args = args[0], args[1:]
 	}
-	if id == "" && len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+	if !forced && id == "" && len(args) > 0 && isFlagArg(args[0]) {
 		return usageErrf("ssh: unknown flag (see rvm-gauntlet ssh --help)")
 	}
 	s, err := a.resolve(ctx, id)

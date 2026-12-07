@@ -52,7 +52,7 @@ rvm-gauntlet ls|list                         list sessions and their machine sta
 rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
 rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
 rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
-rvm-gauntlet version                           print the version
+rvm-gauntlet version|--version                  print the version
 rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
 
 --rvm-backend=NAME   grok, agy or ssh, case-insensitive (default: $RVM_BACKEND, else grok)
