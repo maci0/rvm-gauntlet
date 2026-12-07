@@ -150,8 +150,13 @@ Do not edit repository files, commit, push, or open a PR.`,
 // prompt's shell block: an absolute URL with no userinfo, query, fragment
 // or shell-breaking characters, https (http only to loopback, for tests).
 func validPromptBase(base string) error {
-	if base == "" || strings.ContainsAny(base, " \t\r\n\"'`$\\;|&<>(){}[]!#*?~^") {
+	if base == "" || !utf8.ValidString(base) || strings.ContainsAny(base, " \t\r\n\"'`$\\;|&<>(){}[]!#*?~^") {
 		return errors.New("invalid ntfy base URL for cloud prompt")
+	}
+	for _, r := range base {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("invalid ntfy base URL for cloud prompt")
+		}
 	}
 	u, err := neturl.Parse(base)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {

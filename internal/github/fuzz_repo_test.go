@@ -20,9 +20,13 @@ func FuzzRepoEscaped(f *testing.F) {
 		"maci0/rvm-gauntlet",
 		"a_b.c-d/e_f.g-h",
 		"a/b",
+		"A0._-/Z9._-",
 		"../evil",
 		"a/../b",
 		"a/b/c",
+		"./b",
+		"a/.",
+		"a/..",
 		"a/b?x=1",
 		"a/b#frag",
 		"a/b c",
@@ -45,13 +49,15 @@ func FuzzRepoEscaped(f *testing.F) {
 		"a:b/c",
 		"a/b;rm",
 		`a\b/c`,
+		"a/b\x00c",
 		"a//b",
 		"a/b/",
 		"/a/b",
 		"a@b/c",
 		"a/b@evil.example",
 		"café/repo",
-		"a/b\x00c",
+		"é/b",
+		"a/b\x00",
 		"-/x",
 		"a/-",
 		"a/b\r\n",
@@ -91,6 +97,16 @@ func FuzzRepoEscaped(f *testing.F) {
 		if got != repo {
 			t.Fatalf("repoEscaped(%q) = %q, want identity on the bare charset", repo, got)
 		}
+		want := neturl.PathEscape(owner) + "/" + neturl.PathEscape(name)
+		if got != want {
+			t.Fatalf("repoEscaped(%q) = %q, want escaped %q", repo, got, want)
+		}
+		if strings.Count(got, "/") != 1 {
+			t.Fatalf("repoEscaped(%q) = %q, want exactly one slash", repo, got)
+		}
+		if strings.ContainsAny(got, "?# \t\r\n%\\") {
+			t.Fatalf("repoEscaped(%q) = %q contains URL-structural char", repo, got)
+		}
 		// Joined into the api() path template it must stay four path
 		// segments with no query/fragment smuggled in.
 		path := "/repos/" + got + "/keys?per_page=100&page=1"
@@ -104,6 +120,12 @@ func FuzzRepoEscaped(f *testing.F) {
 		parts := strings.Split(strings.TrimPrefix(u.Path, "/repos/"), "/keys")
 		if len(parts) != 2 || parts[0] != got || parts[1] != "" {
 			t.Fatalf("repoEscaped(%q) path %q splits as %q, want exactly %q before /keys", repo, path, parts, got)
+		}
+		// Re-parse the only path callers build from it: it must stay one
+		// /repos/<owner>/<name>/... route with no query or fragment.
+		ru, rperr := neturl.Parse("/repos/" + got + "/releases/latest")
+		if rperr != nil || ru.RawQuery != "" || ru.ForceQuery || ru.Fragment != "" || ru.Path != "/repos/"+got+"/releases/latest" {
+			t.Fatalf("repoEscaped(%q) = %q does not round-trip as one path: %v %q", repo, got, rperr, ru)
 		}
 		// Unescaping each segment recovers the validated owner/name.
 		uo, err1 := neturl.PathUnescape(owner)

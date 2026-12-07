@@ -1,9 +1,11 @@
 package backend
 
 import (
+	"encoding/base64"
 	neturl "net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // FuzzCloudPrompt fuzzes cloudPrompt's spliced inputs (ntfy base URL and
@@ -144,6 +146,106 @@ func FuzzCloudPrompt(f *testing.F) {
 		}
 		if strings.Contains(prompt, " me\"") || strings.Contains(prompt, "\n"+base+"\n") {
 			t.Fatalf("cloudPrompt(%q, %q) leaked pubkey comment or bare base line", base, topic)
+		}
+	})
+}
+
+// FuzzCloudPromptBaseTopic fuzzes validPromptBase/validPromptTopic through
+// cloudPrompt, the other half of the shell-splice gate FuzzValidPubKey
+// covers for the key. ntfyBase and topic are spliced unquoted into the
+// shell block the cloud agent runs as written (curl ... %[4]s%[5]s), so any
+// accepted value must carry no shell metacharacter, whitespace or newline,
+// and must re-parse as an absolute https (loopback http) URL with no
+// userinfo, query, fragment or ".." path segment. A miss is command
+// injection on the VM. The key is a fixed structurally valid blob so the
+// base/topic checks are the ones under test.
+func FuzzCloudPromptBaseTopic(f *testing.F) {
+	blob := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef-structurally-valid-blob"))
+	key := "ssh-ed25519 " + blob
+	for _, tc := range [][2]string{
+		{"https://ntfy.sh/", "rvm-abc"},
+		{"https://ntfy.sh", "rvm-" + strings.Repeat("a", 32)},
+		{"http://127.0.0.1:1234/", "rvm-abc"},
+		{"http://localhost:9999/x/", "rvm-A0-9z"},
+		{"https://ntfy.sh/sub/path/", "rvm-abc"},
+		{"https://ntfy.sh/; rm -rf ~ #", "rvm-abc"},
+		{"https://ntfy.sh/$(touch pwned)/", "rvm-abc"},
+		{"https://user@ntfy.sh/", "rvm-abc"},
+		{"https://ntfy.sh/?x=1", "rvm-abc"},
+		{"https://ntfy.sh/#frag", "rvm-abc"},
+		{"https://ntfy.sh/../etc", "rvm-abc"},
+		{"http://ntfy.sh/", "rvm-abc"},
+		{"", "rvm-abc"},
+		{"https://ntfy.sh/", "rvm-abc; rm -rf ~"},
+		{"https://ntfy.sh/", "rvm-a/b"},
+		{"https://ntfy.sh/", "rvm-a?x=1"},
+		{"https://ntfy.sh/", "evil"},
+		{"https://ntfy.sh/", ""},
+		{"https://ntfy.sh/", "rvm-a b"},
+		{"https://ntfy.sh/", "rvm-"},
+		{"https://\xc6", "rvm-0"},
+		{"https://ntfy.sh/\x01", "rvm-abc"},
+		{"https://ntfy.sh/\x7f", "rvm-abc"},
+	} {
+		f.Add(tc[0], tc[1])
+	}
+	f.Fuzz(func(t *testing.T, base, topic string) {
+		if len(base) > 512 || len(topic) > 256 {
+			return
+		}
+		prompt, err := cloudPrompt(base, topic, key, 1)
+		if err != nil {
+			return
+		}
+		// Accepted base: note cloudPrompt normalizes a missing trailing
+		// slash before splicing, so splice checks use that form.
+		splicedBase := strings.TrimSuffix(base, "/") + "/"
+		if !strings.Contains(prompt, splicedBase+topic) {
+			t.Fatalf("cloudPrompt(%q,%q) accepted but prompt lacks spliced %q%q", base, topic, splicedBase, topic)
+		}
+		u, perr := neturl.Parse(base)
+		if perr != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			t.Fatalf("cloudPrompt accepted base %q that does not re-parse clean: %v", base, perr)
+		}
+		switch u.Scheme {
+		case "https":
+		case "http":
+			h := u.Hostname()
+			if h != "127.0.0.1" && h != "::1" && h != "localhost" {
+				t.Fatalf("cloudPrompt accepted http base %q to non-loopback host %q", base, h)
+			}
+		default:
+			t.Fatalf("cloudPrompt accepted base %q with scheme %q", base, u.Scheme)
+		}
+		if u.Path != "" && u.Path != "/" && strings.Contains(u.Path, "..") {
+			t.Fatalf("cloudPrompt accepted base %q with .. in path %q", base, u.Path)
+		}
+		for _, r := range base {
+			if r < 0x20 || r == 0x7f || strings.ContainsRune(" \t\r\n\"'`$\\;|&<>(){}[]!#*?~^", r) {
+				t.Fatalf("cloudPrompt accepted base %q containing shell-breaking %q", base, r)
+			}
+		}
+		if !utf8.ValidString(base) {
+			t.Fatalf("cloudPrompt accepted invalid-UTF-8 base %q", base)
+		}
+		// Accepted topic: exactly one URL path segment of the rvm- shape,
+		// spliced immediately after the base in the curl argument.
+		if !strings.HasPrefix(topic, "rvm-") || len(topic) < 5 || len(topic) > 64 {
+			t.Fatalf("cloudPrompt accepted topic %q outside rvm- shape", topic)
+		}
+		for _, r := range topic[4:] {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				t.Fatalf("cloudPrompt accepted topic %q containing %q", topic, r)
+			}
+		}
+		if !strings.Contains(prompt, splicedBase+topic) {
+			t.Fatalf("cloudPrompt(%q,%q) accepted but prompt lacks spliced %q%q", base, topic, splicedBase, topic)
+		}
+		// The topic also names the stale-dir link on the VM
+		// (/tmp/rvm-tailcat-<topic>.current); a topic carrying "/" would
+		// reshape that path too.
+		if strings.ContainsAny(topic, "/\\") {
+			t.Fatalf("cloudPrompt accepted topic %q with path separator", topic)
 		}
 	})
 }
