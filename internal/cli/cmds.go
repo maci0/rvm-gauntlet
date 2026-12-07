@@ -370,6 +370,14 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		err = bundleW.Err()
 	}
 	v.Close()
+	// Flush the bundle before fetching it: pull is the only copy of
+	// machine-only work leaving the remote, and rm/drain may wipe the
+	// machine right after a successful pull. Without the sync a power
+	// loss can roll the fetched refs back while rm already destroyed
+	// the source — ack'd-but-not-durable on the data that matters.
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

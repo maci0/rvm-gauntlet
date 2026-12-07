@@ -76,6 +76,32 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 	}
 }
 
+// TestReplaceFilePrevFailureFailsClosed bracketing case: an unusable .prev fails closed.
+func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	dst := filepath.Join(dir, "rvm-gauntlet")
+	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prev := dst + ".prev"
+	if err := os.Mkdir(prev, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prev, "keep"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replaceFile(src, dst); err == nil {
+		t.Fatal("unusable prev succeeded, want fail-closed")
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "old-binary" {
+		t.Errorf("dst = %q, %v; want intact", b, err)
+	}
+}
+
 // TestEnsureLogDir pins the logs-dir contract both rm paths share: created
 // 0700 nested under a missing store dir, and a pre-existing wider dir
 // tightened. Durability (parent fsync) is the code's job; this pins the
