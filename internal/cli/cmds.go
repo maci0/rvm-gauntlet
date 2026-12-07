@@ -193,7 +193,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	}
 	var errb bytes.Buffer
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
-		`git update-ref refs/rvm/wip "$(git commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
+		`git update-ref refs/rvm/wip "$(git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
 	err = v.Run(cmd, nil, f, &errb)
 	v.Close()
