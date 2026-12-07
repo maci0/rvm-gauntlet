@@ -299,9 +299,8 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 // entry point (initial URL, asset list, redirect hop) uses it, so the copies
 // cannot drift: a host one path accepts and another refuses.
 func (c *Client) urlAllowed(raw string) bool {
-	// One parse per candidate: safeDownloadURL, trustedURL and the
-	// loopback seam each parsed previously (up to three parses per
-	// redirect hop and per asset).
+	// One parse per candidate, shared by safeDownloadURL, trustedURL and
+	// the loopback seam (up to three parses per redirect hop and per asset).
 	u, err := neturl.Parse(raw)
 	if err != nil {
 		return false
@@ -807,7 +806,7 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 // The name is the rest of the line after the hash and its separator (one optional space
 // plus the binary-mode '*', or two spaces), so a name containing spaces round-trips;
 // strings.Fields would split it. A generous line cap replaces Scanner's 64 KiB default,
-// whose error was previously swallowed as "no checksum".
+// whose error would otherwise read as "no checksum".
 //
 // Comparison is NFC-normalized on both sides: a checksums file produced on
 // macOS carries NFD names while the asset name derived here is NFC (or

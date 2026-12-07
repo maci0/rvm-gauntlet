@@ -411,7 +411,7 @@ func validUTF8(field, v string) error {
 // ErrExists reports a session file already present; SaveNew fails rather than clobbering it.
 var ErrExists = errors.New("session already exists")
 
-// checkID is the one ID gate every store entry point applies, so Save/Load/
+// checkID is the one ID gate every store entry point applies, so Save/SaveNew/Load/
 // Remove/Exists cannot drift apart on what counts as a session ID.
 func checkID(id string) error {
 	if !ValidID(id) {

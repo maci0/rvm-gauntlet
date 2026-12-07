@@ -106,8 +106,7 @@ func driverOverrides(ctx context.Context, args []string) []string {
 		// `filter.evildrv.clean` are different drivers, and a `-c`
 		// override for the lowercased name does not neutralize the
 		// mixed-case one (verified against git config). Lowercasing the
-		// whole key here — the old code — therefore missed every
-		// mixed-case driver name. Fold only family/suffix (ASCII
+		// whole key would miss every mixed-case driver name. Fold only family/suffix (ASCII
 		// letters, via EqualFold on the family) and keep the name's
 		// exact spelling in the override key; family/suffix folding is
 		// ASCII-only so Turkish İ in a name/family never matches.

@@ -11,6 +11,8 @@ flowchart LR
   cli --> remote[internal/remote<br/>setup.sh, run.sh, vars]
   cli --> session[internal/session<br/>state files + KnownBackend]
   cli --> ntfy[internal/ntfy<br/>address report]
+  cli --> textbound
+  cli --> execctx[internal/execctx<br/>process-group exec]
   cli -.-> sshtest[internal/sshtest<br/>test SSH server]
   backend --> grok[grok.go<br/>grok cloud send, Connect RPC]
   backend --> agy[agy.go<br/>agy TUI in local tmux]
@@ -22,11 +24,15 @@ flowchart LR
   agy --> ntfy
   vm --> session
   github --> textbound[internal/textbound<br/>display bounding + DisplayPath]
+  github --> execctx
+  gitrepo --> execctx
+  grok --> execctx
   session --> textbound
   vm --> textbound
+  backend --> textbound
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
   classDef optional fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class cli,gitrepo,github,vm,remote,session,textbound setup
+  class cli,gitrepo,github,vm,remote,session,textbound,execctx setup
   class backend,grok,agy,ssh,ntfy optional
 ```
 
@@ -58,7 +64,7 @@ Direct requires in `go.mod` (each justified — default is no new dependency; a 
 | `github.com/tailscale/tailcat` | WireGuard-tunnel SSH client (`NewClient`/`Addr`/`DialTCPPort` in `internal/vm`); no stdlib WireGuard. `ts_omit_*` tags (Makefile) compile out unused `tailscale.com` features. | compiled set, ~33 modules |
 | `golang.org/x/crypto` | SSH client, handshake, known_hosts, agent (`internal/vm`, `internal/cli`), PQ-first exchange names; stdlib has no SSH client. | `ssh`, `ssh/agent`, `ssh/knownhosts` |
 | `golang.org/x/term` | Terminal raw mode and size for attach (`internal/vm`, `internal/cli`); stdlib has no termios. | small |
-| `golang.org/x/text` | Unicode NFC normalization at filesystem-display boundaries (`unicode/norm`); hand-rolled NFC is unsafe. | `unicode/norm` only |
+| `golang.org/x/text` | Unicode NFC normalization at filesystem and identity boundaries (`unicode/norm` — home/path collapse, session `samePath`, grok/agy trust paths, deploy-key titles); hand-rolled NFC is unsafe. | `unicode/norm` only |
 | `golang.org/x/net` | IDNA/punycode for ssh host validation (`idna.Lookup` in `internal/backend/ssh.go`); hand-rolled IDNA is unsafe. | `idna` only |
 | `golang.org/x/vuln` | Tool-only pinned `govulncheck` (see `internal/tools` above); nightly `make vuln`, not per-push. | not compiled |
 
@@ -74,7 +80,7 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 - `Cloud` returns true when the machine is disposable and its agent watches `ReleaseFile`; `provisionCloud` does the prompt and address wait for such backends.
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context, but `provisionCloud` passes its own launch context. (`wait` and `rm` bound their SSH probes with that timeout via `runState`/`Probe`, but do not call `Status`.)
-- Deterministic seams (tests/simulations; production defaults unchanged): `cli.App.Now` fixes session timestamps/ages (and, via `backend.Env.Now`, grok's trust `decided_at`; via `github.Client.WithNow`/`ntfy.Client.WithNow`/`backend.rpcNowTime` (set by `backend.SetRPCNow` in `dispatch`), HTTP-date `Retry-After` waits and the no-arg grok `launch`/`trustGrokFolder` wrappers' `decided_at`; package-level `backend.lockNow`/`lockSleep` for the trust-lock deadline), `cli.App.Sleep`/`ntfy.Client.Sleep`/`retry` wait through injectable sleeps instead of real timers (launch wires `App.Sleep` into the ntfy client via `ntfy.Client.WithSleep`, into every `github.Client` via `WithSleep` — API, downloads and `downloadTo` — and, via `dispatch`, into the package-level `vm.DialSleep`/`backend.rpcSleep` (`backend.SetRPCSleep`) seams for SSH-dial and grok-RPC backoff no `App` value reaches; `retry.Policy.Sleep` is the per-operation seam those ride on, package-level `retry.sleep` remains the test-only process seam), `cli.App.TopicReader`/`backend.Env.TopicReader` seeds the ntfy topic entropy and `cli.App.KeyReader` seeds deploy-key entropy (all nil = crypto/rand; topics/keys are security secrets in production), and `session.Store.List` tie-breaks equal `Created` on ID. Transient scratch suffixes (`wip-index-*`, upload temps) stay on `crypto/rand`: they exist only for concurrent-call uniqueness, never persist, and seeding them through the topic/key streams would couple unrelated draws. Security-sensitive randomness stays on `crypto/rand` and is never seeded in production wiring (`Main` never sets these). This is a thin CLI orchestrator over SSH/GitHub/cloud APIs — no single-seed whole-run replay exists; the seams make the persisted/local decisions around each step reproducible, not the remote/network effects.
+- Deterministic seams (tests/simulations; production defaults unchanged): `cli.App.Now` fixes session timestamps/ages (and, via `backend.Env.Now`, grok's trust `decided_at`; via `github.Client.WithNow`/`ntfy.Client.WithNow`/`backend.rpcNow`/`backend.rpcNowTime` (set by `backend.SetRPCNow` in `dispatch`), HTTP-date `Retry-After` waits and the no-arg grok `launch`/`trustGrokFolder` wrappers' `decided_at`; package-level `backend.lockNow`/`lockSleep` for the trust-lock deadline), `cli.App.Sleep`/`ntfy.Client.Sleep`/`retry` wait through injectable sleeps instead of real timers (launch wires `App.Sleep` into the ntfy client via `ntfy.Client.WithSleep`, into every `github.Client` via `WithSleep` — API, downloads and `downloadTo` — and, via `dispatch`, into the package-level `vm.DialSleep`/`backend.rpcSleep` (`backend.SetRPCSleep`) seams for SSH-dial and grok-RPC backoff no `App` value reaches; `retry.Policy.Sleep` is the per-operation seam those ride on, package-level `retry.sleep` remains the test-only process seam), `cli.App.TopicReader`/`backend.Env.TopicReader` seeds the ntfy topic entropy and `cli.App.KeyReader` seeds deploy-key entropy (all nil = crypto/rand; topics/keys are security secrets in production), and `session.Store.List` tie-breaks equal `Created` on ID. Transient scratch suffixes (`wip-index-*`, upload temps) stay on `crypto/rand`: they exist only for concurrent-call uniqueness, never persist, and seeding them through the topic/key streams would couple unrelated draws. Security-sensitive randomness stays on `crypto/rand` and is never seeded in production wiring (`Main` never sets these). This is a thin CLI orchestrator over SSH/GitHub/cloud APIs — no single-seed whole-run replay exists; the seams make the persisted/local decisions around each step reproducible, not the remote/network effects.
 
 ## Launch
 
@@ -112,4 +118,4 @@ Remote commands run through the user's login shell, which may be zsh: quote anyt
 
 ## Cloud agents
 
-The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with random back-off, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.rvm-release`, re-running immediately when a sleep returns or times out. N is 3500 s on Grok and 540 s on Antigravity; Grok moves a foreground command to the background after ~54 min, which is safe because the agent re-runs the release check at once. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.
+The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with increasing waits, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.rvm-release`, re-running immediately when a sleep returns or times out. N is 3500 s on Grok and 540 s on Antigravity; Grok moves a foreground command to the background after ~54 min, which is safe because the agent re-runs the release check at once. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.

@@ -66,7 +66,7 @@ func (e *pollStatusError) HTTPCode() int { return e.Code }
 // report, and the address alone grants nothing without the SSH key. Production passes
 // crypto/rand: a predictable topic would let anyone post a fake tailcat address ahead of
 // the VM. A short or failing read is an error, never a zero-padded topic: the zero topic
-// is public knowledge, and the zero bytes a failed read used to leave behind are guessable.
+// is public knowledge, and zero bytes from a failed read are guessable.
 func NewTopicFrom(r io.Reader) (string, error) {
 	b := make([]byte, 16)
 	if _, err := io.ReadFull(r, b); err != nil {

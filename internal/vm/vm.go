@@ -100,16 +100,15 @@ func HasUsableKey() error {
 // HasFileKey reports whether the key file alone parses as an unencrypted private key —
 // the only credential a cloud (tailcat) VM accepts, since its server authorizes exactly
 // this key's public half (see authFor). doctor derives its cloud SSH-key check from
-// FileKeyPubAndErr (one signer load serves both checks); this helper remains for
-// callers that need only the usability verdict.
+// FileKeyPubAndErr (one signer load serves both checks); no production caller remains,
+// this helper is kept for callers that need only the usability verdict.
 func HasFileKey() error {
 	_, err := FileKeyPubAndErr()
 	return err
 }
 
 // FileKeyPubAndErr derives the public half and the file-key usability in
-// one signer load, for callers (doctor) that need both: previously each
-// helper re-read and re-parsed the key file independently.
+// one signer load, for callers (doctor) that need both.
 func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
@@ -122,9 +121,7 @@ func FileKeyPubAndErr() (pub string, err error) {
 // FilePubKey returns the authorized_keys line derived from the key file's
 // signer — the public half the cloud VM must authorize. Deriving it (never
 // reading the sibling .pub) makes a mismatched/unparseable .pub impossible
-// to act on silently: previously any well-formed .pub passed while the VM
-// authorized a different key than the client offered, failing only after
-// agent launch + VM boot. The line carries no comment/personal data.
+// to act on silently. The line carries no comment/personal data.
 func FilePubKey() (string, error) { return FileKeyPubAndErr() }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
@@ -501,7 +498,7 @@ func (v *VM) Close() {
 	}
 }
 
-// runCtxTimeout bounds ctx-less remote work (Output/Upload) so a silent peer cannot pin the session forever.
+// runCtxTimeout bounds the internal deadline OutputCtx and UploadCtx add to their caller's ctx, so a silent peer cannot pin the session forever.
 const runCtxTimeout = 2 * time.Minute
 
 // boundedRunBytes caps one captured remote run (stdout+stderr share the budget, like a pipe would).

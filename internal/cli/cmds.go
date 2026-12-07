@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	// probeTimeout bounds one reachability or state check in ls, status, wait and rm.
+	// probeTimeout bounds one reachability or state check in ls, status, wait, rm and doctor.
 	probeTimeout = time.Minute
 	// waitInterval is wait's default poll period; each poll is one short SSH command.
 	waitInterval = time.Minute
@@ -281,8 +281,8 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	}
 }
 
-// pull copies the commits made on the machine since the run started into the local repo as
-// refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub push needed.
+// pull copies the commits made on the machine since the run started (plus any uncommitted work, snapshotted as refs/rvm/wip) into
+// the local repo as refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub push needed.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
