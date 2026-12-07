@@ -194,7 +194,9 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
 			if transient(resp.StatusCode) {
-				return err
+				// Honor the server's Retry-After (429 rate limits, 503):
+				// re-hitting at the fixed backoff ignores what it asked for.
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
 			}
 			return retry.Permanent(err)
 		}
@@ -218,6 +220,15 @@ func (c *Client) urlAllowed(raw string) bool {
 	}
 	u, err := neturl.Parse(raw)
 	return err == nil && c.trustedDownloadURL(u)
+}
+
+// downloadStatusError mirrors api()'s statusError for an asset download: a
+// non-200 gets the same coded error plus a capped body snippet, instead of a
+// bare "GET url: status" that drops whatever the server said (and the numeric
+// code callers match on). Path carries the full download URL.
+func downloadStatusError(resp *http.Response, url string) error {
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
 }
 
 // assetClient is c.http with redirects held to the same trust rules as the
@@ -268,9 +279,9 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			err := fmt.Errorf("GET %s: %s", url, resp.Status)
+			err := downloadStatusError(resp, url)
 			if transient(resp.StatusCode) {
-				return err
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
 			}
 			return retry.Permanent(err)
 		}
@@ -318,9 +329,9 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			err := fmt.Errorf("GET %s: %s", url, resp.Status)
+			err := downloadStatusError(resp, url)
 			if transient(resp.StatusCode) {
-				return err
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
 			}
 			return retry.Permanent(err)
 		}

@@ -37,3 +37,20 @@ func TestPollEscapesTopic(t *testing.T) {
 		t.Errorf("escaped path = %q, want topic as one segment", gotPath)
 	}
 }
+
+// A multi-byte rune straddling the 512-byte snippet cap must not surface as
+// mojibake: the GitHub and Connect clients route error bodies through
+// textbound, so ntfy matches them.
+func TestPollErrorSnippetRuneSafe(t *testing.T) {
+	body := strings.Repeat("é", 300) // 600 bytes; a raw 512 cut splits a rune
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL + "/", HTTP: http.DefaultClient}
+	_, err := c.poll(context.Background(), "t")
+	if err == nil || strings.Contains(err.Error(), "\ufffd") {
+		t.Errorf("poll error = %v, want no replacement rune from the cut", err)
+	}
+}

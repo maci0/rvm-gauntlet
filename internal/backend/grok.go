@@ -239,7 +239,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			err := fmt.Errorf("%s: %s: %s", method, resp.Status, textbound.TruncateBytes(msg, 512))
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-				return err
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
 			}
 			return retry.Permanent(err)
 		}

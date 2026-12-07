@@ -13,8 +13,9 @@ import (
 	"net/http"
 	neturl "net/url"
 	"regexp"
-	"strings"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // defaultBase is the public ntfy server.
@@ -123,7 +124,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		// instead of a bare status line. WaitAddress retries every poll error
 		// until its timeout, so the detail lands in the timeout message.
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if s := strings.TrimSpace(string(msg)); s != "" {
+		if s := textbound.TruncateBytes(msg, 512); s != "" {
 			return "", fmt.Errorf("ntfy: %s: %s", resp.Status, s)
 		}
 		return "", fmt.Errorf("ntfy: %s", resp.Status)

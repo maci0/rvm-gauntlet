@@ -67,7 +67,15 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if i >= max(p.Attempts, 1)-1 {
 			break
 		}
-		if serr := sleep(ctx, wait); serr != nil {
+		w := wait
+		var ae afterError
+		if errors.As(err, &ae) && ae.delay > w {
+			w = ae.delay
+		}
+		if p.Max > 0 && w > p.Max {
+			w = p.Max
+		}
+		if serr := sleep(ctx, w); serr != nil {
 			return errors.Join(err, serr)
 		}
 		wait *= 2
