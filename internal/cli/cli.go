@@ -216,7 +216,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// steps every retry backoff on virtual time, not just `wait` polls and
 	// the GitHub client (wired per-construction with WithSleep). Nil in
 	// production leaves the real timers in place.
-	vm.DialSleep = a.Sleep
+	vm.SetDialSleep(a.Sleep)
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
 	backend.SetLockClock(a.Now, a.Sleep)

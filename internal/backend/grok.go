@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -516,19 +517,37 @@ var (
 	rpcNow func() time.Time
 )
 
+// rpcMu guards rpcSleep/rpcNow: cli.dispatch rewires both per run while
+// `ls`/`status` worker goroutines still read them through rpc — an
+// unguarded write races those reads (same shape as vm.DialSleep). Writes
+// go through SetRPCSleep/SetRPCNow, reads through rpcSleepFn/rpcNowTime;
+// tests assign the vars directly before any concurrent reader exists.
+var rpcMu sync.Mutex
+
 // rpcNowTime is the rpc clock: the injected rpcNow, else the real wall clock.
 func rpcNowTime() time.Time {
-	if rpcNow != nil {
-		return rpcNow()
+	rpcMu.Lock()
+	now := rpcNow
+	rpcMu.Unlock()
+	if now != nil {
+		return now()
 	}
 	return time.Now()
+}
+
+func rpcSleepFn() func(ctx context.Context, d time.Duration) error {
+	rpcMu.Lock()
+	defer rpcMu.Unlock()
+	return rpcSleep
 }
 
 // SetRPCSleep mirrors cli.App.Sleep into rpcSleep; nil keeps retry's real
 // timer. Status/Release carry no Env/App, so cli.dispatch does this once
 // per run — the same package-level shape as rpcNow/rpcToken.
 func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
+	rpcMu.Lock()
 	rpcSleep = sleep
+	rpcMu.Unlock()
 }
 
 // SetRPCNow mirrors cli.App.Now into rpcNow; nil keeps the real wall clock.
@@ -539,7 +558,9 @@ func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 // Status/Release carry no Env/App and rpc/Status/Release do not receive
 // Env.Now explicitly (launchAt receives Env.Now explicitly instead).
 func SetRPCNow(now func() time.Time) {
+	rpcMu.Lock()
 	rpcNow = now
+	rpcMu.Unlock()
 }
 
 // rpcStatusError is a non-200 Connect response, mirroring github's
@@ -575,12 +596,16 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		return err
 	}
 	hc := rpcHTTPClient
+	// Snapshot the test seams once per call: a test reassigns them
+	// (defer-restore) while retry attempts here still read them, and a
+	// torn read could send an attempt at a stale endpoint or client.
+	endpoint, base := rpcEndpoint, rpcBackoffBase
 	policy := retry.Network
-	policy.Base = rpcBackoffBase
+	policy.Base = base
 	policy.Attempts = rpcAttempts(method)
-	policy.Sleep = rpcSleep
+	policy.Sleep = rpcSleepFn()
 	return retry.Do(ctx, policy, func() error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint+method, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+method, bytes.NewReader(payload))
 		if err != nil {
 			return retry.Permanent(err)
 		}

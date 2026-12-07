@@ -291,17 +291,46 @@ var DialRetry = retry.Network
 
 // DialSleep, when set, waits between dial retries (threaded into the retry
 // policy per call); production leaves it nil (retry's real timer). A
-// simulator sets it — mirrored from cli.App.Sleep at wiring — so dial
-// backoff steps virtual time instead of host time. A per-session
-// DialRetry's own Sleep, when set, wins over this one.
+// simulator sets it — mirrored from cli.App.Sleep at wiring via
+// SetDialSleep — so dial backoff steps virtual time instead of host time.
+// A per-session DialRetry's own Sleep, when set, wins over this one.
 var DialSleep func(ctx context.Context, d time.Duration) error
+
+// dialSleepMu guards DialSleep: cli.dispatch rewires it per run while
+// keepalive goroutines from earlier dials here still read it — an
+// unguarded write there races the keepalive's read (proved under
+// `go test -race`). Production writes go through SetDialSleep and reads
+// through dialSleepFn; tests may still assign the var directly before
+// any concurrent reader exists (like backend's rpcToken seam).
+var dialSleepMu sync.Mutex
+
+// SetDialSleep mirrors cli.App.Sleep into DialSleep; nil keeps retry's
+// real timer.
+func SetDialSleep(sleep func(ctx context.Context, d time.Duration) error) {
+	dialSleepMu.Lock()
+	DialSleep = sleep
+	dialSleepMu.Unlock()
+}
+
+func dialSleepFn() func(ctx context.Context, d time.Duration) error {
+	dialSleepMu.Lock()
+	defer dialSleepMu.Unlock()
+	return DialSleep
+}
+
+// DialSleepFn returns the current DialSleep seam under the same lock
+// dispatch writes through SetDialSleep with — the read side of that
+// pair, for callers (tests) outside the package.
+func DialSleepFn() func(ctx context.Context, d time.Duration) error {
+	return dialSleepFn()
+}
 
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
 // A per-session DialRetry override (tests only) wins over the package default.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 	p := DialRetry
 	if p.Sleep == nil {
-		p.Sleep = DialSleep
+		p.Sleep = dialSleepFn()
 	}
 	return dial(ctx, s, p, true)
 }
@@ -435,10 +464,15 @@ func (v *VM) keepalive() {
 	if v.kaDone != nil {
 		defer close(v.kaDone)
 	}
+	// Snapshot the test-shrinkable cadence once: these are package vars a
+	// test reassigns (with defer-restore) while this goroutine still
+	// runs, so reading them per tick races. One connection keeps one
+	// cadence for its life — exactly what those tests assume.
+	every, maxMisses := keepaliveEvery, keepaliveMisses
 	var tick <-chan time.Time
-	sleepFn := DialSleep
+	sleepFn := dialSleepFn()
 	if sleepFn == nil {
-		tk := time.NewTicker(keepaliveEvery)
+		tk := time.NewTicker(every)
 		defer tk.Stop()
 		tick = tk.C
 	}
@@ -452,7 +486,7 @@ func (v *VM) keepalive() {
 			// Close (done) still interrupts a blocking injected wait.
 			waited := make(chan struct{})
 			go func() {
-				_ = sleepFn(context.Background(), keepaliveEvery)
+				_ = sleepFn(context.Background(), every)
 				close(waited)
 			}()
 			select {
@@ -483,12 +517,12 @@ func (v *VM) keepalive() {
 		var kt *time.Timer
 		var timeout <-chan time.Time
 		if sleepFn == nil {
-			kt = time.NewTimer(keepaliveEvery)
+			kt = time.NewTimer(every)
 			timeout = kt.C
 		} else {
 			timedOut := make(chan time.Time)
 			go func() {
-				_ = sleepFn(context.Background(), keepaliveEvery)
+				_ = sleepFn(context.Background(), every)
 				close(timedOut) // value never read; both timeout channels only gate the select
 			}()
 			timeout = timedOut
@@ -509,7 +543,7 @@ func (v *VM) keepalive() {
 			}
 		case <-timeout:
 		}
-		if misses++; misses >= keepaliveMisses {
+		if misses++; misses >= maxMisses {
 			// Teardown only, not Close: Close joins this goroutine, and a
 			// goroutine joining itself deadlocks. Returning here closes
 			// kaDone (deferred above), releasing any external Close join.
@@ -860,8 +894,8 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 // set; nil keeps the real timer. A per-session DialRetry.Sleep does not
 // apply here: Attach's pause has no retry policy, only this loop's.
 func attachWait(ctx context.Context) error {
-	if DialSleep != nil {
-		return DialSleep(ctx, time.Second)
+	if sleepFn := dialSleepFn(); sleepFn != nil {
+		return sleepFn(ctx, time.Second)
 	}
 	return retry.Sleep(ctx, time.Second)
 }
