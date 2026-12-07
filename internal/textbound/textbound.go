@@ -54,6 +54,20 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // input class, two different encodings depending on an unrelated byte.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
+// IsHex reports whether s is nonempty and all hex digits: the one hex test
+// session.Base (7..64 digits) and cmds' SHA filter (exactly 40) share.
+func IsHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
 // stripControlsString is the string counterpart of stripControls ([]byte,
 // below): it replaces C0/C1 controls except tab/newline, CR, bidi/format
 // runes, and invalid UTF-8 bytes with U+FFFD rather than dropping them,

@@ -315,14 +315,11 @@ func dropTornTrustSection(b []byte, cleanDir string) ([]byte, bool) {
 	if complete {
 		return b, false
 	}
-	// Drop lines[start:end] (the incomplete section, through just before
-	// the next header or EOF) and keep everything after it verbatim: the
-	// section need not be trailing — a later append for another folder
-	// can sit behind a torn one. Prefix bytes are every line before start.
+	// Keep everything after lines[start:end] verbatim: the section need not
+	// be trailing — a later append for another folder can sit behind a torn
+	// one. Also drop the blank separator line before the header, so the
+	// rewrite does not accumulate blanks.
 	keep := sumLineLens(lines[:start])
-	// Also drop the blank separator line the append writes before the
-	// header, when present, so the rewrite does not accumulate blanks:
-	// it sits at the end of the kept prefix, not at the end of the file.
 	if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
 		keep -= len(lines[start-1])
 	}
@@ -540,8 +537,7 @@ func SetRPCNow(now func() time.Time) {
 // rpcStatusError is a non-200 Connect response, mirroring github's
 // statusError: callers and tests match the numeric Code (errors.As)
 // instead of substring-matching the rendered status text, whose wording
-// is the peer's, not ours. HTTPCode is the same code under the name the
-// ntfy poll error also exposes.
+// is the peer's, not ours.
 type rpcStatusError struct {
 	Method string
 	Code   int
@@ -559,9 +555,6 @@ func (e *rpcStatusError) Error() string {
 	}
 	return fmt.Sprintf("%s: %s", e.Method, e.Status)
 }
-
-// HTTPCode returns the numeric HTTP status code.
-func (e *rpcStatusError) HTTPCode() int { return e.Code }
 
 // rpc invokes an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {

@@ -808,7 +808,7 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 		}
 		keep = append(keep, line)
 		sha, _, _ := strings.Cut(line, " ")
-		if isHex40(sha) {
+		if len(sha) == 40 && textbound.IsHex(sha) {
 			shas = append(shas, sha)
 		}
 	}
@@ -825,18 +825,6 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
-}
-
-func isHex40(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for _, c := range []byte(s) {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // localObjectsCtx reports which of the SHAs exist in repoDir; a run failure or a short reply returns nil,

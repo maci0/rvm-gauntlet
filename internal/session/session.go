@@ -145,15 +145,7 @@ func hasDotDotComponent(path string) bool {
 func isHex(s string) bool {
 	// 7..64: short forms (7+) are what git itself prints for abbreviated ids;
 	// legacy files in the wild carry them, so they must stay loadable.
-	if len(s) < 7 || len(s) > 64 {
-		return false
-	}
-	for _, r := range s {
-		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'A' <= r && r <= 'F') {
-			return false
-		}
-	}
-	return true
+	return len(s) >= 7 && len(s) <= 64 && textbound.IsHex(s)
 }
 
 // validate checks every field a later command acts on. Empty fields stay

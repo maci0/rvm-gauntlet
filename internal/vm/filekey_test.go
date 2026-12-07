@@ -12,11 +12,11 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func TestHasFileKey(t *testing.T) {
+func TestFilePubKey(t *testing.T) {
 	// Missing file: cloud dial would fail with this same error, so doctor/prepare say it now.
 	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
-	if err := HasFileKey(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
-		t.Errorf("HasFileKey(missing) = %v, want cloud-VM guidance", err)
+	if _, err := FilePubKey(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
+		t.Errorf("FilePubKey(missing) = %v, want cloud-VM guidance", err)
 	}
 	// Passphrase-protected key: ParsePrivateKey refuses it, and an agent holding it
 	// does not help a cloud VM (authFor offers the file only) — still a failure here.
@@ -33,8 +33,8 @@ func TestHasFileKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RVM_SSH_KEY", protected)
-	if err := HasFileKey(); err == nil {
-		t.Error("HasFileKey(passphrase-protected) succeeded, want error")
+	if _, err := FilePubKey(); err == nil {
+		t.Error("FilePubKey(passphrase-protected) succeeded, want error")
 	}
 	// Unencrypted key file: passes (the agent-only test covers HasUsableKey via agent).
 	plain, err := ssh.MarshalPrivateKey(sk, "")
@@ -46,8 +46,8 @@ func TestHasFileKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RVM_SSH_KEY", unprotected)
-	if err := HasFileKey(); err != nil {
-		t.Errorf("HasFileKey(unencrypted) = %v, want nil", err)
+	if _, err := FilePubKey(); err != nil {
+		t.Errorf("FilePubKey(unencrypted) = %v, want nil", err)
 	}
 	// FilePubKey derives the authorized line from the private key alone:
 	// no sibling .pub is read, so a stale/mismatched .pub can never make

@@ -59,9 +59,6 @@ func (e *pollStatusError) Error() string {
 	return fmt.Sprintf("ntfy: %s", e.Status)
 }
 
-// HTTPCode returns the numeric HTTP status code.
-func (e *pollStatusError) HTTPCode() int { return e.Code }
-
 // NewTopicFrom returns a random topic from r; it is the only secret protecting the address
 // report, and the address alone grants nothing without the SSH key. Production passes
 // crypto/rand: a predictable topic would let anyone post a fake tailcat address ahead of

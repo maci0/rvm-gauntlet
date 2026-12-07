@@ -320,22 +320,11 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 // only, skipping global "-C <dir>" / "-c <k=v>" pairs whose values are
 // paths or config. "" when no subcommand is present.
 func gitLabel(args []string) string {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "-C" || a == "-c" {
-			i++ // skip its value too
-			continue
-		}
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
-		return textbound.SingleLine(a)
-	}
-	return ""
+	return textbound.SingleLine(gitSubcommand(args))
 }
 
 // gitSubcommand returns the first non-flag arg (skipping "-C <dir>" /
-// "-c <k=v>" pairs), mirroring gitLabel's walk but without rendering it.
+// "-c <k=v>" pairs).
 func gitSubcommand(args []string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -368,10 +357,7 @@ func driverFreeSubcommand(sub string) bool {
 	return false
 }
 
-// Top returns the root of the repo containing the working directory (ctx-bounded via TopCtx).
-func Top() (string, error) { return TopCtx(context.Background()) }
-
-// TopCtx is Top bounded by ctx.
+// TopCtx returns the root of the repo containing the working directory.
 func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
 var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)

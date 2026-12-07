@@ -436,9 +436,7 @@ func (a *App) withSession(ctx context.Context, args []string, fn func(*session.S
 }
 
 // resolveCtxTop is the repo-top lookup resolveCtx uses; a var so a test
-// can prove the explicit-id path never pays it (nor hangs on it). The
-// default is ctx-bounded: gitrepo.Top() runs git on context.Background()
-// with only gitrepo's own minute timeout, ignoring the caller's Ctrl-C.
+// can prove the explicit-id path never pays it (nor hangs on it).
 var resolveCtxTop = gitrepo.TopCtx
 
 func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) {

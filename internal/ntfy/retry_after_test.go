@@ -54,7 +54,7 @@ func TestPollErrorCarriesCode(t *testing.T) {
 		t.Fatal("poll 400 err = nil, want coded status error")
 	}
 	var se *pollStatusError
-	if !errors.As(err, &se) || se.Code != http.StatusBadRequest || se.HTTPCode() != http.StatusBadRequest {
+	if !errors.As(err, &se) || se.Code != http.StatusBadRequest {
 		t.Errorf("poll err = %v (%T), want pollStatusError code 400", err, err)
 	}
 	if !strings.Contains(err.Error(), "400 Bad Request") || !strings.Contains(err.Error(), "topic invalid") {
