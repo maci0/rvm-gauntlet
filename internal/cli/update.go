@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
@@ -71,7 +72,14 @@ func (a *App) update(ctx context.Context, args []string) error {
 }
 
 // replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
+// Windows cannot rename over a running executable (the file is locked) and
+// has no directory Sync, so the rename+fsync contract cannot hold there;
+// refuse before touching dst instead of failing mid-replace with a raw
+// locked-file error. update already assumes a POSIX host (see README).
 func replaceFile(src, dst string) error {
+	if runtime.GOOS == "windows" {
+		return fmt.Errorf("self-update is not supported on Windows; download the release manually")
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err

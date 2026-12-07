@@ -91,7 +91,11 @@ func TestCloudPrompt(t *testing.T) {
 		t.Error("cloud prompt accepted a key with shell metacharacters")
 	}
 	// Comment ("me", usually user@host) stays out of the prompt sent to the cloud agent.
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
+	// SHA-256 capability probe, not GNU name alone: a cloud VM image
+	// without coreutils has shasum but no sha256sum (BSD/BusyBox-minimal),
+	// and a bare `sha256sum -c` would exit 127 before tailcat ever starts.
+	// Same probe setup.sh and vm.sha256Cmd already use.
+	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}

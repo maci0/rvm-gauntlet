@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # tmux session rvm-<id>: run gauntlet with the forwarded flags, record its exit status, and on a cloud
 # VM release it unless the session keeps it. Stays open in a shell so the output can be read after.
 # shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
