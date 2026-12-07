@@ -60,7 +60,7 @@ func parseHost(spec string) (user, addr string, err error) {
 	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
-	if strings.ContainsAny(user, " /;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) {
+	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
 	}
 	if bracketed {

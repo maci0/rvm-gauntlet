@@ -20,6 +20,13 @@ func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 		if secs <= 0 {
 			return 0
 		}
+		// A hostile header must not overflow time.Duration into a
+		// negative/wrapped wait: cap at the largest representable
+		// whole seconds, so any positive delta stays positive.
+		const maxSecs = int64(1<<63-1) / int64(time.Second)
+		if int64(secs) > maxSecs {
+			return time.Duration(maxSecs) * time.Second
+		}
 		return time.Duration(secs) * time.Second
 	}
 	if t, err := http.ParseTime(v); err == nil {
