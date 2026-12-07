@@ -711,7 +711,11 @@ func hasBadTermChars(s string) bool {
 		return true
 	}
 	for _, r := range s {
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.IsControl(r) {
+		// unicode.IsSpace covers NBSP/U+202F/U+3000/U+0085 etc. that
+		// ContainsAny(" \t\r\n") at the call site misses: a TERM with an
+		// interior Unicode space ("vt<U+00A0>100") is not a terminfo
+		// name and must fall back like the ASCII-space spelling.
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.IsControl(r) || unicode.IsSpace(r) {
 			return true
 		}
 	}

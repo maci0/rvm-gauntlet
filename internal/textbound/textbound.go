@@ -121,15 +121,24 @@ func SingleLine(s string) string {
 	return strings.TrimSpace(last)
 }
 
-// TrimEnvToken trims surrounding Unicode whitespace (plus one leading
-// BOM) from a non-path env/flag token: backend names, GH tokens, TERM.
+// TrimEnvToken trims surrounding Unicode whitespace and invisible
+// format runes from a non-path env/flag token: backend names, GH
+// tokens, TERM.
 // Path envs keep the ASCII-only trim (a leading NBSP is a real path
 // character there); a token has no such legitimate space, and an
 // NBSP-padded backend name or BOM-prefixed token silently failed as
 // unknown while the ASCII-padded spelling worked.
 func TrimEnvToken(s string) string {
-	s = strings.TrimPrefix(s, "\ufeff")
-	return strings.TrimSpace(s)
+	// Strip invisible format runes (isFormat: ZWSP/ZWNJ/ZWJ/word-joiner,
+	// bidi controls, BOM, soft hyphen, ...) at the edges too, not just
+	// Unicode spaces: a clipboard-pasted or editor-saved RVM_BACKEND=
+	// "ssh<ZWSP>" otherwise reaches the backend switch verbatim and
+	// fails as unknown backend "\u200bssh" while the plain spelling
+	// works. Interior format runes stay (a token with one inside is
+	// genuinely a different token); only edge padding is dropped,
+	// mirroring TrimSpace on the edges.
+	s = strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || isFormat(r) })
+	return s
 }
 
 // isFormat reports runes that can spoof displayed text without being visible:

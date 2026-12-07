@@ -74,7 +74,9 @@ func TestTrimEnvTokenUnicodeSpaceAndBOM(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"\u00a0ssh\u00a0":     "ssh",
+		"\u200bssh\u200b":     "ssh",
 		"\ufeffssh":           "ssh",
+		"\u2060grok\u2063":    "grok",
 		"\u202fgrok\u2003":    "grok",
 		"  ssh ":              "ssh",
 		"ssh":                 "ssh",

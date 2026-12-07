@@ -87,6 +87,18 @@ func hasControl(s string) bool {
 	return false
 }
 
+// hasVariationSelector reports whether s carries a variation selector
+// (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
+// distinct code point, so "bo" + U+FE0F is not the login "bo".
+func hasVariationSelector(s string) bool {
+	for _, r := range s {
+		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
+			return true
+		}
+	}
+	return false
+}
+
 // hasLoneSurrogateEscape reports whether raw JSON bytes contain a \uXXXX
 // escape in D800-DFFF not paired with a following low-surrogate escape.
 // encoding/json decodes a lone surrogate to U+FFFD, silently corrupting
@@ -224,7 +236,10 @@ func (s *Session) validate() error {
 	}
 	// A repo path may legally start with a space (see gitrepo.Git), which IsAbs
 	// would call relative; judge absoluteness past any leading spaces.
-	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeft(s.Dir, " ")) {
+	// Unicode spaces too (NBSP/U+3000 padding from a pasted config):
+	// TrimLeft(" ") accepted the ASCII spelling while rejecting the
+	// NBSP one, though both are padding before the same slash.
+	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeftFunc(s.Dir, unicode.IsSpace)) {
 		return fmt.Errorf("dir is not absolute")
 	}
 	if s.Workdir != "" {
@@ -236,7 +251,14 @@ func (s *Session) validate() error {
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
-		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 {
+		// Variation selectors (U+FE0F in "bo️", U+FE00–U+FE0F/U+E0100–U+E01EF
+		// generally) are allowed in branches/dirs (legit emoji VS15/VS16)
+		// but not in a login user or agent name: hasControl lets them
+		// through for emoji branches, yet backend.parseHost refuses a
+		// VS-bearing user, so a persisted "bo️" would load here and fail
+		// cryptically at dial time. Reject at ingestion, matching
+		// parseHost's user rule.
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || hasVariationSelector(f.val) {
 			return fmt.Errorf("bad %s", f.name)
 		}
 	}
