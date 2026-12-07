@@ -12,6 +12,7 @@ fails rather than publishing a tag with no section here.
 
 ### Added
 
+- Gate timing lines now mark failures: `test`, `race`, `sbom-lf`, `makefile-pins`, and each `cross` target print `(FAILED)` with their wall time, matching the other `make check` steps, so a kept log names the failed step without reconstructing it from exit status alone.
 - Release provenance: `make release` builds verified in CI now publish SLSA provenance for every asset (binaries, `LICENSE`, `THIRD-PARTY-LICENSES.txt`, SBOM, `checksums.txt`) via `slsa-github-generator`, and a `sha256sum -c` check fails the release if `checksums.txt` does not verify against the built assets. `update` still verifies only the checksum file from the same release — it does not yet verify provenance, so a compromised release is not detected by either check.
 
 ### Fixed

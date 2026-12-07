@@ -163,7 +163,7 @@ test:
 	TMPDIR=$(TEST_TMP) go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
 	echo "--- gate timing ---"; \
-	echo "test: $$(( $$(date +%s) - start ))s (go test -v -count=1 ./...)"; \
+	if [ $$ec -ne 0 ]; then echo "test: $$(( $$(date +%s) - start ))s (FAILED) (go test -v -count=1 ./...)"; else echo "test: $$(( $$(date +%s) - start ))s (go test -v -count=1 ./...)"; fi; \
 	echo "--- slowest tests ---"; \
 	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
 	grep -qE -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt || echo "(no per-test result lines; suite produced no test times)"; \
@@ -203,7 +203,7 @@ race:
 	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -v -race -count=1 ./... > $(SCRATCH)/race-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/race-output.txt; \
 	echo "--- gate timing ---"; \
-	echo "race: $$(( $$(date +%s) - start ))s (go test -v -race -count=1 ./...)"; \
+	if [ $$ec -ne 0 ]; then echo "race: $$(( $$(date +%s) - start ))s (FAILED) (go test -v -race -count=1 ./...)"; else echo "race: $$(( $$(date +%s) - start ))s (go test -v -race -count=1 ./...)"; fi; \
 	echo "--- slowest tests (race) ---"; \
 	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/race-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
 	grep -qE -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/race-output.txt || echo "(no per-test result lines; suite produced no test times)"; \
@@ -294,10 +294,8 @@ check:
 	( PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) || { echo "workflow-shell: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "workflow-shell: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
-	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
-	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
-	PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py; ec=$$?; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; \
-	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) || { echo "sbom-lf: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py ) || { echo "makefile-pins: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
 	( PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
@@ -314,9 +312,9 @@ cross:
 	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
 	  start=$$(date +%s); \
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || exit 1; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o /dev/null ./cmd/rvm-gauntlet || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
 	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
 	done
 
