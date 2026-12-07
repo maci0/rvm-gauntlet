@@ -417,6 +417,9 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	if fs.NArg() > 1 {
 		return usageErrf("rm: expected at most one session ID, got %q", fs.Args())
 	}
+	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
+		return usageErrf("invalid session id %q", id)
+	}
 	var targets []*session.Session
 	switch {
 	case *all && fs.NArg() > 0:
