@@ -18,7 +18,7 @@ Supported platforms (the claim CI and releases are judged against): local runs o
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
-make check         # full gate CI runs on this host: gofmt -s, vet, go mod tidy, shellcheck, tests, SBOM LF (PYTHONWARNINGS=error)
+make check         # full gate CI runs on this host: gofmt -s, vet, go mod tidy, shellcheck, tests, SBOM LF + changelog self-check (PYTHONWARNINGS=error)
 make race          # tests under the race detector (needs a C compiler; nightly CI + `make release`, not in `make check`)
 make cross         # vet+build the CI cross matrix (release targets + windows/amd64); `make check` alone vets only the host GOOS
 make fmt           # gofmt -s -w cmd internal
@@ -33,7 +33,7 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without m
 TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
-The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one` uses the test cache while `make test`/`make race` pass `-count=1`.
+The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results.
 
 `RUN` is a Go test regexp; omit it to run one whole package.
 

@@ -98,8 +98,9 @@ func HasUsableKey() error {
 
 // HasFileKey reports whether the key file alone parses as an unencrypted private key —
 // the only credential a cloud (tailcat) VM accepts, since its server authorizes exactly
-// this key's public half (see authFor). doctor uses it for cloud backends, where
-// HasUsableKey would pass on an answering ssh-agent and fail only at dial time.
+// this key's public half (see authFor). doctor derives its cloud SSH-key check from
+// FileKeyPubAndErr (one signer load serves both checks); this helper remains for
+// callers that need only the usability verdict.
 func HasFileKey() error {
 	_, err := FileKeyPubAndErr()
 	return err

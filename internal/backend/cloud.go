@@ -28,8 +28,10 @@ const (
 var addressTimeout = 10 * time.Minute
 
 // ValidatePubKey is validPubkey with the key's path named on failure, for the
-// launch-time check in cli.prepare that rejects a bad .pub before any machine
-// starts. (validPubkey stays the prompt-safety gate; this only rewords its error.)
+// launch-time check in cli.prepare that rejects a bad public-key line before any
+// machine starts. The line validated at launch is derived from the private key
+// (vm.FilePubKey); doctor also validates a sibling .pub it finds that way.
+// (validPubkey stays the prompt-safety gate; this only rewords its error.)
 // The path is shown collapsed (~/…) via textbound.DisplayPath: doctor output is
 // shareable bug-report text, and a launch refusal (cli.prepare returns this
 // error to stderr) must not leak the username-bearing home path either. The

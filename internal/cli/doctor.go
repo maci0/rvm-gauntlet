@@ -62,13 +62,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		return nil
 	}
 	// Built first so the SSH-key check can match the backend: a cloud VM accepts only
-	// the key file (HasFileKey), an ssh server also takes ssh-agent keys (HasUsableKey).
+	// the key file (FileKeyPubAndErr), an ssh server also takes ssh-agent keys (HasUsableKey).
 	// prepare enforces the same split, so the SSH-key check fails exactly when a launch would.
 	b, berr := backend.New(f.backend, f.options())
 	// Cloud needs the file key only: skip HasUsableKey's agent dial + file
 	// read, which its result would discard anyway. One signer load
 	// serves both the SSH-key check and the derived-public-key check
-	// below (HasFileKey + FilePubKey re-read and re-parsed the key each).
+	// below (two separate loads would re-read and re-parse the key each).
 	var keyErr error
 	var derivedPub string
 	var derivedErr error

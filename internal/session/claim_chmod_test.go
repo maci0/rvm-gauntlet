@@ -8,7 +8,7 @@ import (
 )
 
 // TestClaimTightensStateDir: THREAT_MODEL states the state dir is chmodded
-// 0700 on every save. Claim is a save-class write (O_EXCL create) and must
+// 0700 on every save. Claim delegates to SaveNew (temp+link), so it must
 // tighten a pre-existing wider dir like save() does, not leave session
 // files world-readable-traversable.
 func TestClaimTightensStateDir(t *testing.T) {
