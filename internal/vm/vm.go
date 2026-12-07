@@ -102,6 +102,18 @@ func HasFileKey() error {
 	return nil
 }
 
+// HasUsableKeyFor reports whether authFor(transport) could offer a key:
+// for a cloud (tailcat) transport only the unencrypted key file counts,
+// since the VM authorizes exactly that key and agent keys are not offered.
+func HasUsableKeyFor(transport string) error {
+	if _, done, err := authFor(transport); err == nil {
+		done()
+		return nil
+	} else {
+		return err
+	}
+}
+
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
 // authorize exactly this key's public half (see cloudPrompt), so offering
 // agent keys there would leak unrelated key material to a disposable VM

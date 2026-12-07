@@ -85,6 +85,9 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 	if len(args) > 0 && a.Store.Exists(args[0]) {
 		id, args = args[0], args[1:]
 	}
+	if id == "" && len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+		return usageErrf("ssh: unknown flag %q", args[0])
+	}
 	s, err := a.resolve(id)
 	if err != nil {
 		return err
@@ -176,6 +179,9 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if fs.NArg() > 1 {
 		return usageErrf("wait: expected at most one session ID, got %q", fs.Args())
 	}
+	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
+		return usageErrf("invalid session id %q", id)
+	}
 	s, err := a.resolve(fs.Arg(0))
 	if err != nil {
 		return err
@@ -196,6 +202,12 @@ func (a *App) wait(ctx context.Context, args []string) error {
 				return fmt.Errorf("bad exit status from the machine: %q", st)
 			}
 			fmt.Fprintf(a.Err, "==> gauntlet in session %s exited with %d\n", s.ID, code)
+			if code < 0 || code > 255 {
+				// A shell exit status cannot leave 0..255; anything else in
+				// the file is corrupt, and returning it would truncate in
+				// os.Exit on some platforms or read as success (256 -> 0).
+				return fmt.Errorf("gauntlet exit status out of range: %d", code)
+			}
 			return exitCode(code)
 		default:
 			misses = 0

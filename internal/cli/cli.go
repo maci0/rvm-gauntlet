@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -232,6 +233,9 @@ func (a *App) withSession(args []string, fn func(*session.Session) error) error 
 	if len(args) > 1 {
 		return usageErrf("expected at most one session ID, got %q", args)
 	}
+	if id := first(args); id != "" && !session.ValidID(id) {
+		return usageErrf("invalid session id %q", id)
+	}
 	s, err := a.resolve(first(args))
 	if err != nil {
 		return err
@@ -363,8 +367,34 @@ func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(
 // remote login shell may be zsh.
 func tmuxTarget(s *session.Session) string { return remote.Quote("=rvm-" + s.ID) }
 
-// cacheDir holds verified release downloads.
+// cacheDir holds verified release downloads. XDG_CACHE_HOME is handled
+// here rather than by os.UserCacheDir: environment values are trimmed and
+// a blank one counts as unset (see DefaultStore for the same rule), while
+// UserCacheDir treats a padded or blank value as a relative path and errors.
 func cacheDir() (string, error) {
+	if d := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); d != "" {
+		if !filepath.IsAbs(d) {
+			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
+		}
+		return filepath.Join(d, "rvm-gauntlet"), nil
+	}
+	if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
+		// Blank counts as unset, but os.UserCacheDir would still see the
+		// raw blank value and call it relative; use the platform default.
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		switch runtime.GOOS {
+		case "darwin":
+			return filepath.Join(home, "Library", "Caches", "rvm-gauntlet"), nil
+		case "windows":
+			if d := strings.Trim(os.Getenv("LocalAppData"), " \t\r\n"); d != "" {
+				return filepath.Join(d, "rvm-gauntlet"), nil
+			}
+		}
+		return filepath.Join(home, ".cache", "rvm-gauntlet"), nil
+	}
 	d, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
