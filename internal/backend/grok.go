@@ -85,7 +85,8 @@ func trustGrokFolder(dir string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", dir, time.Now().Unix()); err != nil {
+	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
+	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", dir, time.Now().UTC().Unix()); err != nil {
 		f.Close()
 		return err
 	}

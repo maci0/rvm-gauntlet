@@ -125,11 +125,21 @@ func microagentConfig() string {
 // start creates the session and brings the run up. On any failure, or Ctrl-C, it undoes what it did:
 // releases the machine, deletes the deploy key and forgets the session.
 func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err error) {
-	now := time.Now()
+	// Created is persisted and later compared with time.Since; store the UTC instant (no monotonic
+	// reading, no host zone) so the value is identical whatever TZ the host or a later run has.
+	now := time.Now().UTC().Round(0)
 	id := session.NewID(now)
-	for a.Store.Exists(id) {
+	// Bounded: NewID has second resolution, so a collision means same-second (or clock-stepped-back)
+	// runs; advancing one second per try would otherwise spin for up to a repeated DST hour.
+	for range 3600 {
+		if !a.Store.Exists(id) {
+			break
+		}
 		now = now.Add(time.Second)
 		id = session.NewID(now)
+	}
+	if a.Store.Exists(id) {
+		return nil, fmt.Errorf("session id %s already exists after 3600 attempts (clock stuck?)", id)
 	}
 	s = &session.Session{
 		ID: id, Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,

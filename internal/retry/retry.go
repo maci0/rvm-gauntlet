@@ -38,7 +38,7 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if errors.As(err, &perm) {
 			return perm.err
 		}
-		if i == p.Attempts-1 {
+		if i >= max(p.Attempts, 1)-1 {
 			break
 		}
 		select {

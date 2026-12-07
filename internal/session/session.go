@@ -37,8 +37,12 @@ const (
 	TransportSSH     = "ssh"
 )
 
-// NewID names a session by its start time, which also sorts sessions by age.
-func NewID(t time.Time) string { return t.Format("0102-150405") }
+// NewID names a session by its start time in UTC, which also sorts sessions by age.
+// UTC (not local time) keeps the ID unique and ordered across DST transitions: in a fall-back
+// repeated hour two distinct instants share one local wall time, and a year-less local ID
+// collides a year apart and sorts after the next January. The full year preserves that order
+// indefinitely; no stored local offset can freeze a DST-dependent value.
+func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 
 // Store is a directory of session files.
 type Store struct{ Dir string }
@@ -129,6 +133,8 @@ func (st Store) List() ([]*Session, error) {
 		}
 		out = append(out, s)
 	}
+	// Created is an absolute instant (UTC when written by new runs); After compares instants
+	// regardless of the zone inside each value, so old local-offset values still order correctly.
 	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
 	return out, nil
 }

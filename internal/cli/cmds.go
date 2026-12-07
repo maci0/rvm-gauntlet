@@ -251,9 +251,17 @@ func (a *App) list(ctx context.Context) error {
 			key = "yes"
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			time.Since(s.Created).Round(time.Minute), key, strings.Join(s.Args, " "))
+			sessionAge(s.Created), key, strings.Join(s.Args, " "))
 	}
 	return w.Flush()
+}
+
+// sessionAge is the wall-clock age of a persisted instant for display only. Created carries no
+// monotonic reading (it was marshalled to JSON), so a backward clock step between runs would
+// otherwise show a huge negative age; clamp at zero. Within one run, timeouts and retries use
+// monotonic timers (context deadlines, time.After), never this value.
+func sessionAge(created time.Time) time.Duration {
+	return max(time.Since(created), 0).Round(time.Minute)
 }
 
 func (a *App) remove(ctx context.Context, args []string) error {
