@@ -34,6 +34,16 @@ func TestSubcommandHelp(t *testing.T) {
 	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet doctor") {
 		t.Errorf("doctor --rvm-help: want usage on stdout, got %q", app.Out.(*bytes.Buffer).String())
 	}
+	// Top-level single-dash spellings: -help helps, -version prints.
+	for _, args := range [][]string{{"-help"}, {"-version"}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(context.Background(), args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+		if args[0] == "-version" && app.Out.(*bytes.Buffer).String() != "rvm-gauntlet test\n" {
+			t.Errorf("-version: stdout = %q, want version line", app.Out.(*bytes.Buffer).String())
+		}
+	}
 }
 
 // Bad flags and extra arguments are usage errors (exit 2 via Main), not exit 1.
@@ -73,6 +83,39 @@ func TestUsageErrors(t *testing.T) {
 
 // doctor -h/--help must not run checks; --rvm-help likewise.
 func TestDoctorHelpNoChecks(t *testing.T) {
+	// Single-dash -help (Go flag spelling) helps on hand-parsed commands too.
+	for _, args := range [][]string{{"doctor", "-help"}, {"ls", "-help"}, {"attach", "-help"}, {"ssh", "-help"}, {"version", "-help"}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(context.Background(), args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+		if app.Out.(*bytes.Buffer).Len() == 0 {
+			t.Errorf("%v: nothing on stdout", args)
+		}
+	}
+	// Help after --rvm-* flags on doctor; a -h after "--" stays an operand.
+	for _, args := range [][]string{{"doctor", "--rvm-backend=ssh", "-h"}, {"doctor", "--rvm-backend=ssh", "--help"}, {"doctor", "--rvm-backend=ssh", "-help"}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(context.Background(), args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+		if app.Out.(*bytes.Buffer).Len() == 0 {
+			t.Errorf("%v: nothing on stdout", args)
+		}
+	}
+	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	if err := app.dispatch(context.Background(), []string{"doctor", "--", "--help"}); err == nil {
+		t.Error("doctor -- --help: want usage error, got nil")
+	}
+	// An ssh remote command's -h is remote data, never local help.
+	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	if err := app.dispatch(context.Background(), []string{"ssh", "echo", "-h"}); err == nil {
+		t.Error("ssh echo -h: want resolve error, got nil")
+	}
+	if strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage:") {
+		t.Errorf("ssh echo -h: printed local help instead of running the remote command")
+	}
+
 	for _, args := range [][]string{{"doctor", "-h"}, {"doctor", "--help"}, {"doctor", "--rvm-help"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), args); err != nil {

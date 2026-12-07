@@ -50,7 +50,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 		// tag comes from the release API: collapse controls so a hostile
 		// tag cannot forge a second line or repaint the terminal.
 		fmt.Fprintf(a.Out, "rvm-gauntlet %s is available (running %s); run rvm-gauntlet update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
-		return nil
+		// Exit 1 (declared in EXIT STATUS) so a script can branch on the
+		// code alone; the line on stdout still carries the details.
+		return exitCode(1)
 	}
 	self, err := os.Executable()
 	if err != nil {
