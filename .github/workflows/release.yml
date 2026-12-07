@@ -59,20 +59,42 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           test -f "dist/rvm-gauntlet_${v}_linux_amd64" && test -f "dist/rvm-gauntlet_${v}_linux_arm64" && test -f "dist/rvm-gauntlet_${v}_darwin_amd64" && test -f "dist/rvm-gauntlet_${v}_darwin_arm64" || { echo "dist/ misses a release binary for $v" >&2; ls dist >&2; exit 1; }
           test -f dist/checksums.txt && test -f dist/LICENSE && test -f dist/THIRD-PARTY-LICENSES.txt && test -f "dist/rvm-gauntlet_${v}.cdx.json" || { echo "dist/ misses release metadata for $v" >&2; ls dist >&2; exit 1; }
-          # Keep the release a draft until every asset is uploaded, then publish it, so
-          # `update` never sees checksums.txt and a binary from different uploads.
-          # Re-running after a failed upload must finish the job: a missing release is
-          # created as a draft; a draft left by a failed attempt is completed and only
-          # then undrafted; an already-published release (prior attempt finished) is
-          # re-uploaded with --clobber in place without hiding it again.
+          # Keep the release a draft until every asset is uploaded AND read back,
+          # then publish it, so `update` never sees checksums.txt and a binary from
+          # different uploads — and never new notes over old assets.
+          # Re-running after a failed upload must finish the job: a missing release
+          # is created as a draft; a draft left by a failed attempt is completed and
+          # only then undrafted; an already-published release (prior attempt
+          # finished) is hidden back to a draft first, because `upload --clobber`
+          # deletes each asset before re-uploading it (gh warns the originals are
+          # lost if the upload then fails) and `edit` would publish new
+          # title/notes over the old set. Editing notes before the upload would
+          # expose that same half-updated state on the draft path too, so notes
+          # are written only after the verified upload, just before undrafting.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
           else
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --verify-tag --draft
             is_draft=true
           fi
-          gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md
-          gh release upload "$GITHUB_REF_NAME" dist/rvm-gauntlet_* dist/checksums.txt dist/LICENSE dist/THIRD-PARTY-LICENSES.txt "dist/rvm-gauntlet_${v}.cdx.json" --clobber
-          if [ "$is_draft" = true ]; then
-            gh release edit "$GITHUB_REF_NAME" --draft=false
+          if [ "$is_draft" != true ]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=true
+            is_draft=true
           fi
+          # Explicit list, not dist/rvm-gauntlet_*: the glob also matches the SBOM
+          # (rvm-gauntlet_${v}.cdx.json), uploading it twice, and would silently
+          # ship any stray rvm-gauntlet_* file make release left in the directory.
+          assets="dist/rvm-gauntlet_${v}_linux_amd64 dist/rvm-gauntlet_${v}_linux_arm64 dist/rvm-gauntlet_${v}_darwin_amd64 dist/rvm-gauntlet_${v}_darwin_arm64 dist/checksums.txt dist/LICENSE dist/THIRD-PARTY-LICENSES.txt dist/rvm-gauntlet_${v}.cdx.json"
+          gh release upload "$GITHUB_REF_NAME" $assets --clobber
+          # Read the asset set back and compare it exactly before undrafting: an
+          # upload that reports success but drops or renames a file must fail
+          # here, while the release is still an invisible draft a rerun can redo.
+          want=$(for f in $assets; do basename "$f"; done | LC_ALL=C sort)
+          got=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+          if [ "$want" != "$got" ]; then
+            echo "uploaded assets do not match the expected set for $GITHUB_REF_NAME" >&2
+            echo "want:" >&2; echo "$want" >&2
+            echo "got:" >&2; echo "$got" >&2
+            exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --draft=false
