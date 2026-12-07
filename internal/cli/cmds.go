@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 
 	"github.com/maci0/rvm-gauntlet/internal/backend"
@@ -138,9 +139,26 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 			return err
 		}
 		defer v.Close()
-		return v.Interactive(cmd)
+		// Interactive preserves the remote exit status as *ssh.ExitError; map
+		// it to a silent exitCode so Main exits with the remote command's code
+		// (its output already went to the terminal), identically to the
+		// piped path below.
+		err = v.Interactive(cmd)
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
+			return exitCode(exitErr.ExitStatus())
+		}
+		return err
 	}
-	return a.streamCmd(ctx, s, cmd)
+	err = a.streamCmd(ctx, s, cmd)
+	var exitErr *ssh.ExitError
+	if errors.As(err, &exitErr) {
+		if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
+			return exitCode(code)
+		}
+		return err
+	}
+	return err
 }
 
 // runState asks the machine whether gauntlet still runs: "running", "exited N", or "gone" when neither
@@ -191,10 +209,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 // wait polls until gauntlet exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
-	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: rvm-gauntlet wait [--interval DUR] [ID]\n\n")
-		fs.PrintDefaults()
-	}
+	a.setUsage(fs, "rvm-gauntlet wait [--interval DUR] [ID]", "Block until gauntlet exits; exit with its status.")
 	every := fs.Duration("interval", waitInterval, "poll period")
 	help, err := a.parseFlagsErr(fs, args)
 	if help {
@@ -389,10 +404,7 @@ func (a *App) sessionAge(created time.Time) time.Duration { return sessionAgeAt(
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: rvm-gauntlet rm [--force] [ID | --all]\n\n")
-		fs.PrintDefaults()
-	}
+	a.setUsage(fs, "rvm-gauntlet rm [--force] [ID | --all]", "")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "remove even when the machine has unpushed work or cannot be reached")
 	help, err := a.parseFlagsErr(fs, args)

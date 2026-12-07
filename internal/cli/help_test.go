@@ -31,7 +31,7 @@ func TestSubcommandHelp(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"doctor", "--rvm-help"}); err != nil {
 		t.Errorf("doctor --rvm-help: %v", err)
 	}
-	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "USAGE") {
+	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet doctor") {
 		t.Errorf("doctor --rvm-help: want usage on stdout, got %q", app.Out.(*bytes.Buffer).String())
 	}
 }
@@ -81,6 +81,46 @@ func TestDoctorHelpNoChecks(t *testing.T) {
 		}
 		if strings.Contains(app.Out.(*bytes.Buffer).String(), "ok  ") {
 			t.Errorf("%q printed checks:\n%s", args, app.Out.(*bytes.Buffer).String())
+		}
+	}
+}
+
+// Flag-parse errors print once, not twice (Main must not repeat parseFlagsErr output).
+func TestFlagParseErrorPrintedOnce(t *testing.T) {
+	for _, cmd := range []string{"wait", "rm", "update"} {
+		out, errb := &bytes.Buffer{}, &bytes.Buffer{}
+		app := &App{Version: "test", Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+		err := app.dispatch(context.Background(), []string{cmd, "--bogus"})
+		var uerr usageError
+		if !errors.As(err, &uerr) {
+			t.Fatalf("%s --bogus: err = %v, want usageError", cmd, err)
+		}
+		if n := strings.Count(errb.String(), "flag provided but not defined"); n != 1 {
+			t.Errorf("%s --bogus: flag error printed %d times", cmd, n)
+		}
+		if out.Len() != 0 {
+			t.Errorf("%s --bogus: stdout not empty", cmd)
+		}
+	}
+}
+
+// Every per-command help path prints the same header and a Usage line on stdout.
+func TestPerCommandHelpConsistent(t *testing.T) {
+	cmds := []string{"attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "doctor", "update", "upgrade", "version"}
+	for _, cmd := range cmds {
+		for _, args := range [][]string{{cmd, "--help"}, {cmd, "-h"}, {"help", cmd}} {
+			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+			if err := app.dispatch(context.Background(), args); err != nil {
+				t.Errorf("%v: %v", args, err)
+				continue
+			}
+			out := app.Out.(*bytes.Buffer).String()
+			if !strings.HasPrefix(out, "rvm-gauntlet: run gauntlet") || !strings.Contains(out, "Usage: rvm-gauntlet ") {
+				t.Errorf("%v: help prefix wrong", args)
+			}
+			if app.Err.(*bytes.Buffer).Len() != 0 {
+				t.Errorf("%v: stderr not empty", args)
+			}
 		}
 	}
 }

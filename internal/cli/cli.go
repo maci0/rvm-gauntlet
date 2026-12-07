@@ -25,6 +25,9 @@ import (
 // defaultBackend is used when neither --rvm-backend nor RVM_BACKEND names one.
 const defaultBackend = "grok"
 
+// usageHeader is the first line of usage, repeated at the top of per-command help.
+const usageHeader = "rvm-gauntlet: run gauntlet for this git repo on a remote machine, attached like a local run\n"
+
 const usage = `rvm-gauntlet: run gauntlet for this git repo on a remote machine, attached like a local run
 
 USAGE
@@ -69,6 +72,40 @@ EXIT STATUS
   130  interrupted (Ctrl-C or SIGTERM)
   Any other code comes only from wait, mirroring gauntlet's exit status.
 `
+
+// cmdUsage holds per-command help for commands without their own flag.FlagSet:
+// one "Usage: ..." line plus a short note, printed by every help path
+// (CMD --help, CMD -h, help CMD) instead of the whole global text. wait, rm
+// and update keep their FlagSet usage (with global header) as the single
+// source, so the flag defaults cannot drift; doctor has no FlagSet of its
+// own, so its entry lists the --rvm-* flags it accepts.
+var cmdUsage = map[string]string{
+	"attach":  "Usage: rvm-gauntlet attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n",
+	"logs":    "Usage: rvm-gauntlet logs [ID]\n\nFollow the gauntlet log. ID defaults as for attach.\n",
+	"status":  "Usage: rvm-gauntlet status [ID]\n\nMachine state and whether gauntlet still runs. ID defaults as for attach.\n",
+	"pull":    "Usage: rvm-gauntlet pull [ID]\n\nFetch the run's commits and uncommitted work (rvm-ID/wip). ID defaults as for attach.\n",
+	"ssh":     "Usage: rvm-gauntlet ssh [ID] [COMMAND...]\n\nShell, or one command, in the checkout. The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
+	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions and their machine state.\n",
+	"list":    "Usage: rvm-gauntlet list\n\nList sessions and their machine state.\n",
+	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
+	"version": "Usage: rvm-gauntlet version\n\nPrint the version.\n",
+}
+
+// cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
+// doctor's entry carries the two usage format verbs (backend names, default).
+func (a *App) cmdHelp(cmd string) {
+	text, ok := cmdUsage[cmd]
+	if !ok {
+		a.help()
+		return
+	}
+	fmt.Fprint(a.Out, usageHeader)
+	if cmd == "doctor" {
+		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend)
+		return
+	}
+	fmt.Fprint(a.Out, text)
+}
 
 // exitCode is an error that carries a process exit status and prints nothing.
 type exitCode int
@@ -148,7 +185,9 @@ func Main(version string, args []string) int {
 	case errors.As(err, &code):
 		return int(code)
 	case errors.As(err, &uerr):
-		fmt.Fprintln(a.Err, "rvm-gauntlet:", uerr.msg)
+		if uerr.msg != "" {
+			fmt.Fprintln(a.Err, "rvm-gauntlet:", uerr.msg)
+		}
 		return 2
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
@@ -166,7 +205,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	switch cmd {
 	case "attach", "logs", "status", "pull":
 		if isHelpArg(rest) {
-			a.help()
+			a.cmdHelp(cmd)
 			return nil
 		}
 		if len(rest) > 1 {
@@ -184,7 +223,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 	case "ssh":
 		if isHelpArg(rest) {
-			a.help()
+			a.cmdHelp("ssh")
 			return nil
 		}
 		return a.ssh(ctx, rest)
@@ -193,7 +232,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	case "ls", "list":
 		if len(rest) > 0 {
 			if isHelpArg(rest) {
-				a.help()
+				a.cmdHelp(cmd)
 				return nil
 			}
 			return usageErrf("%s takes no arguments, got %q", cmd, rest)
@@ -208,7 +247,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	case "version", "--version":
 		if len(rest) > 0 {
 			if isHelpArg(rest) {
-				a.help()
+				a.cmdHelp("version")
 				return nil
 			}
 			return usageErrf("%s takes no arguments, got %q", cmd, rest)
@@ -217,10 +256,15 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return nil
 	case "help", "-h", "--help":
 		if len(rest) > 0 && rest[0] != "" && !strings.HasPrefix(rest[0], "-") {
-			switch rest[0] {
-			case "attach", "logs", "ssh", "status", "wait", "pull", "ls", "list", "rm", "doctor", "update", "upgrade", "version":
-				a.help()
+			if _, ok := cmdUsage[rest[0]]; ok {
+				a.cmdHelp(rest[0])
 				return nil
+			}
+			switch rest[0] {
+			case "wait", "rm", "update", "upgrade":
+				// Own a FlagSet: dispatch to the command's own --help so
+				// `help CMD` matches `CMD --help` exactly.
+				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:
 				return usageErrf("unknown command %q (see rvm-gauntlet --help)", rest[0])
 			}
@@ -234,6 +278,19 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	return a.run(ctx, args)
 }
 
+// setUsage gives fs a Usage printing the command's usage line, its flag
+// defaults and an optional trailing note. parseFlagsErr captures it into a
+// buffer and replays it (adding the global header for help, not for errors).
+func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage: %s\n\n", line)
+		fs.PrintDefaults()
+		if note != "" {
+			fmt.Fprintf(fs.Output(), "\n%s\n", note)
+		}
+	}
+}
+
 // isHelpArg reports whether the first argument asks for help.
 func isHelpArg(args []string) bool {
 	return len(args) > 0 && (args[0] == "-h" || args[0] == "--help")
@@ -241,16 +298,20 @@ func isHelpArg(args []string) bool {
 
 // parseFlagsErr parses fs with output captured so help prints once to stdout
 // (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
+// The flag package already writes the error line and usage into buf; Main
+// would repeat the message, so the returned usageError carries empty text
+// and Main prints only the "rvm-gauntlet: " prefix line suppressed below.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(a.Out, usageHeader)
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
 		fmt.Fprint(a.Err, buf.String())
-		return false, usageError{err.Error()}
+		return false, usageError{""}
 	}
 	return false, nil
 }

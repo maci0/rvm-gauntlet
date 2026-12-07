@@ -100,6 +100,18 @@ func TestStatusWaitSSHList(t *testing.T) {
 	}
 }
 
+// Piped ssh COMMAND must surface the remote exit status, not collapse to 1.
+func TestSSHPipedExitStatus(t *testing.T) {
+	f := newFixture(t)
+	var code exitCode
+	if err := f.run("ssh", f.s.ID, "exit 7"); !errors.As(err, &code) || code != 7 {
+		t.Errorf("ssh exit 7 = %v, want exitCode 7", err)
+	}
+	if err := f.run("ssh", f.s.ID, "exit 0"); err != nil {
+		t.Errorf("ssh exit 0 = %v, want nil", err)
+	}
+}
+
 func TestPullThenRemove(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "made on the machine") {

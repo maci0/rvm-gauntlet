@@ -25,7 +25,7 @@ type check struct {
 // doctor reports whether a run with these flags could start, without starting anything.
 func (a *App) doctor(ctx context.Context, args []string) error {
 	if isHelpArg(args) {
-		a.help()
+		a.cmdHelp("doctor")
 		return nil
 	}
 	f, err := parseRunFlags(args)
@@ -33,7 +33,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		return err
 	}
 	if f.help {
-		a.help()
+		a.cmdHelp("doctor")
 		return nil
 	}
 	if len(f.gauntlet) > 0 {

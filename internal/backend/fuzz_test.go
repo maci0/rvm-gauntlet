@@ -67,7 +67,8 @@ func FuzzParseHost(f *testing.F) {
 		if !utf8.ValidString(user) || !utf8.ValidString(addr) {
 			t.Fatalf("parseHost(%q) accepted invalid UTF-8: user %q addr %q", spec, user, addr)
 		}
-		if strings.HasPrefix(user, "-") || strings.ContainsAny(user, " /@;\t\r\n\v\f") {
+		// @ is legal in the user (parseHost splits on the last @; session.validate allows it).
+		if strings.HasPrefix(user, "-") || strings.ContainsAny(user, " /;\t\r\n\v\f") {
 			t.Fatalf("parseHost(%q) accepted unsafe user %q", spec, user)
 		}
 		host, port, err := net.SplitHostPort(addr)

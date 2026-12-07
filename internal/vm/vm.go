@@ -626,7 +626,9 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
-// nil when the remote command exits (a tmux detach included) and ErrLost when the connection drops.
+// nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
+// returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
+// connection drops.
 func (v *VM) Interactive(cmd string) error {
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
@@ -672,15 +674,18 @@ func (v *VM) Interactive(cmd string) error {
 	err = s.Run(cmd)
 	var exit *ssh.ExitError
 	switch {
-	case err == nil, errors.As(err, &exit):
-		return nil // the remote command ended; its own status is on screen
+	case err == nil:
+		return nil
+	case errors.As(err, &exit):
+		return exit // remote command ended nonzero; preserve its status for the caller
 	default:
 		return fmt.Errorf("%w: %v", ErrLost, err)
 	}
 }
 
 // Attach runs cmd interactively and reconnects while the connection keeps dropping, so a flaky network
-// behaves like a slow one. reconnecting is called before each new attempt.
+// behaves like a slow one. reconnecting is called before each new attempt. A nonzero remote exit
+// (*ssh.ExitError from Interactive) is returned as-is, not retried: the command ended.
 func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting func(err error)) error {
 	for {
 		v, err := Dial(ctx, s)
@@ -689,6 +694,10 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 		}
 		err = v.Interactive(cmd)
 		v.Close()
+		var exit *ssh.ExitError
+		if errors.As(err, &exit) {
+			return err
+		}
 		if !errors.Is(err, ErrLost) {
 			return err
 		}

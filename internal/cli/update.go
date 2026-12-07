@@ -15,10 +15,7 @@ import (
 // update replaces the running binary with the latest release, verified against its checksums.txt.
 func (a *App) update(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: rvm-gauntlet update [--check]\n\n")
-		fs.PrintDefaults()
-	}
+	a.setUsage(fs, "rvm-gauntlet update [--check]", "")
 	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
 	fs.BoolVar(checkOnly, "c", false, "short for --check")
 	help, err := a.parseFlagsErr(fs, args)
