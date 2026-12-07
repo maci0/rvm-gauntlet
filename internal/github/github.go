@@ -44,7 +44,9 @@ func Token() (string, error) {
 			return v, nil
 		}
 	}
-	out, err := exec.Command("gh", "auth", "token").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
 	if err != nil || len(bytes.TrimSpace(out)) == 0 {
 		return "", errors.New("no GitHub token: set GH_TOKEN or run gh auth login")
 	}

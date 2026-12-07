@@ -18,9 +18,11 @@ const (
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
 	// exits, unless the session keeps the VM.
 	ReleaseFile = "~/.rvm-release"
-	// addressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
-	addressTimeout = 10 * time.Minute
 )
+
+// addressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
+// A var so tests can shrink it (like vm.DialRetry).
+var addressTimeout = 10 * time.Minute
 
 // validPubkey parses pubkey as exactly one authorized_keys line (type + base64
 // blob + optional comment) and returns only type+blob to embed: the comment
@@ -69,6 +71,11 @@ Do not edit repository files, commit, push, or open a PR.`,
 // wait for the VM to report its tailcat address, failing early if the agent dies.
 func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
+	return provisionCloudPersist(ctx, b, s, env, waitS, launch, env.Persist)
+}
+
+func provisionCloudPersist(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
+	launch func(ctx context.Context, s *session.Session, prompt string) error, persist func(*session.Session) error) error {
 	topic := ntfy.NewTopic()
 	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
 	if err != nil {
@@ -76,6 +83,14 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	}
 	if err := launch(ctx, s, prompt); err != nil {
 		return err
+	}
+	// Persist the agent id before the long address wait: a kill or crash in that window
+	// otherwise orphans a running cloud VM that counts against the plan limit, with no
+	// session file naming it for rm/rollback to release.
+	if persist != nil {
+		if err := persist(s); err != nil {
+			return fmt.Errorf("record agent %s: %w", s.Agent, err)
+		}
 	}
 	fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
 	alive := func() error {

@@ -32,8 +32,9 @@ const (
 	dialTimeout = 45 * time.Second
 	// keepaliveEvery and keepaliveMisses detect a dead connection: it is closed after this many
 	// unanswered keepalives, so a hung attach turns into a reconnect instead of a frozen terminal.
-	keepaliveEvery  = 15 * time.Second
-	keepaliveMisses = 3
+	// Vars, not consts, so tests can shrink them (like DialRetry).
+	keepaliveEveryVar  = 15 * time.Second
+	keepaliveMissesVar = 3
 )
 
 // dialPolicy maps a session's optional DialRetry override (tests fail an unreachable
@@ -44,6 +45,9 @@ func dialPolicy(s *session.Session) retry.Policy {
 	}
 	return retry.Policy{Attempts: s.DialRetry.Attempts, Base: s.DialRetry.Base, Max: s.DialRetry.Max}
 }
+
+var keepaliveEvery = keepaliveEveryVar
+var keepaliveMisses = keepaliveMissesVar
 
 // KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
 // prompt. For TransportSSH, ssh-agent keys are offered too.
@@ -175,9 +179,14 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	}, algos, nil
 }
 
+// tunnel is the part of a tailcat client a VM owns and must release with the connection.
+type tunnel interface {
+	Close()
+}
+
 // VM is a live SSH connection to a session's machine. Close is safe to call concurrently and repeatedly.
 type VM struct {
-	tc   *tailcat.Client // nil for TransportSSH
+	tc   tunnel // nil for TransportSSH
 	ssh  *ssh.Client
 	done chan struct{}
 	once sync.Once
@@ -252,12 +261,28 @@ func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod) (*VM, e
 	})
 }
 
+type tailTunnel struct {
+	c interface {
+		Close() error
+		DialTCPPort(ctx context.Context, port uint16) (net.Conn, error)
+	}
+}
+
+func (t tailTunnel) Close() { _ = t.c.Close() }
+
 func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, error) {
-	tc := tailcat.NewClient(tailcat.Addr(addr))
-	tc.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
+	c := tailcat.NewClient(tailcat.Addr(addr))
+	c.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
+	tc := tailTunnel{c}
+	return dialTailcatConn(ctx, tc, c, am)
+}
+
+func dialTailcatConn(ctx context.Context, tc tunnel, dialer interface {
+	DialTCPPort(ctx context.Context, port uint16) (net.Conn, error)
+}, am ssh.AuthMethod) (*VM, error) {
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	conn, err := tc.DialTCPPort(dctx, 22)
+	conn, err := dialer.DialTCPPort(dctx, 22)
 	if err != nil {
 		tc.Close()
 		return nil, err
@@ -269,7 +294,7 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 	})
 }
 
-func handshake(conn net.Conn, addr string, tc *tailcat.Client, cfg *ssh.ClientConfig) (*VM, error) {
+func handshake(conn net.Conn, addr string, tc tunnel, cfg *ssh.ClientConfig) (*VM, error) {
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		conn.Close()
@@ -314,7 +339,7 @@ func (v *VM) keepalive() {
 		case <-time.After(keepaliveEvery):
 		}
 		if misses++; misses >= keepaliveMisses {
-			v.ssh.Close() // unblocks every session on this connection with an error
+			v.Close() // unblocks every session and releases the WG tunnel; a bare ssh.Close left it up
 			return
 		}
 	}
@@ -368,6 +393,9 @@ func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
 	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
 	var errb bytes.Buffer
 	if err := v.Run(cmd, r, io.Discard, &errb); err != nil {
+		// A failed upload (broken pipe mid-cat, chmod/mv failure) otherwise leaves the
+		// .rvm-tmp sibling behind on the machine, accumulating in the session dir.
+		_ = v.Run("rm -f "+tmp, nil, io.Discard, io.Discard)
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
 	}
 	return nil

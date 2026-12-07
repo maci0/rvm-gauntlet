@@ -3,20 +3,28 @@ package gitrepo
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Git runs the git CLI; there is no git API to call instead without vendoring a git implementation.
 // Only the trailing newline git appends is removed: a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
+// gitTimeout bounds one local git call; a hung git (pager, credential prompt, network fs)
+// otherwise blocks the CLI forever with no way to cancel.
+const gitTimeout = 30 * time.Second
+
 func Git(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
 	var out, errb bytes.Buffer
-	c := exec.Command("git", args...)
+	c := exec.CommandContext(ctx, "git", args...)
 	c.Stdout, c.Stderr = &out, &errb
 	if err := c.Run(); err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))

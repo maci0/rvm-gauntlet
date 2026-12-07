@@ -32,6 +32,8 @@ const (
 	waitInterval = time.Minute
 	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
 	waitMisses = 5
+	// listProbes caps concurrent Status probes in ls.
+	listProbes = 8
 )
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
@@ -250,9 +252,19 @@ func (a *App) list(ctx context.Context) error {
 		return nil
 	}
 	states := make([]backend.Status, len(all))
+	// Bounded fan-out: one probe goroutine, SSH dial or tmux call per stored session would
+	// exhaust FDs and hammer providers once the store grows; cap concurrency instead.
+	sem := make(chan struct{}, listProbes)
 	var wg sync.WaitGroup
 	for i, s := range all {
 		wg.Go(func() {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				states[i] = backend.Unknown
+				return
+			}
 			b, err := backendFor(s)
 			if err != nil {
 				states[i] = backend.Unknown
@@ -481,7 +493,9 @@ func localObjects(repoDir string, shas []string) map[string]bool {
 	if len(shas) == 0 {
 		return nil
 	}
-	c := exec.Command("git", "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, "git", "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
 	c.Stdout = &out

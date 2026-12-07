@@ -33,6 +33,9 @@ type Env struct {
 	PubKey string       // authorized_keys line the machine's SSH server must accept
 	Notify *ntfy.Client // address channel for cloud agents
 	Log    io.Writer    // progress output
+	// Persist, when set, records s (including a just-started cloud Agent) before
+	// provisionCloud's long address wait, so a kill there cannot orphan the VM.
+	Persist func(*session.Session) error
 }
 
 // Backend is one kind of machine.

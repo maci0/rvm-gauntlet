@@ -397,7 +397,11 @@ func (st Store) Claim(s *Session) error {
 		os.Remove(st.path(s.ID))
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		os.Remove(st.path(s.ID)) // a failed close may leave a partial claim behind
+		return err
+	}
+	return nil
 }
 
 // Remove deletes the session file; a missing file is not an error.
