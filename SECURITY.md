@@ -20,10 +20,11 @@ What the code actually does, so expectations match reality:
   never leave your machine. The ntfy topic, the SSH public key, and the
   tailcat address do travel outside SSH (agent prompt, ntfy.sh).
 - Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
-  are SHA-256-checked against the checksum file from the same GitHub
-  release. That detects corruption and mismatched assets; it is not a
-  signature, and it does not protect against a compromised release itself
-  (threat T1 in the threat model).
+  are fetched only from HTTPS URLs on GitHub hosts and SHA-256-checked
+  against the checksum file from the same GitHub release (binaries stream
+  to disk under a 512 MiB cap). That detects corruption and mismatched
+  assets; it is not a signature, and it does not protect against a
+  compromised release itself (threat T1 in the threat model).
 - On the machine, gauntlet and microagent run as your SSH user with the
   uploaded secrets on the same filesystem. rvm-gauntlet provides no
   isolation between the workload (the repo being worked on) and those
