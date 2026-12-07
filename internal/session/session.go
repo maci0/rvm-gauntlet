@@ -413,8 +413,8 @@ func (st Store) SaveNew(s *Session) error {
 // Later saves for a claimed session use Save (overwrite).
 func (st Store) Claim(s *Session) error {
 	s.Created = normalizeCreated(s.Created)
-	if !validID(s.ID) {
-		return fmt.Errorf("invalid session id %q", s.ID)
+	if err := checkID(s.ID); err != nil {
+		return err
 	}
 	if err := s.validate(); err != nil {
 		return err
@@ -424,6 +424,10 @@ func (st Store) Claim(s *Session) error {
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return fmt.Errorf("session store %s: %w", st.Dir, err)
+	}
+	// MkdirAll does not tighten a pre-existing wider state dir; do (save path).
+	if err := os.Chmod(st.Dir, 0o700); err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -442,6 +446,11 @@ func (st Store) Claim(s *Session) error {
 		f.Close()
 		os.Remove(st.path(s.ID))
 		return fmt.Errorf("session %s sync: %w", s.ID, err)
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(st.path(s.ID))
+		return err
 	}
 	if err := f.Close(); err != nil {
 		os.Remove(st.path(s.ID))

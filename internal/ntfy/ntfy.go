@@ -51,6 +51,11 @@ func NewTopicFrom(r io.Reader) (string, error) {
 	return "rvm-" + hex.EncodeToString(b), nil
 }
 
+// errConflict marks a poll that saw two different tailcat addresses. It is
+// permanent: retrying until the address timeout cannot resolve which VM to
+// trust, so WaitAddress returns it at once instead of burning the whole wait.
+var errConflict = errors.New("conflicting tailcat addresses")
+
 var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 
 // errConflict marks a poll that saw two different tailcat addresses. It is

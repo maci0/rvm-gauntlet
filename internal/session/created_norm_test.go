@@ -41,7 +41,7 @@ func TestCreatedNormalizedUTCOnSaveAndLoad(t *testing.T) {
 	}
 	// Legacy file carrying a fixed offset (frozen DST offset) loads as same instant in UTC.
 	body := "{\"id\":\"20261207-150000\",\"backend\":\"ssh\",\"created\":\"2026-12-07T10:00:00-05:00\"}\n"
-	if err := os.WriteFile(filepath.Join(st.Dir, "20261207-150000.json"), []byte(body), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(st.Dir, "20261207-150000.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	leg, err := st.Load("20261207-150000")
