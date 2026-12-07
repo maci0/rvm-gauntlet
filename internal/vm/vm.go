@@ -36,6 +36,15 @@ const (
 	keepaliveMisses = 3
 )
 
+// dialPolicy maps a session's optional DialRetry override (tests fail an unreachable
+// machine fast) onto retry.Policy; nil means the production network policy.
+func dialPolicy(s *session.Session) retry.Policy {
+	if s.DialRetry == nil {
+		return retry.Network
+	}
+	return retry.Policy{Attempts: s.DialRetry.Attempts, Base: s.DialRetry.Base, Max: s.DialRetry.Max}
+}
+
 // KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
 // prompt. For TransportSSH, ssh-agent keys are offered too.
 func KeyPath() string {
@@ -181,6 +190,11 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, er
 	am, err := authFor(s.Transport)
 	if err != nil {
 		return nil, err
+	}
+	if s.DialRetry != nil {
+		if p := dialPolicy(s); policy.Attempts != 1 {
+			policy = p
+		}
 	}
 	var v *VM
 	err = retry.Do(ctx, policy, func() error {
@@ -329,15 +343,7 @@ func (v *VM) Output(cmd string) (string, error) {
 // Upload writes r to path on the machine with the given mode, creating parent directories. path
 // may start with ~/; it is shell-quoted here, so callers must pass the raw path, never a quoted one.
 // remoteShellPath quotes a remote path for the login shell, keeping a leading ~/ expandable.
-func remoteShellPath(p string) string {
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		return `"$HOME"/` + remote.Quote(rest)
-	}
-	if p == "~" {
-		return `"$HOME"`
-	}
-	return remote.Quote(p)
-}
+func remoteShellPath(p string) string { return remote.Path(p) }
 
 // remotePath quotes a remote path for the login shell, keeping ~ expandable.
 func remotePath(p string) string { return remoteShellPath(p) }
@@ -354,21 +360,21 @@ func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
 }
 
 // UploadVerified uploads a local file and checks its SHA-256 on the machine.
-func (v *VM) UploadVerified(local, remote string, mode os.FileMode, sum string) error {
+func (v *VM) UploadVerified(local, dst string, mode os.FileMode, sum string) error {
 	f, err := os.Open(local)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := v.Upload(remote, mode, f); err != nil {
+	if err := v.Upload(dst, mode, f); err != nil {
 		return err
 	}
-	got, err := v.Output("sha256sum " + remotePath(remote))
+	got, err := v.Output("sha256sum " + remotePath(dst))
 	if err != nil {
 		return err
 	}
 	if fields := strings.Fields(got); len(fields) == 0 || fields[0] != sum {
-		return fmt.Errorf("upload %s: checksum mismatch on the machine", remote)
+		return fmt.Errorf("upload %s: checksum mismatch on the machine", dst)
 	}
 	return nil
 }

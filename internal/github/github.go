@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,6 +59,10 @@ type Client struct {
 	attempts int
 	// trustedHosts overrides the download allowlist; tests only, never set in production.
 	trustedHosts map[string]bool
+	// allowLoopback permits http loopback download URLs; tests only (httptest servers).
+	// Production clients never set it, so a spoofed release cannot bounce downloads to
+	// a local/metadata endpoint.
+	allowLoopback bool
 }
 
 // trustedURL validates a download URL against c's allowlist: when trustedHosts is set the
@@ -66,7 +70,7 @@ type Client struct {
 // requires https on a known GitHub host.
 func (c *Client) trustedURL(raw string) error {
 	if c.trustedHosts != nil {
-		u, err := url.Parse(raw)
+		u, err := neturl.Parse(raw)
 		if err != nil {
 			return err
 		}
@@ -90,7 +94,7 @@ func New(token string) *Client {
 // compromised API response cannot redirect the client at an internal or
 // http endpoint, and the Authorization header is never forwarded off-host.
 func safeDownloadURL(raw string) error {
-	u, err := url.Parse(raw)
+	u, err := neturl.Parse(raw)
 	if err != nil {
 		return err
 	}
@@ -194,10 +198,26 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	return b, err
 }
 
+// trustedDownloadURL reports whether url may be followed: https to GitHub's own hosts,
+// or (tests only) http to loopback.
+func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
+	if u.Scheme == "https" {
+		switch u.Hostname() {
+		case "github.com", "objects.githubusercontent.com", "api.github.com":
+			return true
+		}
+		return false
+	}
+	return c.allowLoopback && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")
+}
+
 // downloadTo streams a release binary to dst (a .tmp sibling the caller renames), hashing as it goes
 // so the tens-of-MB payload never sits whole in memory. The byte cap is checked on what arrived:
 // LimitReader alone would silently truncate an oversized body.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
+	if u, err := neturl.Parse(url); err != nil || !c.trustedDownloadURL(u) {
+		return "", fmt.Errorf("refusing download from untrusted URL %q", url)
+	}
 	var sum string
 	err := retry.Do(ctx, retry.Network, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -315,7 +335,7 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	if err != nil {
 		return "", "", "", err
 	}
-	want, err := ChecksumFor(text, bin)
+	want, err := checksumFor(text, bin)
 	if err != nil {
 		return "", "", "", fmt.Errorf("%s %s: %w", a.Repo, rel.Tag, err)
 	}
@@ -368,12 +388,12 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 	return rel.Tag, nil
 }
 
-// ChecksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).
+// checksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).
 // The name is the rest of the line after the hash and its separator (one optional space
 // plus the binary-mode '*', or two spaces), so a name containing spaces round-trips;
 // strings.Fields would split it. A generous line cap replaces Scanner's 64 KiB default,
 // whose error was previously swallowed as "no checksum".
-func ChecksumFor(text []byte, name string) (string, error) {
+func checksumFor(text []byte, name string) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(text))
 	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for sc.Scan() {

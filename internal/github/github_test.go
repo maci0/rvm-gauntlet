@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"testing"
 )
+
+func sha256hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 func TestTokenEnvTrim(t *testing.T) {
 	t.Setenv("GH_TOKEN", "   ")
@@ -38,18 +42,18 @@ func TestChecksumFor(t *testing.T) {
 		"short":                      "",  // not a SHA-256
 		"missing":                    "",
 	} {
-		got, err := ChecksumFor(text, name)
+		got, err := checksumFor(text, name)
 		if got != want || (err == nil) != (want != "") {
 			t.Errorf("ChecksumFor(%q) = %q, %v; want %q", name, got, err, want)
 		}
 	}
 	// a 64-char non-hex digest must not be accepted as a checksum
 	bad := strings.Repeat("z", 64) + "  evil\n"
-	if _, err := ChecksumFor([]byte(bad), "evil"); err == nil {
+	if _, err := checksumFor([]byte(bad), "evil"); err == nil {
 		t.Error("ChecksumFor accepted a non-hex 64-char digest")
 	}
 	// a wrong-name line with a valid digest does not count for another name
-	if _, err := ChecksumFor(text, "gauntlet_1.0.0_linux_amd64 "); err == nil {
+	if _, err := checksumFor(text, "gauntlet_1.0.0_linux_amd64 "); err == nil {
 		t.Error("ChecksumFor matched a name with a trailing space")
 	}
 }
@@ -129,6 +133,7 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	defer srv.Close()
 	c := New("tok")
 	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
+	c.allowLoopback = true
 	b, err := c.download(context.Background(), srv.URL+"/ok")
 	if err != nil || string(b) != string(content) {
 		t.Errorf("download ok = %q, %v", b, err)
@@ -199,6 +204,7 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 	serverURL = srv.URL
 
 	c := New("sekret")
+	c.allowLoopback = true
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
 	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	cache := t.TempDir()
@@ -248,6 +254,7 @@ func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	defer srv.Close()
 	serverURL = srv.URL
 	c := New("")
+	c.allowLoopback = true
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
 	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	cache := t.TempDir()
@@ -302,6 +309,11 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"tag_name": "v2.0.0"})
 	})
 	mux.HandleFunc("/repos/maci0/zos/keys", func(w http.ResponseWriter, r *http.Request) {
+		// AddDeployKey lists first (GET, idempotent reconcile), then POSTs to create.
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode([]deployKey{})
+			return
+		}
 		if r.Method != http.MethodPost {
 			t.Errorf("method %s", r.Method)
 		}
@@ -330,7 +342,7 @@ func TestChecksumForSpacedName(t *testing.T) {
 	sum := "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	text := []byte(sum + "  my file.bin\n" + sum + " *other file.bin\n")
 	for name, want := range map[string]string{"my file.bin": sum, "other file.bin": sum, "my": ""} {
-		got, err := ChecksumFor(text, name)
+		got, err := checksumFor(text, name)
 		if got != want || (err == nil) != (want != "") {
 			t.Errorf("ChecksumFor(%q) = %q, %v; want %q", name, got, err, want)
 		}

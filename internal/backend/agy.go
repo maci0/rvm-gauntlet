@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
 
@@ -30,7 +31,7 @@ func init() {
 func (agy) Cloud() bool { return true }
 
 // Workdir: Antigravity environments start without the repo; setup clones it here.
-func (agy) Workdir() string { return SessionDir + "/{repo}" }
+func (agy) Workdir() string { return remote.SessionDir + "/{repo}" }
 
 func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 	return provisionCloud(ctx, a, s, env, agyWaitS, a.launch)

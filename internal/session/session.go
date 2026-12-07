@@ -36,6 +36,18 @@ type Session struct {
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
+	// DialRetry, when non-nil, bounds vm.Dial's retries. Never persisted: it is a
+	// per-process knob so tests can fail an unreachable machine fast instead of
+	// mutating a global (which would race parallel dials in `ls`).
+	DialRetry *DialPolicy `json:"-"`
+}
+
+// DialPolicy mirrors retry.Policy's shape without importing it: session is below
+// retry's consumers (vm), and importing retry here would invert that. vm maps it.
+type DialPolicy struct {
+	Attempts int
+	Base     time.Duration
+	Max      time.Duration
 }
 
 // Transports a session reaches its machine by.
@@ -192,11 +204,11 @@ func validID(id string) bool {
 	return true
 }
 
-// ValidateID reports whether id is safe as a file name and inside shell commands. Session files
+// validateID reports whether id is safe as a file name and inside shell commands. Session files
 // are local state: a crafted one must not turn a later attach/rm/pull into path traversal (Load,
 // bundle, log paths) or remote shell injection (sessionDir, tmux names), so IDs are a short
 // alphanumeric/dash/underscore token starting alphanumeric.
-func ValidateID(id string) error {
+func validateID(id string) error {
 	if len(id) == 0 || len(id) > 64 {
 		return fmt.Errorf("invalid session id %q", id)
 	}
@@ -225,13 +237,17 @@ func DefaultStore() Store {
 	return Store{filepath.Join(home, ".local", "state", "rvm-gauntlet")}
 }
 
-// validBackend mirrors the backend registry in internal/backend (which imports this
-// package, so the list cannot live there). Adding a backend means adding its name here;
-// backend's registry test pins the two lists together.
+// KnownBackends are the backend names this build can load sessions for. session is a
+// lower layer than backend (backend imports session), so the list lives here and
+// backend's registry is builtible only from these names: backend.Register panics on
+// any other name, which keeps the session file contract and the registry in one place.
+var KnownBackends = []string{"agy", "grok", "ssh"}
+
 func validBackend(name string) bool {
-	switch name {
-	case "agy", "grok", "ssh":
-		return true
+	for _, n := range KnownBackends {
+		if n == name {
+			return true
+		}
 	}
 	return false
 }
@@ -254,7 +270,7 @@ var ErrExists = errors.New("session already exists")
 
 // save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
 func (st Store) save(s *Session, publish func(tmp string) error) error {
-	if err := ValidateID(s.ID); err != nil {
+	if err := validateID(s.ID); err != nil {
 		return err
 	}
 	if !validID(s.ID) {
@@ -373,7 +389,7 @@ func (st Store) Claim(s *Session) error {
 
 // Remove deletes the session file; a missing file is not an error.
 func (st Store) Remove(id string) error {
-	if err := ValidateID(id); err != nil {
+	if err := validateID(id); err != nil {
 		return err
 	}
 	if !validID(id) {
@@ -387,7 +403,7 @@ func (st Store) Remove(id string) error {
 
 // Exists reports whether a session with this id is stored.
 func (st Store) Exists(id string) bool {
-	if ValidateID(id) != nil || !validID(id) {
+	if validateID(id) != nil || !validID(id) {
 		return false
 	}
 	_, err := os.Stat(st.path(id))
@@ -401,7 +417,7 @@ func (st Store) Exists(id string) bool {
 // renamed or removed, so a file written by an older release still loads
 // (covered by the legacy-file test in legacy_test.go).
 func (st Store) Load(id string) (*Session, error) {
-	if err := ValidateID(id); err != nil {
+	if err := validateID(id); err != nil {
 		return nil, err
 	}
 	if !validID(id) {
@@ -420,7 +436,7 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
-	if err := ValidateID(s.ID); err != nil || s.ID != id {
+	if err := validateID(s.ID); err != nil || s.ID != id {
 		return nil, fmt.Errorf("session %s is corrupt: stored id %q does not match", id, s.ID)
 	}
 	// Exactly one JSON value per file: trailing data after the object is corrupt, not ignored.

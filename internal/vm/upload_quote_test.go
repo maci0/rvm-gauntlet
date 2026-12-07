@@ -4,21 +4,25 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/remote"
 )
 
-func TestRemoteShellPathQuotes(t *testing.T) {
+func TestUploadPathQuotes(t *testing.T) {
+	// Upload quotes through remote.Path (the one shell-quoting owner); pin its shape here
+	// only as the prefix Upload relies on, plus the injection case.
 	for path, wantPrefix := range map[string]string{
 		"~/x":             `"$HOME"/`,
 		"~/a'b; rm -rf ~": `"$HOME"/`,
 		"/plain path/f":   `'`,
 	} {
-		q := remoteShellPath(path)
+		q := remote.Path(path)
 		if !strings.HasPrefix(q, wantPrefix) {
-			t.Errorf("remoteShellPath(%q) = %q, want prefix %q", path, q, wantPrefix)
+			t.Errorf("remote.Path(%q) = %q, want prefix %q", path, q, wantPrefix)
 		}
 	}
 	// an injected separator must be inside the single quotes, not a command boundary
-	if q := remoteShellPath("~/a'; touch pwned; echo 'x"); strings.Contains(q, "'; touch") && !strings.Contains(q, `'\''`) {
+	if q := remote.Path("~/a'; touch pwned; echo 'x"); strings.Contains(q, "'; touch") && !strings.Contains(q, `'\''`) {
 		t.Errorf("shell metacharacters not escaped in %q", q)
 	}
 	// end-to-end through the test SSH server: a path with a space and quote lands as one file

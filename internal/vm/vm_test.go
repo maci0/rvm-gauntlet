@@ -20,6 +20,8 @@ func sha256HexForTest(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+func sha256hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
 func setup(t *testing.T) (*sshtest.Server, *session.Session) {
 	t.Helper()
 	client, server := t.TempDir(), t.TempDir()

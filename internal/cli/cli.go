@@ -331,7 +331,7 @@ func backendFor(s *session.Session) (backend.Backend, error) {
 
 // sessionDirPath is the session's directory on the machine (~/... form).
 func sessionDirPath(s *session.Session) string {
-	return strings.ReplaceAll(backend.SessionDir, "{id}", s.ID)
+	return strings.ReplaceAll(remote.SessionDir, "{id}", s.ID)
 }
 
 // sessionDir is the session's raw directory on the machine.

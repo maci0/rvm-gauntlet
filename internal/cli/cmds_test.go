@@ -11,10 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/sshtest"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // fixture is a session on an in-process SSH server whose checkout has one commit the local repo and
@@ -177,11 +175,9 @@ func TestRemoveForce(t *testing.T) {
 }
 
 func TestRemoveUnreachableServer(t *testing.T) {
-	// Production dial retries for ~30s overall; shrink it so this test is not the suite's slow tail.
-	old := vm.DialRetry
-	vm.DialRetry = retry.Policy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
-	t.Cleanup(func() { vm.DialRetry = old })
 	f := newFixture(t)
+	// Production dial retries for ~30s overall; the session knob fails fast (not persisted).
+	f.s.DialRetry = &session.DialPolicy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
 	f.s.Addr = "127.0.0.1:1" // nothing listens
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)

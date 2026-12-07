@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -57,7 +58,12 @@ type Factory func(opts map[string]string) (Backend, error)
 var registry = map[string]Factory{}
 
 // Register makes a backend available under name; call it from an init function.
+// Names must be in session.KnownBackends — the list session files are validated
+// against — so a new backend is added there first, in this lower package.
 func Register(name string, f Factory) {
+	if !slices.Contains(session.KnownBackends, name) {
+		panic("backend: registration of unknown backend " + name + " (add it to session.KnownBackends)")
+	}
 	if _, dup := registry[name]; dup {
 		panic("backend: duplicate registration of " + name)
 	}
@@ -82,9 +88,6 @@ func New(name string, opts map[string]string) (Backend, error) {
 	}
 	return f(opts)
 }
-
-// SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
-const SessionDir = "~/.rvm/{id}"
 
 // Workdir resolves b's checkout path for a session.
 func Workdir(b Backend, s *session.Session) string {

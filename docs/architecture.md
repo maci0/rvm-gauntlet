@@ -38,11 +38,11 @@ flowchart LR
 
 ## Adding a backend
 
-Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `--rvm-*` options (today only `host`).
+Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `--rvm-*` options (today only `host`). First add `"NAME"` to `session.KnownBackends` — the lower package session validates stored files against, so `Register` panics on unlisted names.
 
 - `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches `ReleaseFile`; `provisionCloud` does the prompt and address wait for such backends.
-- `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `SessionDir + "/{repo}"` unless the provider checks the repo out itself.
+- `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context, but `provisionCloud` passes its own launch context.
 
 ## Launch

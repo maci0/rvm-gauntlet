@@ -14,6 +14,10 @@ var (
 	Run []byte
 )
 
+// SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
+// It lives with the scripts it names, not with any one backend: cloud and ssh backends share it.
+const SessionDir = "~/.rvm/{id}"
+
 // Vars is the per-session configuration the scripts source.
 type Vars struct {
 	ID, Dir, Repo, Branch, Workdir string

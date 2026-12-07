@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
@@ -85,7 +86,7 @@ func parseHost(spec string) (user, addr string, err error) {
 func (sshServer) Cloud() bool { return false }
 
 // Workdir is a fresh clone per session, so runs on one server never share a checkout.
-func (sshServer) Workdir() string { return SessionDir + "/{repo}" }
+func (sshServer) Workdir() string { return remote.SessionDir + "/{repo}" }
 
 // Provision only records how to reach the server; it must already accept your key.
 func (b sshServer) Provision(_ context.Context, s *session.Session, _ Env) error {

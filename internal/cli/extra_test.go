@@ -162,7 +162,7 @@ func TestDispatchVersionHelpAndListEmpty(t *testing.T) {
 	}
 	// withSession rejects two IDs
 	st := session.Store{Dir: t.TempDir()}
-	if err := st.Save(&session.Session{ID: "1207-150000", Created: time.Now()}); err != nil {
+	if err := st.Save(&session.Session{ID: "1207-150000", Backend: "ssh", Created: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	app2 := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: st}
