@@ -527,6 +527,13 @@ func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 	rpcSleep = sleep
 }
 
+// SetRPCNow mirrors cli.App.Now into rpcNow; nil keeps the real wall clock.
+// Status/Release carry no Env/App, so cli.dispatch does this once per run —
+// the same package-level shape as SetRPCSleep/rpcToken.
+func SetRPCNow(now func() time.Time) {
+	rpcNow = now
+}
+
 // rpcStatusError is a non-200 Connect response, mirroring github's
 // statusError: callers and tests match the numeric Code (errors.As)
 // instead of substring-matching the rendered status text, whose wording

@@ -211,6 +211,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// production leaves the real timers in place.
 	vm.DialSleep = a.Sleep
 	backend.SetRPCSleep(a.Sleep)
+	backend.SetRPCNow(a.Now)
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
