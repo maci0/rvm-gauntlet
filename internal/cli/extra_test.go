@@ -26,17 +26,10 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	for _, bad := range [][]string{
 		{"--rvm-host"},     // missing value at end
 		{"--rvm-keep=x"},   // boolean with value
-		{"--rvm-backend="}, // empty backend value flows to New() later; parse itself accepts, doctor catches
+		{"--rvm-backend="}, // blank value is an error, documented in README/CHANGELOG; never falls back to the default
 		{"--rvm-host=box", "--rvm-backend=agy"},
 	} {
-		_, err := parseRunFlags(bad)
-		if bad[0] == "--rvm-backend=" {
-			if err != nil {
-				t.Errorf("empty backend parse err = %v, want accepted (rejected by backend.New)", err)
-			}
-			continue
-		}
-		if err == nil {
+		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%q) succeeded", bad)
 		}
 	}

@@ -13,7 +13,7 @@ No other services, code generation, or network access needed for the unit tests.
 ```sh
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
-make test          # all tests
+make test          # all tests (TMPDIR outside the tree, so test tempdirs are not inside this repo)
 make check         # full gate CI runs: gofmt, go vet, shellcheck, tests
 make fmt           # gofmt -w cmd internal
 ```

@@ -4,7 +4,7 @@ Go CLI that runs gauntlet on a remote machine. Layout and design: [docs/architec
 
 ## Gates
 
-- `make check`: gofmt, go vet, shellcheck on `internal/remote/*.sh`, and `go test ./...` with `TMPDIR` under `.scratch/` (requires `shellcheck` on PATH; the target names it if missing).
+- `make check`: gofmt, go vet, shellcheck on `internal/remote/*.sh`, and `go test ./...` with `TMPDIR` outside the tree (see `TEST_TMP` in the Makefile; requires `shellcheck` on PATH, the target names it if missing).
 - Single test: `make test-one PKG=./internal/ntfy RUN=TestWaitAddress`.
 - A change to `internal/remote/*.sh` needs a rebuild: the scripts are embedded (`//go:embed` in `internal/remote/remote.go`); `make check`/`make build` rebuilds, a plain `go test` also re-embeds.
 

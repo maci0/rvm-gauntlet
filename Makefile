@@ -1,6 +1,10 @@
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 SCRATCH := $(CURDIR)/.scratch
+# Test tempdirs must live outside the tree: with TMPDIR under .scratch/ inside this repo, a test
+# that chdirs to its tempdir is still inside the checkout, so git discovery finds this repo instead
+# of "outside a repo" (and a dirty tree here also fails repo checks). /tmp leaks nothing into git.
+TEST_TMP := $(if $(TMPDIR),$(TMPDIR),/tmp)/rvm-gauntlet-test-tmp
 PKG ?= ./...
 RUN ?=
 
@@ -9,7 +13,7 @@ RUN ?=
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
 	@echo "make fmt        gofmt -w cmd internal"
-	@echo "make test       run all tests (TMPDIR under .scratch/)"
+	@echo "make test       run all tests (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make check      full CI gate: gofmt, go vet, shellcheck, tests"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
@@ -25,8 +29,8 @@ fmt:
 # the output, then the slowest tests and any skips, and exits with go test's status. -v is
 # what makes per-test times visible at all; a bare go test prints only per-package times.
 test:
-	mkdir -p $(SCRATCH)/tmp
-	@TMPDIR=$(SCRATCH)/tmp go test -v ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
+	mkdir -p $(TEST_TMP)
+	@TMPDIR=$(TEST_TMP) go test -v ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
 	echo "--- slowest tests ---"; \
 	grep -E '^--- (PASS|FAIL|SKIP)' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s)/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
@@ -35,13 +39,14 @@ test:
 	exit $$ec
 
 test-one:
-	mkdir -p $(SCRATCH)/tmp
-	TMPDIR=$(SCRATCH)/tmp go test $(PKG) -run '$(RUN)' -v
+	mkdir -p $(TEST_TMP)
+	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
-# gofmt is scoped to cmd/ and internal/: `gofmt -l .` also lists generated files make test
-# leaves under .scratch/tmp/, so a second `make check` fails on a clean tree.
+# gofmt is scoped to cmd/ and internal/: `gofmt -l .` also lists generated files elsewhere in the
+# tree, so a second `make check` could fail on a clean tree. Tests also keep TMPDIR outside the
+# tree (see TEST_TMP) so their tempdirs never sit inside this repo.
 check:
 	test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
 	go vet ./...
@@ -50,10 +55,12 @@ check:
 	$(MAKE) test
 
 # dist/: one binary per platform plus checksums.txt, named as update expects
+# Checksums must be reproducible on macOS too (no sha256sum there): prefer sha256sum, fall back to
+# `shasum -a 256`. Either way the file is "<hex>  <name>" lines, which `update` parses by name.
 release: check
 	rm -rf dist && mkdir -p dist
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -ldflags '$(LDFLAGS)' \
 	    -o dist/rvm-gauntlet_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/rvm-gauntlet || exit 1; \
 	done
-	cd dist && sha256sum rvm-gauntlet_* > checksums.txt
+	cd dist && if command -v sha256sum >/dev/null; then sha256sum rvm-gauntlet_* > checksums.txt; else shasum -a 256 rvm-gauntlet_* > checksums.txt; fi
