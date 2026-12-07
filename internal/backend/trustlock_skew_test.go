@@ -11,10 +11,11 @@ import (
 // clock, or a restored file) must not make a live lock look stale:
 // the old mtime-age stale-break removed it at once and a second
 // holder entered alongside. Staleness now needs staleAfter of
-// monotonic observation, far beyond the acquire timeout, so the
-// waiter must time out with the live holder's file untouched.
+// monotonic observation, so the waiter must time out with the live
+// holder's file untouched (this test shrinks the acquire deadline below
+// staleAfter; production keeps it above, see TestTrustLockRecoversCrashedHolder).
 func TestTrustLockFutureMtimeDoesNotStaleBreakLiveLock(t *testing.T) {
-	// Shrink the production 10s acquire timeout: the waiter must still time
+	// Shrink the production acquire timeout: the waiter must still time
 	// out (staleAfter is 30s, far above this), but the test must not burn
 	// the full timeout of wall clock on every `make test`.
 	old := lockTimeout

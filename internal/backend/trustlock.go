@@ -16,11 +16,14 @@ import (
 // sections, agy settings lose one racer's entry (last rename wins).
 //
 // The lock is an O_EXCL file beside the target: acquisition retries for up
-// to lockTimeout, then a lock older than staleAfter is broken (its holder
-// crashed; the write it guarded either landed or verifiably did not, and
-// the caller re-reads state inside the lock before writing, so breaking is
-// safe). Release removes the file; retention is therefore bounded to one
-// lock file per target, removed on every normal path.
+// to lockTimeout, and a lock observed unchanged for staleAfter is broken
+// (its holder crashed; the write it guarded either landed or verifiably
+// did not, and the caller re-reads state inside the lock before writing,
+// so breaking is safe). lockTimeout must exceed staleAfter: a shorter
+// acquire deadline times out before any lock can be observed stale, so
+// recovery would be unreachable and a crashed holder would block every
+// later launch forever. Release removes the file; retention is therefore
+// bounded to one lock file per target, removed on every normal path.
 type trustLock struct {
 	path string
 	f    *os.File
@@ -40,7 +43,10 @@ type trustLock struct {
 // (staleAfter stays far above the shrunk timeout, so the stale-break this
 // package guards against still cannot fire first).
 var (
-	lockTimeout = 10 * time.Second
+	// 45s > staleAfter's 30s by construction: the acquire must stay alive
+	// long enough to observe a crashed holder for staleAfter and break
+	// it, yet a merely slow live holder must release well inside it.
+	lockTimeout = 45 * time.Second
 	staleAfter  = 30 * time.Second
 	// lockNow supplies the monotonic clock for deadline/stale observation;
 	// production leaves it nil (time.Now). A simulator/test sets it so the
@@ -96,7 +102,13 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		// a live lock look stale and gets broken under its holder. Break
 		// only when one unchanged lock file has been observed for
 		// staleAfter of monotonic elapsed time; fall back to mtime only
-		// when identity is unavailable.
+		// when identity is unavailable. A live holder's critical sections
+		// here are a single file read-modify-write, far shorter than
+		// staleAfter, so breaking after that much continuous observation
+		// of one unchanged inode cannot fire under a live holder in
+		// production (lockTimeout > staleAfter keeps the wait alive to
+		// reach it; see the var block).
+		broken := false
 		if fi, serr := os.Stat(lockPath); serr == nil {
 			dev, ino := fileIdentity(fi)
 			if dev != 0 || ino != 0 {
@@ -112,15 +124,18 @@ func acquireTrustLock(target string) (*trustLock, error) {
 					if st, serr := os.Stat(lockPath); serr == nil {
 						if d2, i2 := fileIdentity(st); d2 == dev && i2 == ino {
 							_ = os.Remove(lockPath) // crashed holder; retry the create
+							broken = true
 						}
 					}
 					firstSeen = time.Time{}
-					continue
 				}
 			} else if lockNowTime().Sub(fi.ModTime()) > staleAfter {
 				_ = os.Remove(lockPath) // no identity available; crashed holder; retry the create
-				continue
+				broken = true
 			}
+		}
+		if broken {
+			continue
 		}
 		if lockNowTime().After(deadline) {
 			return nil, fmt.Errorf("trust lock %s: held by another launch for over %s", disp, lockTimeout)

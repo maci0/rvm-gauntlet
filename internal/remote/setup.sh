@@ -43,7 +43,12 @@ esac
 # The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
 GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
+# A complete clone is kept; anything else in $WORKDIR is debris from a
+# clone killed halfway (git clone refuses a non-empty target), so clear
+# it and clone again instead of failing every rerun on the same debris.
+# Retention is bounded: the debris is one checkout's worth, removed here.
 if [ ! -d "$WORKDIR/.git" ]; then
+  rm -rf "$WORKDIR"
   if [ -n "$HAVE_KEY" ]; then
     git -c core.sshCommand="$GIT_SSH" clone -q --branch "$BRANCH" "git@rvm-github:$REPO.git" "$WORKDIR"
   else
