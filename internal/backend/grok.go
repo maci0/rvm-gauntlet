@@ -165,16 +165,14 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if !utf8.ValidString(dir) {
 		return fmt.Errorf("grok trusted folder %q is not valid UTF-8; rename it to valid UTF-8", dir)
 	}
-	if trustedFolderPresent(b, cleanDir) {
-		return nil
-	}
-	// Repair a torn append: a crash mid-stderr-write can leave this
-	// folder's header (or part of its two lines) at EOF, after which
-	// trustedFolderPresent misses it and every rerun appends another
-	// half-section — the TOML stays invalid forever, so the folder can
-	// never be trusted. Drop the trailing partial section for this dir
+	// Repair a torn append first: a crash mid-append can leave this
+	// folder's header (or part of its two lines) at EOF. A header-alone
+	// section reads present to trustedFolderPresent, so checking that
+	// first would return success and strand the folder untrusted (and
+	// the TOML invalid) forever. Drop the partial section for this dir
 	// (up to the next header or EOF) and rewrite the file whole via a
 	// temp+rename, so the rerun converges on one complete entry below.
+	// A complete section is never dropped, so this is a no-op then.
 	if fixed, torn := dropTornTrustSection(b, cleanDir); torn {
 		tmp, terr := os.CreateTemp(filepath.Dir(path), ".trusted-*.tmp")
 		if terr != nil {
@@ -200,6 +198,9 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 			return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 		}
 		b = fixed
+	}
+	if trustedFolderPresent(b, cleanDir) {
+		return nil
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
