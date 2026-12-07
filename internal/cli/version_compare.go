@@ -66,8 +66,3 @@ func isOlder(tag, version string) bool {
 	return compareVersion(tag, version) == -1
 }
 
-// isNewer reports whether tag is strictly newer than version. Unparseable
-// input is never newer (compareVersion returns 2), like isOlder above.
-func isNewer(tag, version string) bool {
-	return compareVersion(tag, version) == 1
-}

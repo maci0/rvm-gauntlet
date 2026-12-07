@@ -17,6 +17,10 @@ fails rather than publishing a tag with no section here.
 - Session files are now validated strictly: unknown keys, a file-name/id mismatch, an unknown `backend` or `transport`, and any other present-but-malformed field (`base`, `repo`, `dir`, `workdir`, `addr`, control characters) are reported as corrupt instead of being silently acted on. Files written by released versions contain none of these and still load unchanged; hand-edited or future-version files may now be refused.
 - Environment values are trimmed of surrounding whitespace, and a blank `--rvm-backend=`/`--rvm-host=` value is now an error instead of silently falling back to the default. `doctor` also now fails its SSH-key check when the key file is unparseable or no ssh-agent answers, where it previously only checked that the file exists.
 
+### Added
+
+- Release assets now include `LICENSE` and `THIRD-PARTY-LICENSES.txt`, generated from the modules compiled into the binary, alongside `checksums.txt`.
+
 ### Fixed
 
 - `ls` ages can no longer go hugely negative when the clock steps back between runs.

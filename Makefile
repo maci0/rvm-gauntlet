@@ -86,4 +86,21 @@ release: check
 	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' \
 	    -o dist/rvm-gauntlet_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/rvm-gauntlet || exit 1; \
 	done
+	cp LICENSE dist/LICENSE
+	{ echo "Third-party licenses for modules compiled into rvm-gauntlet."; \
+	  echo "Each module is under its own license below; this project is under"; \
+	  echo "the license in the accompanying asset LICENSE (GNU AGPL v3)."; echo; \
+	  go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/rvm-gauntlet | sort -u | \
+	  while IFS='|' read -r mod ver dir; do \
+	    [ "$$mod" = "github.com/maci0/rvm-gauntlet" ] && continue; \
+	    echo "=== $$mod $$ver ==="; \
+	    found=; \
+	    for f in "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING*; do \
+	      [ -f "$$f" ] || continue; \
+	      case "$$f" in *license_test.go) continue;; esac; \
+	      cat "$$f"; echo; found=1; break; \
+	    done; \
+	    [ -n "$$found" ] || echo "(no license file found in module)"; \
+	    echo; \
+	  done; } > dist/THIRD-PARTY-LICENSES.txt
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; fi

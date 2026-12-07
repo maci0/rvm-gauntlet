@@ -85,8 +85,8 @@ func FuzzCompareVersion(f *testing.F) {
 			if got != 2 {
 				t.Fatalf("compareVersion(%q, %q) = %d, want 2 for unparseable input", a, b, got)
 			}
-			if isOlder(a, b) {
-				t.Fatalf("isOlder(%q, %q): unparseable input must not be older", a, b)
+			if isOlder(a, b) || isOlder(b, a) {
+				t.Fatalf("isOlder(%q, %q): unparseable input must be neither older nor newer", a, b)
 			}
 			return
 		}
