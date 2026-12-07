@@ -292,8 +292,9 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// GitCtx call, and a launch's CheckCtx alone makes ~7 GitCtx calls.
 	// Every other subcommand (status, diff, add, log -p, ...) pays the
 	// listing exactly as before.
+	sub := gitSubcommand(args)
 	var overrides []string
-	if !driverFreeSubcommand(gitSubcommand(args)) {
+	if !driverFreeSubcommand(sub) {
 		overrides = driverOverrides(ctx, args)
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
@@ -303,7 +304,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// path names the user (same rule as ls/doctor: no free-form values in
 	// shareable errors). The git subcommand alone keeps the error readable;
 	// the stderr snippet has $HOME collapsed for the same reason.
-	label := gitLabel(args)
+	label := textbound.SingleLine(sub)
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
 			return "", fmt.Errorf("git %s: %w: %s", label, oerr, textbound.RedactHome(textbound.Snippet(errb.String())))
@@ -323,8 +324,8 @@ func gitLabel(args []string) string {
 	return textbound.SingleLine(gitSubcommand(args))
 }
 
-// gitSubcommand returns the first non-flag arg (skipping "-C <dir>" /
-// "-c <k=v>" pairs).
+// gitSubcommand returns the first non-flag arg, skipping "-C <dir>" /
+// "-c <k=v>" pairs whose values are paths or config. "" if none.
 func gitSubcommand(args []string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -357,13 +358,13 @@ func driverFreeSubcommand(sub string) bool {
 	return false
 }
 
-// TopCtx returns the root of the repo containing the working directory.
+// TopCtx returns the root of the repo containing the working directory, bounded by ctx.
 func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
 var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
-// ParseGitHubRemote returns owner/name for a github.com remote URL.
-func ParseGitHubRemote(url string) (string, bool) {
+// parseGitHubRemote returns owner/name for a github.com remote URL.
+func parseGitHubRemote(url string) (string, bool) {
 	m := githubRemote.FindStringSubmatch(url)
 	if m == nil {
 		return "", false
@@ -458,7 +459,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if err != nil {
 		return r, fmt.Errorf("no origin remote: %w", err)
 	}
-	repo, ok := ParseGitHubRemote(origin)
+	repo, ok := parseGitHubRemote(origin)
 	if !ok {
 		return r, errors.New("origin is not a GitHub repo")
 	}

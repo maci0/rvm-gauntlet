@@ -346,14 +346,14 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-// DrainCapBytes bounds how much of an HTTP error body is read-and-discarded
+// drainCapBytes bounds how much of an HTTP error body is read-and-discarded
 // after the snippet is taken, so the keep-alive connection can be reused
 // instead of closed. Bodies larger than this are closed unread (the
 // transport closes the connection; correct, just not reusable).
-const DrainCapBytes = 1 << 20
+const drainCapBytes = 1 << 20
 
 // ReadSnippet reads up to max bytes from r for display, then drains up
-// to DrainCapBytes more so r's connection can be reused. Returns the
+// to drainCapBytes more so r's connection can be reused. Returns the
 // display bytes (untrimmed; callers truncate/trim as before) and the
 // first read/drain error, if any: a truncated body is why a status
 // error often carries no hint, so it joins the status rather than
@@ -361,7 +361,7 @@ const DrainCapBytes = 1 << 20
 // joins too — the body was incomplete even though its head was not.
 func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, max))
-	_, derr := io.Copy(io.Discard, io.LimitReader(r, DrainCapBytes))
+	_, derr := io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
 	if err != nil {
 		return b, err
 	}

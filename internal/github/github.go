@@ -492,8 +492,8 @@ var (
 	}
 )
 
-// Release is the subset of a GitHub release document FetchLatest and
-// LatestTag need: the tag and the download URL of every asset.
+// Release is the subset of a GitHub release document FetchLatest needs:
+// the tag and the download URL of every asset.
 type Release struct {
 	Tag    string `json:"tag_name"`
 	Assets []struct {
@@ -805,15 +805,6 @@ func validReleaseTag(tag string) bool {
 		}
 	}
 	return !strings.Contains(tag, "..")
-}
-
-// LatestTag returns the tag of repo's latest release.
-func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
-	rel, err := c.latestRelease(ctx, repo)
-	if err != nil {
-		return "", err
-	}
-	return rel.Tag, nil
 }
 
 // checksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).
