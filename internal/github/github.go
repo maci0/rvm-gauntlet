@@ -466,6 +466,7 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	}
 	path = filepath.Join(cacheDir, "releases", a.Repo, rel.Tag, bin)
 	if got, err := fileSHA256(path); err == nil && got == want {
+		pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 		return path, rel.Tag, want, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -503,10 +504,16 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	return path, rel.Tag, want, nil
 }
 
-// pruneReleaseCache removes all but the two newest version dirs under repoDir
-// (by mtime; keep is the just-fetched tag, always retained). Without it
-// every release version's binaries accumulate forever in the cache.
-// Best-effort: a failed prune never fails the fetch.
+// keepCacheTags bounds retained release tags per repo (current tag plus the
+// newest other, so a reader of the previous release still finds its binary).
+const keepCacheTags = 2
+
+// pruneReleaseCache removes all but the keepCacheTags newest version dirs
+// under repoDir (by mtime; keep is the just-fetched tag, always retained).
+// Without it every release tag — each holding a verified binary — accumulates
+// in the cache for the machine's lifetime. Best-effort: a failed removal
+// (concurrent reader, permissions) only delays pruning to the next fetch;
+// a failed prune never fails the fetch.
 func pruneReleaseCache(repoDir, keep string) {
 	ents, err := os.ReadDir(repoDir)
 	if err != nil {
@@ -527,12 +534,25 @@ func pruneReleaseCache(repoDir, keep string) {
 		}
 		vers = append(vers, ver{e.Name(), info.ModTime()})
 	}
-	if len(vers) <= 2 {
+	if len(vers) <= keepCacheTags {
 		return
 	}
-	slices.SortFunc(vers, func(a, b ver) int { return b.t.Compare(a.t) })
-	for i, v := range vers {
-		if v.name == keep || i < 2 {
+	// Newest first; keep is always retained in addition to the newest
+	// keepCacheTags-1 others, so a reader of the previous release still
+	// finds its binary. Ties break by name for a stable order.
+	slices.SortFunc(vers, func(a, b ver) int {
+		if c := b.t.Compare(a.t); c != 0 {
+			return c
+		}
+		return strings.Compare(a.name, b.name)
+	})
+	othersKept := 0
+	for _, v := range vers {
+		if v.name == keep {
+			continue
+		}
+		if othersKept < keepCacheTags-1 {
+			othersKept++
 			continue
 		}
 		_ = os.RemoveAll(filepath.Join(repoDir, v.name))

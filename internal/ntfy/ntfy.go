@@ -156,6 +156,9 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 			} else if s[1] != addr {
 				// Two different addresses in one poll means someone else posted to the topic:
 				// refuse rather than guess which VM to trust with the SSH keys.
+				// Drain (bounded) before returning so the connection can be
+				// reused instead of discarded unread; poll=1 ends server-side.
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 				return "", fmt.Errorf("%w %q and %q on topic %s; refusing", ErrConflict, addr, s[1], topic)
 			}
 		}

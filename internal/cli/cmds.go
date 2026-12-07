@@ -37,9 +37,29 @@ const (
 	waitMisses = 5
 	// listProbes caps concurrent Status probes (and probe workers) in ls.
 	listProbes = 8
-	// maxBundleBytes caps one pull bundle streamed to the local temp file.
+	// maxBundleBytes caps one pull bundle streamed to a temp file: a compromised
+	// or runaway machine must not fill the local disk without bound. Deliberate
+	// ceiling (upgrade path: raise only with a reason a run's new commits could
+	// legitimately exceed it); pull bundles work since the run's base commit.
 	maxBundleBytes = 2 << 30
 )
+
+// cappedFile counts bytes written and fails once limit is exceeded, so a
+// streamed bundle stops instead of growing the temp file without bound.
+type cappedFile struct {
+	f     *os.File
+	limit int64
+	n     int64
+}
+
+func (c *cappedFile) Write(p []byte) (int, error) {
+	if c.n+int64(len(p)) > c.limit {
+		return 0, fmt.Errorf("bundle exceeds %d bytes", c.limit)
+	}
+	n, err := c.f.Write(p)
+	c.n += int64(n)
+	return n, err
+}
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
 // terminfo for this terminal (dumb, kitty, ghostty), so TERM falls back to xterm-256color there.
@@ -248,9 +268,10 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
 		`git update-ref refs/rvm/wip "$(git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
-	// Bundle streams to disk (temp file removed below); cap its size so a
-	// runaway machine cannot fill the local disk. ErrOverflow fails pull.
-	bundleW := textbound.NewBoundedWriter(f, maxBundleBytes)
+	// Bundle streams to disk (temp file removed below); cap its size with both
+	// the shared bounded writer and cappedFile so a runaway machine cannot
+	// fill the local disk. ErrOverflow fails pull.
+	bundleW := textbound.NewBoundedWriter(&cappedFile{f: f, limit: maxBundleBytes}, maxBundleBytes)
 	err = v.RunCtx(ctx, cmd, nil, bundleW, errW)
 	if err == nil {
 		err = bundleW.Err()
