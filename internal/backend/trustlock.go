@@ -35,7 +35,12 @@ const (
 
 func acquireTrustLock(target string) (*trustLock, error) {
 	lockPath := target + ".lock"
+	// Monotonic deadline: a wall-clock step (NTP/manual) must not shorten
+	// or extend the wait. time.Now carries a monotonic reading, so
+	// Sub/Before against this deadline stay monotonic.
 	deadline := time.Now().Add(lockTimeout)
+	var firstSeen time.Time
+	var firstSeenDev, firstSeenIno uint64
 	for {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
@@ -48,22 +53,37 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		if !errors.Is(err, os.ErrExist) {
 			return nil, fmt.Errorf("trust lock %s: %w", lockPath, err)
 		}
-		if fi, serr := os.Stat(lockPath); serr == nil && time.Since(fi.ModTime()) > staleAfter {
-			// Break only the inode just observed: re-stat and remove only
-			// if it is still that same (dev,ino). Between stat and remove
-			// the stale holder can release and a successor can re-create
-			// the path fresh; an unconditional Remove would delete the
-			// successor's live lock, admitting a third holder alongside.
-			if dev, ino := fileIdentity(fi); ino != 0 {
-				if st, serr := os.Stat(lockPath); serr == nil {
-					if d2, i2 := fileIdentity(st); d2 == dev && i2 == ino {
-						_ = os.Remove(lockPath) // crashed holder; retry the create
+		// Stale-break by mtime age is wall-clock: a backward step makes a
+		// crashed holder's lock look fresh for the step size, a forward
+		// step (or a future-dated mtime from another writer/clock) makes
+		// a live lock look stale and gets broken under its holder. Break
+		// only when one unchanged lock file has been observed for
+		// staleAfter of monotonic elapsed time; fall back to mtime only
+		// when identity is unavailable.
+		if fi, serr := os.Stat(lockPath); serr == nil {
+			dev, ino := fileIdentity(fi)
+			if dev != 0 || ino != 0 {
+				if firstSeen.IsZero() || firstSeenDev != dev || firstSeenIno != ino {
+					firstSeen = time.Now()
+					firstSeenDev, firstSeenIno = dev, ino
+				} else if time.Since(firstSeen) > staleAfter {
+					// Break only the inode just observed: re-stat and
+					// remove only if it is still that same (dev,ino).
+					// Between stat and remove a successor can re-create
+					// the path fresh; an unconditional Remove would delete
+					// the successor's live lock.
+					if st, serr := os.Stat(lockPath); serr == nil {
+						if d2, i2 := fileIdentity(st); d2 == dev && i2 == ino {
+							_ = os.Remove(lockPath) // crashed holder; retry the create
+						}
 					}
+					firstSeen = time.Time{}
+					continue
 				}
-			} else {
-				_ = os.Remove(lockPath) // no identity available; retry the create
+			} else if time.Since(fi.ModTime()) > staleAfter {
+				_ = os.Remove(lockPath) // no identity available; crashed holder; retry the create
+				continue
 			}
-			continue
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("trust lock %s: held by another launch for over %s", lockPath, lockTimeout)

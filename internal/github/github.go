@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -513,7 +514,11 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 const keepCacheTags = 2
 
 // pruneReleaseCache removes all but the keepCacheTags newest version dirs
-// under repoDir (by mtime; keep is the just-fetched tag, always retained).
+// under repoDir (by version; keep is the just-fetched tag, always retained).
+// Ordering is by tag version, not dir mtime: mtime is wall-clock state a
+// backup restore, `touch`, or clock step can move arbitrarily, which
+// would prune the newest other release and keep a stale one. Tags that
+// do not parse as versions sort below parseable ones, by name.
 // Without it every release tag — each holding a verified binary — accumulates
 // in the cache for the machine's lifetime. Best-effort: a failed removal
 // (concurrent reader, permissions) only delays pruning to the next fetch;
@@ -523,44 +528,90 @@ func pruneReleaseCache(repoDir, keep string) {
 	if err != nil {
 		return
 	}
-	type ver struct {
-		name string
-		t    time.Time
-	}
-	var vers []ver
+	var vers []string
 	for _, e := range ents {
-		if !e.IsDir() {
-			continue
+		if e.IsDir() {
+			vers = append(vers, e.Name())
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		vers = append(vers, ver{e.Name(), info.ModTime()})
 	}
 	if len(vers) <= keepCacheTags {
 		return
 	}
-	// Newest first; keep is always retained in addition to the newest
+	// Newest version first; keep is always retained in addition to the newest
 	// keepCacheTags-1 others, so a reader of the previous release still
 	// finds its binary. Ties break by name for a stable order.
-	slices.SortFunc(vers, func(a, b ver) int {
-		if c := b.t.Compare(a.t); c != 0 {
+	slices.SortFunc(vers, func(a, b string) int {
+		if c := compareReleaseTag(b, a); c != 0 {
 			return c
 		}
-		return strings.Compare(a.name, b.name)
+		return strings.Compare(a, b)
 	})
 	othersKept := 0
 	for _, v := range vers {
-		if v.name == keep {
+		if v == keep {
 			continue
 		}
 		if othersKept < keepCacheTags-1 {
 			othersKept++
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(repoDir, v.name))
+		_ = os.RemoveAll(filepath.Join(repoDir, v))
 	}
+}
+
+// compareReleaseTag orders release tags by numeric version, so
+// v1.10.0 sorts above v1.9.0 and both above any unparseable tag.
+// A leading "v" is optional; missing components count as zero.
+func compareReleaseTag(a, b string) int {
+	pa, oka := parseReleaseTag(a)
+	pb, okb := parseReleaseTag(b)
+	if oka && okb {
+		for i := range max(len(pa), len(pb)) {
+			var x, y int64
+			if i < len(pa) {
+				x = pa[i]
+			}
+			if i < len(pb) {
+				y = pb[i]
+			}
+			if x < y {
+				return -1
+			}
+			if x > y {
+				return 1
+			}
+		}
+		return 0
+	}
+	if oka != okb {
+		if oka {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+
+func parseReleaseTag(tag string) ([]int64, bool) {
+	s := strings.TrimPrefix(tag, "v")
+	if s == "" {
+		return nil, false
+	}
+	parts := strings.Split(s, ".")
+	out := make([]int64, len(parts))
+	for i, p := range parts {
+		if p == "" {
+			return nil, false
+		}
+		// A component with a suffix (pre-release, build) is not ordered
+		// here; fall back to name order for the whole tag.
+		n, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || n < 0 {
+			return nil, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 // validReleaseTag reports whether tag is safe as one path component under
