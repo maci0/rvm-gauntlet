@@ -73,7 +73,7 @@ if [ -n "$zig_v" ]; then
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
     command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
-    idx=$(curl -fsS https://ziglang.org/download/index.json)
+    idx=$(curl -fsS -m 60 https://ziglang.org/download/index.json)
     # Capability probe, not hardcoded x86_64: `uname -m` is x86_64/aarch64 on Linux and macOS;
     # map it onto ziglang.org's index keys and fail loudly on an unknown arch (e.g. an
     # arm64 remote for which only linux/amd64 gauntlet/microagent assets exist anyway).
@@ -92,7 +92,7 @@ if [ -n "$zig_v" ]; then
     url=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
     sha=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
     [ "$url" != null ] && [ "$url" != "" ] || { echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; }
-    curl -fsSL -o "$D/zig.tar.xz" "$url"
+    curl -fsSL -m 300 -o "$D/zig.tar.xz" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
     echo "$sha  $D/zig.tar.xz" | sha256 -c --quiet -
     # Per-session staging dir: two sessions installing the same Zig version on one machine

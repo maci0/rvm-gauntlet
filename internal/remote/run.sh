@@ -28,7 +28,12 @@ for a in "${ARGS[@]}"; do
 done
 gauntlet "${ARGS[@]}" "${extra[@]}" "${log[@]}"
 code=$?
-echo "$code" > "$D/exit-code"
+# The exit-code file is how `wait` learns the result: a failed write must be
+# loud here (and the run counts as not-exited), never a silent missing file
+# that `wait` reports as "gone" with no run state at all.
+if ! echo "$code" > "$D/exit-code"; then
+  echo "rvm-gauntlet: failed to record exit code $code in $D/exit-code" >&2
+fi
 echo "gauntlet exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   touch "$RELEASE"

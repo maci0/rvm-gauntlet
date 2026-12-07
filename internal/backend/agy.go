@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -57,6 +58,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 		return err
 	}
 	s.Agent = tmuxName(s)
+	// Bounded like every other tmux call: a hung tmux server must not pin launch forever.
 	lctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
@@ -165,9 +167,25 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// tmuxAbsent reports whether err is tmux's own "no such session" answer:
+// has-session exits 1 for that, and only that. Any other failure (tmux
+// missing, server down, timeout) is not absence — treating it as Stopped
+// (Status) or as already-released (Release) would silently claim a live
+// cloud agent is gone and leak it.
+func tmuxAbsent(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	return ee.ExitCode() == 1
+}
+
 func (agy) Status(ctx context.Context, s *session.Session) Status {
 	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
-		return Stopped
+		if tmuxAbsent(err) {
+			return Stopped
+		}
+		return Unknown
 	}
 	pane, err := tmux(ctx, "capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s)+":") // a pane target needs the trailing colon
 	switch {
@@ -184,7 +202,10 @@ func (agy) Status(ctx context.Context, s *session.Session) Status {
 // Release closes the local CLI, ending the conversation's turn; the environment stops ~8 to 11 min later.
 func (agy) Release(ctx context.Context, s *session.Session) error {
 	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
-		return nil
+		if tmuxAbsent(err) {
+			return nil
+		}
+		return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
 	}
 	_, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s))
 	return err

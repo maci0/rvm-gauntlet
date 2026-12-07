@@ -164,12 +164,18 @@ func auth() (ssh.AuthMethod, func(), error) {
 		// command (doctor's HasUsableKey included) with no timeout anywhere.
 		d := net.Dialer{Timeout: dialTimeout}
 		if conn, err := d.Dial("unix", sock); err == nil {
-			_ = conn.SetDeadline(time.Now().Add(dialTimeout))
-			ag := agent.NewClient(conn)
-			if more, err := ag.Signers(); err == nil {
-				_ = conn.SetDeadline(time.Time{}) // signers stay usable through the handshake; dialTimeout bounds that
-				signers = append(signers, more...)
-				closeAgent = func() { _ = conn.Close() }
+			if derr := conn.SetDeadline(time.Now().Add(dialTimeout)); derr != nil {
+				reasons = append(reasons, "ssh-agent: "+derr.Error())
+				_ = conn.Close()
+			} else if more, err := agent.NewClient(conn).Signers(); err == nil {
+				// signers stay usable through the handshake; dialTimeout bounds that
+				if derr := conn.SetDeadline(time.Time{}); derr != nil {
+					reasons = append(reasons, "ssh-agent: "+derr.Error())
+					_ = conn.Close()
+				} else {
+					signers = append(signers, more...)
+					closeAgent = func() { _ = conn.Close() }
+				}
 			} else {
 				reasons = append(reasons, "ssh-agent: "+err.Error())
 				_ = conn.Close()
@@ -520,9 +526,14 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		// .rvm-tmp sibling behind on the machine, accumulating in the session dir.
 		// Surface a failed cleanup too: destroying the evidence of it would
 		// claim only the upload failed while the temp silently remains.
-		// Use a background context: ctx may already be expired, which is
-		// often why the upload failed, and RunCtx on it would fail at once.
-		if cerr := v.RunCtx(context.Background(), "rm -f "+tmp, nil, io.Discard, io.Discard); cerr != nil {
+		// Use a fresh background context: ctx may already be expired, which
+		// is often why the upload failed, and RunCtx on it would fail at
+		// once. Bounded by runCtxTimeout so a hung rm cannot pin the caller
+		// forever (RunCtx with Background had no deadline at all).
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), runCtxTimeout)
+		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
+		cleanupCancel()
+		if cerr != nil {
 			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, strings.TrimSpace(errb.String()), path+".rvm-tmp", cerr)
 		}
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))

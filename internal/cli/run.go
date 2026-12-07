@@ -278,7 +278,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 		if v, err := vm.Dial(ctx, s); err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {
-			if err := v.Run(wipeCmd(s, false), nil, a.Err, a.Err); err != nil {
+			if err := v.RunCtx(ctx, wipeCmd(s, false), nil, a.Err, a.Err); err != nil {
 				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
 			}
 			v.Close()
