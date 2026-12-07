@@ -68,7 +68,9 @@ func RedactHome(s string) string {
 	if err != nil || home == "" {
 		return s
 	}
-	nh := norm.NFC.String(home)
+	// Clean folds a trailing-separator $HOME (padded env) that a literal
+	// match would miss, leaking the username-bearing path verbatim.
+	nh := filepath.Clean(norm.NFC.String(home))
 	ns := norm.NFC.String(s)
 	if !strings.Contains(ns, nh) {
 		return s

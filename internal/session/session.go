@@ -642,10 +642,18 @@ func (st Store) Remove(id string) error {
 	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("session %s remove: %w", id, textbound.RedactFSErr(err))
+	} else if err == nil {
+		// A removed file's entry must be durable; a missing file (or a
+		// store dir that never existed) removed nothing, so its sync
+		// failure is not an error.
+		if err := syncDir(st.Dir); err != nil {
+			return fmt.Errorf("session %s: %w", id, err)
+		}
+		return nil
 	}
-	if err := syncDir(st.Dir); err != nil {
-		return fmt.Errorf("session %s: %w", id, err)
-	}
+	// Missing file in an existing store: nothing was removed, so
+	// nothing needs syncing; a never-created store dir likewise
+	// has no entry to make durable (and must not be created here).
 	return nil
 }
 
