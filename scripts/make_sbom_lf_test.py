@@ -11,7 +11,7 @@ import tempfile
 import os
 
 
-def test_sbom_lf():
+def test_sbom_lf() -> None:
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "sbom.json")
         r = subprocess.run(
@@ -19,7 +19,8 @@ def test_sbom_lf():
             capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         )
         assert r.returncode == 0, r.stderr
-        data = open(out, "rb").read()
+        with open(out, "rb") as fh:
+            data = fh.read()
         assert b"\r\n" not in data, "SBOM contains CRLF; open(newline='\\n') required"
 
 

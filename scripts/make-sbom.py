@@ -17,7 +17,6 @@ import sys
 import uuid
 
 MAIN = "github.com/maci0/rvm-gauntlet"
-LICENSE_WORDS = ("license", "licence", "copying", "notice")
 
 # (pattern, SPDX id), checked in order; AGPL before GPL, LGPL before GPL.
 LICENSE_RULES = [
@@ -34,7 +33,7 @@ LICENSE_RULES = [
 ]
 
 
-def classify(text):
+def classify(text: str) -> "str | None":
     head = text[:8192]
     for pat, spdx in LICENSE_RULES:
         if re.search(pat, head, re.S):
@@ -42,7 +41,7 @@ def classify(text):
     return None
 
 
-def module_license(mod_dir):
+def module_license(mod_dir: str) -> "str | None":
     try:
         names = sorted(os.listdir(mod_dir))
     except OSError:
@@ -63,7 +62,7 @@ def module_license(mod_dir):
     return None
 
 
-def go_sum_hashes():
+def go_sum_hashes() -> "dict[tuple[str, str], str]":
     hashes = {}
     try:
         with open("go.sum", encoding="utf-8") as fh:
@@ -85,7 +84,7 @@ def go_sum_hashes():
     return hashes
 
 
-def compiled_modules():
+def compiled_modules() -> "dict[str, tuple[str, str]]":
     out = subprocess.run(
         ["go", "list", "-deps", "-f",
          "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
@@ -101,7 +100,7 @@ def compiled_modules():
     return mods
 
 
-def main():
+def main() -> int:
     if len(sys.argv) != 3:
         print("usage: make-sbom.py <output.json> <version>", file=sys.stderr)
         return 2

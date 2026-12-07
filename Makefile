@@ -47,10 +47,10 @@ RUN ?=
 
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
-	@echo "make fmt        gofmt -w cmd internal"
+	@echo "make fmt        gofmt -s -w cmd internal"
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
-	@echo "make check      full CI gate (timed): gofmt, go vet, shellcheck, tests, race, SBOM LF"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go mod tidy, shellcheck, tests, race, SBOM LF"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
 
@@ -59,7 +59,7 @@ build:
 	go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o $(SCRATCH)/rvm-gauntlet ./cmd/rvm-gauntlet
 
 fmt:
-	gofmt -w cmd internal
+	gofmt -s -w cmd internal
 
 # test runs go test -v into $(SCRATCH)/test-output.txt (CI keeps it as an artifact), prints
 # the output, then the slowest tests and any skips, and exits with go test's status. -v is
@@ -100,8 +100,9 @@ race:
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
-# gofmt is scoped to cmd/ and internal/: `gofmt -l .` also lists generated files elsewhere in the
-# tree, so a second `make check` could fail on a clean tree. Tests also keep TMPDIR outside the
+# gofmt -s (simplifications the tree already satisfies) is scoped to cmd/ and internal/:
+# `gofmt -s -l .` also lists generated files elsewhere in the tree, so a second
+# `make check` could fail on a clean tree. Tests also keep TMPDIR outside the
 # tree (see TEST_TMP) so their tempdirs never sit inside this repo.
 # vet runs every analyzer: naming any analyzer explicitly (e.g. -composites) makes vet
 # run ONLY the named analyzers, silently dropping the default defect checks (printf,
@@ -109,15 +110,22 @@ race:
 # cross-package struct literals and dropped errors/results), so plain `go vet ./...`
 # covers them. The cross job in ci.yml runs the same plain `go vet ./...` per GOOS, so
 # local `make check` and CI vet identical analyzer sets on every shipped host.
+# `go mod tidy -diff` fails when go.mod/go.sum are not the tidy output of the tree:
+# dependabot bumps go.mod weekly, and a bump that leaves stale requirements or
+# missing sums would otherwise pass readonly builds until an unrelated change
+# breaks tidiness. PYTHONWARNINGS=error promotes Python warnings (ResourceWarning
+# for unclosed files, SyntaxWarning, DeprecationWarning) in the SBOM scripts to
+# gate failures instead of ignorable stderr noise.
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@echo "--- gate timing ---"
-	@start=$$(date +%s); test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }; echo "gofmt: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; exit 1; }; echo "gofmt: $$(( $$(date +%s) - start ))s"
 	@start=$$(date +%s); go vet ./...; echo "vet: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); go mod tidy -diff; echo "mod-tidy: $$(( $$(date +%s) - start ))s"
 	@start=$$(date +%s); shellcheck internal/remote/*.sh; echo "shellcheck: $$(( $$(date +%s) - start ))s"
 	$(MAKE) test
 	$(MAKE) race
-	python3 scripts/make_sbom_lf_test.py
+	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py
 
 # cross reproduces the ci.yml cross job locally: vet and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.
