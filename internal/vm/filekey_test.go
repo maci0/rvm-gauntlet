@@ -1,0 +1,52 @@
+package vm
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func TestHasFileKey(t *testing.T) {
+	// Missing file: cloud dial would fail with this same error, so doctor/prepare say it now.
+	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
+	if err := HasFileKey(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
+		t.Errorf("HasFileKey(missing) = %v, want cloud-VM guidance", err)
+	}
+	// Passphrase-protected key: ParsePrivateKey refuses it, and an agent holding it
+	// does not help a cloud VM (authFor offers the file only) — still a failure here.
+	_, sk, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := ssh.MarshalPrivateKeyWithPassphrase(sk, "", []byte("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	protected := filepath.Join(t.TempDir(), "id_protected")
+	if err := os.WriteFile(protected, pem.EncodeToMemory(enc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RVM_SSH_KEY", protected)
+	if err := HasFileKey(); err == nil {
+		t.Error("HasFileKey(passphrase-protected) succeeded, want error")
+	}
+	// Unencrypted key file: passes (the agent-only test covers HasUsableKey via agent).
+	plain, err := ssh.MarshalPrivateKey(sk, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unprotected := filepath.Join(t.TempDir(), "id_plain")
+	if err := os.WriteFile(unprotected, pem.EncodeToMemory(plain), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RVM_SSH_KEY", unprotected)
+	if err := HasFileKey(); err != nil {
+		t.Errorf("HasFileKey(unencrypted) = %v, want nil", err)
+	}
+}

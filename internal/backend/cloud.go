@@ -24,6 +24,17 @@ const (
 // A var so tests can shrink it (like vm.DialRetry).
 var addressTimeout = 10 * time.Minute
 
+// ValidatePubKey is validPubkey with the key's path named on failure, for the
+// launch-time check in cli.prepare that rejects a bad .pub before any machine
+// starts. (validPubkey stays the prompt-safety gate; this only rewords its error.)
+func ValidatePubKey(pubkey, keyPath string) (string, error) {
+	key, err := validPubkey(pubkey)
+	if err != nil {
+		return "", fmt.Errorf("public key %s: %w (regenerate it with ssh-keygen -y -f %s > %s.pub)", keyPath, err, keyPath, keyPath)
+	}
+	return key, nil
+}
+
 // validPubkey parses pubkey as exactly one authorized_keys line (type + base64
 // blob + optional comment) and returns only type+blob to embed: the comment
 // (usually user@host) is personal data the cloud agent does not need.

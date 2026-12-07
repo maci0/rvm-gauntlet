@@ -45,9 +45,17 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	home, _ := os.UserHomeDir()
 	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
 	exists := func(p string) error { _, err := os.Stat(p); return err }
+	// Built first so the SSH-key check can match the backend: a cloud VM accepts only
+	// the key file (HasFileKey), an ssh server also takes ssh-agent keys (HasUsableKey).
+	// prepare enforces the same split, so doctor passes exactly when a launch could start.
+	b, berr := backend.New(f.backend, f.options())
+	keyErr := vm.HasUsableKey()
+	if berr == nil && b.Cloud() {
+		keyErr = vm.HasFileKey()
+	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
-		{name: "SSH key " + vm.DisplayPath(vm.KeyPath()), err: vm.HasUsableKey()},
+		{name: "SSH key " + vm.DisplayPath(vm.KeyPath()), err: keyErr},
 		{name: "microagent config " + vm.DisplayPath(microagentConfig()), err: exists(microagentConfig())},
 	}
 	_, terr := github.TokenCtx(ctx)
@@ -61,10 +69,19 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	}
 
-	b, berr := backend.New(f.backend, f.options())
 	checks = append(checks, check{name: "backend " + f.backend, err: berr})
 	if berr == nil && b.Cloud() {
-		checks = append(checks, check{name: "public key " + vm.DisplayPath(vm.KeyPath()+".pub"), err: exists(vm.KeyPath() + ".pub")})
+		// Existence alone passes on garbage: validate the .pub the way prepare now does,
+		// so a bad key file is a doctor FAIL, not a VM that can never be dialled.
+		pubErr := exists(vm.KeyPath() + ".pub")
+		if pubErr == nil {
+			if b2, rerr := os.ReadFile(vm.KeyPath() + ".pub"); rerr != nil {
+				pubErr = rerr
+			} else if _, verr := backend.ValidatePubKey(string(b2), vm.KeyPath()); verr != nil {
+				pubErr = verr
+			}
+		}
+		checks = append(checks, check{name: "public key " + vm.DisplayPath(vm.KeyPath()+".pub"), err: pubErr})
 	}
 	switch f.backend {
 	case "grok":

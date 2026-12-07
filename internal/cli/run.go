@@ -86,9 +86,24 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	if l.backend.Cloud() {
+		// The VM authorizes only this key's public half, and install uploads it verbatim:
+		// a private key that parses but whose .pub is a different key (or not a key at all)
+		// would provision a VM no dial can ever authenticate to, failing only after the
+		// agent launch and VM boot it costs. Validate both halves here, before anything starts.
+		if err := vm.HasFileKey(); err != nil {
+			return nil, err
+		}
 		if l.pubKey, err = os.ReadFile(vm.KeyPath() + ".pub"); err != nil {
 			return nil, fmt.Errorf("public key for the VM's SSH server: %w", err)
 		}
+		if _, err := backend.ValidatePubKey(string(l.pubKey), vm.KeyPath()); err != nil {
+			return nil, err
+		}
+	} else if err := vm.HasUsableKey(); err != nil {
+		// The ssh backend offers the key file plus ssh-agent keys; check at prepare time
+		// (before downloads and any machine work) that at least one credential exists,
+		// instead of starting a session that can only fail at its first dial.
+		return nil, err
 	}
 	l.microagentConfig = microagentConfig()
 	if _, err := os.Stat(l.microagentConfig); err != nil {

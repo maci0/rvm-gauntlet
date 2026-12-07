@@ -51,7 +51,7 @@ RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
 ENVIRONMENT
-  RVM_BACKEND          default backend (grok, agy or ssh; default grok)
+  RVM_BACKEND          default backend (grok, agy or ssh, case-insensitive; default grok)
   RVM_SSH_KEY          SSH private key (default ~/.ssh/id_ed25519); ssh-agent keys are offered too
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
@@ -260,9 +260,13 @@ type runFlags struct {
 
 // parseRunFlags takes --rvm-NAME and --rvm-NAME=VALUE (or --rvm-NAME VALUE for valued flags) anywhere
 // on the line, up to a "--" after which everything is gauntlet's. An unknown --rvm- flag is an error,
-// never forwarded.
+// never forwarded. The backend name (env or flag) is normalized like a hostname: trimmed, then
+// lower-cased — "SSH", "Grok", "AGY" are the same backends as "ssh", "grok", "agy", and rejecting
+// them after the host check read as "--rvm-host is for the ssh backend, not SSH". Normalizing here
+// (one place) also keeps the value recorded in the session file canonical, so session validation,
+// doctor, and backend.New all see the same spelling.
 func parseRunFlags(args []string) (runFlags, error) {
-	f := runFlags{backend: strings.TrimSpace(os.Getenv("RVM_BACKEND"))}
+	f := runFlags{backend: strings.ToLower(strings.TrimSpace(os.Getenv("RVM_BACKEND")))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
@@ -292,6 +296,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 			v = strings.TrimSpace(v)
 			if v == "" {
 				return "", usageErrf("--rvm-%s needs a value", name)
+			}
+			if name == "backend" {
+				v = strings.ToLower(v)
 			}
 			return v, nil
 		}

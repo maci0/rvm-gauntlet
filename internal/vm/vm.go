@@ -91,6 +91,17 @@ func HasUsableKey() error {
 	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", DisplayPath(KeyPath()))
 }
 
+// HasFileKey reports whether the key file alone parses as an unencrypted private key —
+// the only credential a cloud (tailcat) VM accepts, since its server authorizes exactly
+// this key's public half (see authFor). doctor uses it for cloud backends, where
+// HasUsableKey would pass on an answering ssh-agent and fail only at dial time.
+func HasFileKey() error {
+	if _, err := fileKeySigner(); err != nil {
+		return fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
+	}
+	return nil
+}
+
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
 // authorize exactly this key's public half (see cloudPrompt), so offering
 // agent keys there would leak unrelated key material to a disposable VM

@@ -101,6 +101,26 @@ func TestCloudPrompt(t *testing.T) {
 	}
 }
 
+func TestValidatePubKey(t *testing.T) {
+	t.Parallel()
+	good := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me@host"
+	key, err := ValidatePubKey(good, "/k/id_ed25519")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" {
+		t.Errorf("ValidatePubKey = %q, want type+blob only", key)
+	}
+	// The launch-time failure must name the key path it came from (prepare rejects
+	// a garbage .pub before provisioning, with a regenerable hint).
+	for _, bad := range []string{"not-a-key", "", "ssh-ed25519 AAAA\"; touch pwned"} {
+		if _, err := ValidatePubKey(bad, "/k/id_ed25519"); err == nil ||
+			!strings.Contains(err.Error(), "/k/id_ed25519") || !strings.Contains(err.Error(), "ssh-keygen") {
+			t.Errorf("ValidatePubKey(%q) err = %v, want path + ssh-keygen hint", bad, err)
+		}
+	}
+}
+
 func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 	for _, bad := range []string{
 		"ssh-ed25519 AAAA $(touch pwned)",
