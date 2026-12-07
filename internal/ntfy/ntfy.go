@@ -101,6 +101,7 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 // polls (network errors, 429s) are retried until the timeout, except a conflicting-address poll
 // (ErrConflict), which refuses at once rather than after the full timeout.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	every := c.PollEvery
@@ -123,6 +124,11 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 			return "", err
 		}
 		if err := c.sleep(ctx, every); err != nil {
+			// Caller cancellation/deadline must stay errors.Is-visible so
+			// Main maps Ctrl-C to 130, not a generic timeout exit 1.
+			if perr := parent.Err(); perr != nil {
+				return "", perr
+			}
 			if lastErr != nil {
 				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
 			}

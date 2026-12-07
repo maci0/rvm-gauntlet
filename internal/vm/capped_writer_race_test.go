@@ -38,7 +38,7 @@ func TestCappedWriterSharedBudgetCap(t *testing.T) {
 	var total int
 	for range 16 {
 		wg.Go(func() {
-			n, _ := cappedWriter{io.Discard, budget}.Write([]byte("12345"))
+			n, _ := cappedWriter{w: io.Discard, budget: budget}.Write([]byte("12345"))
 			mu.Lock()
 			total += n
 			mu.Unlock()

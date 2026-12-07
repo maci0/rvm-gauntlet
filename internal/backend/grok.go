@@ -112,6 +112,12 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
 		}
+		if runErr != nil && res.BcID != "" {
+			// Agent was created (id recorded for rollback) but the CLI
+			// exited nonzero: still failed, and the cause must name the
+			// exit, not "no agent id" (the original branch fell through).
+			return fmt.Errorf("grok cloud send failed: %w: %s", runErr, msg)
+		}
 		if runErr != nil && res.BcID == "" {
 			return fmt.Errorf("grok cloud send failed: %w: %s", runErr, msg)
 		}

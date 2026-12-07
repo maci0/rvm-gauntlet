@@ -19,7 +19,7 @@ func TestParseHost(t *testing.T) {
 		"Me@EXAMPLE.com:2222": "Me|example.com:2222",
 		"example.com.":        "|example.com:22",
 		"[FE80::1]:22":        "|fe80::1:22",
-		"a@b@box":             "", // '@' in user part: rejected here; session.validate also rejects it (see host_roundtrip_test.go)
+		"a@b@box":             "", // '@' in user part: rejected here; session.validate also rejects it, so accepting here would strand the session at Load (see host_roundtrip_test.go)
 		"":                    "",
 		"@box":                "",
 		"box:0":               "",

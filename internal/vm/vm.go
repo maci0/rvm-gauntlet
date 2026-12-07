@@ -481,12 +481,20 @@ func (b *byteBudget) take(n int) int {
 type cappedWriter struct {
 	w      io.Writer
 	budget *byteBudget
+	// overflow, when non-nil, is set once the shared budget refuses bytes:
+	// the ssh copy surfaces only a generic short-write error, so callers
+	// check this to name the cap instead of a bare "short write".
+	overflow *atomic.Bool
 }
 
 func (c cappedWriter) Write(p []byte) (int, error) {
-	allowed := p[:c.budget.take(len(p))]
-	n, err := c.w.Write(allowed)
-	if refund := len(allowed) - n; refund > 0 {
+	n := c.budget.take(len(p))
+	if n < len(p) && c.overflow != nil {
+		c.overflow.Store(true)
+	}
+	allowed := p[:n]
+	written, err := c.w.Write(allowed)
+	if refund := len(allowed) - written; refund > 0 {
 		// Hand back bytes the sink did not accept (short write/error).
 		for {
 			rem := c.budget.rem.Load()
@@ -495,7 +503,7 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 			}
 		}
 	}
-	if err == nil && len(allowed) > n {
+	if err == nil && len(allowed) > written {
 		err = io.ErrShortWrite
 	}
 	return len(allowed), err
@@ -547,8 +555,12 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	defer cancel()
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
+	var overflow atomic.Bool
 	var out, errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, nil, cappedWriter{&out, budget}, cappedWriter{&errb, budget}); err != nil {
+	if err := v.runCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
+		if overflow.Load() {
+			return "", fmt.Errorf("%s: output exceeds %d byte limit: %w: %s", cmd, boundedRunBytes, err, textbound.Snippet(errb.String()))
+		}
 		return "", fmt.Errorf("%s: %w: %s", cmd, err, textbound.Snippet(errb.String()))
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
@@ -583,7 +595,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{&errb, budget}); err != nil {
+	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
 		// A failed upload (broken pipe mid-cat, chmod/mv failure) otherwise leaves the
 		// temp sibling behind on the machine, accumulating in the session dir.
 		// Surface a failed cleanup too: destroying the evidence of it would

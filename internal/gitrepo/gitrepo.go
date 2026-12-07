@@ -140,7 +140,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, fmt.Errorf("bad branch name %q", r.Branch)
 	}
 	if _, err := GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
-		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
+		return r, fmt.Errorf("branch %s has no upstream; push it first: %w", r.Branch, err)
 	}
 	ahead, err := GitCtx(ctx, "-C", top, "rev-list", "--max-count=1", "@{u}..HEAD")
 	if err != nil {
