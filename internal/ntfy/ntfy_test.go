@@ -52,4 +52,70 @@ func TestNewTopic(t *testing.T) {
 	if a == b || !strings.HasPrefix(a, "rvm-") || len(a) != len("rvm-")+32 {
 		t.Errorf("topics %q %q", a, b)
 	}
+	for _, c := range a[len("rvm-"):] {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			t.Errorf("topic %q suffix not hex", a)
+			break
+		}
+	}
+}
+
+func TestWaitAddressTimeoutNamesLastPollError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
+	_, err := c.WaitAddress(context.Background(), "t", 20*time.Millisecond, func() error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "429") {
+		t.Errorf("timeout err = %v, want last poll error (429) named", err)
+	}
+}
+
+func TestWaitAddressTimeoutWithoutPollError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, `{"event":"open"}`)
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
+	_, err := c.WaitAddress(context.Background(), "t", 20*time.Millisecond, func() error { return nil })
+	if err == nil || strings.Contains(err.Error(), "last poll error") {
+		t.Errorf("timeout err = %v, want plain timeout with no poll error", err)
+	}
+}
+
+func TestPollIgnoresNonMessageAndShortAddrs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, `{"event":"message","message":"tailcat=short"}`)
+		fmt.Fprintln(w, `{"event":"message","message":"something else"}`)
+		fmt.Fprintln(w, `{"event":"message","message":"prefix tailcat=`+addr+` suffix"}`)
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL + "/", HTTP: http.DefaultClient}
+	got, err := c.poll(context.Background(), "topic")
+	if err != nil || got != addr {
+		t.Errorf("poll = %q, %v; want %q", got, err, addr)
+	}
+}
+
+func TestPollBadStatusAndBadURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL + "/", HTTP: http.DefaultClient}
+	// empty body, 200 -> no address, no error
+	if got, err := c.poll(context.Background(), "t"); got != "" || err != nil {
+		t.Errorf("poll empty = %q, %v", got, err)
+	}
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer badSrv.Close()
+	c2 := &Client{Base: badSrv.URL + "/", HTTP: http.DefaultClient}
+	if _, err := c2.poll(context.Background(), "t"); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Errorf("poll 500 err = %v, want 500", err)
+	}
+	badURL := &Client{Base: "://bad url/", HTTP: http.DefaultClient}
+	if _, err := badURL.poll(context.Background(), "t"); err == nil {
+		t.Error("poll with malformed base URL succeeded")
+	}
 }

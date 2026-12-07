@@ -25,6 +25,14 @@ func TestParseHost(t *testing.T) {
 		"box:99999":           "",
 		"-oProxyCommand=x":    "",
 		"box/evil":            "",
+		"box:ssh":             "",
+		"box:22:extra":        "",
+		"::1":                 "",
+		"::not-an-ip":         "",
+		"-u@box":              "",
+		"u s@box":             "",
+		"box\n-evil":          "",
+		"[notanip]:22":        "",
 	} {
 		user, addr, err := ParseHost(spec)
 		got := ""

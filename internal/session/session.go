@@ -47,6 +47,32 @@ const (
 // indefinitely; no stored local offset can freeze a DST-dependent value.
 func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 
+// validID reports whether id is a NewID-shaped name. IDs become file names and remote path fragments, so
+// a traversal id (../evil, a/b) must never reach the filesystem; Remove of a missing well-formed id stays fine.
+func validID(id string) bool {
+	var dash int
+	switch len(id) {
+	case 11: // legacy MMDD-HHMMSS, still found in stored sessions and tests
+		dash = 4
+	case 15: // NewID YYYYMMDD-HHMMSS
+		dash = 8
+	default:
+		return false
+	}
+	for i, c := range id {
+		if i == dash {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // Store is a directory of session files.
 type Store struct{ Dir string }
 
@@ -86,6 +112,9 @@ func ValidUTF8(field, v string) error {
 
 // Save writes s atomically, so a crash never leaves a half-written session behind.
 func (st Store) Save(s *Session) error {
+	if !validID(s.ID) {
+		return fmt.Errorf("invalid session id %q", s.ID)
+	}
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
 		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
@@ -124,6 +153,9 @@ func (st Store) Save(s *Session) error {
 
 // Remove deletes the session file; a missing file is not an error.
 func (st Store) Remove(id string) error {
+	if !validID(id) {
+		return fmt.Errorf("invalid session id %q", id)
+	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -132,6 +164,9 @@ func (st Store) Remove(id string) error {
 
 // Exists reports whether a session with this id is stored.
 func (st Store) Exists(id string) bool {
+	if !validID(id) {
+		return false
+	}
 	_, err := os.Stat(st.path(id))
 	return err == nil
 }
@@ -140,6 +175,9 @@ func (st Store) Exists(id string) bool {
 // backend or transport are corrupt: silently accepting them would act on a
 // run this build does not understand.
 func (st Store) Load(id string) (*Session, error) {
+	if !validID(id) {
+		return nil, fmt.Errorf("invalid session id %q", id)
+	}
 	b, err := os.ReadFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("no session %s", id)

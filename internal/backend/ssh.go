@@ -41,15 +41,28 @@ func ParseHost(spec string) (user, addr string, err error) {
 			return "", "", fmt.Errorf("--rvm-host %q: empty user", spec)
 		}
 	}
+	bracketed := strings.HasPrefix(host, "[")
 	port := "22"
+	hadPort := false
 	if h, p, err := net.SplitHostPort(host); err == nil {
-		host, port = h, p
+		host, port, hadPort = h, p, true
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, port)
 	}
-	if host == "" || strings.ContainsAny(host, " /") || strings.HasPrefix(host, "-") {
+	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f") || strings.HasPrefix(host, "-") {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+	}
+	if strings.ContainsAny(user, " /\t\r\n\v\f") || strings.HasPrefix(user, "-") {
+		return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
+	}
+	if bracketed {
+		if net.ParseIP(host) == nil {
+			return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+		}
+	} else if !hadPort && strings.Contains(host, ":") {
+		// Bare IPv6 and box:22:extra land here; box:ssh is caught by the port check above.
+		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, host)
 	}
 	// Hostnames are case-insensitive ASCII (RFC 4343); known_hosts records the case the
 	// user first used, and x/crypto/knownhosts compares the dialled host byte-for-byte,

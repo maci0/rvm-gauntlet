@@ -44,6 +44,9 @@ func TestRunAndUpload(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o640 {
 		t.Errorf("uploaded file: %v, mode %v", err, fi)
 	}
+	if b, err := os.ReadFile(filepath.Join(srv.Home, "a/b/f")); err != nil || string(b) != "data" {
+		t.Errorf("uploaded content %q, %v; want %q", b, err, "data")
+	}
 	if _, err := os.Stat(filepath.Join(srv.Home, "a/b/f.rvm-tmp")); err == nil {
 		t.Error("temporary upload file left behind")
 	}
@@ -54,6 +57,9 @@ func TestRunAndUpload(t *testing.T) {
 	}
 	if err := v.UploadVerified(local, "~/bin", 0o755, github.SHA256([]byte("binary"))); err != nil {
 		t.Errorf("UploadVerified with the right sum: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(srv.Home, "bin")); err != nil || string(b) != "binary" {
+		t.Errorf("verified upload content %q, %v; want %q", b, err, "binary")
 	}
 	if err := v.UploadVerified(local, "~/bin2", 0o755, github.SHA256([]byte("other"))); err == nil {
 		t.Error("UploadVerified accepted a wrong checksum")

@@ -4,20 +4,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestParseGitHubRemote(t *testing.T) {
 	for url, want := range map[string]string{
-		"git@github.com:maci0/zos.git":           "maci0/zos",
-		"git@github.com:maci0/zos":               "maci0/zos",
-		"https://github.com/maci0/zos.git":       "maci0/zos",
-		"https://github.com/maci0/zos/":          "maci0/zos",
-		"ssh://git@github.com/maci0/my.repo.git": "maci0/my.repo",
-		"https://gitlab.com/maci0/zos.git":       "",
-		"/srv/git/zos.git":                       "",
-		"git@github.com:maci0/zos.git/extra":     "",
-		"https://github.com/maci0":               "",
+		"git@github.com:maci0/zos.git":                           "maci0/zos",
+		"git@github.com:maci0/zos":                               "maci0/zos",
+		"https://github.com/maci0/zos.git":                       "maci0/zos",
+		"https://github.com/maci0/zos/":                          "maci0/zos",
+		"ssh://git@github.com/maci0/my.repo.git":                 "maci0/my.repo",
+		"https://gitlab.com/maci0/zos.git":                       "",
+		"/srv/git/zos.git":                                       "",
+		"git@github.com:maci0/zos.git/extra":                     "",
+		"https://github.com/maci0":                               "",
+		"https://github.com/maci0/zos.git?x=1":                   "",
+		"github.com/maci0/zos.git":                               "maci0/zos",
+		"git@github.com:maci0/zos.git\nhttps://evil.example/x/y": "",
 	} {
 		got, ok := ParseGitHubRemote(url)
 		if got != want || ok != (want != "") {
@@ -76,4 +80,143 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 	if got != branch {
 		t.Errorf("branch = %q, want %q (NBSP must not be trimmed)", got, branch)
 	}
+}
+
+func gitRun(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.version=0", "-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes -oConnectTimeout=2 -oStrictHostKeyChecking=no")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func inRepo(t *testing.T, dir string) {
+	t.Helper()
+	prev, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(prev) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	t.Setenv("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oConnectTimeout=2 -oStrictHostKeyChecking=no")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
+	t.Setenv("GIT_CONFIG_VALUE_0", "main")
+}
+
+func newRepo(t *testing.T, originURL, branchSetup string) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[init]\n\tdefaultBranch = main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	origin := filepath.Join(work, "origin.git")
+	gitRun(t, work, "init", "-q", "--bare", "-b", "main", origin)
+	local := filepath.Join(work, "local")
+	gitRun(t, work, "clone", "-q", origin, local)
+	gitRun(t, local, "checkout", "-q", "-b", "main")
+	gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "base")
+	gitRun(t, local, "push", "-q", "-u", "origin", "main")
+	if originURL != "" {
+		gitRun(t, local, "remote", "set-url", "origin", originURL)
+	}
+	switch branchSetup {
+	case "clean":
+	case "dirty":
+		if err := os.WriteFile(filepath.Join(local, "dirty.txt"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	case "unpushed":
+		gitRun(t, local, "commit", "-q", "--allow-empty", "-m", "ahead")
+	case "no-upstream":
+		gitRun(t, local, "checkout", "-q", "-b", "feature")
+	default:
+		t.Fatalf("unknown setup %q", branchSetup)
+	}
+	return local
+}
+
+func TestCheck(t *testing.T) {
+	t.Run("clean pushed github repo", func(t *testing.T) {
+		local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
+		inRepo(t, local)
+		info, err := Check()
+		if err != nil {
+			t.Fatalf("Check = %v", err)
+		}
+		if info.Repo != "maci0/zos" || info.Branch != "main" || info.Top != local {
+			t.Errorf("Check info = %+v, want main maci0/zos %s", info, local)
+		}
+	})
+	t.Run("dirty tree refused", func(t *testing.T) {
+		local := newRepo(t, "git@github.com:maci0/zos.git", "dirty")
+		inRepo(t, local)
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "uncommitted") {
+			t.Errorf("dirty Check err = %v, want uncommitted refusal", err)
+		}
+	})
+	t.Run("unpushed commits refused", func(t *testing.T) {
+		local := newRepo(t, "git@github.com:maci0/zos.git", "unpushed")
+		inRepo(t, local)
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "unpushed") {
+			t.Errorf("unpushed Check err = %v, want unpushed refusal", err)
+		}
+	})
+	t.Run("no upstream refused", func(t *testing.T) {
+		local := newRepo(t, "git@github.com:maci0/zos.git", "no-upstream")
+		inRepo(t, local)
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "no upstream") {
+			t.Errorf("no-upstream Check err = %v, want no-upstream refusal", err)
+		}
+	})
+	t.Run("non-github origin refused", func(t *testing.T) {
+		local := newRepo(t, "https://gitlab.com/maci0/zos.git", "clean")
+		inRepo(t, local)
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "not a GitHub") {
+			t.Errorf("gitlab Check err = %v, want not-a-GitHub refusal", err)
+		}
+	})
+	t.Run("outside a repo refused", func(t *testing.T) {
+		inRepo(t, t.TempDir())
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "not in a git repo") {
+			t.Errorf("outside Check err = %v, want not-in-a-repo refusal", err)
+		}
+	})
+	t.Run("detached HEAD refused", func(t *testing.T) {
+		local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
+		head := gitRun(t, local, "rev-parse", "HEAD")
+		gitRun(t, local, "checkout", "-q", head)
+		inRepo(t, local)
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "detached") {
+			t.Errorf("detached Check err = %v, want detached refusal", err)
+		}
+	})
+	t.Run("no origin refused", func(t *testing.T) {
+		// upstream check runs before origin; without an upstream git stops there, so pin that, and
+		// separately pin that a repo whose upstream resolves but has no origin remote is refused too
+		local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
+		gitRun(t, local, "remote", "remove", "origin")
+		inRepo(t, local)
+		if _, err := Check(); err == nil {
+			t.Error("no-origin Check succeeded")
+		}
+		closeToOriginLocal := newRepo(t, "git@github.com:maci0/zos.git", "clean")
+		gitRun(t, closeToOriginLocal, "remote", "remove", "origin")
+		gitRun(t, closeToOriginLocal, "remote", "add", "upstream", filepath.Join(filepath.Dir(closeToOriginLocal), "origin.git"))
+		gitRun(t, closeToOriginLocal, "fetch", "-q", "upstream", "main")
+		gitRun(t, closeToOriginLocal, "branch", "--set-upstream-to=upstream/main", "main")
+		inRepo(t, closeToOriginLocal)
+		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "no origin") {
+			t.Errorf("upstream-but-no-origin Check err = %v, want no-origin refusal", err)
+		}
+	})
 }

@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func TestParseRunFlags(t *testing.T) {
@@ -49,6 +51,24 @@ func TestNewDeployKey(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(priv), "-----BEGIN OPENSSH PRIVATE KEY-----") || !strings.HasPrefix(pub, "ssh-ed25519 ") {
 		t.Errorf("key pair %q / %q", priv[:40], pub)
+	}
+	signer, err := ssh.ParsePrivateKey(priv)
+	if err != nil {
+		t.Fatalf("deploy key does not parse: %v", err)
+	}
+	pk, ok := signer.PublicKey().(ssh.PublicKey)
+	if !ok {
+		t.Fatalf("deploy key public key type %T", signer.PublicKey())
+	}
+	if got := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk))); got != strings.TrimSpace(pub) {
+		t.Errorf("deploy key pair mismatch: private key public half %q, pub %q", got, pub)
+	}
+	_, pub2, err := newDeployKey("1207-150000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub2 == pub {
+		t.Error("two deploy keys are identical")
 	}
 }
 

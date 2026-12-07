@@ -1,6 +1,9 @@
 package session
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,6 +22,13 @@ func TestStore(t *testing.T) {
 	if err != nil || len(all) != 2 || all[0].ID != b.ID {
 		t.Fatalf("List = %v, %v; want newest (%s) first", all, err, b.ID)
 	}
+	loaded, err := st.Load(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Backend != "grok" || loaded.Repo != "o/a" || loaded.Dir != "/r/a" || !loaded.Created.Equal(t0) {
+		t.Errorf("Load roundtrip = %+v, want backend grok repo o/a dir /r/a created %v", loaded, t0)
+	}
 	for _, tc := range []struct{ id, dir, want string }{
 		{"", "/r/a", a.ID},   // newest for this repo
 		{a.ID, "/r/b", a.ID}, // explicit id wins
@@ -30,6 +40,9 @@ func TestStore(t *testing.T) {
 	}
 	if err := st.Remove(a.ID); err != nil || st.Exists(a.ID) {
 		t.Errorf("Remove: %v, still exists %v", err, st.Exists(a.ID))
+	}
+	if s, err := st.Resolve("", ""); err != nil || s.ID != b.ID {
+		t.Errorf("sole-session fallback: Resolve = %v, %v; want %s", s, err, b.ID)
 	}
 	if err := st.Remove(a.ID); err != nil {
 		t.Errorf("Remove of a missing session: %v", err)
@@ -66,7 +79,7 @@ func TestResolveNFDDir(t *testing.T) {
 	t0 := time.Now()
 	nfc := "/r/café"
 	nfd := "/r/café"
-	if err := st.Save(&Session{ID: NewID(t0), Dir: nfc, Created: t0}); err != nil {
+	if err := st.Save(&Session{ID: NewID(t0), Backend: "ssh", Dir: nfc, Created: t0}); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{nfd, nfc, nfd + "/"} {
@@ -90,12 +103,59 @@ func TestSaveRejectsNonUTF8Dir(t *testing.T) {
 	if st.Exists(s.ID) {
 		t.Error("Save wrote a corrupt session file")
 	}
-	ok := &Session{ID: NewID(time.Now()), Dir: " /r/café", Branch: "café"}
+	ok := &Session{ID: NewID(time.Now()), Backend: "ssh", Dir: " /r/café", Branch: "café"}
 	if err := st.Save(ok); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.Load(ok.ID)
 	if err != nil || got.Dir != ok.Dir || got.Branch != ok.Branch {
 		t.Errorf("round-trip = %+v, %v; want dir %q branch %q", got, err, ok.Dir, ok.Branch)
+	}
+}
+
+func TestStoreRejectsTraversalIDs(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	for _, id := range []string{"../evil", "..\\evil", "a/b", "", "-x", "a b"} {
+		if err := st.Save(&Session{ID: id}); err == nil {
+			t.Errorf("Save(%q) succeeded", id)
+		}
+		if _, err := st.Load(id); err == nil {
+			t.Errorf("Load(%q) succeeded", id)
+		}
+		if err := st.Remove(id); err == nil {
+			t.Errorf("Remove(%q) succeeded", id)
+		}
+		if st.Exists(id) {
+			t.Errorf("Exists(%q) true for a rejected id", id)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(st.Dir, "..", "evil.json")); err == nil {
+		t.Error("Save(../evil) wrote outside the store")
+	}
+}
+
+func TestCorruptSessionFailsList(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st.Dir, "1207-150000.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Load("1207-150000"); err == nil || !strings.Contains(err.Error(), "corrupt") {
+		t.Errorf("Load corrupt = %v, want a corrupt error", err)
+	}
+	if _, err := st.List(); err == nil {
+		t.Error("List over a corrupt session succeeded")
+	}
+	// a non-.json sibling must not break List
+	if err := os.WriteFile(filepath.Join(st.Dir, "notes.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(st.Dir, "1207-150000.json")); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := st.List(); err != nil || len(all) != 0 {
+		t.Errorf("List with only notes.txt = %v, %v; want empty", all, err)
 	}
 }

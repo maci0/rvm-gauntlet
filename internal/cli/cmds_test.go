@@ -186,7 +186,11 @@ func TestRemoveUnreachableServer(t *testing.T) {
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.run("rm", f.s.ID); err == nil || !f.app.Store.Exists(f.s.ID) {
+	// rm probes with a 1-minute-timeout Dial, whose 5 retries take ~30s of backoff; a cancelled
+	// context cuts that short and still proves the refusal keeps the session
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := f.app.dispatch(ctx, []string{"rm", f.s.ID}); err == nil || !f.app.Store.Exists(f.s.ID) {
 		t.Errorf("rm of an unreachable server = %v; want a refusal that keeps the session", err)
 	}
 }
