@@ -764,8 +764,15 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 // plus the binary-mode '*', or two spaces), so a name containing spaces round-trips;
 // strings.Fields would split it. A generous line cap replaces Scanner's 64 KiB default,
 // whose error was previously swallowed as "no checksum".
+//
+// Comparison is NFC-normalized on both sides: a checksums file produced on
+// macOS carries NFD names while the asset name derived here is NFC (or
+// vice versa), and byte equality would report "no checksum" for a file
+// that lists it. Asset names here are ASCII (tag-derived), but the same
+// helper serves any caller-supplied name.
 func checksumFor(text []byte, name string) (string, error) {
 	text = bytes.TrimPrefix(text, []byte{0xef, 0xbb, 0xbf})
+	want := norm.NFC.String(name)
 	sc := bufio.NewScanner(bytes.NewReader(text))
 	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for sc.Scan() {
@@ -776,7 +783,7 @@ func checksumFor(text []byte, name string) (string, error) {
 		}
 		rest = strings.TrimPrefix(rest, " ")
 		rest = strings.TrimPrefix(rest, "*")
-		if rest != name {
+		if norm.NFC.String(rest) != want {
 			continue
 		}
 		if _, err := hex.DecodeString(hash); err != nil {

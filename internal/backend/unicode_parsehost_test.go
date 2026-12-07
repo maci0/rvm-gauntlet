@@ -23,4 +23,24 @@ func TestParseHostRejectsUnicodeSpaceUser(t *testing.T) {
 	if u, a, err := parseHost("me@box"); err != nil || u != "me" || a != "box:22" {
 		t.Errorf("parseHost(me@box) = %q %q %v", u, a, err)
 	}
+	// Invisible Mn/Lo/Zl runes IDNA silently drops (verified: each mapped
+	// to box.example) must be rejected, not aliased onto one A-label.
+	for _, spec := range []string{
+		"bo\u034fx.example", "bo\ufe00x.example", "bo\u115fx.example",
+		"bo\u1160x.example", "bo\u17b4x.example", "bo\u2028x.example",
+		"us\u034fer@box", "us\ufe0fer@box",
+	} {
+		if _, _, err := parseHost(spec); err == nil {
+			t.Errorf("parseHost(%q) accepted IDNA-droppable invisible rune", spec)
+		}
+	}
+	// A legitimate combining mark still passes (NFD é), and the
+	// compatibility fold K→k is the only fold the round-trip allows:
+	// ToUnicode(Kelvin) is "kelvin", EqualFold-equal to the input.
+	if _, addr, err := parseHost("kelvin.example"); err != nil || addr != "kelvin.example:22" {
+		t.Errorf("parseHost(kelvin.example) = %q, %v", addr, err)
+	}
+	if _, addr, err := parseHost("buch\u0065\u0301r.example"); err != nil {
+		t.Errorf("parseHost(NFD) rejected legitimate combining mark: %v (%q)", err, addr)
+	}
 }

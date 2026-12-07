@@ -103,6 +103,14 @@ func parseHost(spec string) (user, addr string, err error) {
 	// (idna.Lookup) handles case folding and punycode correctly, and for
 	// pure-ASCII hosts reduces to the previous lowercase behaviour.
 	host = norm.NFC.String(host)
+	// IDNA mapping is lossy for invisible runes hasHostControl misses and
+	// for case-foldable compatibility forms: two distinct U-labels can map
+	// to one A-label (K folds to k, a dropped joiner vanishes). The
+	// Cf/Mn checks above reject the known droppables before this point;
+	// this round-trip guards the rest — an input whose ToUnicode(A-label)
+	// differs from its NFC form was not itself a valid U-label, so storing
+	// the A-label would silently alias two spellings onto one known_hosts
+	// identity. Pure-ASCII hosts never reach IDNA.
 	if ip := net.ParseIP(host); ip != nil {
 		host = ip.String()
 	} else if isASCIIHost(host) {
@@ -110,6 +118,9 @@ func parseHost(spec string) (user, addr string, err error) {
 	} else if p, err := idna.Lookup.ToASCII(host); err != nil {
 		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	} else {
+		if u, uerr := idna.Lookup.ToUnicode(p); uerr != nil || !strings.EqualFold(norm.NFC.String(u), host) {
+			return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+		}
 		host = p
 	}
 	if host == "" || !utf8.ValidString(host) || strings.ContainsAny(host, " /\t\r\n\v") {
@@ -123,11 +134,26 @@ func parseHost(spec string) (user, addr string, err error) {
 // space/joiners, bidi marks/overrides, BOM). IDNA silently strips some of
 // these (U+200B in a label) instead of rejecting, so two spellings would
 // collapse onto one A-label; reject them so identity stays explicit.
+//
+// Cf is not the whole invisible set: U+034F, U+17B4/U+17B5 and the
+// variation selectors are Mn, U+115F/U+1160 are Lo fillers, and U+2028/
+// U+2029 are Zl/Zp — all of which IDNA's mapping drops exactly like Cf
+// (verified: "bo<U+034F>x.example" and "bo<U+FE00>x.example" both mapped
+// to box.example). They are rejected here for the same reason Cf is. A
+// legitimate combining mark (NFD é = e+U+0301) is none of these and still
+// passes; U+180E/U+061C are Cf and already covered.
 func hasHostControl(r rune) bool {
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 		return true
 	}
-	return unicode.Is(unicode.Cf, r)
+	if unicode.Is(unicode.Cf, r) {
+		return true
+	}
+	switch r {
+	case 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2028, 0x2029:
+		return true
+	}
+	return (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef)
 }
 
 // hasUnicodeSpace reports whether s contains a Unicode space separator

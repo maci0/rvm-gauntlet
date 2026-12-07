@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -81,10 +82,36 @@ func SingleLine(s string) string {
 // the same set dropRune drops, shared so Snippet and TruncateBytes cannot
 // diverge. ZWJ (U+200D) inside emoji sequences is dropped here too, as it
 // already is by TruncateBytes: display snippets are error text, not identifiers.
+//
+// Beyond Cf (bidi/zero-width/BOM), the set covers the invisible runes the
+// older ranges missed and that IDNA/terminal renderers silently drop or
+// treat as breaks: U+034F (combining grapheme joiner, Mn), U+115F/U+1160
+// (Hangul fillers, Lo but blank), U+17B4/U+17B5 (Khmer inherent aq/aa, Mn),
+// U+180E (Mongolian vowel separator, Cf — already in unicode.Cf, listed
+// for parity with session.hasControl), U+2065 (unassigned, reserved in the
+// U+2060 block), variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF
+// (Mn; invisible apart from emoji presentation, which error snippets do
+// not preserve), and the line/paragraph separators U+2028/U+2029 (Zl/Zp):
+// interior ones forge a second visual/log line exactly like LF, so
+// SingleLine must replace them rather than TrimSpace only at the ends.
 func isFormat(r rune) bool {
-	return r == 0xad || r == 0x061c || (r >= 0x200b && r <= 0x200f) ||
+	return r == 0xad || r == 0x061c || r == 0x034f || r == 0x115f || r == 0x1160 ||
+		r == 0x17b4 || r == 0x17b5 || r == 0x180e ||
+		(r >= 0x200b && r <= 0x200f) ||
+		(r >= 0x2028 && r <= 0x2029) ||
 		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||
-		r == 0xfeff || (r >= 0xfff9 && r <= 0xfffb)
+		(r >= 0xfe00 && r <= 0xfe0f) ||
+		r == 0xfeff || (r >= 0xe0100 && r <= 0xe01ef) ||
+		(r >= 0xfff9 && r <= 0xfffb)
+}
+
+// isBlankRune reports runes that contribute no visible text for LastLine's
+// blank test: Unicode spaces (TrimSpace's set) plus format/invisible runes
+// (isFormat) and C0/C1 controls. A trailing line holding only U+200B or
+// U+034F is blank, not a JSON line; TrimSpace alone kept it and the parse
+// then failed on invisible text.
+func isBlankRune(r rune) bool {
+	return isFormat(r) || (r < 0x20) || (r >= 0x7f && r <= 0x9f) || unicode.IsSpace(r)
 }
 
 func truncateBytes(b []byte, maxBytes int) string {
@@ -123,7 +150,10 @@ func LastLine(s string) string {
 			rest = rest[:i]
 		}
 		line = stripANSI(strings.TrimSuffix(line, "\r"))
-		if strings.TrimSpace(line) != "" {
+		// Blank = no visible rune: TrimSpace alone classified a
+		// format-only tail (U+200B, U+034F) as content, so a provider
+		// whose final line is invisible text shadowed its JSON line.
+		if strings.TrimFunc(line, isBlankRune) != "" {
 			return line
 		}
 	}

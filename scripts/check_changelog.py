@@ -10,6 +10,25 @@ header-only section must not publish an empty release note.
 
 import re
 import sys
+import unicodedata
+
+# Invisible format runes (Cf) plus the Mn fillers/joiners textbound drops:
+# a line holding only U+200B/U+034F is blank, not release content, and
+# str.strip() alone keeps U+200B (not whitespace) so it passed as content.
+_INVISIBLE = frozenset(
+    chr(c)
+    for c in (
+        list(range(0x200B, 0x2010))
+        + list(range(0x202A, 0x202F))
+        + list(range(0x2060, 0x2070))
+        + [0x00AD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180E, 0xFEFF]
+        + list(range(0xFFF9, 0xFFFC))
+    )
+)
+
+
+def _visible(text: str) -> str:
+    return "".join(ch for ch in text.strip() if ch not in _INVISIBLE and unicodedata.category(ch) != "Cf")
 
 
 def section_has_content(text: str, version: str) -> bool:
@@ -21,7 +40,7 @@ def section_has_content(text: str, version: str) -> bool:
         if in_section:
             if line.startswith("## "):
                 break
-            stripped = line.strip()
+            stripped = _visible(line)
             if stripped and not stripped.startswith("#"):
                 return True
     return False
@@ -62,6 +81,11 @@ def _run_tests() -> None:
     assert section_has_content(eof_section, "0.1.1")
     assert not section_has_content(eof_section, "0.2.0")
     assert not section_has_content(eof_section, "0.1")  # prefix is not a section
+    # Invisible-only lines are blank, not content.
+    invisible_only = "# Changelog\n\n## 0.2.0\n\n\u200b\n\n## 0.1.1\n"
+    assert section_has_content(invisible_only, "0.2.0") is False
+    invisible_cgj = "# Changelog\n\n## 0.2.0\n\n\u034f\n\n## 0.1.1\n"
+    assert section_has_content(invisible_cgj, "0.2.0") is False
 
 
 

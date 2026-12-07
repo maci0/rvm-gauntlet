@@ -71,10 +71,21 @@ func hasControl(s string) bool {
 		// bidi controls, zero-width/format chars, soft hyphen, and the
 		// interlinear annotation controls. Without this a crafted session
 		// file smuggles look-alike text past display and log review into
-		// remote shell commands.
+		// remote shell commands. U+2028/U+2029 (line/paragraph separators)
+		// and the other invisible runes textbound.isFormat drops (U+034F,
+		// U+115F/U+1160, U+17B4/U+17B5, variation selectors) belong here
+		// too: a branch or dir carrying one looks identical in `ls` to the
+		// plain spelling but is a different string on the remote shell.
+		// Variation selectors stay allowed here (a legit emoji branch such
+		// as "✈️" carries U+FE0F; see TestValidateRejectsFormatChars) —
+		// session fields are operator-chosen identifiers, not hosts, and
+		// textbound still drops VS from peer display text.
 		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad || r == 0x061c || r == 0x180e ||
-			(r >= 0x200b && r <= 0x200f) || (r >= 0x202a && r <= 0x202e) ||
-			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff || r == 0xfff9 ||
+			r == 0x034f || r == 0x115f || r == 0x1160 || r == 0x17b4 || r == 0x17b5 ||
+			(r >= 0x200b && r <= 0x200f) || (r >= 0x2028 && r <= 0x2029) ||
+			(r >= 0x202a && r <= 0x202e) ||
+			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff ||
+			r == 0xfff9 ||
 			r == 0xfffa || r == 0xfffb {
 			return true
 		}

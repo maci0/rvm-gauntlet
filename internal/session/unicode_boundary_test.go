@@ -10,12 +10,14 @@ import (
 
 // hasControl must also catch what validate alone misses on fields that
 // reach remote shell commands / logs: U+061C (arabic letter mark), U+180E,
-// U+206A-206F include annotation controls beyond the word joiner, and lone
-// surrogate escapes (which encoding/json decodes to U+FFFD, silently
-// corrupting the stored field). Variation selectors are in legitimately
-// used emoji/branch names, so they are not rejected; replacements produced
-// by json decoding a surrogate CAN be told apart only pre-decode, so the
-// raw file bytes are scanned for \ud800-\udfff escapes.
+// U+206A-206F include annotation controls beyond the word joiner, U+2028/
+// U+2029 line separators, invisible Mn/Lo fillers IDNA/display drop
+// (U+034F, U+115F/U+1160, U+17B4/U+17B5), and lone surrogate escapes
+// (which encoding/json decodes to U+FFFD, silently corrupting the stored
+// field). Variation selectors are in legitimately used emoji/branch
+// names, so they are not rejected; replacements produced by json decoding
+// a surrogate CAN be told apart only pre-decode, so the raw file bytes
+// are scanned for \ud800-\udfff escapes.
 func TestValidateRejectsFormatChars(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	for _, tc := range []struct{ name, body, id string }{
@@ -23,6 +25,10 @@ func TestValidateRejectsFormatChars(t *testing.T) {
 		{"mongol", "{\"id\":\"0102-000000\",\"backend\":\"ssh\",\"branch\":\"main\u180Eevil\"}", "0102-000000"},
 		{"annot", "{\"id\":\"0103-000000\",\"backend\":\"ssh\",\"branch\":\"main\uFFF9evil\"}", "0103-000000"},
 		{"surr", "{\"id\":\"0106-000000\",\"backend\":\"ssh\",\"branch\":\"main\\ud800evil\"}", "0106-000000"},
+		{"ls", "{\"id\":\"0111-000000\",\"backend\":\"ssh\",\"branch\":\"main\u2028evil\"}", "0111-000000"},
+		{"ps", "{\"id\":\"0112-000000\",\"backend\":\"ssh\",\"branch\":\"main\u2029evil\"}", "0112-000000"},
+		{"cgj", "{\"id\":\"0113-000000\",\"backend\":\"ssh\",\"branch\":\"main\u034fevil\"}", "0113-000000"},
+		{"fill", "{\"id\":\"0114-000000\",\"backend\":\"ssh\",\"branch\":\"main\u115fevil\"}", "0114-000000"},
 	} {
 		if err := os.WriteFile(filepath.Join(st.Dir, tc.id+".json"), []byte(tc.body), 0o600); err != nil {
 			t.Fatal(err)
