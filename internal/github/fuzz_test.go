@@ -107,7 +107,7 @@ func FuzzChecksumFor(f *testing.F) {
 		// The digest must come from a line in text naming exactly name:
 		// hash, one space, optional space or '*', then name (CRLF tolerated).
 		found := false
-		for _, line := range strings.Split(string(text), "\n") {
+		for line := range strings.SplitSeq(string(text), "\n") {
 			line = strings.TrimSuffix(line, "\r")
 			h, rest, ok := strings.Cut(line, " ")
 			if !ok || len(h) != 64 || !strings.EqualFold(h, got) {

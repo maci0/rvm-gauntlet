@@ -31,7 +31,7 @@ func TestBoundedWriterCapsGrowth(t *testing.T) {
 		t.Errorf("under-cap write: n=%d err=%v buf=%q", n, err, buf2.String())
 	}
 	// Repeated writes past cap keep buf bounded.
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		_, _ = w.Write([]byte(strings.Repeat("x", 100)))
 	}
 	if buf.Len() > 4 {

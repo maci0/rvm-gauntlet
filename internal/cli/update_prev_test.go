@@ -62,10 +62,10 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(src, dst); err != nil {
+	if _, err := replaceFile(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(src, dst); err != nil {
+	if _, err := replaceFile(src, dst); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {

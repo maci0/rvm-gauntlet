@@ -247,8 +247,7 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	}
 	var algos []string
 	probe, _ := ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
-	var ke *knownhosts.KeyError
-	if errors.As(cb(addr, &net.TCPAddr{}, probe), &ke) {
+	if ke, ok := errors.AsType[*knownhosts.KeyError](cb(addr, &net.TCPAddr{}, probe)); ok {
 		for _, k := range ke.Want {
 			if k.Key.Type() == ssh.KeyAlgoRSA {
 				algos = append(algos, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
@@ -376,8 +375,8 @@ func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod, hk ssh.
 		return nil, err
 	}
 	return handshake(conn, s.Addr, nil, &ssh.ClientConfig{
-		Config: ssh.Config{KeyExchanges: sshKeyExchanges},
-		User:   name, Auth: []ssh.AuthMethod{am}, HostKeyCallback: hk, HostKeyAlgorithms: algos,
+		KeyExchanges: sshKeyExchanges,
+		User:         name, Auth: []ssh.AuthMethod{am}, HostKeyCallback: hk, HostKeyAlgorithms: algos,
 		Timeout: dialTimeout,
 	})
 }
@@ -405,8 +404,8 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address, so
 	// the SSH host key adds nothing; tailcat's own ssh client does the same.
 	return handshake(conn, "tailcat", tc, &ssh.ClientConfig{
-		Config: ssh.Config{KeyExchanges: sshKeyExchanges},
-		Auth:   []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
+		KeyExchanges: sshKeyExchanges,
+		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
 	})
 }
 
@@ -781,8 +780,7 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 		}
 		err = v.Interactive(cmd)
 		v.Close()
-		var exit *ssh.ExitError
-		if errors.As(err, &exit) {
+		if _, ok := errors.AsType[*ssh.ExitError](err); ok {
 			return err
 		}
 		if !errors.Is(err, ErrLost) {

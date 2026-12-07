@@ -166,8 +166,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 // exit status (silent: output already shown), or returns err unchanged when
 // it carries no in-range status.
 func exitCodeForRemote(err error) error {
-	var exitErr *ssh.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*ssh.ExitError](err); ok {
 		if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
 			return exitCode(code)
 		}

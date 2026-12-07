@@ -38,7 +38,7 @@ func TestReleaseWorkflowPublishOrdering(t *testing.T) {
 		t.Fatal("release workflow has no Publish step")
 	}
 	var code []string
-	for _, ln := range strings.Split(string(data)[ci:], "\n") {
+	for ln := range strings.SplitSeq(string(data)[ci:], "\n") {
 		if s := strings.TrimSpace(ln); s != "" && !strings.HasPrefix(s, "#") {
 			code = append(code, ln)
 		}

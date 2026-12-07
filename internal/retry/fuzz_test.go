@@ -65,10 +65,7 @@ func FuzzParseRetryAfter(f *testing.F) {
 			return
 		}
 		if dt, err := http.ParseTime(trimmed); err == nil {
-			want := dt.Sub(now)
-			if want < 0 {
-				want = 0
-			}
+			want := max(dt.Sub(now), 0)
 			if got != want {
 				t.Fatalf("ParseRetryAfter(%q) = %v, want %v (http-date)", v, got, want)
 			}

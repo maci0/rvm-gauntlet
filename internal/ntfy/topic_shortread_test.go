@@ -41,11 +41,8 @@ func (f *failAfter) Read(p []byte) (int, error) {
 	if f.N <= 0 {
 		return 0, io.ErrUnexpectedEOF
 	}
-	k := f.N
-	if k > len(p) {
-		k = len(p)
-	}
-	for i := 0; i < k; i++ {
+	k := min(f.N, len(p))
+	for i := range k {
 		p[i] = 0xab
 	}
 	f.N -= k

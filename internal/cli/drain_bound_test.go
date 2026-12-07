@@ -21,7 +21,7 @@ func TestRemoveOversizedWorkCheckFailsClosed(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString("blob\nmark :1\ndata 1\nx\n")
 	prev := ""
-	for i := 0; i < maxDrainCheckLines; i++ {
+	for i := range maxDrainCheckLines {
 		m := 100000 + i
 		sb.WriteString("commit refs/heads/main\n")
 		sb.WriteString("mark :" + strconv.Itoa(m) + "\n")

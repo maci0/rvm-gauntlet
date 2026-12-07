@@ -84,8 +84,7 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if err = fn(); err == nil {
 			return nil
 		}
-		var perm permanent
-		if errors.As(err, &perm) {
+		if perm, ok := errors.AsType[permanent](err); ok {
 			return perm.err
 		}
 		if i >= max(p.Attempts, 1)-1 {

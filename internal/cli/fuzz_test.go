@@ -33,7 +33,7 @@ func parseableVersion(s string) bool {
 	if !validVersionShape(s) {
 		return false
 	}
-	for _, p := range strings.Split(strings.TrimPrefix(s, "v"), ".") {
+	for p := range strings.SplitSeq(strings.TrimPrefix(s, "v"), ".") {
 		n, ok := new(big.Int).SetString(p, 10)
 		if !ok || n.BitLen() > 63 {
 			return false

@@ -23,7 +23,7 @@ func TestOutputConcurrentStreamsSharedBudget(t *testing.T) {
 	// Flood both streams past the 32MiB combined cap check would be slow;
 	// use many concurrent runs to maximise overlap of the two copy goroutines.
 	var wg sync.WaitGroup
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		wg.Go(func() {
 			_, _ = v.OutputCtx(context.Background(),
 				`python3 -c "import sys; sys.stdout.write('x'*300000); sys.stdout.flush(); sys.stderr.write('y'*300000); sys.stderr.flush()"`)

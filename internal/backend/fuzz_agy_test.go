@@ -172,8 +172,8 @@ func sectionCompleteNow(in []byte, cleanDir string) bool {
 			if s == "trusted = true" {
 				haveT = true
 			}
-			if strings.HasPrefix(s, "decided_at = ") {
-				if _, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(s, "decided_at = ")), 10, 64); err == nil {
+			if after, ok := strings.CutPrefix(s, "decided_at = "); ok {
+				if _, err := strconv.ParseInt(strings.TrimSpace(after), 10, 64); err == nil {
 					haveD = true
 				}
 			}
@@ -260,7 +260,7 @@ func FuzzDropTornTrustSection(f *testing.F) {
 			t.Fatalf("dropTornTrustSection(%q) changed file with torn=false", out)
 		}
 		// Sections for other folders survive verbatim.
-		for _, line := range strings.Split(string(in), "\n") {
+		for line := range strings.SplitSeq(string(in), "\n") {
 			isQuery := false
 			if strings.HasPrefix(strings.TrimSpace(line), "[folders.\"") && strings.HasSuffix(strings.TrimSpace(line), "\"]") {
 				q := strings.TrimSpace(line)[len("[folders.") : len(strings.TrimSpace(line))-1]

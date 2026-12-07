@@ -93,7 +93,7 @@ help:
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go mod tidy, shellcheck, tests, SBOM LF"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix, mod tidy, shellcheck, py-compile, tests, SBOM LF"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
@@ -183,6 +183,13 @@ vuln:
 # cross-package struct literals and dropped errors/results), so plain `go vet ./...`
 # covers them. The cross job in ci.yml runs the same plain `go vet ./...` per GOOS, so
 # local `make check` and CI vet identical analyzer sets on every shipped host.
+# `go fix -diff` covers cmd/fix: it exits non-zero when an autofixable analyzer
+# (errorsastype, stringsseq, slicescontains, minmax, rangeint, ...) would rewrite
+# the tree, so a pending modernization fails the gate instead of accumulating
+# silently; the fix is `go fix ./...` (Makefile GOFLAGS/tags applied). A
+# conflicting pair of fixes on one node (e.g. stringsseq vs slicescontains on a
+# Split loop) also exits non-zero with "fixes skipped" on stderr and no diff:
+# resolve that loop by hand to one form, as here.
 # `go mod tidy -diff` fails when go.mod/go.sum are not the tidy output of the tree:
 # dependabot bumps go.mod weekly, and a bump that leaves stale requirements or
 # missing sums would otherwise pass readonly builds until an unrelated change
@@ -196,6 +203,13 @@ vuln:
 # require-double-brackets / require-variable-braces (mass style rewrite),
 # add-default-case (intentional fall-through cases), check-unassigned-uppercase
 # (run.sh/setup.sh read vars rendered into the sourced vars file by rvm-gauntlet).
+# --norc keeps a stray .shellcheckrc (local or $HOME) from silently disabling
+# checks the gate promises; the enable list above is the whole configuration.
+# Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py
+# fails on syntax/warning regressions in every script, not only the two the
+# gate executes (make-sbom.py runs only at release; a syntax break there
+# otherwise surfaces after the tag push). py_compile writes __pycache__ beside
+# the scripts, already gitignored.
 # vet/shellcheck run in a subshell whose exit status is the check's, so a vet or
 # shellcheck failure stops the gate (each recipe line otherwise ends with the timing
 # echo, which would mask the failure and report success on a partial gate).
@@ -208,15 +222,17 @@ check:
 	test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; echo "gofmt: $$(( $$(date +%s) - start ))s"; exit 1; }; \
 	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; \
+	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; \
+	( PYTHONWARNINGS=error python3 -m py_compile scripts/make-sbom.py scripts/check_changelog.py scripts/make_sbom_lf_test.py ) || { echo "py-compile (FAILED)"; exit 1; }; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
 	if [ $$ec -ne 0 ]; then exit $$ec; fi; \
 	PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1 || exit 1; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
-# cross reproduces the ci.yml cross job locally: vet and build every release
+# cross reproduces the ci.yml cross job locally: vet, fix-diff and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.
 # `make check` alone vets only the host GOOS, so a darwin-only break would
 # otherwise surface only after push (or at release time). Each target prints
@@ -226,6 +242,7 @@ cross:
 	  start=$$(date +%s); \
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || exit 1; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
 	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
 	done

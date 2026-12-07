@@ -167,8 +167,7 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		}
 		if err != nil {
 			status = 255
-			var ee *exec.ExitError
-			if errors.As(err, &ee) {
+			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 				status = uint32(ee.ExitCode())
 			}
 		}

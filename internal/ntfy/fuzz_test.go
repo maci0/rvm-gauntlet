@@ -74,7 +74,7 @@ func FuzzPoll(f *testing.F) {
 		// distinct tailcat= token wins; malformed lines are skipped.
 		var want string
 		conflict := false
-		for _, line := range strings.Split(string(body), "\n") {
+		for line := range strings.SplitSeq(string(body), "\n") {
 			var m struct {
 				Message string `json:"message"`
 			}

@@ -65,8 +65,7 @@ func TestUsageErrors(t *testing.T) {
 	for _, args := range cases {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		err := app.dispatch(context.Background(), args)
-		var uerr usageError
-		if !errors.As(err, &uerr) {
+		if _, ok := errors.AsType[usageError](err); !ok {
 			t.Errorf("%q: err = %v (%T), want usageError", args, err, err)
 		}
 	}
@@ -91,8 +90,7 @@ func TestFlagParseErrorPrintedOnce(t *testing.T) {
 		out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 		app := &App{Version: "test", Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
 		err := app.dispatch(context.Background(), []string{cmd, "--bogus"})
-		var uerr usageError
-		if !errors.As(err, &uerr) {
+		if _, ok := errors.AsType[usageError](err); !ok {
 			t.Fatalf("%s --bogus: err = %v, want usageError", cmd, err)
 		}
 		if n := strings.Count(errb.String(), "flag provided but not defined"); n != 1 {

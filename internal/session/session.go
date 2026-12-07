@@ -168,10 +168,8 @@ func (s *Session) validate() error {
 			return fmt.Errorf("%s contains control characters", f.name)
 		}
 	}
-	for _, a := range s.Args {
-		if hasControl(a) {
-			return errors.New("args contain control characters")
-		}
+	if slices.ContainsFunc(s.Args, hasControl) {
+		return errors.New("args contain control characters")
 	}
 	if s.Base != "" && !isHex(s.Base) {
 		return fmt.Errorf("bad base commit")
@@ -201,10 +199,8 @@ func (s *Session) validate() error {
 		if s.Workdir != "~" && !strings.HasPrefix(s.Workdir, "~/") && !strings.HasPrefix(s.Workdir, "/") {
 			return fmt.Errorf("bad workdir")
 		}
-		for _, seg := range strings.Split(s.Workdir, "/") {
-			if seg == ".." {
-				return fmt.Errorf("workdir contains ..")
-			}
+		if slices.Contains(strings.Split(s.Workdir, "/"), "..") {
+			return fmt.Errorf("workdir contains ..")
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {

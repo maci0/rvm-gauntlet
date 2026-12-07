@@ -357,7 +357,7 @@ func trustedFolderPresent(b []byte, cleanDir string) bool {
 	if text != orig && strings.Contains(text, want) {
 		return true
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		const prefix = "[folders.\""
 		if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, "\"]") {

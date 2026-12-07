@@ -112,7 +112,7 @@ func FuzzTomlTrustKey(f *testing.F) {
 				// Justify: some header line in the file decodes (under
 				// Clean+NFC) to cleanDir.
 				found := false
-				for _, line := range strings.Split(string(file), "\n") {
+				for line := range strings.SplitSeq(string(file), "\n") {
 					line = strings.TrimSpace(line)
 					const prefix = "[folders.\""
 					if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, "\"]") {
@@ -143,7 +143,7 @@ func FuzzTomlTrustKey(f *testing.F) {
 // file names, so presence is checked against exactly what the file claims.
 func dirCandidates(file []byte, fixed []string) []string {
 	out := append([]string{}, fixed...)
-	for _, line := range strings.Split(string(file), "\n") {
+	for line := range strings.SplitSeq(string(file), "\n") {
 		line = strings.TrimSpace(line)
 		const prefix = "[folders.\""
 		if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, "\"]") {
