@@ -8,6 +8,17 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.4.0
+
+### Added
+
+- Grok agents are renamed to `gauntlet OWNER/REPO@BRANCH (ID)` once their VM reports its address, instead of the title Grok generates from the prompt ("Tailcat ssh server"). A failed rename is a warning.
+
+### Fixed
+
+- Pushes from a run never worked with a deploy key: gauntlet sets `GIT_SSH_COMMAND=ssh` unless it is already set, which overrides the checkout's `core.sshCommand`, so git looked up the `rvm-github` alias as a real hostname ("Could not resolve hostname rvm-github"). `run.sh` now exports the checkout's `core.sshCommand` as `GIT_SSH_COMMAND` before starting gauntlet.
+- gauntlet runs under `C.UTF-8` unless a UTF-8 locale is already set, and `attach` runs `tmux -u`: the SSH session has no locale, so the dashboard drew every non-ASCII character as `_`.
+
 ## 0.3.0
 
 ### Added
