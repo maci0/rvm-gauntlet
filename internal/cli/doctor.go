@@ -88,10 +88,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if cacheErr == nil {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
+	keyPath, microCfg := vm.KeyPath(), microagentConfig()
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
-		{name: "SSH key " + textbound.DisplayPath(vm.KeyPath()), err: keyErr},
-		{name: "microagent config " + textbound.DisplayPath(microagentConfig()), err: checkMicroagentConfig(microagentConfig())},
+		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
+		{name: "microagent config " + textbound.DisplayPath(microCfg), err: checkMicroagentConfig(microCfg)},
 		{name: cacheName, err: cacheErr},
 	}
 	_, terr := github.TokenCtx(ctx)
@@ -117,17 +118,17 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		var derived string
 		if derivedErr != nil {
 			pubErr = derivedErr
-		} else if derived, pubErr = backend.ValidatePubKey(derivedPub, vm.KeyPath()); pubErr != nil {
+		} else if derived, pubErr = backend.ValidatePubKey(derivedPub, keyPath); pubErr != nil {
 			// derived stays "" on failure; the sibling check below is skipped.
 		}
-		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(vm.KeyPath()) + ")", err: pubErr})
+		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: pubErr})
 		// A sibling .pub that exists but disagrees is worth a warning line:
 		// prepare ignores it now, but other tools (ssh-agent, installers)
 		// still read it, and a stale one misleads hand checks. Warn, never fail.
 		if pubErr == nil {
-			if b2, rerr := os.ReadFile(vm.KeyPath() + ".pub"); rerr == nil {
-				if sibling, serr := backend.ValidatePubKey(string(b2), vm.KeyPath()); serr == nil && sibling != derived {
-					checks = append(checks, check{name: "public key " + textbound.DisplayPath(vm.KeyPath()+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + textbound.DisplayPath(vm.KeyPath()) + " > " + textbound.DisplayPath(vm.KeyPath()) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
+			if b2, rerr := os.ReadFile(keyPath + ".pub"); rerr == nil {
+				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
+					checks = append(checks, check{name: "public key " + textbound.DisplayPath(keyPath+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + textbound.DisplayPath(keyPath) + " > " + textbound.DisplayPath(keyPath) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
 				}
 			}
 		}

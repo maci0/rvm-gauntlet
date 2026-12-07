@@ -631,8 +631,11 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
 		}
 	}
+	// -n maxDrainCheckLines+1 bounds the transfer itself: one extra line
+	// proves the listing exceeded the cap, so the fail-closed check below
+	// fires without streaming an unbounded history over SSH.
 	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
-		"git log --format='%H %s' --branches --not --remotes; }")
+		fmt.Sprintf("git log -n %d --format='%%H %%s' --branches --not --remotes; }", maxDrainCheckLines+1))
 	// Bound the listing before the local batch-check: over the cap is a
 	// failed check (fail-closed, .dropped records "unchecked:"), not a
 	// silently truncated evidence list.

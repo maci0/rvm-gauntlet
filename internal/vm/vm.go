@@ -113,7 +113,8 @@ func HasFileKey() error {
 func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", textbound.DisplayPath(KeyPath()), redactedFS(serr, textbound.DisplayPath(KeyPath())))
+		disp := textbound.DisplayPath(KeyPath())
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(serr, disp))
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
@@ -167,12 +168,21 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 func auth() (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
-	if b, err := os.ReadFile(KeyPath()); err != nil {
-		reasons = append(reasons, redactedFS(err, textbound.DisplayPath(KeyPath())).Error())
+	keyPath, disp := KeyPath(), ""
+	// disp is resolved lazily (only on the error branches below): the
+	// success path pays no UserHomeDir/NFC work for a message it never prints.
+	dispPath := func() string {
+		if disp == "" {
+			disp = textbound.DisplayPath(keyPath)
+		}
+		return disp
+	}
+	if b, err := os.ReadFile(keyPath); err != nil {
+		reasons = append(reasons, redactedFS(err, dispPath()).Error())
 	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
 		signers = append(signers, s)
 	} else {
-		reasons = append(reasons, fmt.Sprintf("%s: %v", textbound.DisplayPath(KeyPath()), err))
+		reasons = append(reasons, fmt.Sprintf("%s: %v", dispPath(), err))
 	}
 	var closeAgent func()
 	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" {
