@@ -413,8 +413,6 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 	return max(now.Sub(created), 0).Round(time.Minute)
 }
 
-func (a *App) sessionAge(created time.Time) time.Duration { return sessionAgeAt(a.now(), created) }
-
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	a.setUsage(fs, "rvm-gauntlet rm [--force] [ID | --all]", "")

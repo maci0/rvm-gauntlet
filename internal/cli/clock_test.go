@@ -16,10 +16,10 @@ func TestAppClockInjection(t *testing.T) {
 	t.Parallel()
 	fixed := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	app := &App{Now: func() time.Time { return fixed }, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
-	if got := app.sessionAge(fixed.Add(-90 * time.Minute)); got != 90*time.Minute {
+	if got := sessionAgeAt(app.now(), fixed.Add(-90*time.Minute)); got != 90*time.Minute {
 		t.Errorf("injected age = %s, want 90m", got)
 	}
-	if got := app.sessionAge(fixed.Add(time.Hour)); got != 0 {
+	if got := sessionAgeAt(app.now(), fixed.Add(time.Hour)); got != 0 {
 		t.Errorf("injected future age = %s, want 0 (clamped)", got)
 	}
 	if got := sessionAgeAt(fixed, fixed.Add(-2*time.Hour)); got != 2*time.Hour {

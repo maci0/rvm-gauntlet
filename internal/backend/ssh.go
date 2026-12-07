@@ -46,7 +46,7 @@ func parseHost(spec string) (user, addr string, err error) {
 		if user == "" || strings.Contains(user, "@") {
 			// A second '@' would land in the user: session validation rejects
 			// '@' in users, so accepting "a@b@box" here would strand the
-			// session (saved by Save, unloadable). Reject at parse time;
+			// session (saved by SaveNew/Save, unloadable). Reject at parse time;
 			// a user that truly contains '@' cannot round-trip through
 			// "[user@]host" anyway.
 			return "", "", fmt.Errorf("--rvm-host: bad user name")
@@ -71,7 +71,7 @@ func parseHost(spec string) (user, addr string, err error) {
 	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") || strings.ContainsFunc(host, hasHostControl) {
 		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	}
-	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) || hasUnicodeSpace(user) || strings.ContainsFunc(user, hasHostControl) {
+	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) || strings.ContainsFunc(user, unicode.IsSpace) || strings.ContainsFunc(user, hasHostControl) {
 		return "", "", fmt.Errorf("--rvm-host: bad user name")
 	}
 	if bracketed {
@@ -154,18 +154,6 @@ func hasHostControl(r rune) bool {
 		return true
 	}
 	return (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef)
-}
-
-// hasUnicodeSpace reports whether s contains a Unicode space separator
-// (NBSP, en/em spaces, ideographic space, ...). The ASCII ContainsAny
-// checks in parseHost/session validation miss those.
-func hasUnicodeSpace(s string) bool {
-	for _, r := range s {
-		if unicode.IsSpace(r) {
-			return true
-		}
-	}
-	return false
 }
 
 // isASCIIHost reports whether host is pure ASCII (the common case, where

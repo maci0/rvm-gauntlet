@@ -560,7 +560,9 @@ func (st Store) Save(s *Session) error {
 
 // SaveNew is Save that fails with ErrExists instead of overwriting an existing file. It closes
 // the Exists-then-create TOCTOU between concurrent processes starting a session in the same second:
-// the link is atomic, so exactly one racer installs its file.
+// the link is atomic, so exactly one racer installs its file. Two launches in the same second
+// compute the same ID; Exists+Save would let both proceed and overwrite each other's session
+// file, leaking one machine. Later saves for a claimed session use Save (overwrite).
 func (st Store) SaveNew(s *Session) error {
 	return st.save(s, func(tmp string) error {
 		if err := os.Link(tmp, st.path(s.ID)); err != nil {
