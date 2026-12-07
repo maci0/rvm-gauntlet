@@ -191,7 +191,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(msg))}
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: retry.TruncateBytes(msg, 512)}
 			if transient(resp.StatusCode) {
 				return err
 			}

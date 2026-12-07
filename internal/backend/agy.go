@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -73,8 +75,9 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
 	list, _ := settings["trustedWorkspaces"].([]any)
+	cleanDir := norm.NFC.String(filepath.Clean(dir))
 	for _, d := range list {
-		if d == dir {
+		if s, ok := d.(string); ok && norm.NFC.String(filepath.Clean(s)) == cleanDir {
 			return nil
 		}
 	}

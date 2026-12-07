@@ -48,9 +48,11 @@ var (
 )
 
 // KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
-// prompt. For TransportSSH, ssh-agent keys are offered too.
+// prompt. For TransportSSH, ssh-agent keys are offered too. Env paths trim only ASCII
+// whitespace: TrimSpace would eat a legitimate leading Unicode space (U+00A0 etc.)
+// in a path, silently pointing at a different file.
 func KeyPath() string {
-	if p := strings.TrimSpace(os.Getenv("RVM_SSH_KEY")); p != "" {
+	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" {
 		return p
 	}
 	home, _ := os.UserHomeDir()
@@ -112,7 +114,7 @@ func auth() (ssh.AuthMethod, func(), error) {
 		reasons = append(reasons, fmt.Sprintf("%s: %v", KeyPath(), err))
 	}
 	var closeAgent func()
-	if sock := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK")); sock != "" {
+	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" {
 		if conn, err := net.Dial("unix", sock); err == nil {
 			ag := agent.NewClient(conn)
 			if more, err := ag.Signers(); err == nil {

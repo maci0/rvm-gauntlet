@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -96,7 +98,11 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if bytes.Contains(b, []byte(fmt.Sprintf("[folders.%q]", dir))) {
+	// Dedup on the NFC-normalized, cleaned key: the same directory can be
+	// reported NFD (macOS) by git and NFC by config, and byte equality
+	// would append a duplicate section per launch.
+	cleanDir := norm.NFC.String(filepath.Clean(dir))
+	if trustedFolderPresent(b, cleanDir) {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -107,7 +113,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return err
 	}
 	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
-	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", dir, now.UTC().Unix()); err != nil {
+	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", cleanDir, now.UTC().Unix()); err != nil {
 		f.Close()
 		return err
 	}
@@ -126,6 +132,33 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		_ = d.Close()
 	}
 	return nil
+}
+
+// trustedFolderPresent reports whether b already trusts cleanDir, comparing
+// after NFC normalization so an NFD entry written by another tool matches
+// an NFC query (and vice versa).
+func trustedFolderPresent(b []byte, cleanDir string) bool {
+	want := fmt.Sprintf("[folders.%q]", cleanDir)
+	if bytes.Contains(b, []byte(want)) {
+		return true
+	}
+	text := norm.NFC.String(string(b))
+	if bytes.Contains([]byte(text), []byte(want)) {
+		return true
+	}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		const prefix = "[folders.\""
+		if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, "\"]") {
+			continue
+		}
+		quoted := line[len("[folders.") : len(line)-1]
+		var p string
+		if _, err := fmt.Sscanf(quoted, "%q", &p); err == nil && norm.NFC.String(filepath.Clean(p)) == cleanDir {
+			return true
+		}
+	}
+	return false
 }
 
 func grokToken() (string, error) {
@@ -200,7 +233,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			err := fmt.Errorf("%s: %s: %s", method, resp.Status, strings.TrimSpace(string(msg)))
+			err := fmt.Errorf("%s: %s: %s", method, resp.Status, retry.TruncateBytes(msg, 512))
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return err
 			}

@@ -70,7 +70,16 @@ func ValidID(id string) bool { return idPattern.MatchString(id) }
 
 func hasControl(s string) bool {
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
+		// C0/C1 controls (incl. NEL U+0085) plus invisible format chars that
+		// have no business in ids, paths, branches or shell-bound fields:
+		// bidi controls (U+202A-202E, U+2066-2069), zero-width/format
+		// (U+200B-200F, U+202A-202E, U+2060-2064, U+FEFF), and soft hyphen.
+		// Without this a crafted session file smuggles look-alike text past
+		// display and log review into remote shell commands.
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad ||
+			(r >= 0x200b && r <= 0x200f) || (r >= 0x202a && r <= 0x202e) ||
+			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff || r == 0xfff9 ||
+			r == 0xfffa || r == 0xfffb {
 			return true
 		}
 	}
@@ -234,7 +243,7 @@ type Store struct{ Dir string }
 // DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
 // spec a relative XDG_STATE_HOME is ignored, so sessions never silently move with the cwd.
 func DefaultStore() Store {
-	if d := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); filepath.IsAbs(d) {
+	if d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n"); filepath.IsAbs(d) {
 		return Store{filepath.Join(d, "rvm-gauntlet")}
 	}
 	home, _ := os.UserHomeDir()
@@ -474,6 +483,13 @@ func (st Store) Load(id string) (*Session, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("session %s: %w", id, err)
+	}
+	// encoding/json silently replaces invalid UTF-8 bytes with U+FFFD on
+	// unmarshal: a file whose path bytes are not valid UTF-8 would load
+	// with a mangled dir/branch instead of being rejected as corrupt
+	// (the write side already refuses non-UTF-8 values; see validUTF8).
+	if !utf8.Valid(b) {
+		return nil, fmt.Errorf("session %s is corrupt: file is not valid UTF-8", id)
 	}
 	var s Session
 	dec := json.NewDecoder(strings.NewReader(string(b)))

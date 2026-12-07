@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/net/idna"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
@@ -72,15 +76,43 @@ func parseHost(spec string) (user, addr string, err error) {
 	// one trailing root dot. IP literals contain no letters to fold except IPv6 hex,
 	// which is also case-insensitive.
 	host = strings.TrimSuffix(host, ".")
-	if host == "" {
+	if host == "" || !utf8.ValidString(host) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
-	if ip := net.ParseIP(host); ip == nil {
-		host = strings.ToLower(host)
-	} else {
+	// Normalize before validation/folding: macOS/IDNA inputs may arrive NFD,
+	// while known_hosts/DNS compare the NFC (A-label) form byte-for-byte.
+	// strings.ToLower alone mangles e.g. Turkish İ (U+0130) into "i̇"
+	// (i + combining dot), which is not a valid label; IDNA2008 mapping
+	// (idna.Lookup) handles case folding and punycode correctly, and for
+	// pure-ASCII hosts reduces to the previous lowercase behaviour.
+	host = norm.NFC.String(host)
+	if !utf8.ValidString(host) {
+		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+	}
+	if ip := net.ParseIP(host); ip != nil {
 		host = ip.String()
+	} else if isASCIIHost(host) {
+		host = strings.ToLower(host)
+	} else if p, err := idna.Lookup.ToASCII(host); err != nil {
+		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+	} else {
+		host = p
+	}
+	if host == "" || !utf8.ValidString(host) || strings.ContainsAny(host, " /\t\r\n\v") {
+		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
 	return user, net.JoinHostPort(host, port), nil
+}
+
+// isASCIIHost reports whether host is pure ASCII (the common case, where
+// ToLower is exact and IDNA processing would be a no-op round-trip).
+func isASCIIHost(host string) bool {
+	for _, c := range []byte(host) {
+		if c >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 func (sshServer) Cloud() bool { return false }
