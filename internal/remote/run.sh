@@ -15,6 +15,17 @@ if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; 
   exit 0
 fi
 cd "$WORKDIR" || exit 1
+# gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which overrides the checkout's
+# core.sshCommand (setup.sh's deploy-key command for host alias rvm-github), so every push failed.
+if ssh_cmd=$(git config core.sshCommand); then
+  export GIT_SSH_COMMAND="$ssh_cmd"
+fi
+# A UTF-8 locale unless one is set: under C or POSIX, gauntlet's dashboard and the agents' output
+# lose every non-ASCII character.
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+  *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
+  *) export LANG=C.UTF-8 LC_ALL=C.UTF-8 ;;
+esac
 # A cloud agent installs the repository's dependencies after posting its address: wait (bounded) for
 # its ready file, then load ~/.profile, where it may have put new tools on PATH. $D/bin stays first.
 if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then

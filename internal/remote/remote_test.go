@@ -174,3 +174,70 @@ func TestRunScriptWaitsForReady(t *testing.T) {
 		}
 	}
 }
+
+// TestRunScriptExportsSSHCommand: gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which
+// overrides the checkout's core.sshCommand and leaves the deploy key's rvm-github alias unresolvable,
+// so every push fails. run.sh exports the checkout's command before starting gauntlet.
+func TestRunScriptExportsSSHCommand(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	d := filepath.Join(home, ".rvm", "id1")
+	work := filepath.Join(home, "work")
+	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sshCmd := "ssh -i " + d + "/deploy_key -o HostName=github.com"
+	for _, args := range [][]string{{"init", "-q", work}, {"-C", work, "config", "core.sshCommand", sshCmd}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	stub := "#!/bin/bash\nprintf '%s' \"$GIT_SSH_COMMAND\" > \"$HOME/sshcmd\"\n"
+	vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work", HaveKey: true}
+	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
+		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("run.sh: %v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(home, "sshcmd")); string(got) != sshCmd {
+		t.Errorf("gauntlet saw GIT_SSH_COMMAND %q, want %q", got, sshCmd)
+	}
+}
+
+// TestRunScriptUTF8Locale: without a UTF-8 locale gauntlet's dashboard loses its non-ASCII glyphs;
+// run.sh sets C.UTF-8 under C and leaves a UTF-8 locale it was given alone.
+func TestRunScriptUTF8Locale(t *testing.T) {
+	t.Parallel()
+	for given, want := range map[string]string{"C": "C.UTF-8", "": "C.UTF-8", "de_DE.UTF-8": "de_DE.UTF-8"} {
+		home := t.TempDir()
+		d := filepath.Join(home, ".rvm", "id1")
+		for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
+			if err := os.MkdirAll(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stub := "#!/bin/bash\nprintf '%s' \"${LC_ALL:-$LANG}\" > \"$HOME/locale\"\n"
+		vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work"}
+		for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
+			if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+		if given != "" {
+			cmd.Env = append(cmd.Env, "LANG="+given)
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("LANG=%q: run.sh: %v\n%s", given, err, out)
+		}
+		if got, _ := os.ReadFile(filepath.Join(home, "locale")); string(got) != want {
+			t.Errorf("LANG=%q: gauntlet saw locale %q, want %q", given, got, want)
+		}
+	}
+}
