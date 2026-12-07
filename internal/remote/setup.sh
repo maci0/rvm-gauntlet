@@ -99,6 +99,21 @@ if [ -n "$zig_v" ]; then
     url=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
     sha=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
     [ "$url" != null ] && [ "$url" != "" ] || { echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; }
+    # The index is remote input: pin the fetch to ziglang.org over https and require
+    # a 64-hex digest, so a poisoned/malformed entry cannot point curl at another
+    # host (or a leading-dash URL curl reads as a flag) or feed sha256sum -c a
+    # crafted "<...>  <file>" line whose file side escapes $zig_tar.
+    case $url in
+      https://ziglang.org/*) ;;
+      *) echo "ziglang.org sent a non-ziglang.org tarball URL for $zig_v: $url" >&2; exit 1 ;;
+    esac
+    case $sha in
+      ????????????????????????????????????????????????????????????????) ;;
+      *) echo "ziglang.org sent a malformed shasum for $zig_v" >&2; exit 1 ;;
+    esac
+    case $sha in
+      *[!0-9a-f]*) echo "ziglang.org sent a non-hex shasum for $zig_v" >&2; exit 1 ;;
+    esac
     # Per-process temp names: a racing rerun (retry after an ambiguous
     # failure) shares $D and $HOME/.rvm/zig with this run. Fixed
     # zig.tar.xz names interleaved the two downloads - one run's rm -rf

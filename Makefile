@@ -82,10 +82,12 @@ test-one:
 # race runs the suite under the race detector (requires CGO; the shipped
 # binary stays CGO_ENABLED=0). Separate from `test` so the edit loop stays
 # fast, but part of `check`: concurrent session/upload/pull paths rely on
-# it. Findings are failures, never suppressed.
+# it. Findings are failures, never suppressed. -count=1 keeps it uncached
+# (like `test`) so a cached pass cannot hide a race that only the nightly
+# CI job would otherwise rerun.
 race:
 	mkdir -p $(TEST_TMP)
-	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -race ./...
+	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -race -count=1 ./...
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.

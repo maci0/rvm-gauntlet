@@ -99,6 +99,17 @@ func TestCloudPrompt(t *testing.T) {
 	if strings.Contains(p, key) {
 		t.Error("prompt leaks the public key comment")
 	}
+	// Step 1 must fail loudly when tailcat never started (a dead server +
+	// 8 failed posts must not exit 0 and keep the turn open for 10 minutes),
+	// and must not share fixed /tmp paths with a racing retry.
+	for _, want := range []string{"mktemp -d", `grep -q 'address:' "$tc_dir/tc.log" && for i in`, "Only if step 1 succeeded"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "/tmp/tc.tgz") || strings.Contains(p, "/tmp/tc.log ") {
+		t.Errorf("prompt uses fixed /tmp paths a racing retry can clobber:\n%s", p)
+	}
 }
 
 func TestValidatePubKey(t *testing.T) {

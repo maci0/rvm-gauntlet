@@ -33,4 +33,12 @@ func TestSetupShCheckerPortable(t *testing.T) {
 	if !strings.Contains(s, `sha256 -c -`) {
 		t.Error("setup.sh checker invocation missing portable form `sha256 -c -`")
 	}
+	// The ziglang.org index is remote input: the tarball URL must stay on
+	// ziglang.org over https and the shasum must be 64 lowercase hex, or a
+	// poisoned entry would steer curl/sha256sum -c/tar wherever it likes.
+	for _, want := range []string{"https://ziglang.org/*", "*[!0-9a-f]*"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("setup.sh lacks index validation %q", want)
+		}
+	}
 }

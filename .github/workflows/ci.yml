@@ -28,12 +28,11 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      # -race needs CGO; the Makefile pins CGO_ENABLED=0 for hermetic release
-      # builds, so set it explicitly here rather than via `make test`.
+      # `make race` sets CGO_ENABLED=1 and -count=1 itself (the Makefile pins
+      # CGO_ENABLED=0 for hermetic release builds, so the race target overrides
+      # it there); running the same target keeps local and nightly identical.
       - name: Race tests
-        run: |
-          mkdir -p /tmp/rvm-gauntlet-test-tmp
-          TMPDIR=/tmp/rvm-gauntlet-test-tmp CGO_ENABLED=1 go test -race -count=1 ./...
+        run: make race
   check:
     strategy:
       fail-fast: false
@@ -65,7 +64,10 @@ jobs:
         with:
           name: test-output-${{ github.sha }}
           path: .scratch/test-output.txt
-          if-no-files-found: warn
+          # The `make test` step above writes this file before any test runs, so a
+          # missing file means the gate broke before testing, not "no output":
+          # fail loudly instead of warn-ing past a silently unrun suite.
+          if-no-files-found: error
           retention-days: 7
   cross:
     # Release ships linux+darwin amd64/arm64; vet the exact matrix (and windows compile) without running foreign binaries.
