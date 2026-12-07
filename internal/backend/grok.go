@@ -52,9 +52,26 @@ func (grok) Cloud() bool { return true }
 func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
-	return provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
+	if err := provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
 		return g.launchAt(ctx, s, prompt, env.now())
-	})
+	}); err != nil {
+		return err
+	}
+	// After the address, so the provider has already titled the agent from its prompt and does not
+	// overwrite this name. A failed rename costs only the label.
+	if err := nameAgent(ctx, s); err != nil && env.Log != nil {
+		fmt.Fprintf(env.Log, "warning: could not name agent %s: %v\n", s.Agent, err)
+	}
+	return nil
+}
+
+// nameAgent replaces the title Grok generates from the prompt ("Tailcat ssh server") with the run's
+// repo, branch and session ID. RenameBackgroundComposer takes the new title in newName; an unknown
+// field name is accepted and clears the title.
+func nameAgent(ctx context.Context, s *session.Session) error {
+	return rpc(ctx, "RenameBackgroundComposer", map[string]string{
+		"bcId": s.Agent, "newName": fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID),
+	}, nil)
 }
 
 // launchAt starts through the grok CLI (the public create API needs a
