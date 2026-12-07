@@ -68,10 +68,10 @@ func parseHost(spec string) (user, addr string, err error) {
 	port = strconv.Itoa(portNum)
 	// Brackets in a non-bracketed host (e.g. "]0") would make the joined
 	// addr fail net.SplitHostPort, which session.validate requires.
-	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") {
+	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") || strings.ContainsFunc(host, hasHostControl) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
-	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) || hasUnicodeSpace(user) {
+	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) || hasUnicodeSpace(user) || strings.ContainsFunc(user, hasHostControl) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
 	}
 	if bracketed {
@@ -113,6 +113,18 @@ func parseHost(spec string) (user, addr string, err error) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
 	return user, net.JoinHostPort(host, port), nil
+}
+
+// hasHostControl reports whether r can never appear in a host or SSH user
+// name: C0/C1 controls and DEL, plus Unicode format characters (zero-width
+// space/joiners, bidi marks/overrides, BOM). IDNA silently strips some of
+// these (U+200B in a label) instead of rejecting, so two spellings would
+// collapse onto one A-label; reject them so identity stays explicit.
+func hasHostControl(r rune) bool {
+	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+		return true
+	}
+	return unicode.Is(unicode.Cf, r)
 }
 
 // hasUnicodeSpace reports whether s contains a Unicode space separator

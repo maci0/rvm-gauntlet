@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
 	"github.com/maci0/rvm-gauntlet/internal/session"
@@ -49,6 +50,15 @@ func ValidatePubKey(pubkey, keyPath string) (string, error) {
 // the agent is told to run as written, so anything that could break out of
 // that quoting (", $, backtick, newline, ;) must be rejected here.
 func validPubkey(pubkey string) (string, error) {
+	// A .pub saved by a Windows editor may carry a UTF-8 BOM; TrimSpace does
+	// not remove U+FEFF, so the key type would read as "\ufeffssh-ed25519".
+	// Drop one leading BOM (the encoding declaration, not key material).
+	pubkey = strings.TrimPrefix(pubkey, "\ufeff")
+	// Invalid UTF-8 anywhere (including a discarded comment) is not a key
+	// ssh-keygen wrote; reject it rather than passing bytes through.
+	if !utf8.ValidString(pubkey) {
+		return "", errors.New("invalid SSH public key")
+	}
 	line := strings.TrimSpace(pubkey)
 	if line == "" || strings.ContainsAny(line, "\r\n\"$`\\;|&<>(){}[]!#*?~") {
 		return "", errors.New("invalid SSH public key")

@@ -9,6 +9,13 @@ func TestParseHostRejectsUnicodeSpaceUser(t *testing.T) {
 			t.Errorf("parseHost(%q) accepted Unicode-space user", spec)
 		}
 	}
+	// Controls/format chars IDNA would silently strip (U+200B) or the ASCII
+	// lists miss (DEL, C1 NEL) must be rejected in user and host alike.
+	for _, spec := range []string{"u\u007fser@box", "u\u0085ser@box", "bo\u200bcher.example", "bo\u202echer.example", "us\ufeffer@box"} {
+		if _, _, err := parseHost(spec); err == nil {
+			t.Errorf("parseHost(%q) accepted control/format char", spec)
+		}
+	}
 	// ASCII space user remains rejected, plain user still accepted.
 	if _, _, err := parseHost("u s@box"); err == nil {
 		t.Error("parseHost accepted ASCII-space user")

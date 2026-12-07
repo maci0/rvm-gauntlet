@@ -109,6 +109,11 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 		}
 	}
 	if runErr != nil || res.BcID == "" {
+		// SingleLine (Snippet + newline collapse): this text lands in
+		// the error the operator reads, and cloud-CLI output can carry
+		// ANSI/CR/bidi spoofing. The plan-limit substring check below
+		// runs on the same value — Snippet only drops controls/format,
+		// so the ASCII needle survives.
 		msg := textbound.SingleLine(errb.String() + "\n" + out.String())
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")

@@ -322,7 +322,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, refs)
+	// Commit subjects are remote-controlled text reaching the operator
+	// terminal: strip controls/bidi like every other snippet.
+	fmt.Fprintln(a.Out, textbound.Snippet(refs))
 	return nil
 }
 
@@ -573,7 +575,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force); recorded in %s\n", s.ID, checkErr, filepath.Join(logDir, s.ID+".dropped"))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
-			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
+			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", textbound.Snippet(unsaved))
 		}
 		// --force drops the work, but never silently: durable evidence of
 		// exactly what was destroyed (SHAs + subjects, fsynced) stays in
@@ -583,7 +585,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := writeDroppedWork(logDir, s.ID, unsaved); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), unsaved)
+		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), textbound.Snippet(unsaved))
 	}
 	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
 }

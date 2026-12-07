@@ -122,6 +122,16 @@ func TestValidatePubKey(t *testing.T) {
 	if key != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" {
 		t.Errorf("ValidatePubKey = %q, want type+blob only", key)
 	}
+	// A UTF-8 BOM (Windows editor) is an encoding declaration, not key
+	// material: the same key must validate with it stripped.
+	if bomKey, err := ValidatePubKey("\ufeff"+good, "/k/id_ed25519"); err != nil || bomKey != key {
+		t.Errorf("ValidatePubKey(BOM) = %q, %v; want same key", bomKey, err)
+	}
+	// Invalid UTF-8 bytes (even in the discarded comment) are not a key
+	// ssh-keygen wrote.
+	if _, err := ValidatePubKey(good+" bad\xffcomment", "/k/id_ed25519"); err == nil {
+		t.Error("ValidatePubKey accepted invalid-UTF8 comment")
+	}
 	// The launch-time failure must name the key path it came from (prepare rejects
 	// a garbage .pub before provisioning, with a regenerable hint), collapsed:
 	// doctor/launch errors are shareable text and must not leak the home path.

@@ -40,6 +40,32 @@ func TestTrustAgyStoresCanonicalForm(t *testing.T) {
 	}
 }
 
+// Rewriting agy's settings must not lossily re-encode values it does not
+// own: invalid UTF-8 anywhere in the file is refused (json would replace
+// it with U+FFFD), and numbers keep their exact spelling (a float64 round
+// trip corrupts 9007199254740993 to ...992 and 1.50 to 1.5).
+func TestTrustAgyPreservesUnrelatedSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	bad := append([]byte(`{"trustedWorkspaces":[],"x":"`), 0xff)
+	bad = append(bad, '"', '}')
+	badPath := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", string(bad))
+	if err := trustAgyWorkspace("/tmp/repo"); err == nil {
+		t.Error("trustAgyWorkspace accepted settings with invalid UTF-8")
+	}
+	if out, _ := os.ReadFile(badPath); string(out) != string(bad) {
+		t.Errorf("refused trust rewrote settings: %q", out)
+	}
+	t.Setenv("HOME", t.TempDir())
+	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", `{"trustedWorkspaces":[],"n":9007199254740993,"f":1.50}`)
+	if err := trustAgyWorkspace("/tmp/repo"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := os.ReadFile(path)
+	if !strings.Contains(string(out), "9007199254740993") || !strings.Contains(string(out), "1.50") {
+		t.Errorf("trust corrupted unrelated numbers: %s", out)
+	}
+}
+
 // A repo dir with non-UTF-8 bytes (legal on POSIX) cannot be represented in
 // grok's TOML header or agy's JSON settings without corruption: Go's %q
 // emits \xff (not a valid TOML escape) and json.Marshal emits U+FFFD.

@@ -107,23 +107,34 @@ func trustAgyWorkspace(dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
-	var settings map[string]any
-	// UseNumber keeps settings values this tool does not own byte-exact:
-	// a plain float64 round-trip silently rewrites an unrelated integer
-	// beyond 2^53 (9007199254740993 -> ...992) in the user's settings.
+	// encoding/json replaces invalid UTF-8 bytes in strings with U+FFFD,
+	// so re-marshalling an existing settings file would silently corrupt
+	// unrelated values (and numbers via float64) that this launch does not
+	// own. Keep the file's raw values as json.RawMessage and splice only
+	// the trusted-workspace entry; a file that is not valid UTF-8 is
+	// refused rather than rewritten lossily.
+	if !utf8.Valid(b) {
+		return fmt.Errorf("agy settings %s: not valid UTF-8", path)
+	}
+	var settings map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	if err := dec.Decode(&settings); err != nil {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
 	if settings == nil { // file holds JSON `null`: assignment below would panic
-		settings = map[string]any{}
+		settings = map[string]json.RawMessage{}
 	}
 	// A non-list trustedWorkspaces is corrupt user config, not an empty
 	// list: appending via a nil list would silently discard every trust.
-	list, _ := settings["trustedWorkspaces"].([]any)
-	if raw, present := settings["trustedWorkspaces"]; present && list == nil && raw != nil {
-		return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
+	// Unmarshalling the raw value into []any (with UseNumber-equivalent
+	// semantics irrelevant here: only strings are read) validates its
+	// shape without disturbing other raw values.
+	var rawList []any
+	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
+		if err := json.Unmarshal(raw, &rawList); err != nil {
+			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
+		}
 	}
 	// JSON cannot store non-UTF-8 bytes: Marshal would turn a legal POSIX
 	// path into U+FFFD and trust a directory that does not exist.
@@ -131,14 +142,35 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy trusted workspace %q is not valid UTF-8; rename it to valid UTF-8", dir)
 	}
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
-	for _, d := range list {
+	for _, d := range rawList {
 		if s, ok := d.(string); ok && norm.NFC.String(filepath.Clean(s)) == cleanDir {
 			return nil
 		}
 	}
 	// Store the canonical form dedup compares on, not the raw caller string:
 	// an NFD or trailing-slash entry need not byte-match the path agy opens.
-	settings["trustedWorkspaces"] = append(list, cleanDir)
+	// Rebuild only this value: its existing items keep their raw bytes
+	// (json.RawMessage elements round-trip verbatim), and cleanDir is
+	// marshalled fresh. Other settings keys keep their exact raw bytes,
+	// so big integers and float spellings survive untouched.
+	var elems []json.RawMessage
+	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
+		if err := json.Unmarshal(raw, &elems); err != nil {
+			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
+		}
+	}
+	enc, err := json.Marshal(cleanDir)
+	if err != nil {
+		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
+	}
+	elems = append(elems, enc)
+	joined, err := json.Marshal(elems)
+	if err != nil {
+		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
+	}
+	// Compact per-item raw values, whitespace-normalized at the array level
+	// only; item bytes themselves are verbatim.
+	settings["trustedWorkspaces"] = joined
 	out, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
