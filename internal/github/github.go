@@ -603,12 +603,6 @@ func checksumFor(text []byte, name string) (string, error) {
 	return "", fmt.Errorf("no checksum for %s", name)
 }
 
-// sha256Hex returns the hex SHA-256 of b.
-func sha256Hex(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
-}
-
 // sameDeployKey reports whether a listed key is the one this operation means: same title
 // and same key material. Title alone is not a dedup token (a user can create another key
 // with the same title); the key string is what makes re-running AddDeployKey converge.

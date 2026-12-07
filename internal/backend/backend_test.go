@@ -19,7 +19,7 @@ func TestParseHost(t *testing.T) {
 		"Me@EXAMPLE.com:2222": "Me|example.com:2222",
 		"example.com.":        "|example.com:22",
 		"[FE80::1]:22":        "|fe80::1:22",
-		"a@b@box":             "", // user "a@b" would fail session.validate on load; reject at parse time
+		"a@b@box":             "a@b|box:22", // last @ splits; @ is legal in user (session.validate allows it)
 		"":                    "",
 		"@box":                "",
 		"box:0":               "",

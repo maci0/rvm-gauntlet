@@ -518,10 +518,6 @@ func (st Store) Claim(s *Session) error {
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
 		return fmt.Errorf("session store %s: %w", st.Dir, err)
 	}
-	// MkdirAll does not tighten a pre-existing wider state dir; do (as save does).
-	if err := os.Chmod(st.Dir, 0o700); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("session %s: marshal: %w", s.ID, err)

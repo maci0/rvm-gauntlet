@@ -14,8 +14,8 @@ func TestIsNewer(t *testing.T) {
 		{"dev", "0.1.1", false},
 		{"v9223372036854775808.0.0", "0.0.1", false},
 	} {
-		if got := isNewer(c.tag, c.version); got != c.want {
-			t.Errorf("isNewer(%q, %q) = %v, want %v", c.tag, c.version, got, c.want)
+		if got := compareVersion(c.tag, c.version) == 1; got != c.want {
+			t.Errorf("compareVersion(%q, %q)==1 = %v, want %v", c.tag, c.version, got, c.want)
 		}
 	}
 }
