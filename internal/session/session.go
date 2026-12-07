@@ -146,6 +146,9 @@ func (s *Session) validate() error {
 	default:
 		return fmt.Errorf("unknown transport %q", s.Transport)
 	}
+	if !validTransportForBackend(s.Backend, s.Transport, s.Addr) {
+		return fmt.Errorf("transport %q does not match backend %q for addr %q", s.Transport, s.Backend, s.Addr)
+	}
 	for _, f := range []struct{ name, val string }{
 		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
@@ -332,6 +335,30 @@ func DefaultStore() Store {
 // backend's registry can be built only from these names: backend.Register panics on
 // any other name, which keeps the session file contract and the registry in one place.
 var KnownBackends = []string{"agy", "grok", "ssh"}
+
+// sshBackend is the one non-cloud backend; every other known backend is a
+// cloud agent reaching its VM over tailcat. The Backend↔Transport pairing is
+// a model invariant: Provision is the only writer and always sets the pair
+// (ssh.go TransportSSH, cloud.go TransportTailcat), and every reader keys
+// off one half or the other (vm dials by Transport, cli/backendFor by
+// Transport, doctor/prepare by Cloud()). A file contradicting the pair
+// loads in session but dials/authenticates as a different machine kind than
+// its backend lifecycle assumes, so validate rejects it rather than
+// letting two sources of truth drift. Empty Transport stays loadable only
+// with no Addr (legacy minimal files): there is nothing to dial yet.
+const sshBackend = "ssh"
+
+// validTransportForBackend reports whether transport is the transport
+// backend provisions. Empty is accepted only when addr is empty (see above).
+func validTransportForBackend(backend, transport, addr string) bool {
+	if transport == "" {
+		return addr == ""
+	}
+	if backend == sshBackend {
+		return transport == TransportSSH
+	}
+	return transport == TransportTailcat
+}
 
 func validBackend(name string) bool {
 	for _, n := range KnownBackends {

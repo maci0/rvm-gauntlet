@@ -151,14 +151,18 @@ func fileKeySigner() (ssh.Signer, error) {
 // ssh-agent connection (see auth): file-key-only for tailcat, file key plus
 // ssh-agent keys for the operator's own ssh server.
 func authFor(transport string) (ssh.AuthMethod, func(), error) {
-	if transport == session.TransportTailcat || transport == "" {
+	switch transport {
+	case session.TransportTailcat, "":
 		s, err := fileKeySigner()
 		if err != nil {
 			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
 		}
 		return ssh.PublicKeys(s), func() {}, nil
+	case session.TransportSSH:
+		return auth()
+	default:
+		return nil, nil, fmt.Errorf("unknown transport %q", transport)
 	}
-	return auth()
 }
 
 // auth offers the unencrypted key file and every ssh-agent key. A passphrase-protected key file works
