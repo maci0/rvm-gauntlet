@@ -31,10 +31,13 @@ What the code actually does, so expectations match reality:
   tailcat addresses in one poll are refused immediately (`ErrConflict`).
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
-  prompt (`internal/cli/run.go`). The cloud VM authorizes the public half
+  prompt (`internal/cli/run.go`). The deploy key is deleted on `rm`/
+  rollback, including a by-title sweep for a key whose create succeeded
+  but whose ID was never recorded (`internal/github/github.go`
+  `DeleteDeployKeysByTitle`). The cloud VM authorizes the public half
   derived from your private key file itself (`internal/vm/vm.go`
-  `FilePubKey`) — a stale sibling `.pub` is ignored (only warned about by
-  `doctor`). The GitHub token and SSH private key
+  `FileKeyPubAndErr`) — a stale sibling `.pub` is ignored (only warned
+  about by `doctor`). The GitHub token and SSH private key
   never leave your machine. The ntfy topic, the SSH public key, and the
   tailcat address do travel outside SSH (agent prompt, ntfy.sh).
 - Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
@@ -69,10 +72,16 @@ What the code actually does, so expectations match reality:
   `git` runs with `-c` overrides pinning the config keys that name a
   command (`core.fsmonitor` off, pager `cat`, hooks `/dev/null`,
   `core.sshCommand` batch-mode, credential helper empty,
-  `protocol.allow=user` — `internal/gitrepo/gitrepo.go`
-  `safeGitConfig`), and cancelling a local `git`/`gh`/`grok` call kills
-  its whole process group on Unix (`internal/execctx`; the `agy` `tmux`
-  launch is excepted because tmux daemonizes). Terminal-facing output
+  `protocol.allow=user`, `diff.external=` cleared,
+  `core.attributesFile=/dev/null`, plus per-driver concrete pins for
+  any `filter.*`/`diff.*`/`merge.*` driver the repo config names, with
+  `GIT_CONFIG_*` environment stripped — `internal/gitrepo/gitrepo.go`
+  `safeGitConfig`, `driverOverrides`, `sanitizedGitEnv`), and cancelling
+  a local `git`/`gh`/`grok` call kills its whole process group on Unix
+  (`internal/execctx`; a 5s `WaitDelay` also bounds any descendant that
+  escaped the group and holds the pipes; the `agy` `tmux` launch is
+  excepted from the process group because tmux daemonizes, but keeps
+  the pipe bound). Terminal-facing output
   is single-line shaped, so a hostile tag or remote error cannot forge
   log lines (`internal/textbound/textbound.go` `SingleLine`).
 
