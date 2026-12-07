@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4
+
+### Fixed
+
+- Two launches in the same second got the same session ID and shared a state file; IDs are now reserved with an exclusive create.
+
+### Changed
+
+- The cloud prompt states plainly whose workspace it is, what the SSH server is for, and that it accepts only the owner's key. Verified on Grok. Antigravity's agent still declines, and an agy timeout now says so.
+
 ## 0.1.3
 
 ### Fixed

@@ -60,7 +60,7 @@ Every other flag goes to gauntlet unchanged, and everything after a `--` goes to
 | Backend | Machine | Needs | Limits |
 |---|---|---|---|
 | `grok` | Grok Build cloud VM: 4 vCPU, 16 GB, repo at `/workspace` | `grok` CLI, signed in | 10 running agents on Premium; the 11th is refused |
-| `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments |
+| `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments; as of 2026-12-07 its agent declines to start the SSH server, so runs do not start |
 | `ssh` | any server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it (plus `jq` and `xz` for Zig projects) | none |
 
 A backend is one file in `internal/backend/` that registers itself; see [docs/architecture.md](docs/architecture.md).
@@ -80,7 +80,7 @@ Secrets travel only over SSH, never through an agent's prompt. Nothing outside `
 
 ## Status
 
-Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). A real `--once -r doc-review` run went through the ssh backend, and its pulled fixes are in this repo. The agy backend has not completed a run yet: every launch so far was refused at the account's 15-environment limit, held by 14 probe conversations that kept running after their local CLIs exited. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
+Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). A real `--once -r doc-review` run went through the ssh backend, and its pulled fixes are in this repo. The agy backend does not work as of 2026-12-07: with environments free, Antigravity's agent declined the setup twice ("I can't start an SSH server or reverse tunnel (such as `tailcat`) to expose this VM for external remote access"), the second time with the purpose stated plainly. The launch times out after 10 minutes and rolls back. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
 
 Limits:
 
