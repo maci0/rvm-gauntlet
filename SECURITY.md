@@ -29,6 +29,13 @@ What the code actually does, so expectations match reality:
   errors (returned by `NewTopic`, no panic path) rather than minting a guessable topic
   (`internal/ntfy/ntfy.go` `NewTopicFrom`, `NewTopic`), and two different
   tailcat addresses in one poll are refused immediately (`ErrConflict`).
+  The ntfy base URL and topic spliced into the cloud prompt's shell
+  block are validated first (`internal/backend/cloud.go`
+  `validPromptBase`, `validPromptTopic`), so shell syntax cannot be
+  smuggled onto the VM through them. The tailcat server keeps a saved
+  fixed-region key under a restart loop (`cloudPrompt`), so a server
+  restart answers on the recorded address instead of stranding the
+  session.
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
   prompt (`internal/cli/run.go`). The deploy key is deleted on `rm`/
@@ -47,7 +54,9 @@ What the code actually does, so expectations match reality:
   and its leading UTF-8 BOM is stripped before parsing;
   the release tag is confined to a single safe path component before
   use in cache paths — `internal/github/github.go` `validReleaseTag`,
-  `checksumFor`).
+  `checksumFor`; repo `owner/name` strings are likewise validated and
+  escaped as two URL path segments on every `/repos/` call
+  (`repoEscaped`), and API JSON bodies are capped at 4 MiB (`api`).
   That detects corruption and mismatched assets; it is not a signature,
   and it does not protect against a compromised release itself (threat
   T1 in the threat model).
@@ -82,7 +91,8 @@ What the code actually does, so expectations match reality:
   any `filter.*`/`diff.*`/`merge.*` driver the repo config names
   (pin keys keep the driver name's exact case — git folds section and
   variable names but not subsections — with ASCII-only name folding,
-  and enumeration skipped only for driver-free `rev-parse`/`rev-list`/
+  including dotted driver names pinned by their full name — and
+  enumeration skipped only for driver-free `rev-parse`/`rev-list`/
   `config`/`remote`/`for-each-ref`/`cat-file` calls), with
   `GIT_CONFIG_*` environment stripped — `internal/gitrepo/gitrepo.go`
   `safeGitConfig`, `driverOverrides`, `driverFreeSubcommand`,
@@ -106,8 +116,8 @@ Maintainers: publishing a contact, then linking it here, remains an open
 item (see §9 of the threat model).
 
 Supported versions: only the latest tagged release line is maintained
-(`CHANGELOG.md` currently carries `## Unreleased` ahead of `0.1.1`; the
-next tag ships that section). Security fixes land in a new tagged
+(`CHANGELOG.md` currently heads at `## 0.2.0`, the latest tagged
+release). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
 are picked up by `rvm-gauntlet update`, which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,
