@@ -1,0 +1,149 @@
+package backend
+
+import (
+	neturl "net/url"
+	"strings"
+	"testing"
+)
+
+// FuzzCloudPrompt fuzzes cloudPrompt's spliced inputs (ntfy base URL and
+// topic), the two values spliced unquoted into the shell block a cloud
+// agent runs as written (curl ... <base><topic>): any shell metacharacter,
+// whitespace, userinfo/query/fragment, or path reshaping in an accepted
+// value is command injection on the VM or a redirected address post. The
+// pubkey is a fixed structurally-valid line (its own gate is
+// FuzzValidPubKey), so acceptance here must be exactly the conjunction of
+// the base and topic gates, and every accepted splice must re-parse as
+// the same https (or loopback-http) URL with the topic as its final path
+// segment and no shell-breaking character anywhere in the spliced word.
+func FuzzCloudPrompt(f *testing.F) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
+	bases := []string{
+		"https://ntfy.sh/",
+		"https://ntfy.sh",
+		"https://ntfy.sh/prefix/",
+		"https://ntfy.sh/prefix",
+		"http://127.0.0.1:1234/",
+		"http://localhost:8080/",
+		"http://[::1]:9000/",
+		"https://NTFY.SH/",
+		"https://ntfy.sh:443/",
+		"https://ntfy.sh/; rm -rf ~ #",
+		"https://ntfy.sh/$(touch pwned)/",
+		"https://ntfy.sh/`touch pwned`/",
+		"https://ntfy.sh/ x",
+		"https://ntfy.sh/\t",
+		"http://ntfy.sh/",
+		"http://127.0.0.1@evil.example/",
+		"https://ntfy.sh%09@evil.example/",
+		"https://user@ntfy.sh/",
+		"https://user:pass@ntfy.sh/",
+		"https://ntfy.sh/?x=1",
+		"https://ntfy.sh/?",
+		"https://ntfy.sh/#frag",
+		"https://ntfy.sh/../etc",
+		"https://ntfy.sh/%2e%2e/",
+		"https://ntfy.sh\\@evil.example/",
+		"//ntfy.sh/",
+		"https:ntfy.sh/",
+		"ftp://ntfy.sh/",
+		"https://",
+		"",
+		"https://ntfy.sh/a|b",
+		"https://ntfy.sh/a&b",
+		"https://ntfy.sh/a'b",
+		`https://ntfy.sh/a"b`,
+		"https://ntfy.sh/%zz/",
+	}
+	topics := []string{
+		"rvm-abc",
+		"rvm-0123456789abcdef0123456789abcdef",
+		"rvm-ABC-123",
+		"rvm-a",
+		"rvm-" + strings.Repeat("a", 60),
+		"rvm-" + strings.Repeat("a", 61),
+		"rvm-",
+		"rvm-a/b",
+		"rvm-a?x=1",
+		"rvm-a#x",
+		"rvm-a b",
+		"rvm-a$(touch pwned)",
+		"rvm-a`id`",
+		"rvm-a;b",
+		"rvm-a_b",
+		"rvm-a.b",
+		"rvm-café",
+		"RVM-abc",
+		"evil",
+		"",
+	}
+	for _, b := range bases {
+		for _, tp := range topics[:4] {
+			f.Add(b, tp)
+		}
+	}
+	for _, tp := range topics {
+		f.Add("https://ntfy.sh/", tp)
+	}
+	f.Fuzz(func(t *testing.T, base, topic string) {
+		if len(base) > 512 || len(topic) > 512 {
+			return
+		}
+		prompt, err := cloudPrompt(base, topic, key, 540)
+		baseOK := validPromptBase(base) == nil
+		topicOK := validPromptTopic(topic)
+		if (err == nil) != (baseOK && topicOK) {
+			t.Fatalf("cloudPrompt(base %q, topic %q) err=%v; gates baseOK=%v topicOK=%v", base, topic, err, baseOK, topicOK)
+		}
+		if err != nil {
+			if prompt != "" {
+				t.Fatalf("cloudPrompt(%q, %q) refused but returned prompt %q", base, topic, prompt)
+			}
+			return
+		}
+		// The spliced word actually run by the agent's shell: base forced
+		// to a trailing slash, then the topic as one path segment.
+		spliced := strings.TrimSuffix(base, "/") + "/" + topic
+		if !strings.Contains(prompt, spliced) {
+			t.Fatalf("cloudPrompt(%q, %q) prompt lacks spliced URL %q", base, topic, spliced)
+		}
+		for _, r := range spliced {
+			if r < 0x20 || r == 0x7f || strings.ContainsRune(" \t\r\n\"'`$\\;|&<>(){}[]!#*?~^", r) {
+				t.Fatalf("cloudPrompt(%q, %q) accepted shell-breaking %q in spliced URL %q", base, topic, r, spliced)
+			}
+		}
+		u, perr := neturl.Parse(spliced)
+		if perr != nil {
+			t.Fatalf("cloudPrompt(%q, %q) spliced URL %q does not re-parse: %v", base, topic, spliced, perr)
+		}
+		bu, berr := neturl.Parse(base)
+		if berr != nil {
+			t.Fatalf("accepted base %q does not re-parse: %v", base, berr)
+		}
+		if u.Scheme != bu.Scheme || u.Hostname() != bu.Hostname() || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			t.Fatalf("cloudPrompt(%q, %q) spliced %q reshaped the base URL (scheme/host/user/query/fragment)", base, topic, spliced)
+		}
+		switch u.Scheme {
+		case "https":
+		case "http":
+			h := u.Hostname()
+			if h != "127.0.0.1" && h != "::1" && h != "localhost" {
+				t.Fatalf("cloudPrompt(%q, %q) accepted non-loopback http base %q", base, topic, spliced)
+			}
+		default:
+			t.Fatalf("cloudPrompt(%q, %q) accepted scheme %q", base, topic, u.Scheme)
+		}
+		if !strings.HasSuffix(u.Path, "/"+topic) {
+			t.Fatalf("cloudPrompt(%q, %q) spliced path %q does not end in topic segment", base, topic, u.Path)
+		}
+		// The trusted key line rides along verbatim (comment stripped) in
+		// its double quotes; nothing accepted may terminate that quoting.
+		wantKey := `"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="`
+		if !strings.Contains(prompt, "--ssh-authorized-keys="+wantKey) {
+			t.Fatalf("cloudPrompt(%q, %q) prompt lacks intact quoted key %s", base, topic, wantKey)
+		}
+		if strings.Contains(prompt, " me\"") || strings.Contains(prompt, "\n"+base+"\n") {
+			t.Fatalf("cloudPrompt(%q, %q) leaked pubkey comment or bare base line", base, topic)
+		}
+	})
+}
