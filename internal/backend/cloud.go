@@ -12,7 +12,7 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
 	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const (
@@ -30,14 +30,14 @@ var addressTimeout = 10 * time.Minute
 // ValidatePubKey is validPubkey with the key's path named on failure, for the
 // launch-time check in cli.prepare that rejects a bad .pub before any machine
 // starts. (validPubkey stays the prompt-safety gate; this only rewords its error.)
-// The path is shown collapsed (~/…) via vm.DisplayPath: doctor output is
+// The path is shown collapsed (~/…) via textbound.DisplayPath: doctor output is
 // shareable bug-report text, and a launch refusal (cli.prepare returns this
 // error to stderr) must not leak the username-bearing home path either. The
 // regeneration hint uses the collapsed form too.
 func ValidatePubKey(pubkey, keyPath string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
-		disp := vm.DisplayPath(keyPath)
+		disp := textbound.DisplayPath(keyPath)
 		return "", fmt.Errorf("public key %s: %w (regenerate it with ssh-keygen -y -f %s > %s.pub)", disp, err, disp, disp)
 	}
 	return key, nil

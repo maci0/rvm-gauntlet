@@ -1,4 +1,6 @@
-// Package cli implements the rvm-gauntlet commands.
+// Package cli implements the rvm-gauntlet commands: dispatch, flag parsing,
+// launch/rollback, and every subcommand. It is the top layer: it imports
+// every lower package and no lower package imports it.
 package cli
 
 import (

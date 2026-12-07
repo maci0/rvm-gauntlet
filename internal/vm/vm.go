@@ -25,7 +25,6 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 	"golang.org/x/term"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
@@ -79,38 +78,17 @@ func KeyPath() string {
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
-// DisplayPath renders p for messages meant to be shared (doctor output, bug
-// reports): a path under $HOME collapses to ~/..., anything else keeps only
-// its trailing components, so a username-bearing home directory never leaks.
-// The real path stays available via KeyPath for actual filesystem use. The
-// collapsed form joins with the platform separator, never hardcoded "/":
-// a Windows home is C:\Users\…, and CutPrefix(p, home+"/") would never match.
-func DisplayPath(p string) string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		// Compare NFC-normalized: macOS reports $HOME paths in NFD while
-		// git/config may carry NFC (and vice versa); byte matching missed
-		// the home collapse and leaked the username-bearing path. Then
-		// Rel, not a home+"/" prefix: separators differ (Windows), a
-		// trailing separator on $HOME would defeat the prefix, and a
-		// sibling like $HOME2 must not collapse (Rel yields ".." then).
-		np, nh := norm.NFC.String(p), norm.NFC.String(home)
-		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			if rel == "." {
-				return "~"
-			}
-			return "~" + string(filepath.Separator) + textbound.SingleLine(rel)
-		}
-	}
-	// Collapsed like every shareable rendering (DisplayPath pipe): paths are
-	// operator input (RVM_SSH_KEY, .grok/) and doctor output is pasted into
-	// bug reports, so home components and embedded controls must not survive.
-	clean := filepath.Clean(p)
-	parts := strings.Split(clean, string(filepath.Separator))
-	joined := filepath.Base(clean)
-	if len(parts) >= 2 {
-		joined = strings.Join(parts[len(parts)-2:], string(filepath.Separator))
-	}
-	return textbound.SingleLine(joined)
+// DisplayPath and RedactFSErr live in textbound (the display-bounding layer
+// every package already imports for shareable text); these aliases keep the
+// vm surface for existing callers without a second copy of the rule.
+func DisplayPath(p string) string { return textbound.DisplayPath(p) }
+func RedactFSErr(err error) error { return textbound.RedactFSErr(err) }
+
+// redactedFS wraps a filesystem error without its username-bearing path:
+// os errors embed the full path ("open /home/<user>/…: no such file"), and
+// these errors reach shareable doctor/launch output on stderr.
+func redactedFS(err error, disp string) error {
+	return fmt.Errorf("%s: %w", disp, RedactFSErr(err))
 }
 
 // HasUsableKey reports whether authFor could offer at least one key for the
@@ -122,43 +100,6 @@ func HasUsableKey() error {
 		return nil
 	}
 	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", DisplayPath(KeyPath()))
-}
-
-// RedactFSErr strips the path-carrying layer from a filesystem error for
-// shareable messages, keeping the errno text; ErrNotExist reads as
-// "no such file". Exported for cli sinks that wrap os errors directly.
-func RedactFSErr(err error) error {
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("no such file")
-	}
-	return unwrapPathErr(err)
-}
-
-// redactedFS wraps a filesystem error without its username-bearing path:
-// os errors embed the full path ("open /home/<user>/…: no such file"), and
-// these errors reach shareable doctor/launch output on stderr.
-func redactedFS(err error, disp string) error {
-	return fmt.Errorf("%s: %w", disp, RedactFSErr(err))
-}
-
-// unwrapPathErr drops the *PathError layer (which carries the raw path) from
-// err when one is present, keeping the inner errno text for diagnostics;
-// otherwise err itself. errors.As unwraps only the outermost such layer;
-// deeper wraps keep their types and Err().
-func unwrapPathErr(err error) error {
-	var pe *os.PathError
-	var le *os.LinkError
-	var se *os.SyscallError
-	switch {
-	case errors.As(err, &pe):
-		return pe.Err
-	case errors.As(err, &le):
-		return le.Err
-	case errors.As(err, &se):
-		return se.Err
-	default:
-		return err
-	}
 }
 
 // HasFileKey reports whether the key file alone parses as an unencrypted private key —
@@ -189,13 +130,7 @@ func FileKeyPubAndErr() (pub string, err error) {
 // to act on silently: previously any well-formed .pub passed while the VM
 // authorized a different key than the client offered, failing only after
 // agent launch + VM boot. The line carries no comment/personal data.
-func FilePubKey() (string, error) {
-	s, err := fileKeySigner()
-	if err != nil {
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), redactedFS(err, DisplayPath(KeyPath())))
-	}
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
-}
+func FilePubKey() (string, error) { return FileKeyPubAndErr() }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
 // authorize exactly this key's public half (see cloudPrompt), so offering

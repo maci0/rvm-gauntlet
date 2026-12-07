@@ -529,10 +529,10 @@ server authenticity for the ssh backend (`knownHosts`).
 - **`ls`/`doctor` personal-data stops (81764b9).** `ls` no longer prints
   gauntlet args (ARGS column removed; ARGS stay only in the 0600/0700
   session file, `internal/cli/cmds.go` `list`), `doctor` renders key/config
-  paths via `vm.DisplayPath` (`~/…` or trailing components only) and names
+  paths via `textbound.DisplayPath` (`~/…` or trailing components only; `vm.DisplayPath` is its alias) and names
   stray gauntlet args without echoing them (`internal/cli/doctor.go`
-  `doctor`, `internal/vm/vm.go` `DisplayPath`; tests `privacy_test.go`,
-  `displaypath_test.go`). T9's plaintext-at-rest exposure remains; the
+  `doctor`, `internal/textbound/display.go` `DisplayPath` (aliased in `internal/vm/vm.go`); tests `privacy_test.go`,
+  `display_test.go`). T9's plaintext-at-rest exposure remains; the
   pasted-output exposure does not.
 - **ntfy conflict is now prompt (15a384a).** `WaitAddress` returns
   `ErrConflict` at once instead of polling to the address timeout

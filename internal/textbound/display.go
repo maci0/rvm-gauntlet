@@ -1,0 +1,75 @@
+package textbound
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// DisplayPath renders p for messages meant to be shared (doctor output, bug
+// reports): a path under $HOME collapses to ~/..., anything else keeps only
+// its trailing components, so a username-bearing home directory never leaks.
+// The collapsed form joins with the platform separator, never hardcoded "/".
+func DisplayPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		// Compare NFC-normalized: macOS reports $HOME paths in NFD while
+		// git/config may carry NFC (and vice versa); byte matching missed
+		// the home collapse and leaked the username-bearing path. Then
+		// Rel, not a home+"/" prefix: separators differ (Windows), a
+		// trailing separator on $HOME would defeat the prefix, and a
+		// sibling like $HOME2 must not collapse (Rel yields ".." then).
+		np, nh := norm.NFC.String(p), norm.NFC.String(home)
+		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			if rel == "." {
+				return "~"
+			}
+			return "~" + string(filepath.Separator) + SingleLine(rel)
+		}
+	}
+	// Collapsed like every shareable rendering: paths are operator input
+	// (env paths, config dirs) and doctor output is pasted into bug
+	// reports, so home components and embedded controls must not survive.
+	clean := filepath.Clean(p)
+	parts := strings.Split(clean, string(filepath.Separator))
+	joined := filepath.Base(clean)
+	if len(parts) >= 2 {
+		joined = strings.Join(parts[len(parts)-2:], string(filepath.Separator))
+	}
+	return SingleLine(joined)
+}
+
+// RedactFSErr strips the path-carrying layer from a filesystem error for
+// shareable messages, keeping the errno text; ErrNotExist reads as
+// "no such file". It is the one home for the wrapped-error rendering the
+// SSH (vm), session-store and CLI layers all need; those packages import it
+// instead of keeping private copies that drift (session's displayDir used
+// session.HomeDir, vm's DisplayPath used os.UserHomeDir — now one rule).
+func RedactFSErr(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("no such file")
+	}
+	return unwrapPathErr(err)
+}
+
+// unwrapPathErr drops the *PathError layer (which carries the raw path) from
+// err when one is present, keeping the inner errno text for diagnostics;
+// otherwise err itself. errors.As unwraps only the outermost such layer;
+// deeper wraps keep their types and Err().
+func unwrapPathErr(err error) error {
+	var pe *os.PathError
+	var le *os.LinkError
+	var se *os.SyscallError
+	switch {
+	case errors.As(err, &pe):
+		return pe.Err
+	case errors.As(err, &le):
+		return le.Err
+	case errors.As(err, &se):
+		return se.Err
+	default:
+		return err
+	}
+}

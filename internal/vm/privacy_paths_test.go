@@ -41,24 +41,3 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 }
 
 func sessionTransportTailcatForTest() string { return "tailcat" }
-
-// TestRedactFSErr pins path stripping for wrapped os errors.
-func TestRedactFSErr(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	_, err := os.ReadFile(filepath.Join(home, ".ssh", "id_ed25519.pub"))
-	if err == nil {
-		t.Fatal("ReadFile(missing) succeeded")
-	}
-	got := RedactFSErr(err)
-	if strings.Contains(got.Error(), home) {
-		t.Errorf("RedactFSErr leaks home: %v", got)
-	}
-	if got.Error() != "no such file" {
-		t.Errorf("RedactFSErr = %q, want %q", got.Error(), "no such file")
-	}
-	perm := &os.PathError{Op: "open", Path: filepath.Join(home, "secret"), Err: errors.New("permission denied")}
-	if got := RedactFSErr(perm); strings.Contains(got.Error(), home) || !strings.Contains(got.Error(), "permission denied") {
-		t.Errorf("RedactFSErr(perm) = %v, want errno text without path", got)
-	}
-}

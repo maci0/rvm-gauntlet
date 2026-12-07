@@ -9,16 +9,24 @@ flowchart LR
   cli --> backend[internal/backend<br/>registry]
   cli --> vm[internal/vm<br/>SSH: tailcat or TCP]
   cli --> remote[internal/remote<br/>setup.sh, run.sh, vars]
-  cli --> session[internal/session<br/>state files]
+  cli --> session[internal/session<br/>state files + KnownBackends]
+  cli --> ntfy[internal/ntfy<br/>address report]
   cli -.-> sshtest[internal/sshtest<br/>test SSH server]
   backend --> grok[grok.go<br/>grok cloud send, Connect RPC]
   backend --> agy[agy.go<br/>agy TUI in local tmux]
   backend --> ssh[ssh.go<br/>your server]
-  grok --> ntfy[internal/ntfy<br/>address report]
+  backend --> session
+  backend --> vm
+  backend --> ntfy
+  grok --> ntfy
   agy --> ntfy
+  vm --> session
+  github --> textbound[internal/textbound<br/>display bounding + DisplayPath]
+  session --> textbound
+  vm --> textbound
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
   classDef optional fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class cli,gitrepo,github,vm,remote,session setup
+  class cli,gitrepo,github,vm,remote,session,textbound setup
   class backend,grok,agy,ssh,ntfy optional
 ```
 
@@ -28,15 +36,15 @@ flowchart LR
 |---|---|
 | `cmd/rvm-gauntlet` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
 | `internal/cli` | command dispatch, `--rvm-*` flag parsing, launch with rollback, every subcommand |
-| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt |
+| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect |
 | `internal/remote` | the embedded scripts that run on the machine and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset) |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackends`, the one list both stored-file validation and `backend.Register` check |
 | `internal/retry` | exponential backoff; permanent errors |
-| `internal/textbound` | rune-safe truncation of untrusted error bodies |
+| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`) for every layer above it |
 | `internal/sshtest` | in-process SSH server for tests |
 
 ## Adding a backend
