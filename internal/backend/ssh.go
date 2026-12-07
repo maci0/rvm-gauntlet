@@ -46,7 +46,7 @@ func parseHost(spec string) (user, addr string, err error) {
 		if user == "" || strings.Contains(user, "@") {
 			// A second '@' would land in the user: session validation rejects
 			// '@' in users, so accepting "a@b@box" here would strand the
-			// session (saved by Claim, unloadable). Reject at parse time;
+			// session (saved by Save, unloadable). Reject at parse time;
 			// a user that truly contains '@' cannot round-trip through
 			// "[user@]host" anyway.
 			return "", "", fmt.Errorf("--rvm-host: bad user name")

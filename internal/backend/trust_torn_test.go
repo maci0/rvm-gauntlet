@@ -2,7 +2,6 @@ package backend
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,7 +43,6 @@ func TestTrustRepairsTornAppend(t *testing.T) {
 		if string(b2) != text {
 			t.Errorf("torn %q: rerun changed file:\nbefore %q\nafter  %q", torn, text, b2)
 		}
-		_ = filepath.Separator
 	}
 	// A complete entry is never dropped or rewritten.
 	path := writeHomeFile(t, ".grok/trusted_folders.toml",

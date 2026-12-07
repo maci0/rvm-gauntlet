@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // Backend names from env or flag are configuration, and casing is not meaning:
@@ -181,5 +180,4 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 	if strings.Contains(out.String(), "public key "+keyPath) || strings.Contains(out.String(), "ssh-keygen -y -f "+keyPath) {
 		t.Errorf("doctor leaked full key path:\n%s", out)
 	}
-	_ = vm.KeyPath
 }

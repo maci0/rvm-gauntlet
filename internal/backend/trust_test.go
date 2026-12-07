@@ -88,7 +88,9 @@ func TestTrustAgyWorkspace(t *testing.T) {
 	}
 	out2, _ := os.ReadFile(path)
 	var got2 map[string]any
-	_ = json.Unmarshal(out2, &got2)
+	if err := json.Unmarshal(out2, &got2); err != nil {
+		t.Fatal(err)
+	}
 	if list2, _ := got2["trustedWorkspaces"].([]any); len(list2) != 2 {
 		t.Errorf("already-trusted appended again: %v", got2)
 	}

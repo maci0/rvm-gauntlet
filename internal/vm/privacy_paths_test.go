@@ -1,8 +1,6 @@
 package vm
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,15 +27,9 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 		if !strings.Contains(err.Error(), "~/.ssh/id_ed25519") {
 			t.Errorf("%s lost collapsed path: %v", name, err)
 		}
-		if !errors.Is(err, os.ErrNotExist) {
-			// Redacted as display text; the typed errno is intentionally dropped.
-			_ = err
-		}
 	}
 	// auth() reasons must collapse too.
-	if _, _, err := authFor(sessionTransportTailcatForTest()); err == nil || strings.Contains(err.Error(), home) {
+	if _, _, err := authFor("tailcat"); err == nil || strings.Contains(err.Error(), home) {
 		t.Errorf("authFor(tailcat) leaks home: %v", err)
 	}
 }
-
-func sessionTransportTailcatForTest() string { return "tailcat" }

@@ -8,7 +8,7 @@ import (
 
 // TestParseHostRoundTrip: every host parseHost accepts must produce a session
 // the store accepts and backendFor can re-parse. A spec accepted at launch
-// but rejected by session validation would be persisted by Claim/Save only
+// but rejected by session validation would be persisted by Save only
 // to fail Load later, stranding the session. "@" in the user part (a@b@box)
 // is rejected by both parseHost and session validation, so it never
 // reaches the store.

@@ -80,7 +80,6 @@ func TestTrustRejectsInvalidUTF8Dir(t *testing.T) {
 		t.Error("trustGrokFolder accepted invalid-UTF8 dir")
 	}
 	agyPath := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[],\"other\":\"keep\"}")
-	_ = agyPath
 	if err := trustAgyWorkspace(bad); err == nil {
 		t.Error("trustAgyWorkspace accepted invalid-UTF8 dir")
 	}

@@ -151,7 +151,7 @@ func (s *Session) validate() error {
 	if !ValidID(s.ID) {
 		return fmt.Errorf("bad session id")
 	}
-	if !validBackend(s.Backend) {
+	if !KnownBackend(s.Backend) {
 		return fmt.Errorf("unknown backend")
 	}
 	switch s.Transport {
@@ -379,8 +379,6 @@ func validTransportForBackend(backend, transport, addr string) bool {
 	return transport == TransportTailcat
 }
 
-func validBackend(name string) bool { return KnownBackend(name) }
-
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
 
 // missingDirs lists the chain at or above dir that does not exist yet,
@@ -573,17 +571,6 @@ func (st Store) SaveNew(s *Session) error {
 		}
 		return nil
 	})
-}
-
-// Claim atomically creates the session file for s, failing with ErrExists if
-// the ID is already taken. Two launches in the same second compute the same
-// ID; Exists+Save would let both proceed and overwrite each other's session
-// file, leaking one machine. Later saves for a claimed session use Save
-// (overwrite). It is SaveNew: one gates/durability path (checkID, 0700
-// tightening, flush + directory sync) instead of a second copy that can
-// drift from save().
-func (st Store) Claim(s *Session) error {
-	return st.SaveNew(s)
 }
 
 // Remove deletes the session file; a missing file is not an error.
