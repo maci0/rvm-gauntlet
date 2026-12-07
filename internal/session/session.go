@@ -683,9 +683,24 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := checkID(id); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(st.path(id))
+	// openSessionFile is the ownership chokepoint (see fileguard_*.go):
+	// a session file must be this user's regular file, no wider than
+	// the 0600 save() writes, and no symlink — otherwise a second
+	// local user, or a planted link, hands this CLI a shape-valid
+	// record steering dial/workdir/deploy-key deletion. List/Resolve/
+	// Load all funnel here, so ls/attach/logs/ssh/status/wait/pull/rm
+	// inherit the refusal (List names it like any corrupt file).
+	sf, err := openSessionFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("no session %s", id)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(err))
+	}
+	b, err := io.ReadAll(sf)
+	cerr := sf.Close()
+	if err == nil {
+		err = cerr
 	}
 	if err != nil {
 		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(err))
