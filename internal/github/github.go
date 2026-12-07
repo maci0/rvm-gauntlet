@@ -164,11 +164,15 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	// Only safe methods retry: POST /keys creates a deploy key, and a retry after a lost
 	// response (server created it, reply never arrived) would create a second key whose ID
 	// is never recorded or deleted. Callers needing create-once reconcile by listing first.
+	// DELETE /keys/{id} is the one exception: deleting by id is naturally
+	// idempotent (a rerun finds the key gone, 404, which DeleteDeployKey
+	// maps to success), so its transient failures retry like a GET instead
+	// of stranding rm/rollback on the first 503 or lost response.
 	policy := retry.Network
 	if c.attempts > 0 {
 		policy.Attempts = c.attempts
 	}
-	if method != http.MethodGet && method != http.MethodHead {
+	if method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path) {
 		policy.Attempts = 1
 	}
 	return retry.Do(ctx, policy, func() error {
@@ -702,6 +706,14 @@ func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (
 		return id, nil
 	}
 	return 0, err
+}
+
+// retrySafeDelete reports whether the DELETE at path may be retried after a
+// transient failure: only a deploy-key delete, whose rerun converges on
+// the same deleted state (404 once gone). Every other non-GET/HEAD call
+// stays single-attempt.
+func retrySafeDelete(method, path string) bool {
+	return method == http.MethodDelete && strings.HasPrefix(path, "/repos/") && strings.Contains(path, "/keys/")
 }
 
 // DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.

@@ -72,6 +72,13 @@ func validPubkey(pubkey string) (string, error) {
 // cloudPrompt asks the agent to start a key-only tailcat SSH server, post its address to the ntfy topic
 // (retrying: providers share egress IPs that ntfy rate-limits), and hold its turn until released. It is
 // plain shell text: a base64-encoded command made Grok fail the run within seconds.
+//
+// Step 1 is rerun-safe: an agent that loses its first attempt (interrupted
+// after the server started, a second turn re-issuing step 1) must converge,
+// not restart tailcat. The download/extract half runs only when ./tailcat
+// is absent, and the server starts only when no address is logged yet; a
+// rerun over a live server re-posts the logged address instead of
+// truncating tc.log with a bind failure and posting an empty one.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -79,8 +86,8 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 	}
 	return fmt.Sprintf(`Worker VM setup for a remote gauntlet run. Do these steps with no commentary between them:
 1. Run this shell block as written:
-tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && cd "$tc_dir" && curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | sha256sum -c - && tar -xzf tc.tgz tailcat && (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > "$tc_dir/tc.log" 2>&1 < /dev/null &) && for i in $(seq 30); do grep -q 'address:' "$tc_dir/tc.log" && break; sleep 1; done && grep -q 'address:' "$tc_dir/tc.log" && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((RANDOM %% 30 + 15)); done && test -n "$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)"
-2. Only if step 1 succeeded (its last command exited 0), keep this turn open: run 'sleep %[6]d; test -e %[7]s && echo RELEASE || echo ok' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
+tc_link="/tmp/rvm-tailcat-%[5]s.current"; if [ -L "$tc_link" ] && [ -f "$tc_link/tc.pid" ] && kill -0 "$(cat "$tc_link/tc.pid")" 2>/dev/null && grep -q 'address:' "$tc_link/tc.log"; then tc_dir=$(readlink "$tc_link"); else tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link"; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | sha256sum -c - && tar -xzf tc.tgz tailcat; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { grep -q 'address:' "$tc_dir/tc.log" 2>/dev/null || (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && for i in $(seq 30); do grep -q 'address:' "$tc_dir/tc.log" && break; sleep 1; done && grep -q 'address:' "$tc_dir/tc.log" && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((RANDOM %% 30 + 15)); done && test -n "$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)"
+2. Then keep this turn open. Only if step 1 succeeded (its last command exited 0), run 'sleep %[6]d; test -e %[7]s && echo RELEASE || echo ok' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
 		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile), nil
 }
