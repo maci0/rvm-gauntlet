@@ -25,6 +25,14 @@ if tmux has-session -t "=rvm-$ID" 2>/dev/null || [ -e "$D/exit-code" ]; then
   exit 0
 fi
 
+# Only linux/x86_64 is supported: gauntlet/microagent binaries are linux_amd64 and grok
+# provides /workspace on x86_64, so an arm64 ssh server must fail loudly before any
+# clone/fetch/configure side-effects, not after them.
+case "$(uname -sm)" in
+  "Linux x86_64") ;;
+  *) echo "this machine is $(uname -sm); only Linux x86_64 is supported (gauntlet/microagent are linux_amd64)" >&2; exit 1 ;;
+esac
+
 # The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
 GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
@@ -49,12 +57,6 @@ git config user.name "$GN"
 git config user.email "$GE"
 
 # Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions.
-# Only linux/x86_64 is supported here: gauntlet/microagent binaries are linux_amd64 and grok
-# provides /workspace on x86_64, so an arm64 ssh server must fail loudly, not fetch an x86_64 zig.
-case "$(uname -sm)" in
-  "Linux x86_64") ;;
-  *) echo "this machine is $(uname -sm); only Linux x86_64 is supported (gauntlet/microagent are linux_amd64)" >&2; exit 1 ;;
-esac
 zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
 # build.zig.zon is repo-controlled and zig_v becomes a path component and curl/jq inputs:
 # accept only a plain version token, never ../.., leading dashes, or shell/URL metacharacters.
@@ -93,9 +95,16 @@ if [ -n "$zig_v" ]; then
     curl -fsSL -o "$D/zig.tar.xz" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
     echo "$sha  $D/zig.tar.xz" | sha256 -c --quiet -
-    rm -rf "$z.tmp" && mkdir -p "$z.tmp"
-    tar -xJf "$D/zig.tar.xz" -C "$z.tmp" --strip-components=1
-    rm -rf "$z" && mv "$z.tmp" "$z" && rm "$D/zig.tar.xz"
+    # Per-session staging dir: two sessions installing the same Zig version on one machine
+    # must not share (and rm -rf) each other's extraction dir. Publish by renaming into
+    # place only if still absent; a racer that lost keeps the winner's install.
+    zt=$HOME/.rvm/zig/$zig_v.tmp.$ID
+    rm -rf "$zt" && mkdir -p "$zt"
+    tar -xJf "$D/zig.tar.xz" -C "$zt" --strip-components=1
+    if [ ! -x "$z/zig" ]; then
+      mv "$zt" "$z" 2>/dev/null || true
+    fi
+    rm -rf "$zt" "$D/zig.tar.xz"
   fi
   ln -sf "$z/zig" "$D/bin/zig"
   mkdir -p "$HOME/.cache/zig"

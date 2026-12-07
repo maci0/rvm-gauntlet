@@ -29,14 +29,14 @@ jobs:
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z" >&2; exit 1; }
           awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > dist-notes.md
           test -s dist-notes.md || { echo "CHANGELOG.md has no section for $v" >&2; exit 1; }
+      # `make release` runs `make check`, which requires shellcheck on PATH: the ubuntu
+      # runner image ships it, but install it guarded so a future image without it cannot
+      # fail the release after the tag check has passed.
+      - run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
       - name: Build
         run: make release VERSION="${GITHUB_REF_NAME#v}"
-      - name: Release notes from CHANGELOG
-        run: |
-          set -eu -o pipefail
-          v="${GITHUB_REF_NAME#v}"
-          awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > dist/notes.md
-          test -s dist/notes.md || { echo "CHANGELOG.md has no section for $v" >&2; exit 1; }
+      # dist-notes.md is extracted before the build and reused as the release notes:
+      # `make release` recreates dist/, so a notes file under dist/ would not survive it.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,8 +45,8 @@ jobs:
           # Re-running this workflow (after a failed upload) must finish the job, not fail on the
           # already-existing release: create it only if missing, then upload with --clobber.
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --verify-tag
           else
-            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md
           fi
           gh release upload "$GITHUB_REF_NAME" dist/rvm-gauntlet_* dist/checksums.txt dist/LICENSE dist/THIRD-PARTY-LICENSES.txt --clobber

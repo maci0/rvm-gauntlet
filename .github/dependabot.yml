@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Actions are pinned by full SHA in the workflows; without this the pins rot
+  # until a runner or action version silently retires underneath them.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
