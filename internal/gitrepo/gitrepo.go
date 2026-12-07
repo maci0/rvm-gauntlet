@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -31,8 +32,17 @@ const maxGitOutputBytes = 32 << 20
 // here keeps a crafted .git/config from executing code when the operator
 // only inspects a checkout. protocol.allow=user keeps local transports
 // (fetch from a path) while blocking ext:: transport command execution.
-// SafeConfigArgs exports the prefix for the one caller that runs git
-// directly (cli.localObjectsCtx needs a stdin pipe GitCtx cannot thread).
+// diff.external and core.attributesFile=/dev/null cover the attribute-driven
+// external diff; per-driver filter/textconv/merge commands named in config
+// (filter.<name>.clean etc.) are NOT covered by a static prefix: git 2.43
+// ignores a wildcard "-c filter.*.clean=" (only a concrete driver name
+// wins), and a crafted repo executes filter.<name>.clean on status/add and
+// diff.<name>.textconv on diff. GitCtx enumerates those driver names from
+// the target repo's config (driverOverrides) and appends a concrete
+// override per name. SafeConfigArgs exports the static prefix for the one
+// caller that runs git directly (cli.localObjectsCtx needs a stdin pipe
+// GitCtx cannot thread); that caller only runs cat-file --batch-check,
+// which executes no drivers, so the static prefix suffices there.
 var SafeConfigArgs = safeGitConfig
 
 var safeGitConfig = []string{
@@ -42,6 +52,150 @@ var safeGitConfig = []string{
 	"-c", "core.sshCommand=ssh -oBatchMode=yes",
 	"-c", "credential.helper=",
 	"-c", "protocol.allow=user",
+	"-c", "diff.external=",
+	"-c", "core.attributesFile=/dev/null",
+}
+
+// driverOverrides returns -c overrides neutralizing every filter, diff
+// textconv/command and merge driver command configured for the repo args
+// would touch: filtering runs on status/add, textconv on diff, an external
+// merge driver only if a caller ever merges. Names are parsed from the
+// repo's own config with the static safe prefix (config --list executes
+// nothing) so any driver name, including spaces git would reject as an
+// override key, stays inert: a name containing characters outside a bare
+// token is skipped — git cannot address such a driver by name either.
+// Fail-open to "no overrides" when the listing fails: the caller's git
+// then reports the same fault (e.g. not a repo) instead of a sanitized
+// success the audit path would have to guess at.
+func driverOverrides(ctx context.Context, args []string) []string {
+	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
+	// Scope-tagged listing: only local-scope drivers (this repo's config,
+	// including files it includes) are neutralized, so a global/system LFS
+	// filter (filter.lfs.*) keeps working on machines that installed it.
+	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope")
+	out, err := runGit(ctx, scopedArgs)
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var overrides []string
+	add := func(family, name, suffix, val string) {
+		key := family + "." + name + "." + suffix
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		overrides = append(overrides, "-c", key+"="+val)
+	}
+	for line := range strings.Lines(out) {
+		scope, line, ok := strings.Cut(line, "\t")
+		if !ok || scope != "local" {
+			continue
+		}
+		key, _, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.ToLower(key)
+		parts := strings.Split(key, ".")
+		if len(parts) != 3 || !validDriverName(parts[1]) {
+			continue
+		}
+		switch parts[0] {
+		case "filter":
+			switch parts[2] {
+			case "clean", "smudge":
+				add("filter", parts[1], parts[2], "cat")
+			case "process":
+				add("filter", parts[1], parts[2], "")
+			}
+		case "diff":
+			switch parts[2] {
+			case "textconv":
+				add("diff", parts[1], parts[2], "cat")
+			case "command":
+				add("diff", parts[1], parts[2], "")
+			}
+		case "merge":
+			if parts[2] == "driver" {
+				add("merge", parts[1], parts[2], "")
+			}
+		}
+	}
+	return overrides
+}
+
+// validDriverName reports whether name can ride in a "-c family.name.suffix="
+// override key: a bare token without separators, whitespace or a leading
+// dash. Config keys are case-insensitive and already lower-cased here.
+func validDriverName(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x21 || r == 0x7f || strings.ContainsRune(" \t\r\n=;#\"\\[]", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// configListArgs picks the repo for the driver listing: the -C directory an
+// explicit caller named, else the working directory (git itself resolves
+// the repo, including GIT_DIR). A leading -C <dir> pair already in args wins.
+func configListArgs(args []string) []string {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-C" {
+			return []string{"-C", args[i+1], "config", "--list"}
+		}
+	}
+	return []string{"config", "--list"}
+}
+
+// sanitizedGitEnv strips the GIT_CONFIG_COUNT/KEY/VALUE env config a caller
+// could plant to define a driver the repo listing never sees: env config is
+// lower precedence than -c, but a concrete driver override is only learned
+// from the listing, so an env-only driver would escape enumeration.
+// GIT_CONFIG_GLOBAL/SYSTEM (which file git reads) and GIT_CONFIG_NOSYSTEM
+// stay: they are operator configuration — e.g. a global url.insteadOf the
+// remote lookup legitimately applies — not per-call command definitions.
+// The repo-selection vars (GIT_DIR and peers) stay too: a caller that set
+// them asked git to operate there, and driverOverrides lists that same repo.
+func sanitizedGitEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(k) {
+		case "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
+			continue
+		}
+		if strings.HasPrefix(strings.ToUpper(k), "GIT_CONFIG_KEY_") ||
+			strings.HasPrefix(strings.ToUpper(k), "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
+// runGit runs git with argv (already safe-prefixed) and returns stdout capped
+// like GitCtx's; used only for the driver listing.
+func runGit(ctx context.Context, argv []string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	var out, errb bytes.Buffer
+	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
+	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
+	c := execctx.Command(ctx, "git", argv...)
+	c.Stdout, c.Stderr = outW, errW
+	c.Env = sanitizedGitEnv()
+	if err := c.Run(); err != nil {
+		return "", err
+	}
+	if oerr := outW.Err(); oerr != nil {
+		return "", oerr
+	}
+	return out.String(), nil
 }
 
 // GitCtx runs the git CLI; there is no git API to call instead without vendoring a git implementation.
@@ -58,8 +212,9 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// cannot spend the budget twice.
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	c := execctx.Command(ctx, "git", append(append([]string{}, safeGitConfig...), args...)...)
+	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), driverOverrides(ctx, args)...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
+	c.Env = sanitizedGitEnv()
 	// Never echo argv: callers pass "-C <repo>" and refspecs, and the repo
 	// path names the user (same rule as ls/doctor: no free-form values in
 	// shareable errors). The git subcommand alone keeps the error readable;
