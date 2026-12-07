@@ -9,18 +9,22 @@ import (
 
 func TestParseHost(t *testing.T) {
 	for spec, want := range map[string]string{
-		"box":              "|box:22",
-		"me@box":           "me|box:22",
-		"me@box:2222":      "me|box:2222",
-		"me@10.0.0.5":      "me|10.0.0.5:22",
-		"[::1]:2200":       "|::1:2200",
-		"a@b@box":          "a@b|box:22",
-		"":                 "",
-		"@box":             "",
-		"box:0":            "",
-		"box:99999":        "",
-		"-oProxyCommand=x": "",
-		"box/evil":         "",
+		"box":                 "|box:22",
+		"me@box":              "me|box:22",
+		"me@box:2222":         "me|box:2222",
+		"me@10.0.0.5":         "me|10.0.0.5:22",
+		"[::1]:2200":          "|::1:2200",
+		"EXAMPLE.com":         "|example.com:22",
+		"Me@EXAMPLE.com:2222": "Me|example.com:2222",
+		"example.com.":        "|example.com:22",
+		"[FE80::1]:22":        "|fe80::1:22",
+		"a@b@box":             "a@b|box:22",
+		"":                    "",
+		"@box":                "",
+		"box:0":               "",
+		"box:99999":           "",
+		"-oProxyCommand=x":    "",
+		"box/evil":            "",
 	} {
 		user, addr, err := ParseHost(spec)
 		got := ""

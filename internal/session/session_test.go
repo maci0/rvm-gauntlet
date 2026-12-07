@@ -60,3 +60,42 @@ func TestResolveEmpty(t *testing.T) {
 		t.Error("Resolve on an empty store succeeded")
 	}
 }
+
+func TestResolveNFDDir(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	t0 := time.Now()
+	nfc := "/r/café"
+	nfd := "/r/café"
+	if err := st.Save(&Session{ID: NewID(t0), Dir: nfc, Created: t0}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{nfd, nfc, nfd + "/"} {
+		s, err := st.Resolve("", dir)
+		if err != nil || s.Dir != nfc {
+			t.Errorf("Resolve(%q) = %v, %v; want dir %q", dir, s, err, nfc)
+		}
+	}
+	if _, err := st.Resolve("", "/r/cafex"); err == nil {
+		t.Error("Resolve matched a different repo")
+	}
+}
+
+func TestSaveRejectsNonUTF8Dir(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	bad := string([]byte{0xff, 0xfe}) + "/repo"
+	s := &Session{ID: NewID(time.Now()), Dir: bad}
+	if err := st.Save(s); err == nil {
+		t.Fatal("Save accepted a non-UTF-8 dir that JSON would corrupt to U+FFFD")
+	}
+	if st.Exists(s.ID) {
+		t.Error("Save wrote a corrupt session file")
+	}
+	ok := &Session{ID: NewID(time.Now()), Dir: " /r/café", Branch: "café"}
+	if err := st.Save(ok); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Load(ok.ID)
+	if err != nil || got.Dir != ok.Dir || got.Branch != ok.Branch {
+		t.Errorf("round-trip = %+v, %v; want dir %q branch %q", got, err, ok.Dir, ok.Branch)
+	}
+}

@@ -41,3 +41,14 @@ func TestAssetNames(t *testing.T) {
 		t.Errorf("microagent checksums %q", got)
 	}
 }
+
+func TestChecksumForSpacedName(t *testing.T) {
+	sum := "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
+	text := []byte(sum + "  my file.bin\n" + sum + " *other file.bin\n")
+	for name, want := range map[string]string{"my file.bin": sum, "other file.bin": sum, "my": ""} {
+		got, err := ChecksumFor(text, name)
+		if got != want || (err == nil) != (want != "") {
+			t.Errorf("ChecksumFor(%q) = %q, %v; want %q", name, got, err, want)
+		}
+	}
+}

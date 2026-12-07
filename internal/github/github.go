@@ -220,15 +220,31 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 }
 
 // ChecksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).
+// The name is the rest of the line after the hash and its separator (one optional space
+// plus the binary-mode '*', or two spaces), so a name containing spaces round-trips;
+// strings.Fields would split it. A generous line cap replaces Scanner's 64 KiB default,
+// whose error was previously swallowed as "no checksum".
 func ChecksumFor(text []byte, name string) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(text))
+	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name && len(f[0]) == sha256.Size*2 {
-			if _, err := hex.DecodeString(f[0]); err == nil {
-				return strings.ToLower(f[0]), nil
-			}
+		line := sc.Text()
+		hash, rest, ok := strings.Cut(line, " ")
+		if !ok || len(hash) != sha256.Size*2 {
+			continue
 		}
+		rest = strings.TrimPrefix(rest, " ")
+		rest = strings.TrimPrefix(rest, "*")
+		if rest != name {
+			continue
+		}
+		if _, err := hex.DecodeString(hash); err != nil {
+			continue
+		}
+		return strings.ToLower(hash), nil
+	}
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("checksum list: %w", err)
 	}
 	return "", fmt.Errorf("no checksum for %s", name)
 }

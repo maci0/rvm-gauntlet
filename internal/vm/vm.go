@@ -279,13 +279,15 @@ func (v *VM) Run(cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return s.Run(cmd)
 }
 
-// Output runs cmd and returns its trimmed stdout.
+// Output runs cmd and returns its stdout with the trailing newline removed. TrimSpace would
+// strip a legitimate leading or trailing space (or Unicode space) from values such as a
+// git tree-ish line, and would hide a leading-space path.
 func (v *VM) Output(cmd string) (string, error) {
 	var out, errb bytes.Buffer
 	if err := v.Run(cmd, nil, &out, &errb); err != nil {
 		return "", fmt.Errorf("%s: %w: %s", cmd, err, strings.TrimSpace(errb.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 // Upload writes r to path on the machine with the given mode, creating parent directories. path is a fixed

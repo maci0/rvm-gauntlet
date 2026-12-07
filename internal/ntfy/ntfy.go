@@ -92,6 +92,9 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	}
 	var addr string
 	sc := bufio.NewScanner(resp.Body)
+	// ntfy lines are small, but Scanner's 64 KiB default would silently truncate
+	// a poll containing one oversized line; allow 1 MiB lines.
+	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for sc.Scan() {
 		var m struct {
 			Message string `json:"message"`

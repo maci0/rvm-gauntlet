@@ -11,6 +11,9 @@ import (
 )
 
 // Git runs the git CLI; there is no git API to call instead without vendoring a git implementation.
+// Only the trailing newline git appends is removed: a repo path or branch may legally start or
+// end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
+// strings.TrimSpace would silently rename it.
 func Git(args ...string) (string, error) {
 	var out, errb bytes.Buffer
 	c := exec.Command("git", args...)
@@ -18,7 +21,7 @@ func Git(args ...string) (string, error) {
 	if err := c.Run(); err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 // Top returns the root of the repo containing the working directory.

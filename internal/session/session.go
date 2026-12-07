@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Session is one remote run.
@@ -70,8 +73,33 @@ func validBackend(name string) bool {
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
 
+// ValidUTF8 reports whether s is valid UTF-8. Session fields holding paths are stored as
+// JSON strings, which cannot represent arbitrary bytes: encoding/json replaces invalid
+// bytes with U+FFFD on marshal and unmarshal, silently corrupting a repo path with
+// non-UTF-8 bytes (legal on POSIX). Reject such values instead of saving them lossily.
+func ValidUTF8(field, v string) error {
+	if !utf8.ValidString(v) {
+		return fmt.Errorf("session %s is not valid UTF-8 (%q): JSON cannot store non-UTF-8 bytes without corruption; rename the path to valid UTF-8", field, v)
+	}
+	return nil
+}
+
 // Save writes s atomically, so a crash never leaves a half-written session behind.
 func (st Store) Save(s *Session) error {
+	for _, f := range []struct{ name, v string }{
+		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
+		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
+		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
+	} {
+		if err := ValidUTF8(f.name, f.v); err != nil {
+			return err
+		}
+	}
+	for i, a := range s.Args {
+		if err := ValidUTF8("args", a); err != nil {
+			return fmt.Errorf("%w (args[%d])", err, i)
+		}
+	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return err
 	}
@@ -184,9 +212,17 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (rvm-gauntlet ls)", len(all))
 	}
 	for _, s := range all {
-		if s.Dir == repoDir {
+		if samePath(s.Dir, repoDir) {
 			return s, nil
 		}
 	}
 	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", repoDir)
+}
+
+// samePath compares two directory paths for equality after NFC normalization. macOS
+// filesystems present names in NFD while git or config may carry NFC (or vice versa);
+// byte equality would miss "…/café" vs "…/cafe\u0301" and pick no session (or the wrong
+// one when repoDir is empty). Clean also collapses trailing slashes and "." segments.
+func samePath(a, b string) bool {
+	return norm.NFC.String(filepath.Clean(a)) == norm.NFC.String(filepath.Clean(b))
 }

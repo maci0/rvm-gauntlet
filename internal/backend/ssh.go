@@ -51,6 +51,21 @@ func ParseHost(spec string) (user, addr string, err error) {
 	if host == "" || strings.ContainsAny(host, " /") || strings.HasPrefix(host, "-") {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
+	// Hostnames are case-insensitive ASCII (RFC 4343); known_hosts records the case the
+	// user first used, and x/crypto/knownhosts compares the dialled host byte-for-byte,
+	// so "EXAMPLE.com" would miss a key recorded for "example.com". Fold to lower case
+	// for the host only (never a user name, which is case-sensitive), after stripping
+	// one trailing root dot. IP literals contain no letters to fold except IPv6 hex,
+	// which is also case-insensitive.
+	host = strings.TrimSuffix(host, ".")
+	if host == "" {
+		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+	}
+	if ip := net.ParseIP(host); ip == nil {
+		host = strings.ToLower(host)
+	} else {
+		host = ip.String()
+	}
 	return user, net.JoinHostPort(host, port), nil
 }
 
