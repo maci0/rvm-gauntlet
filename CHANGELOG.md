@@ -8,6 +8,10 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.8.0
+
+No code changes since 0.7.0. Release cut after a repository cleanup that removed a stale remote-tracking ref and local scratch files.
+
 ## 0.7.0
 
 ### Added
