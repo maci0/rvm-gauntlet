@@ -16,7 +16,20 @@
 # VERSION=x leak into `make build`), so it comes only from the command line (`make release
 # VERSION=x`); LDFLAGS is likewise command-line only — `override` would be needed to beat
 # an environment value, and an environment LDFLAGS could redo flags.
+# GOENV=off below ignores the per-user `go env -w` file: exported empty
+# GOAMD64/GOPROXY/etc. do NOT beat it for variables the Makefile does
+# not export (e.g. a file GOAMD64=v3 silently retargeted codegen despite
+# `export GOAMD64 :=`), and it also covers variables never named here.
+# GOROOT/GOTMPDIR are unexported (not pinned to a derived path): go resolves
+# its own root from the executable — including the GOTOOLCHAIN-downloaded
+# tree of an older local go — and an ambient GOROOT=/bogus or
+# GOTMPDIR=/nonexistent otherwise fails every recipe at parse/run. GO111MODULE=on
+# refuses ambient GOPATH mode, which ignores go.mod/go.sum entirely.
 # `go 1.27.4` in go.mod is the single pin: GOTOOLCHAIN=go1.27.4 derives from it below.
+export GOENV := off
+export GO111MODULE := on
+unexport GOROOT
+unexport GOTMPDIR
 VERSION := dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GO_VERSION := $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod)
@@ -269,6 +282,8 @@ check:
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
 	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
+	PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py; ec=$$?; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; \
+	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
 	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
 	( PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
@@ -278,13 +293,16 @@ check:
 # `make check` alone vets only the host GOOS, so a darwin-only break would
 # otherwise surface only after push (or at release time). Each target prints
 # its wall time so a slow GOOS is visible in the log, not just in the job total.
+# The build carries the release LDFLAGS (-s -w -X main.version) like `release`
+# does, so cross compiles the exact shipped link (a -ldflags parse error or a
+# stripped-symbol issue surfaces here, not only at tag time); VERSION=dev stays.
 cross:
 	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
 	  start=$$(date +%s); \
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || exit 1; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
 	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
 	done
 
@@ -295,6 +313,11 @@ cross:
 # The glob is sorted explicitly with LC_ALL=C on the sort itself (not just the
 # recipe's exported LC_ALL, which a command-line override could redo): checksum
 # order must not depend on shell locale or filesystem enumeration order.
+# The license-file globs below get the same LC_ALL=C sort (via `printf|LC_ALL=C sort`):
+# a bare glob orders by the recipe-shell locale (a command-line LC_ALL override
+# reaches it) and picks the first match, so two releases of the same tag could
+# embed different license texts — sorted candidates make the pick
+# locale-independent, matching make-sbom.py's sorted listdir.
 # release runs the race suite explicitly (`release` recipe below, first line):
 # `check` no longer runs it per-push, but a release must still fail on a race.
 release: check
@@ -317,7 +340,7 @@ release: check
 	  [ -n "$$mod" ] || continue; \
 	  echo "=== $$mod $$ver ==="; \
 	  found=; \
-	  for f in "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING*; do \
+	  for f in $$(printf '%s\n' "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING* | LC_ALL=C sort); do \
 	    [ -f "$$f" ] || continue; \
 	    case "$$f" in *license_test.go) continue;; esac; \
 	    cat "$$f" || exit 1; echo; found=1; break; \
