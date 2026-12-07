@@ -673,6 +673,8 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 		return Running
 	case strings.HasSuffix(c.Status, "_ERROR"):
 		return Failed
+	case strings.HasSuffix(c.Status, "_FINISHED"):
+		return Finished
 	case c.Status == "":
 		return Unknown
 	case strings.HasSuffix(c.Status, "_COMPLETED"), strings.HasSuffix(c.Status, "_CANCELLED"),
@@ -707,9 +709,9 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 	switch st := (grok{}).Status(ctx, s); st {
 	case Stopped:
 		return nil
-	case Running, Failed, Refused:
+	case Running, Finished, Failed, Refused:
 		return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
 	default: // Unknown: no proven state; never archive blind.
-		return fmt.Errorf("release agent %s: status unknown (provider unreachable or login unavailable); session kept for retry", s.Agent)
+		return fmt.Errorf("release agent %s: status unreadable or unrecognized (provider unreachable, login unavailable, or a new provider state); session kept for retry", s.Agent)
 	}
 }

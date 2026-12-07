@@ -5,7 +5,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,9 +26,13 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 		return nil
 	}
 	// Poll server captures topics seen.
+	var mu sync.Mutex
 	var topics []string
+	seen := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(topics) }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		topics = append(topics, r.URL.Path)
+		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -47,7 +53,7 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	}
 	// Simulate crash-restart: session reloaded with Agent but no Addr.
 	s2 := &session.Session{ID: s.ID, Backend: "grok", Agent: s.Agent, Topic: s.Topic}
-	before := len(topics)
+	before := len(seen())
 	_ = provisionCloud(context.Background(), fakeCloud{}, s2, env, 540, launch)
 	if len(prompts) != 1 {
 		t.Fatalf("rerun launched %d times total, want 1 (no second agent)", len(prompts))
@@ -57,12 +63,13 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	}
 	// Rerun polls must hit first topic.
 	found := false
-	for _, p := range topics[before:] {
+	after := seen()
+	for _, p := range after[before:] {
 		if strings.Contains(p, firstTopic) {
 			found = true
 		}
 	}
-	if !found && len(topics) > before {
-		t.Fatalf("rerun polled topics %v, want %q", topics[before:], firstTopic)
+	if !found && len(after) > before {
+		t.Fatalf("rerun polled topics %v, want %q", after[before:], firstTopic)
 	}
 }

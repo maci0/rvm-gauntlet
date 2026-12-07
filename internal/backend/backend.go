@@ -21,11 +21,12 @@ import (
 type Status string
 
 const (
-	Running Status = "running"
-	Stopped Status = "stopped" // ended, archived, closed, or no run on the host
-	Refused Status = "refused" // the provider would not start it (plan limit)
-	Failed  Status = "failed"
-	Unknown Status = "unknown" // the provider or host could not be asked
+	Running  Status = "running"
+	Stopped  Status = "stopped"  // ended, archived, closed, or no run on the host
+	Refused  Status = "refused"  // the provider would not start it (plan limit)
+	Finished Status = "finished" // the agent ended its turn; its VM runs until the provider recycles it
+	Failed   Status = "failed"
+	Unknown  Status = "unknown" // the provider or host could not be asked
 )
 
 // Env is what a backend may use while provisioning.

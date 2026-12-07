@@ -250,6 +250,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		s = &session.Session{
 			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
 			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: now,
+			RvmVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
 		s.Workdir = backend.Workdir(l.backend, s)
 		err := a.Store.SaveNew(s)

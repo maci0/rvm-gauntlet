@@ -48,7 +48,7 @@ rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the che
 rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
 rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
 rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-rvm-gauntlet ls|list                         list sessions and their machine state
+rvm-gauntlet ls|list                         list sessions, machine state and launch versions
 rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
 rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
 rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release

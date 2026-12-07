@@ -124,3 +124,39 @@ func TestSessionValidateOmitsStoredFields(t *testing.T) {
 		t.Errorf("Save rejected valid session: %v", err)
 	}
 }
+
+// ls shows the versions recorded at launch, and n/a for a session from
+// before they were recorded.
+func TestListShowsVersions(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	for _, s := range []*session.Session{
+		{ID: "1207-155553", Backend: "ssh", Repo: "o/r", Branch: "main", Created: time.Now(),
+			RvmVersion: "0.6.0", GauntletVersion: "v1.54.1", MicroagentVersion: "v0.9.2"},
+		{ID: "1207-155554", Backend: "ssh", Repo: "o/old", Branch: "main", Created: time.Now()},
+	} {
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := &bytes.Buffer{}
+	if err := (&App{Out: out, Err: &bytes.Buffer{}, Store: st}).list(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out.String(), "\n")
+	if f := strings.Fields(lines[0]); strings.Join(f[len(f)-3:], " ") != "RVM GAUNTLET MICROAGENT" {
+		t.Errorf("header = %q", lines[0])
+	}
+	for _, l := range lines {
+		f := strings.Fields(l)
+		switch {
+		case strings.HasPrefix(l, "1207-155553"):
+			if got := strings.Join(f[len(f)-3:], " "); got != "0.6.0 v1.54.1 v0.9.2" {
+				t.Errorf("versions = %q, line %q", got, l)
+			}
+		case strings.HasPrefix(l, "1207-155554"):
+			if got := strings.Join(f[len(f)-3:], " "); got != "n/a n/a n/a" {
+				t.Errorf("legacy versions = %q, line %q", got, l)
+			}
+		}
+	}
+}

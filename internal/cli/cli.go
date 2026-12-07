@@ -43,7 +43,7 @@ USAGE
   rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
   rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
   rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-  rvm-gauntlet ls|list                         list sessions and their machine state
+  rvm-gauntlet ls|list                         list sessions, machine state and launch versions
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
   rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
@@ -103,8 +103,8 @@ var cmdUsage = map[string]string{
 	"status":  "Usage: rvm-gauntlet status [ID]\n\nMachine state and whether gauntlet still runs. ID defaults as for attach.\n",
 	"pull":    "Usage: rvm-gauntlet pull [ID]\n\nFetch the run's commits and uncommitted work (rvm-ID/wip). ID defaults as for attach.\n",
 	"ssh":     "Usage: rvm-gauntlet ssh [ID] [COMMAND...]\n\nShell, or one command, in the checkout. The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
-	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions and their machine state.\n",
-	"list":    "Usage: rvm-gauntlet list\n\nList sessions and their machine state.\n",
+	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and the rvm-gauntlet, gauntlet and microagent versions each was launched with (n/a for sessions from before 0.6.0).\n",
+	"list":    "Usage: rvm-gauntlet list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and the rvm-gauntlet, gauntlet and microagent versions each was launched with (n/a for sessions from before 0.6.0).\n",
 	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
 	"version": "Usage: rvm-gauntlet version|--version|-version\n\nPrint the version.\n",
 }

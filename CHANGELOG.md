@@ -8,6 +8,17 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.6.0
+
+### Added
+
+- `ls` shows the rvm-gauntlet, gauntlet and microagent versions a session was launched with. Sessions from earlier releases show `n/a`.
+- A Grok agent that ended its turn (`BACKGROUND_COMPOSER_STATUS_FINISHED`) now shows as `finished`: its VM and run keep going until Grok recycles the VM. `rm` archives it; before, it read as `unknown` and `rm` refused to release it.
+
+### Fixed
+
+- The cloud prompt now tells the agent that ending its turn before step 3 prints RELEASE shuts the VM down, and to go straight from the install summary to step 3. A guild-rebrew agent ended its turn after writing the summary.
+
 ## 0.5.1
 
 ### Fixed

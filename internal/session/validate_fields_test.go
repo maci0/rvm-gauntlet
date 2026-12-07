@@ -26,6 +26,8 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0111-000000": `{"id":"0111-000000","backend":"ssh","deploy_key_id":-1}`,
 		"0112-000000": `{"id":"0112-000000","backend":"grok","topic":"evil/topic;rm"}`,
 		"0113-000000": `{"id":"0113-000000","backend":"grok","topic":"rvm-XYZ"}`,
+		"0114-000000": `{"id":"0114-000000","backend":"ssh","gauntlet_version":"v1.0.0\u001b[31m"}`,
+		"0115-000000": `{"id":"0115-000000","backend":"ssh","rvm_version":"v1 0"}`,
 	}
 	for id, body := range cases {
 		if err := os.WriteFile(filepath.Join(st.Dir, id+".json"), []byte(body), 0o600); err != nil {

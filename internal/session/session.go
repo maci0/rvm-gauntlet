@@ -41,6 +41,10 @@ type Session struct {
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
+	// Versions at launch; empty in sessions from before they were recorded.
+	RvmVersion        string `json:"rvm_version,omitempty"`
+	GauntletVersion   string `json:"gauntlet_version,omitempty"`
+	MicroagentVersion string `json:"microagent_version,omitempty"`
 	// DialRetry, when non-nil, bounds vm.Dial's retries. Never persisted: it is a
 	// per-process knob so tests can fail an unreachable machine fast instead of
 	// mutating a global (which would race parallel dials in `ls`).
@@ -171,6 +175,11 @@ func (s *Session) validate() error {
 	}
 	if slices.ContainsFunc(s.Args, textbound.HasControl) {
 		return errors.New("args contain control characters")
+	}
+	for _, v := range []string{s.RvmVersion, s.GauntletVersion, s.MicroagentVersion} {
+		if !validVersion(v) {
+			return errors.New("bad version")
+		}
 	}
 	if s.Base != "" && !isHex(s.Base) {
 		return fmt.Errorf("bad base commit")
@@ -834,4 +843,21 @@ func samePath(a, b string) bool {
 		}
 	}
 	return norm.NFC.String(ac) == norm.NFC.String(bc)
+}
+
+// maxVersionLen bounds a recorded version; release tags are far shorter.
+const maxVersionLen = 64
+
+// validVersion reports whether v is empty or a plain version string (a
+// release tag, or "dev"), safe to print in ls.
+func validVersion(v string) bool {
+	if len(v) > maxVersionLen {
+		return false
+	}
+	for _, r := range v {
+		if !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '-' || r == '+' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
