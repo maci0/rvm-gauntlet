@@ -3,6 +3,7 @@ package textbound
 import (
 	"bytes"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -48,5 +49,30 @@ func TestBoundedWriterZeroCap(t *testing.T) {
 	}
 	if buf.Len() != 0 {
 		t.Errorf("buf=%d, want 0", buf.Len())
+	}
+}
+
+// TestBoundedWriterConcurrentWrite pins concurrent safety: x/crypto/ssh
+// copies stdout/stderr from separate goroutines onto one writer, so
+// concurrent Write must serialize the cap check and the inner buffer
+// (a bytes.Buffer race corrupts the capture and overruns the cap).
+func TestBoundedWriterConcurrentWrite(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	w := NewBoundedWriter(&buf, 4096)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 200 {
+				_, _ = w.Write(make([]byte, 64))
+			}
+		})
+	}
+	wg.Wait()
+	if buf.Len() > 4096 {
+		t.Fatalf("captured %d bytes, want <=4096", buf.Len())
+	}
+	if err := w.Err(); err == nil {
+		t.Fatal("want overflow error after cap reached")
 	}
 }

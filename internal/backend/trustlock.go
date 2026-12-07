@@ -49,7 +49,20 @@ func acquireTrustLock(target string) (*trustLock, error) {
 			return nil, fmt.Errorf("trust lock %s: %w", lockPath, err)
 		}
 		if fi, serr := os.Stat(lockPath); serr == nil && time.Since(fi.ModTime()) > staleAfter {
-			_ = os.Remove(lockPath) // crashed holder; retry the create
+			// Break only the inode just observed: re-stat and remove only
+			// if it is still that same (dev,ino). Between stat and remove
+			// the stale holder can release and a successor can re-create
+			// the path fresh; an unconditional Remove would delete the
+			// successor's live lock, admitting a third holder alongside.
+			if dev, ino := fileIdentity(fi); ino != 0 {
+				if st, serr := os.Stat(lockPath); serr == nil {
+					if d2, i2 := fileIdentity(st); d2 == dev && i2 == ino {
+						_ = os.Remove(lockPath) // crashed holder; retry the create
+					}
+				}
+			} else {
+				_ = os.Remove(lockPath) // no identity available; retry the create
+			}
 			continue
 		}
 		if time.Now().After(deadline) {

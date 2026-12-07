@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -167,7 +168,13 @@ var ErrOverflow = errors.New("output exceeds size limit")
 const ErrorSnippetBytes = 64 << 10
 
 // Writer adapts an io.Writer with a hard byte cap shared across calls.
+// Write and Err are safe for concurrent use: exec.Cmd only serializes a
+// single Writer shared by Stdout and Stderr, while x/crypto/ssh copies
+// stdout and stderr from separate goroutines onto the same writer —
+// without the mutex the cap check, the inner (usually bytes.Buffer)
+// write, and the error state race and corrupt the capture.
 type Writer struct {
+	mu  sync.Mutex
 	w   io.Writer
 	rem int64
 	err error
@@ -177,7 +184,11 @@ type Writer struct {
 // writer's), or nil. Callers whose success depends on the captured bytes
 // must check it: os/exec may report a pipe-close exit instead of the
 // copy error, which would silently pass truncated output off as success.
-func (w *Writer) Err() error { return w.err }
+func (w *Writer) Err() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err
+}
 
 // NewBoundedWriter wraps w so at most max bytes are accepted in total;
 // max <= 0 means accept nothing. Bytes past the cap are rejected with
@@ -190,6 +201,8 @@ func NewBoundedWriter(w io.Writer, max int64) *Writer {
 }
 
 func (w *Writer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.err != nil {
 		return 0, w.err
 	}

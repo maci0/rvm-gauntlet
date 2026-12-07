@@ -666,8 +666,15 @@ func (v *VM) Interactive(cmd string) error {
 	defer term.Restore(fd, old) // nothing useful to do if restoring fails at exit
 	winch, stopWinch := winchSignal()
 	done := make(chan struct{})
-	defer func() { stopWinch(); close(done) }()
+	// Join the resize goroutine before returning: it calls s.WindowChange
+	// on this session, and deferred s.Close()/term.Restore run at return —
+	// an unjoined goroutine could fire after those (on a closed session,
+	// or racing the next Interactive's raw-mode window) and linger across
+	// Attach's reconnect loop.
+	winchDone := make(chan struct{})
+	defer func() { stopWinch(); close(done); <-winchDone }()
 	go func() {
+		defer close(winchDone)
 		for {
 			select {
 			case <-done:
