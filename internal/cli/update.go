@@ -41,7 +41,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	}
 	tag := rel.Tag
 	current := "v" + strings.TrimPrefix(a.Version, "v")
-	if tag == current || isOlder(tag, a.Version) {
+	if tag == current || compareVersion(tag, a.Version) == 0 || isOlder(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
 		fmt.Fprintf(a.Out, "rvm-gauntlet %s is the latest release\n", textbound.SingleLine(a.Version))
 		return nil
