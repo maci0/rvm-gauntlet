@@ -32,6 +32,14 @@ import (
 // apiBase is a var so tests can point the client at a local server.
 var apiBase = "https://api.github.com"
 
+// defaultHTTPClient is the process-wide client New and the zero-value
+// fallbacks share, so one Transport pools connections for every API call
+// and release download instead of a fresh http.Client per call (the
+// zero-value fallbacks paid one allocation and one unreachable Transport
+// idle set per request). assetClient copies it before setting
+// CheckRedirect, so the shared value is never mutated.
+var defaultHTTPClient = &http.Client{Timeout: httpTimeout}
+
 const (
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
 	HostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
@@ -133,7 +141,7 @@ func safeParsedDownloadURL(u *neturl.URL) error {
 
 // New returns a client for token; an empty token makes anonymous calls (rate-limited to 60 an hour).
 func New(token string) *Client {
-	return &Client{token: token, http: &http.Client{Timeout: httpTimeout}}
+	return &Client{token: token, http: defaultHTTPClient}
 }
 
 // WithNow sets the client clock for HTTP-date Retry-After parsing; nil
@@ -246,7 +254,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		}
 		hc := c.http
 		if hc == nil {
-			hc = &http.Client{Timeout: httpTimeout}
+			hc = defaultHTTPClient
 		}
 		resp, err := hc.Do(req)
 		if err != nil {
@@ -306,7 +314,7 @@ func downloadStatusError(resp *http.Response, url string) error {
 func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
-		base = &http.Client{Timeout: httpTimeout}
+		base = defaultHTTPClient
 	}
 	hc := *base
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {

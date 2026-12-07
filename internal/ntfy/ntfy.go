@@ -94,8 +94,14 @@ type Client struct {
 
 // Default is a client for ntfy.sh.
 func Default() *Client {
-	return &Client{Base: defaultBase, HTTP: &http.Client{Timeout: pollTimeout}}
+	return &Client{Base: defaultBase, HTTP: defaultHTTPClient}
 }
+
+// defaultHTTPClient is the process-wide poll client Default and the
+// zero-value fallback in poll share, so one Transport pools connections
+// across the up-to-10-minute address wait instead of a fresh http.Client
+// (and an unreachable Transport idle set) per poll for a zero-value Client.
+var defaultHTTPClient = &http.Client{Timeout: pollTimeout}
 
 // WithSleep sets the poll wait; nil keeps the real timer. Production
 // wiring passes cli.App.Sleep so a simulated run polls on virtual time
@@ -227,7 +233,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	}
 	hc := c.HTTP
 	if hc == nil {
-		hc = Default().HTTP
+		hc = defaultHTTPClient
 	}
 	resp, err := hc.Do(req)
 	if err != nil {

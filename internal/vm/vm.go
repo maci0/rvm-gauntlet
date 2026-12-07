@@ -474,23 +474,22 @@ func (v *VM) keepalive() {
 		}()
 		// Per-iteration timer, stopped on every exit: time.After here would
 		// leave a live runtime timer per keepalive until it fires even when
-		// the reply arrives first (long-lived attach: one per 15s). In
-		// virtual mode the same bound is a DialSleep wait raced against
-		// the reply, so a hung peer times out on simulated time too.
+		// the reply arrives first (long-lived attach: one per 15s). Select
+		// on kt.C directly: a forwarder goroutine bridging it to struct{}
+		// would block forever once the timer is stopped before firing,
+		// leaking one goroutine per successful keepalive. In virtual mode
+		// the same bound is a DialSleep wait raced against the reply, so a
+		// hung peer times out on simulated time too.
 		var kt *time.Timer
-		var timeout <-chan struct{}
+		var timeout <-chan time.Time
 		if sleepFn == nil {
 			kt = time.NewTimer(keepaliveEvery)
-			timeout = func() <-chan struct{} {
-				ch := make(chan struct{})
-				go func() { <-kt.C; close(ch) }()
-				return ch
-			}()
+			timeout = kt.C
 		} else {
-			timedOut := make(chan struct{})
+			timedOut := make(chan time.Time)
 			go func() {
 				_ = sleepFn(context.Background(), keepaliveEvery)
-				close(timedOut)
+				close(timedOut) // value never read; both timeout channels only gate the select
 			}()
 			timeout = timedOut
 		}
