@@ -73,6 +73,26 @@ func validID(id string) bool {
 	return true
 }
 
+// ValidateID reports whether id is safe as a file name and inside shell commands. Session files
+// are local state: a crafted one must not turn a later attach/rm/pull into path traversal (Load,
+// bundle, log paths) or remote shell injection (sessionDir, tmux names), so IDs are a short
+// alphanumeric/dash/underscore token starting alphanumeric.
+func ValidateID(id string) error {
+	if len(id) == 0 || len(id) > 64 {
+		return fmt.Errorf("invalid session id %q", id)
+	}
+	for i, r := range id {
+		alnum := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		if !alnum && r != '-' && r != '_' {
+			return fmt.Errorf("invalid session id %q", id)
+		}
+		if i == 0 && !alnum {
+			return fmt.Errorf("invalid session id %q", id)
+		}
+	}
+	return nil
+}
+
 // Store is a directory of session files.
 type Store struct{ Dir string }
 
@@ -112,6 +132,9 @@ func ValidUTF8(field, v string) error {
 
 // Save writes s atomically, so a crash never leaves a half-written session behind.
 func (st Store) Save(s *Session) error {
+	if err := ValidateID(s.ID); err != nil {
+		return err
+	}
 	if !validID(s.ID) {
 		return fmt.Errorf("invalid session id %q", s.ID)
 	}
@@ -153,6 +176,9 @@ func (st Store) Save(s *Session) error {
 
 // Remove deletes the session file; a missing file is not an error.
 func (st Store) Remove(id string) error {
+	if err := ValidateID(id); err != nil {
+		return err
+	}
 	if !validID(id) {
 		return fmt.Errorf("invalid session id %q", id)
 	}
@@ -164,7 +190,7 @@ func (st Store) Remove(id string) error {
 
 // Exists reports whether a session with this id is stored.
 func (st Store) Exists(id string) bool {
-	if !validID(id) {
+	if ValidateID(id) != nil || !validID(id) {
 		return false
 	}
 	_, err := os.Stat(st.path(id))
@@ -178,6 +204,9 @@ func (st Store) Exists(id string) bool {
 // renamed or removed, so a file written by an older release still loads
 // (covered by the legacy-file test in legacy_test.go).
 func (st Store) Load(id string) (*Session, error) {
+	if err := ValidateID(id); err != nil {
+		return nil, err
+	}
 	if !validID(id) {
 		return nil, fmt.Errorf("invalid session id %q", id)
 	}
@@ -194,9 +223,12 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
+	if err := ValidateID(s.ID); err != nil || s.ID != id {
+		return nil, fmt.Errorf("session %s is corrupt: stored id %q does not match", id, s.ID)
+	}
 	switch {
-	case s.ID != id:
-		return nil, fmt.Errorf("session %s is corrupt: file records id %q", id, s.ID)
+	case !validID(s.ID):
+		return nil, fmt.Errorf("invalid session id %q", s.ID)
 	case !validBackend(s.Backend):
 		return nil, fmt.Errorf("session %s is corrupt: unknown backend %q", id, s.Backend)
 	case s.Transport != "" && s.Transport != TransportTailcat && s.Transport != TransportSSH:

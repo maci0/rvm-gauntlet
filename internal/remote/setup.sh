@@ -37,6 +37,11 @@ git config user.email "$GE"
 
 # Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions
 zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
+# build.zig.zon is repo-controlled and zig_v becomes a path component and curl/jq inputs:
+# accept only a plain version token, never ../.., leading dashes, or shell/URL metacharacters.
+case $zig_v in
+  ""|*[!0-9A-Za-z._-]*|.*) zig_v= ;;
+esac
 if [ -n "$zig_v" ]; then
   z=$HOME/.rvm/zig/$zig_v
   if [ ! -x "$z/zig" ]; then

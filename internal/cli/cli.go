@@ -329,11 +329,15 @@ func backendFor(s *session.Session) (backend.Backend, error) {
 	return backend.New(s.Backend, opts)
 }
 
-// sessionDir is the session's directory on the machine, as a ~/ path safe to use unquoted: IDs are
-// digits and a dash.
+// sessionDir is the session's raw directory on the machine.
 func sessionDir(s *session.Session) string {
 	return strings.ReplaceAll(backend.SessionDir, "{id}", s.ID)
 }
+
+// qSessionDir is sessionDir shell-quoted for the remote login shell; IDs come from session
+// state, so they must never reach a remote command unquoted. Paths handed to vm.Upload stay
+// raw: Upload quotes them itself.
+func qSessionDir(s *session.Session) string { return remote.Path(sessionDir(s)) }
 
 // tmuxTarget names the run's tmux session exactly (=), quoted because zsh expands a leading = and the
 // remote login shell may be zsh.

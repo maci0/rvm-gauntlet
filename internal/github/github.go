@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,8 +103,15 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 }
 
 func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
+	// Asset URLs come from the API response; only follow them to GitHub's own hosts, so a
+	// compromised or spoofed release document cannot bounce the client (with no token attached)
+	// to an arbitrary internal/metadata endpoint.
+	u, err := neturl.Parse(url)
+	if err != nil || u.Scheme != "https" || (u.Hostname() != "github.com" && u.Hostname() != "objects.githubusercontent.com" && u.Hostname() != "api.github.com") {
+		return nil, fmt.Errorf("refusing download from untrusted URL %q", url)
+	}
 	var b []byte
-	err := retry.Do(ctx, retry.Network, func() error {
+	err = retry.Do(ctx, retry.Network, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
@@ -120,7 +128,10 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 			}
 			return retry.Permanent(err)
 		}
-		b, err = io.ReadAll(io.LimitReader(resp.Body, maxSumsBytes))
+		b, err = io.ReadAll(io.LimitReader(resp.Body, maxSumsBytes+1))
+		if err == nil && len(b) > maxSumsBytes {
+			err = fmt.Errorf("asset larger than %d bytes", maxSumsBytes)
+		}
 		return err
 	})
 	return b, err

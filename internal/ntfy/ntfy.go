@@ -92,9 +92,9 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	}
 	var addr string
 	sc := bufio.NewScanner(resp.Body)
-	// ntfy lines are small, but Scanner's 64 KiB default would silently truncate
-	// a poll containing one oversized line; allow 1 MiB lines.
-	sc.Buffer(make([]byte, 0, 4096), 1<<20)
+	// Raise the 64KiB scanner cap: an oversized line must not silently truncate the stream (and
+	// with it a later, genuine message) while an earlier fake one still wins.
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		var m struct {
 			Message string `json:"message"`
@@ -103,7 +103,13 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 			continue // only well-formed message events matter
 		}
 		if s := addrRe.FindStringSubmatch(m.Message); s != nil {
-			addr = s[1]
+			if addr == "" {
+				addr = s[1] // first report wins
+			} else if s[1] != addr {
+				// Two different addresses in one poll means someone else posted to the topic:
+				// refuse rather than guess which VM to trust with the SSH keys.
+				return "", fmt.Errorf("ntfy: conflicting tailcat addresses %q and %q on topic %s; refusing", addr, s[1], topic)
+			}
 		}
 	}
 	return addr, sc.Err()

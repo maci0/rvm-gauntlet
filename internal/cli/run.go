@@ -198,7 +198,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	if err := v.Run("bash "+sessionDir(s)+"/setup.sh", nil, a.Err, a.Err); err != nil {
+	if err := v.Run("bash "+qSessionDir(s)+"/setup.sh", nil, a.Err, a.Err); err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()
@@ -288,7 +288,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 // wipeCmd stops the run and deletes the session's directory on the machine (keys, config, log, and for
 // fresh clones the checkout). On a cloud VM it also tells the agent to end its turn.
 func wipeCmd(s *session.Session, cloud bool) string {
-	cmd := fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), sessionDir(s))
+	cmd := fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), qSessionDir(s))
 	if cloud {
 		cmd += "; touch " + backend.ReleaseFile
 	}

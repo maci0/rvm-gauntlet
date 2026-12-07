@@ -66,7 +66,7 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 }
 
 func (a *App) logs(ctx context.Context, s *session.Session) error {
-	err := a.streamCmd(ctx, s, "tail -n +1 -F "+sessionDir(s)+"/gauntlet.log")
+	err := a.streamCmd(ctx, s, "tail -n +1 -F "+qSessionDir(s)+"/gauntlet.log")
 	if errors.Is(err, context.Canceled) {
 		return nil // Ctrl-C is how logs ends
 	}
@@ -117,7 +117,7 @@ func runState(ctx context.Context, s *session.Session) (string, error) {
 	defer v.Close()
 	return v.Output(fmt.Sprintf(`if [ -f %[1]s/exit-code ]; then echo "exited $(cat %[1]s/exit-code)"; `+
 		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else echo gone; fi`,
-		sessionDir(s), tmuxTarget(s)))
+		qSessionDir(s), tmuxTarget(s)))
 }
 
 func (a *App) status(ctx context.Context, s *session.Session) error {
@@ -388,7 +388,7 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
 	} else {
-		rerr := v.Run("cat "+sessionDir(s)+"/gauntlet.log 2>/dev/null", nil, f, nil)
+		rerr := v.Run("cat "+qSessionDir(s)+"/gauntlet.log 2>/dev/null", nil, f, nil)
 		cerr := f.Close()
 		switch {
 		case rerr == nil && cerr == nil:
@@ -492,7 +492,7 @@ func localObjects(repoDir string, shas []string) map[string]bool {
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
 // and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
 func worktreeCmd(s *session.Session) string {
-	idx := sessionDir(s) + "/wip-index"
+	idx := qSessionDir(s) + "/wip-index"
 	return fmt.Sprintf(`cd %s && rm -f %[2]s && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
 		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s`, remote.Path(s.Workdir), idx)
 }

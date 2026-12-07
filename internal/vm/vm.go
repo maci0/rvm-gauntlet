@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 	"golang.org/x/term"
 
+	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -290,10 +291,22 @@ func (v *VM) Output(cmd string) (string, error) {
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
-// Upload writes r to path on the machine with the given mode, creating parent directories. path is a fixed
-// string from this program (it may start with ~/), never user input.
+// Upload writes r to path on the machine with the given mode, creating parent directories. path
+// may start with ~/; it is shell-quoted here, so callers must pass the raw path, never a quoted one.
+// remoteShellPath quotes a remote path for the login shell, keeping a leading ~/ expandable.
+func remoteShellPath(p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return `"$HOME"/` + remote.Quote(rest)
+	}
+	if p == "~" {
+		return `"$HOME"`
+	}
+	return remote.Quote(p)
+}
+
 func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
-	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[1]s.rvm-tmp && chmod %[2]o %[1]s.rvm-tmp && mv -f %[1]s.rvm-tmp %[1]s`, path, mode)
+	q := remoteShellPath(path)
+	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[1]s.rvm-tmp && chmod %[2]o %[1]s.rvm-tmp && mv -f %[1]s.rvm-tmp %[1]s`, q, mode)
 	var errb bytes.Buffer
 	if err := v.Run(cmd, r, io.Discard, &errb); err != nil {
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
@@ -311,7 +324,7 @@ func (v *VM) UploadVerified(local, remote string, mode os.FileMode, sum string) 
 	if err := v.Upload(remote, mode, f); err != nil {
 		return err
 	}
-	got, err := v.Output("sha256sum " + remote)
+	got, err := v.Output("sha256sum " + remoteShellPath(remote))
 	if err != nil {
 		return err
 	}
