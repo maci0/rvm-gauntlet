@@ -516,6 +516,10 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err != nil {
 		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
 	}
+	// Sweep this ID's temps stranded by a killed save (the deferred
+	// Remove below never ran); one such temp per crash would otherwise
+	// sit in the store forever, invisible to List (it reads .json only).
+	textbound.PruneStaleTemps(st.Dir, s.ID+".*.tmp", textbound.StaleTempMaxAge)
 	tmp, err := os.CreateTemp(st.Dir, s.ID+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("session %s temp in %s: %w", s.ID, textbound.DisplayPath(st.Dir), textbound.RedactFSErr(err))

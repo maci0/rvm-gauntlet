@@ -627,6 +627,9 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 	// rvm-gauntlet, or update racing a launch) interleave write/rename and one process
 	// delete or rename the other's file mid-write. Rename over the destination is atomic,
 	// so running FetchLatest twice converges on the same verified file.
+	// Sweep partials stranded by a killed download (the deferred Remove
+	// below never ran); each is up to a whole release binary.
+	textbound.PruneStaleTemps(filepath.Dir(path), ".download-*", textbound.StaleTempMaxAge)
 	tmpF, err := os.CreateTemp(filepath.Dir(path), ".download-*")
 	if err != nil {
 		return "", "", "", err

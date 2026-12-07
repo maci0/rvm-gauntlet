@@ -342,6 +342,12 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return fmt.Errorf("local repo %s: %w", textbound.DisplayPath(s.Dir), err)
 	}
+	// Sweep bundles stranded by a killed pull (its deferred Remove never
+	// ran): each is up to maxBundleBytes in .git, and nothing else ever
+	// revisits them. The age must exceed pullTimeout, which bounds how
+	// long a live bundle temp streams; 2*pullTimeout keeps a just-timed-out
+	// peer's temp one more round.
+	textbound.PruneStaleTemps(gitDir, "rvm-*.bundle", 2*pullTimeout)
 	f, err := os.CreateTemp(gitDir, "rvm-"+s.ID+"-*.bundle")
 	if err != nil {
 		return err
@@ -772,6 +778,7 @@ var errLogUnchanged = errors.New("log transfer failed; saved log unchanged")
 // never truncates a saved log: the temp publishes only after a complete
 // transfer. A missing machine log with no prior copy publishes nothing.
 func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, s *session.Session) error {
+	pruneLogTemps(logDir, s.ID)
 	tmp, err := os.CreateTemp(logDir, s.ID+".*.tmp")
 	if err != nil {
 		return err
@@ -823,6 +830,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 // publishes one whole record or the other.
 func writeDroppedWork(logDir, id, unsaved string) error {
 	path := filepath.Join(logDir, id+".dropped")
+	pruneLogTemps(logDir, id)
 	tmp, err := os.CreateTemp(logDir, id+".*.tmp")
 	if err != nil {
 		return err

@@ -175,6 +175,10 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	// temp+rename, so the rerun converges on one complete entry below.
 	// A complete section is never dropped, so this is a no-op then.
 	if fixed, torn := dropTornTrustSection(b, cleanDir); torn {
+		// Under the trust lock: sweep repair temps stranded by a killed
+		// repair (the deferred Remove below never ran) — no live peer
+		// can own one while this lock is held.
+		textbound.PruneStaleTemps(filepath.Dir(path), ".trusted-*", textbound.StaleTempMaxAge)
 		tmp, terr := os.CreateTemp(filepath.Dir(path), ".trusted-*.tmp")
 		if terr != nil {
 			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(terr))

@@ -256,6 +256,9 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Unique temp: a fixed suffix collides when two launches run concurrently (double-launch).
+	// Under the trust lock, sweep temps stranded by a killed launch
+	// (the deferred Remove below never ran); no live peer owns one now.
+	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*", textbound.StaleTempMaxAge)
 	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
 	if err != nil {
 		return fmt.Errorf("agy settings %s: temp: %w", disp, textbound.RedactFSErr(err))
