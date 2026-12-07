@@ -313,12 +313,19 @@ func dropTornTrustSection(b []byte, cleanDir string) ([]byte, bool) {
 	if complete {
 		return b, false
 	}
-	out := append([]byte{}, b[:len(text)-sumLineLens(lines[start:end])]...)
+	// Drop lines[start:end] (the incomplete section, through just before
+	// the next header or EOF) and keep everything after it verbatim: the
+	// section need not be trailing — a later append for another folder
+	// can sit behind a torn one. Prefix bytes are every line before start.
+	keep := sumLineLens(lines[:start])
 	// Also drop the blank separator line the append writes before the
-	// header, when present, so the rewrite does not accumulate blanks.
+	// header, when present, so the rewrite does not accumulate blanks:
+	// it sits at the end of the kept prefix, not at the end of the file.
 	if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
-		out = out[:len(out)-len(lines[start-1])]
+		keep -= len(lines[start-1])
 	}
+	out := append([]byte{}, b[:keep]...)
+	out = append(out, b[sumLineLens(lines[:start])+sumLineLens(lines[start:end]):]...)
 	return out, true
 }
 
