@@ -24,15 +24,26 @@ func (p permanent) Error() string { return p.err.Error() }
 func (p permanent) Unwrap() error { return p.err }
 
 // Permanent marks err as not worth retrying; Do returns it at once, unwrapped.
-func Permanent(err error) error { return permanent{err} }
+// A nil err stays nil, so Permanent(nil) never manufactures a failure.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanent{err}
+}
 
 // sleep waits d or until ctx ends. It is a var so tests and a simulator can advance virtual
 // time instead of burning real backoff; production wiring always leaves it as the real timer.
 var sleep = func(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-time.After(d):
+	case <-t.C:
 		return nil
 	}
 }

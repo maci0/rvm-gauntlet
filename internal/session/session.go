@@ -345,28 +345,28 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		return err
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
-		return err
+		return fmt.Errorf("session store %s: %w", st.Dir, err)
 	}
 	// MkdirAll does not tighten a pre-existing wider state dir; do.
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
-		return err
+		return fmt.Errorf("session store %s: %w", st.Dir, err)
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
 	}
 	tmp, err := os.CreateTemp(st.Dir, s.ID+".*.tmp")
 	if err != nil {
-		return err
+		return fmt.Errorf("session %s temp in %s: %w", s.ID, st.Dir, err)
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful publish
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		return err
+		return fmt.Errorf("session %s write: %w", s.ID, err)
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
-		return err
+		return fmt.Errorf("session %s chmod: %w", s.ID, err)
 	}
 	// Flush before publishing: an acknowledged session that a power loss
 	// rolls back to empty would be "corrupt", stranding its machine and
@@ -374,13 +374,13 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	// leaves the previous session file untouched.
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return err
+		return fmt.Errorf("session %s sync: %w", s.ID, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return fmt.Errorf("session %s close: %w", s.ID, err)
 	}
 	if err := publish(tmp.Name()); err != nil {
-		return err
+		return fmt.Errorf("session %s publish: %w", s.ID, err)
 	}
 	syncDir(st.Dir)
 	return nil
@@ -422,11 +422,11 @@ func (st Store) Claim(s *Session) error {
 		return err
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
-		return err
+		return fmt.Errorf("session store %s: %w", st.Dir, err)
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
 	}
 	f, err := os.OpenFile(st.path(s.ID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -435,12 +435,18 @@ func (st Store) Claim(s *Session) error {
 	if _, err := f.Write(b); err != nil {
 		f.Close()
 		os.Remove(st.path(s.ID))
-		return err
+		return fmt.Errorf("session %s write: %w", s.ID, err)
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(st.path(s.ID))
+		return fmt.Errorf("session %s sync: %w", s.ID, err)
 	}
 	if err := f.Close(); err != nil {
 		os.Remove(st.path(s.ID))
-		return err
+		return fmt.Errorf("session %s close: %w", s.ID, err)
 	}
+	syncDir(st.Dir)
 	return nil
 }
 
@@ -450,7 +456,7 @@ func (st Store) Remove(id string) error {
 		return err
 	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return fmt.Errorf("session %s remove: %w", id, err)
 	}
 	syncDir(st.Dir)
 	return nil
@@ -526,7 +532,7 @@ func (st Store) List() ([]*Session, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("session store %s: %w", st.Dir, err)
 	}
 	var out []*Session
 	for _, e := range ents {

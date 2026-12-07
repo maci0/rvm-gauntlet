@@ -95,10 +95,10 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, fmt.Errorf("microagent config: %w (run microagent setup, or set MICROAGENT_CONFIG)", err)
 	}
 	if l.gitName, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); err != nil {
-		return nil, errors.New("git user.name is not set; commits on the machine need it")
+		return nil, fmt.Errorf("git user.name is not set; commits on the machine need it: %w", err)
 	}
 	if l.gitEmail, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.email"); err != nil {
-		return nil, errors.New("git user.email is not set; commits on the machine need it")
+		return nil, fmt.Errorf("git user.email is not set; commits on the machine need it: %w", err)
 	}
 	token, err := github.TokenCtx(ctx)
 	if err != nil {

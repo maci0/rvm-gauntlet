@@ -73,7 +73,10 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
 	topic := ntfy.NewTopic()
 	if env.TopicReader != nil {
-		topic = ntfy.NewTopicFrom(env.TopicReader)
+		var err error
+		if topic, err = ntfy.NewTopicFrom(env.TopicReader); err != nil {
+			return err
+		}
 	}
 	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
 	if err != nil {

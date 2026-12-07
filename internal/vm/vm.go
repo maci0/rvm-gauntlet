@@ -136,9 +136,15 @@ func auth() (ssh.AuthMethod, func(), error) {
 	}
 	var closeAgent func()
 	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" {
-		if conn, err := net.Dial("unix", sock); err == nil {
+		// Bound the agent call: auth() runs before dial's retry loop, so an
+		// agent socket that accepts but never replies would hang every
+		// command (doctor's HasUsableKey included) with no timeout anywhere.
+		d := net.Dialer{Timeout: dialTimeout}
+		if conn, err := d.Dial("unix", sock); err == nil {
+			_ = conn.SetDeadline(time.Now().Add(dialTimeout))
 			ag := agent.NewClient(conn)
 			if more, err := ag.Signers(); err == nil {
+				_ = conn.SetDeadline(time.Time{}) // signers stay usable through the handshake; dialTimeout bounds that
 				signers = append(signers, more...)
 				closeAgent = func() { _ = conn.Close() }
 			} else {
@@ -486,7 +492,13 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{&errb, &rem}); err != nil {
 		// A failed upload (broken pipe mid-cat, chmod/mv failure) otherwise leaves the
 		// .rvm-tmp sibling behind on the machine, accumulating in the session dir.
-		_ = v.RunCtx(ctx, "rm -f "+tmp, nil, io.Discard, io.Discard)
+		// Surface a failed cleanup too: destroying the evidence of it would
+		// claim only the upload failed while the temp silently remains.
+		// Use a background context: ctx may already be expired, which is
+		// often why the upload failed, and RunCtx on it would fail at once.
+		if cerr := v.RunCtx(context.Background(), "rm -f "+tmp, nil, io.Discard, io.Discard); cerr != nil {
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, strings.TrimSpace(errb.String()), path+".rvm-tmp", cerr)
+		}
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
 	}
 	return nil

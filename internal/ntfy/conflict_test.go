@@ -16,9 +16,14 @@ func TestWaitAddressConflicting(t *testing.T) {
 		fmt.Fprintf(w, "{\"event\":\"message\",\"message\":\"tailcat=%s\"}\n", "tcZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
 	}))
 	defer srv.Close()
-	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
-	if _, err := c.WaitAddress(context.Background(), "topic", 30*time.Second, func() error { return nil }); err == nil || !strings.Contains(err.Error(), "conflicting") {
+	c := &Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}
+	start := time.Now()
+	_, err := c.WaitAddress(context.Background(), "topic", 30*time.Second, func() error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "conflicting") {
 		t.Fatalf("conflicting addresses: err = %v, want refusal", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("conflicting addresses took %v; permanent refusal must not burn the wait", d)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,17 +29,34 @@ const (
 // alone grants nothing without the SSH key. Production must use crypto/rand: a predictable topic would
 // let anyone post a fake tailcat address ahead of the VM. Tests/simulations pass their own reader
 // to NewTopicFrom instead.
-func NewTopic() string { return NewTopicFrom(rand.Reader) }
+func NewTopic() string {
+	topic, err := NewTopicFrom(rand.Reader)
+	if err != nil {
+		// crypto/rand failure is a broken invariant, not an operating error:
+		// a zero topic here would be guessable by anyone. Panic like
+		// text/template.Must rather than launching on a predictable topic.
+		panic(fmt.Sprintf("ntfy: crypto/rand: %v", err))
+	}
+	return topic
+}
 
 // NewTopicFrom is NewTopic over r. Exported only as the test/simulation seam; wiring it to a seeded
-// reader in production would make the VM address steerable by whoever guesses the seed.
-func NewTopicFrom(r io.Reader) string {
+// reader in production would make the VM address steerable by whoever guesses the seed. A short
+// or failing read is an error, never a zero-padded topic: the zero topic is public knowledge.
+func NewTopicFrom(r io.Reader) (string, error) {
 	b := make([]byte, 16)
-	_, _ = io.ReadFull(r, b)
-	return "rvm-" + hex.EncodeToString(b)
+	if _, err := io.ReadFull(r, b); err != nil {
+		return "", fmt.Errorf("ntfy topic entropy: %w", err)
+	}
+	return "rvm-" + hex.EncodeToString(b), nil
 }
 
 var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
+
+// errConflict marks a poll that saw two different tailcat addresses. It is
+// permanent: retrying until the address timeout cannot resolve which VM to
+// trust, so WaitAddress returns it at once instead of burning the whole wait.
+var errConflict = errors.New("conflicting tailcat addresses")
 
 // Client reads messages from an ntfy server.
 type Client struct {
@@ -69,6 +87,9 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		addr, err := c.poll(ctx, topic)
 		if addr != "" {
 			return addr, nil
+		}
+		if errors.Is(err, errConflict) {
+			return "", err // permanent: another poster owns this topic; waiting cannot resolve it
 		}
 		if err != nil {
 			lastErr = err
@@ -133,7 +154,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 			} else if s[1] != addr {
 				// Two different addresses in one poll means someone else posted to the topic:
 				// refuse rather than guess which VM to trust with the SSH keys.
-				return "", fmt.Errorf("ntfy: conflicting tailcat addresses %q and %q on topic %s; refusing", addr, s[1], topic)
+				return "", fmt.Errorf("%w %q and %q on topic %s; refusing", errConflict, addr, s[1], topic)
 			}
 		}
 	}

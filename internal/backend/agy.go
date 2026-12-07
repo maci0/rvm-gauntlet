@@ -64,17 +64,25 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 
 // trustAgyWorkspace adds dir to agy's trusted workspaces, so the CLI starts without a trust prompt.
 func trustAgyWorkspace(dir string) error {
-	home, _ := os.UserHomeDir()
+	home, herr := os.UserHomeDir()
+	if herr != nil {
+		return fmt.Errorf("agy settings: home directory: %w", herr)
+	}
 	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("agy settings: %w", err)
+		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
 	var settings map[string]any
 	if err := json.Unmarshal(b, &settings); err != nil {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
+	// A non-list trustedWorkspaces is corrupt user config, not an empty
+	// list: appending via a nil list would silently discard every trust.
 	list, _ := settings["trustedWorkspaces"].([]any)
+	if raw, present := settings["trustedWorkspaces"]; present && list == nil && raw != nil {
+		return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
+	}
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
 	for _, d := range list {
 		if s, ok := d.(string); ok && norm.NFC.String(filepath.Clean(s)) == cleanDir {
@@ -84,34 +92,34 @@ func trustAgyWorkspace(dir string) error {
 	settings["trustedWorkspaces"] = append(list, dir)
 	out, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
 	}
 	// Unique temp: a fixed suffix collides when two launches run concurrently (double-launch).
 	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
 	if err != nil {
-		return err
+		return fmt.Errorf("agy settings %s: temp: %w", path, err)
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp) // no-op after the rename succeeds
 	if _, err := f.Write(out); err != nil {
 		f.Close()
-		return err
+		return fmt.Errorf("agy settings %s: write: %w", path, err)
 	}
 	if err := f.Chmod(0o600); err != nil {
 		f.Close()
-		return err
+		return fmt.Errorf("agy settings %s: chmod: %w", path, err)
 	}
 	// Flush before the rename (plus the directory entry after) so a power
 	// loss cannot roll the rename back to a truncated settings file.
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return err
+		return fmt.Errorf("agy settings %s: sync: %w", path, err)
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return fmt.Errorf("agy settings %s: close: %w", path, err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		return err
+		return fmt.Errorf("agy settings %s: rename: %w", path, err)
 	}
 	if d, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = d.Sync()

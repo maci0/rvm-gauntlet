@@ -93,11 +93,14 @@ func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, time.Now(
 // trustGrokFolderAt is trustGrokFolder with the decided_at instant injected, so a
 // simulated run writes a reproducible trust file instead of the host wall clock.
 func trustGrokFolderAt(dir string, now time.Time) error {
-	home, _ := os.UserHomeDir()
+	home, herr := os.UserHomeDir()
+	if herr != nil {
+		return fmt.Errorf("grok trusted folders: home directory: %w", herr)
+	}
 	path := filepath.Join(home, ".grok", "trusted_folders.toml")
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return fmt.Errorf("grok trusted folders %s: %w", path, err)
 	}
 	// Dedup on the NFC-normalized, cleaned key: the same directory can be
 	// reported NFD (macOS) by git and NFC by config, and byte equality
@@ -107,26 +110,26 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return fmt.Errorf("grok trusted folders %s: %w", path, err)
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("grok trusted folders %s: %w", path, err)
 	}
 	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
 	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", cleanDir, now.UTC().Unix()); err != nil {
 		f.Close()
-		return err
+		return fmt.Errorf("grok trusted folders %s: write: %w", path, err)
 	}
 	// Flush before success is reported: otherwise a crash right after a
 	// "trusted" launch can lose the entry and the next launch re-trusts
 	// (or fails) inconsistently. Best-effort directory sync for the create.
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return err
+		return fmt.Errorf("grok trusted folders %s: sync: %w", path, err)
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return fmt.Errorf("grok trusted folders %s: close: %w", path, err)
 	}
 	if d, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = d.Sync()
