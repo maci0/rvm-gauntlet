@@ -35,7 +35,8 @@ var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 type Client struct {
 	Base string // server URL with trailing slash
 	HTTP *http.Client
-	// PollEvery overrides the poll interval between retries; zero uses pollEvery.
+	// PollEvery overrides the poll interval between retries; zero uses pollEvery (5s). Tests set it small so one
+	// failed poll need not cost five seconds.
 	PollEvery time.Duration
 }
 
@@ -65,6 +66,10 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		}
 		if err := alive(); err != nil {
 			return "", err
+		}
+		every := c.PollEvery
+		if every <= 0 {
+			every = pollEvery
 		}
 		select {
 		case <-ctx.Done():

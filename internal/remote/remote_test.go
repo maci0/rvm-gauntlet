@@ -11,6 +11,7 @@ import (
 // TestRunScript runs run.sh with a stub gauntlet: flags arrive intact, sandbox and log flags are added,
 // the exit status is recorded and a cloud VM is released.
 func TestRunScript(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	d := filepath.Join(home, ".rvm", "id1")
 	work := filepath.Join(home, "work")
@@ -61,6 +62,7 @@ func TestRunScript(t *testing.T) {
 }
 
 func TestRunScriptKeepAndOwnLog(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	d := filepath.Join(home, ".rvm", "id2")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
@@ -88,6 +90,7 @@ func TestRunScriptKeepAndOwnLog(t *testing.T) {
 }
 
 func TestRunScriptSubcommand(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	d := filepath.Join(home, ".rvm", "id3")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
@@ -111,6 +114,7 @@ func TestRunScriptSubcommand(t *testing.T) {
 }
 
 func TestPath(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"~/.rvm/x":   `"$HOME"/'.rvm/x'`,
 		"/workspace": `'/workspace'`,

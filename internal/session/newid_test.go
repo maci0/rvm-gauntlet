@@ -3,13 +3,15 @@ package session
 import (
 	"testing"
 	"time"
+	_ "time/tzdata" // embed the zone database: this test must run everywhere, never silently skip
 )
 
 // NewID must stay unique and ordered in UTC across DST transitions and year boundaries.
 func TestNewIDUTC(t *testing.T) {
+	t.Parallel()
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
-		t.Skipf("no tzdata: %v", err)
+		t.Fatalf("no tzdata (embedded copy too?): %v", err)
 	}
 	// 2026-11-01 fall-back (zdump: 01:30 occurs in EDT at 05:30Z and again in EST at 06:30Z):
 	// both instants share the local wall time the old format used, hence collided.

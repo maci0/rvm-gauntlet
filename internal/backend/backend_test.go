@@ -8,6 +8,7 @@ import (
 )
 
 func TestParseHost(t *testing.T) {
+	t.Parallel()
 	for spec, want := range map[string]string{
 		"box":                 "|box:22",
 		"me@box":              "me|box:22",
@@ -46,6 +47,7 @@ func TestParseHost(t *testing.T) {
 }
 
 func TestRegistry(t *testing.T) {
+	t.Parallel()
 	if got := strings.Join(Names(), ","); got != "agy,grok,ssh" {
 		t.Errorf("Names = %s", got)
 	}
@@ -77,6 +79,7 @@ func TestRegistry(t *testing.T) {
 }
 
 func TestCloudPrompt(t *testing.T) {
+	t.Parallel()
 	p := cloudPrompt("https://ntfy.sh/", "rvm-abc", "ssh-ed25519 AAAA me\n", 540)
 	if strings.Contains(cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540), "rm -rf") {
 		t.Error("cloud prompt embeds key comment shell metacharacters")

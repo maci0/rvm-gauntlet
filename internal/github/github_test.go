@@ -27,6 +27,7 @@ func TestTokenEnvTrim(t *testing.T) {
 }
 
 func TestChecksumFor(t *testing.T) {
+	t.Parallel()
 	sum := "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	text := []byte("deadbeef  short\n" + sum + "  gauntlet_1.0.0_linux_amd64\n" +
 		"46A243659C28249F42702ECAD4AF136A388D5C8F7A77A7EAAA77F98495D5BA61 *bin.exe\n")
@@ -53,6 +54,7 @@ func TestChecksumFor(t *testing.T) {
 }
 
 func TestAssetNames(t *testing.T) {
+	t.Parallel()
 	if got := Gauntlet.Binary("v1.52.1"); got != "gauntlet_1.52.1_linux_amd64" {
 		t.Errorf("gauntlet asset %q", got)
 	}

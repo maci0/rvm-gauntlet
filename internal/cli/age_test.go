@@ -8,6 +8,7 @@ import (
 // A session created in the future (clock stepped back after the run started) must not
 // display a huge negative age.
 func TestSessionAgeClampsFuture(t *testing.T) {
+	t.Parallel()
 	if got := sessionAge(time.Now().Add(time.Hour)); got != 0 {
 		t.Errorf("sessionAge(future) = %s, want 0", got)
 	}

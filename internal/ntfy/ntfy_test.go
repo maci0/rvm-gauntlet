@@ -15,6 +15,7 @@ import (
 const addr = "tcABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
 func TestWaitAddress(t *testing.T) {
+	t.Parallel()
 	var polls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/topic/json" || r.URL.Query().Get("poll") != "1" {
@@ -38,9 +39,10 @@ func TestWaitAddress(t *testing.T) {
 }
 
 func TestWaitAddressAgentDied(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
-	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
+	c := &Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}
 	dead := errors.New("agent failed")
 	if _, err := c.WaitAddress(context.Background(), "t", time.Minute, func() error { return dead }); !errors.Is(err, dead) {
 		t.Errorf("err %v, want the alive error", err)
@@ -48,6 +50,7 @@ func TestWaitAddressAgentDied(t *testing.T) {
 }
 
 func TestNewTopic(t *testing.T) {
+	t.Parallel()
 	a, b := NewTopic(), NewTopic()
 	if a == b || !strings.HasPrefix(a, "rvm-") || len(a) != len("rvm-")+32 {
 		t.Errorf("topics %q %q", a, b)

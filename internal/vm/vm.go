@@ -141,12 +141,23 @@ var DialRetry = retry.Network
 
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
+	return dial(ctx, s, DialRetry)
+}
+
+// Probe connects to the session's machine with a single attempt, for one-off reachability and state
+// checks. The caller owns any repeated polling (wait already polls), so a dead machine is reported
+// after one failed dial instead of after the full retry backoff.
+func Probe(ctx context.Context, s *session.Session) (*VM, error) {
+	return dial(ctx, s, retry.Policy{Attempts: 1})
+}
+
+func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, error) {
 	am, err := auth()
 	if err != nil {
 		return nil, err
 	}
 	var v *VM
-	err = retry.Do(ctx, DialRetry, func() error {
+	err = retry.Do(ctx, policy, func() error {
 		var err error
 		switch s.Transport {
 		case session.TransportSSH:

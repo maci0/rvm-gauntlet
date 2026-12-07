@@ -9,6 +9,7 @@ import (
 )
 
 func TestStore(t *testing.T) {
+	t.Parallel()
 	st := Store{Dir: t.TempDir()}
 	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	a := &Session{ID: NewID(t0), Backend: "grok", Repo: "o/a", Dir: "/r/a", Created: t0}
@@ -53,6 +54,7 @@ func TestStore(t *testing.T) {
 }
 
 func TestResolveNeverCrossesRepos(t *testing.T) {
+	t.Parallel()
 	st := Store{Dir: t.TempDir()}
 	t0 := time.Now()
 	for i, dir := range []string{"/r/a", "/r/b"} {
@@ -69,6 +71,7 @@ func TestResolveNeverCrossesRepos(t *testing.T) {
 }
 
 func TestResolveEmpty(t *testing.T) {
+	t.Parallel()
 	if _, err := (Store{Dir: t.TempDir()}).Resolve("", ""); err == nil {
 		t.Error("Resolve on an empty store succeeded")
 	}

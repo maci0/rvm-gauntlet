@@ -5,8 +5,13 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push to the same branch/PR supersedes the run still going: cancel it instead of
+# spending runner minutes finishing a tree nobody will merge.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -16,4 +21,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: make check
+      - run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+      - run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./...
+          shellcheck internal/remote/*.sh
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-${{ github.sha }}
+          path: .scratch/test-output.txt
+          if-no-files-found: warn

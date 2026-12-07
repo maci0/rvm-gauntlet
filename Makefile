@@ -21,14 +21,25 @@ build:
 fmt:
 	gofmt -w cmd internal
 
+# test runs go test -v into $(SCRATCH)/test-output.txt (CI keeps it as an artifact), prints
+# the output, then the slowest tests and any skips, and exits with go test's status. -v is
+# what makes per-test times visible at all; a bare go test prints only per-package times.
 test:
 	mkdir -p $(SCRATCH)/tmp
-	TMPDIR=$(SCRATCH)/tmp go test ./...
+	@TMPDIR=$(SCRATCH)/tmp go test -v ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
+	cat $(SCRATCH)/test-output.txt; \
+	echo "--- slowest tests ---"; \
+	grep -E '^--- (PASS|FAIL|SKIP)' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s)/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
+	echo "--- skips ---"; \
+	grep -E '^--- SKIP|no test files' $(SCRATCH)/test-output.txt || echo "(no skips)"; \
+	exit $$ec
 
 test-one:
 	mkdir -p $(SCRATCH)/tmp
 	TMPDIR=$(SCRATCH)/tmp go test $(PKG) -run '$(RUN)' -v
 
+# check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
+# formatting or lint failure stops the gate in seconds instead of after the test run.
 # gofmt is scoped to cmd/ and internal/: `gofmt -l .` also lists generated files make test
 # leaves under .scratch/tmp/, so a second `make check` fails on a clean tree.
 check:

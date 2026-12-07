@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseGitHubRemote(t *testing.T) {
+	t.Parallel()
 	for url, want := range map[string]string{
 		"git@github.com:maci0/zos.git":                           "maci0/zos",
 		"git@github.com:maci0/zos":                               "maci0/zos",

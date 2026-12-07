@@ -11,6 +11,7 @@ import (
 var fast = Policy{Attempts: 3, Base: time.Millisecond, Max: time.Millisecond}
 
 func TestDo(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("boom")
 	calls := 0
 	if err := Do(context.Background(), fast, func() error { calls++; return boom }); !errors.Is(err, boom) || calls != 3 {

@@ -97,7 +97,7 @@ func (b sshServer) Provision(_ context.Context, s *session.Session, _ Env) error
 func (sshServer) Status(ctx context.Context, s *session.Session) Status {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Probe(ctx, s)
 	if err != nil {
 		return Unknown
 	}

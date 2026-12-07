@@ -110,7 +110,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 func runState(ctx context.Context, s *session.Session) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Probe(ctx, s)
 	if err != nil {
 		return "", err
 	}
@@ -342,7 +342,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	}
 	if s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		v, err := vm.Dial(pctx, s)
+		v, err := vm.Probe(pctx, s)
 		cancel()
 		switch {
 		case err != nil && !b.Cloud() && !force:
