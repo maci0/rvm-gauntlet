@@ -1,0 +1,98 @@
+package vm
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/github"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/sshtest"
+)
+
+func setup(t *testing.T) (*sshtest.Server, *session.Session) {
+	t.Helper()
+	client, server := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", client)
+	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	srv := sshtest.Start(t, client, server)
+	return srv, &session.Session{ID: "t", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
+}
+
+func TestRunAndUpload(t *testing.T) {
+	srv, s := setup(t)
+	v, err := Dial(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if out, err := v.Output("echo hi; echo $HOME"); err != nil || out != "hi\n"+srv.Home {
+		t.Errorf("Output = %q, %v", out, err)
+	}
+	if _, err := v.Output("echo oops >&2; exit 3"); err == nil || !strings.Contains(err.Error(), "oops") {
+		t.Errorf("failing command: %v, want its stderr in the error", err)
+	}
+	if err := v.Upload("~/a/b/f", 0o640, strings.NewReader("data")); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(srv.Home, "a/b/f"))
+	if err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("uploaded file: %v, mode %v", err, fi)
+	}
+	if _, err := os.Stat(filepath.Join(srv.Home, "a/b/f.rvm-tmp")); err == nil {
+		t.Error("temporary upload file left behind")
+	}
+
+	local := filepath.Join(t.TempDir(), "bin")
+	if err := os.WriteFile(local, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.UploadVerified(local, "~/bin", 0o755, github.SHA256([]byte("binary"))); err != nil {
+		t.Errorf("UploadVerified with the right sum: %v", err)
+	}
+	if err := v.UploadVerified(local, "~/bin2", 0o755, github.SHA256([]byte("other"))); err == nil {
+		t.Error("UploadVerified accepted a wrong checksum")
+	}
+}
+
+func TestUnknownHostKeyFailsFast(t *testing.T) {
+	_, s := setup(t)
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err := Dial(context.Background(), s)
+	if !errors.Is(err, errHostKey) && (err == nil || !strings.Contains(err.Error(), errHostKey.Error())) {
+		t.Fatalf("err %v, want a host key error", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("host key failure was retried for %s", time.Since(start))
+	}
+}
+
+func TestWrongClientKeyFailsFast(t *testing.T) {
+	_, s := setup(t)
+	stranger := t.TempDir()
+	sshtest.Start(t, stranger, t.TempDir()) // mints a client key this server does not accept
+	t.Setenv("RVM_SSH_KEY", filepath.Join(stranger, ".ssh", "id_ed25519"))
+	start := time.Now()
+	if _, err := Dial(context.Background(), s); err == nil || !strings.Contains(err.Error(), "rejected") {
+		t.Fatalf("err %v, want key rejected", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("auth failure was retried for %s", time.Since(start))
+	}
+}
+
+func TestKnownHostsAlgorithms(t *testing.T) {
+	srv, _ := setup(t)
+	_, algos, err := knownHosts(srv.Addr)
+	if err != nil || len(algos) != 1 || algos[0] != "ssh-ed25519" {
+		t.Errorf("algorithms %v, %v; want [ssh-ed25519]", algos, err)
+	}
+}

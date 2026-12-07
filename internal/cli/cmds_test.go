@@ -1,0 +1,160 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/sshtest"
+)
+
+// fixture is a session on an in-process SSH server whose checkout has one commit the local repo and
+// origin lack, and a finished run with exit status 3.
+type fixture struct {
+	app      *App
+	out, err *bytes.Buffer
+	s        *session.Session
+	local    string // local repo
+	remoteD  string // ~/.rvm/ID on the server
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	client, server, work := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", client)
+	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	srv := sshtest.Start(t, client, server)
+
+	origin := filepath.Join(work, "origin.git")
+	git(t, work, "init", "-q", "--bare", "-b", "main", origin)
+	local := filepath.Join(work, "local")
+	git(t, work, "clone", "-q", origin, local)
+	git(t, local, "commit", "-q", "--allow-empty", "-m", "base")
+	git(t, local, "push", "-q", "origin", "HEAD:main")
+	base := git(t, local, "rev-parse", "HEAD")
+
+	id := "1207-120000"
+	remoteD := filepath.Join(server, ".rvm", id)
+	git(t, work, "clone", "-q", origin, filepath.Join(remoteD, "repo"))
+	git(t, filepath.Join(remoteD, "repo"), "commit", "-q", "--allow-empty", "-m", "made on the machine")
+	for name, body := range map[string]string{"exit-code": "3\n", "gauntlet.log": "review log\n"} {
+		if err := os.WriteFile(filepath.Join(remoteD, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := &session.Session{
+		ID: id, Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester",
+		Repo: "o/repo", Dir: local, Branch: "main", Base: base, Workdir: "~/.rvm/" + id + "/repo",
+		Args: []string{"--once"}, Created: time.Now(),
+	}
+	f := &fixture{out: &bytes.Buffer{}, err: &bytes.Buffer{}, s: s, local: local, remoteD: remoteD}
+	f.app = &App{Version: "test", Out: f.out, Err: f.err, Store: session.Store{Dir: filepath.Join(client, "state")}}
+	if err := f.app.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *fixture) run(args ...string) error {
+	f.out.Reset()
+	f.err.Reset()
+	return f.app.dispatch(context.Background(), args)
+}
+
+func TestStatusWaitSSHList(t *testing.T) {
+	f := newFixture(t)
+	if err := f.run("status", f.s.ID); err != nil || !strings.Contains(f.out.String(), "run      exited 3") ||
+		!strings.Contains(f.out.String(), "machine  running") {
+		t.Errorf("status: %v\n%s", err, f.out)
+	}
+	var code exitCode
+	if err := f.run("wait", "--interval", "10ms"); !errors.As(err, &code) || code != 3 {
+		t.Errorf("wait = %v, want exit status 3", err)
+	}
+	if err := f.run("ssh", f.s.ID, "git", "log", "-1", "--format=%s"); err != nil || f.out.String() != "made on the machine\n" {
+		t.Errorf("ssh: %v, %q", err, f.out)
+	}
+	if err := f.run("ls"); err != nil || !strings.Contains(f.out.String(), f.s.ID+"  ssh      running") {
+		t.Errorf("ls: %v\n%s", err, f.out)
+	}
+}
+
+func TestPullThenRemove(t *testing.T) {
+	f := newFixture(t)
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "made on the machine") {
+		t.Fatalf("rm with unpulled work = %v, want a refusal naming the commit", err)
+	}
+	if !f.app.Store.Exists(f.s.ID) {
+		t.Fatal("refused rm forgot the session")
+	}
+	if err := f.run("pull", f.s.ID); err != nil || !strings.Contains(f.out.String(), "rvm-"+f.s.ID+"/main made on the machine") {
+		t.Fatalf("pull: %v\n%s%s", err, f.out, f.err)
+	}
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Errorf("second pull: %v", err)
+	}
+	if err := f.run("rm", f.s.ID); err != nil {
+		t.Fatalf("rm after pull: %v\n%s", err, f.err)
+	}
+	if f.app.Store.Exists(f.s.ID) {
+		t.Error("rm kept the session")
+	}
+	if _, err := os.Stat(f.remoteD); err == nil {
+		t.Error("rm left the session directory on the server")
+	}
+	if b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".log")); err != nil || string(b) != "review log\n" {
+		t.Errorf("saved log %q, %v", b, err)
+	}
+}
+
+func TestPullNothingNew(t *testing.T) {
+	f := newFixture(t)
+	f.s.Base = git(t, filepath.Join(f.remoteD, "repo"), "rev-parse", "HEAD")
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("pull"); err != nil || !strings.Contains(f.err.String(), "no new commits") {
+		t.Errorf("pull: %v, %q", err, f.err)
+	}
+}
+
+func TestRemoveForce(t *testing.T) {
+	f := newFixture(t)
+	if err := f.run("rm", "--force", f.s.ID); err != nil {
+		t.Fatalf("rm --force: %v", err)
+	}
+	if _, err := os.Stat(f.remoteD); err == nil || f.app.Store.Exists(f.s.ID) {
+		t.Error("rm --force left state behind")
+	}
+}
+
+func TestRemoveUnreachableServer(t *testing.T) {
+	f := newFixture(t)
+	f.s.Addr = "127.0.0.1:1" // nothing listens
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", f.s.ID); err == nil || !f.app.Store.Exists(f.s.ID) {
+		t.Errorf("rm of an unreachable server = %v; want a refusal that keeps the session", err)
+	}
+}

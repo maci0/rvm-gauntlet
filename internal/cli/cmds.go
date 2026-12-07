@@ -348,11 +348,30 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 		}
 	}
 	if !force {
-		unsaved, err := v.Output("cd " + remote.Path(s.Workdir) + " 2>/dev/null && " +
-			"{ git status --porcelain; git log --oneline --branches --not --remotes; }")
-		if err == nil && unsaved != "" {
-			return fmt.Errorf("the machine has work that is not on GitHub (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
+		out, err := v.Output("cd " + remote.Path(s.Workdir) + " 2>/dev/null && " +
+			"{ git status --porcelain; git log --format='%H %s' --branches --not --remotes; }")
+		if unsaved := notLocal(s.Dir, out); err == nil && unsaved != "" {
+			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
 		}
 	}
 	return v.Run(wipeCmd(s, cloud), nil, nil, nil)
+}
+
+// notLocal drops the commit lines ("<sha> <subject>") of commits the local repo already has, such as
+// ones fetched by pull; uncommitted-change lines always stay.
+func notLocal(repoDir, lines string) string {
+	var keep []string
+	for line := range strings.Lines(lines) {
+		line = strings.TrimRight(line, "\n")
+		sha, _, _ := strings.Cut(line, " ")
+		if len(sha) == 40 && strings.Trim(sha, "0123456789abcdef") == "" {
+			if _, err := gitrepo.Git("-C", repoDir, "cat-file", "-e", sha+"^{commit}"); err == nil {
+				continue
+			}
+		}
+		if line != "" {
+			keep = append(keep, line)
+		}
+	}
+	return strings.Join(keep, "\n")
 }
