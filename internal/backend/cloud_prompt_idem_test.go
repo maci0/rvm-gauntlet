@@ -41,6 +41,10 @@ func TestCloudPromptTailcatSurvives(t *testing.T) {
 out=""; d=""
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) d="$2"; shift 2;; *) shift;; esac; done
 [ -n "$out" ] && echo dummy > "$out"
+# $HOME/curlfail, when present, fails post attempts (a rejected/rate-limited
+# address report): the run must fail without a marker, and the next run
+# post again rather than skipping on a nonexistent delivery.
+if [ -n "$d" ] && [ -e "$HOME/curlfail" ]; then echo "$d" >> "$HOME/postfails"; exit 1; fi
 [ -n "$d" ] && echo "$d" >> "$HOME/posts"
 exit 0
 `
@@ -55,13 +59,24 @@ echo started >> "$HOME/starts"
 if [ -s "$HOME/server.pid" ] && kill -0 "$(cat "$HOME/server.pid")" 2>/dev/null; then echo "bind: address already in use" >&2; exit 1; fi
 echo $$ > "$HOME/server.pid"
 echo "# Server listening with saved key \"$PWD/tc.private.json\": ` + addr + `"
-exec sleep 60
+exec /usr/bin/sleep 60
 EOS
 chmod +x tailcat
 exit 0
 `
 	sha := "#!/bin/bash\ncat >/dev/null; exit 0\n"
-	for name, body := range map[string]string{"curl": curl, "tar": tar, "sha256sum": sha} {
+	// sleep stub: the address-post retry loop backs off 18s+ between
+	// attempts; real sleeps would make the failing-post case take
+	// minutes. The block's other sleeps (tailcat start polling, the
+	// supervisor loop's restart pause in the stub server) go through
+	// the same stub only inside block runs — the stub server's loop
+	// is started by the block, so its restart pause also collapses,
+	// which the crash-restart check above tolerates.
+	// Only long sleeps collapse: the supervisor loop's 3s restart pause
+	// must stay real or it busy-restarts tailcat, while the post loop's
+	// 18s+ backoffs (and the 30s address poll) become instant.
+	slp := "#!/bin/bash\ncase \"${1:-0}\" in ''|*[!0-9]*) ;; *) [ \"$1\" -gt 5 ] && exit 0;; esac\nexec /usr/bin/sleep \"$@\"\n"
+	for name, body := range map[string]string{"curl": curl, "tar": tar, "sha256sum": sha, "sleep": slp} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -144,6 +159,13 @@ exit 0
 	if n := count("starts", "started"); n != 1 {
 		t.Fatalf("tailcat started %d times over a live rerun, want 1", n)
 	}
+	// A live-server rerun must not re-post the same address: the first
+	// post already delivered it, and a duplicate ntfy notification is
+	// the external effect step 1 exists to make exactly once.
+	if n := count("posts", "tailcat="+addr); n != 1 {
+		b, _ := os.ReadFile(filepath.Join(home, "posts"))
+		t.Fatalf("address posts after live rerun = %q, want exactly 1 post", b)
+	}
 
 	// Crash: the loop restarts the server on the same key and address.
 	first := readPID(filepath.Join(home, "server.pid"))
@@ -173,8 +195,43 @@ exit 0
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale dir %s not removed (err=%v)", stale, err)
 	}
+	// The fresh dir after the loop died has no posted marker, so it
+	// posts once — total 2 (first dir + fresh dir), never the live
+	// rerun's suppressed duplicate.
+	if n := count("posts", "tailcat="+addr); n != 2 {
+		b, _ := os.ReadFile(filepath.Join(home, "posts"))
+		t.Errorf("address posts = %q, want one post per dir (2 total)", b)
+	}
+
+	// A post that never succeeded leaves no marker: drop the marker
+	// (as if the first run's posts all failed), then with curl still
+	// failing a live-server rerun exits nonzero without writing one,
+	// and — once curl recovers — posts exactly once more.
+	if err := os.Remove(filepath.Join(tcDir(), "posted")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "curlfail"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		cmd := exec.Command("bash", blockPath)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
+		if out, err := cmd.CombinedOutput(); err == nil {
+			t.Errorf("step 1 block with failing address post: exited 0 (%s), want nonzero", out)
+		}
+	}()
+	if _, err := os.Stat(filepath.Join(tcDir(), "posted")); !os.IsNotExist(err) {
+		t.Errorf("posted marker exists after all posts failed (err=%v): a rerun would skip a delivery that never happened", err)
+	}
+	if err := os.Remove(filepath.Join(home, "curlfail")); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if b, _ := os.ReadFile(filepath.Join(tcDir(), "posted")); string(b) != addr {
+		t.Errorf("posted marker = %q after recovered post, want %q", b, addr)
+	}
 	if n := count("posts", "tailcat="+addr); n != 3 {
 		b, _ := os.ReadFile(filepath.Join(home, "posts"))
-		t.Errorf("address posts = %q, want the address posted by all 3 runs", b)
+		t.Errorf("address posts = %q, want one per dir plus the recovered unposted dir (3 total)", b)
 	}
 }

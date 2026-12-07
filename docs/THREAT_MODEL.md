@@ -644,7 +644,10 @@ Classes below use the boundary numbers from §3.
   tailcat step is rerun-safe (`d523775`): a shared link
   `/tmp/rvm-tailcat-<topic>.current` (topic-shaped name) points at the
   per-run `mktemp -d /tmp/rvm-tailcat-XXXXXX` dir (`cloudPrompt`,
-  `05f69a2`); on rerun a live pid+address is reused/re-posted, else the
+  `05f69a2`); on rerun a live pid+address is reused (a `posted` marker
+  in the dir suppresses a duplicate address post; a marker is written
+  only after a successful post, so an undelivered address is retried),
+  else the
   stale dir is removed only if it matches `/tmp/rvm-tailcat-??????`
   (shape-guarded `rm -rf` in shared `/tmp`) — the server rebinds on a
   fresh dir instead of truncating `tc.log` under a live server and
