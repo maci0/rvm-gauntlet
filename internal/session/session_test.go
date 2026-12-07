@@ -1,6 +1,7 @@
 package session
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -58,5 +59,34 @@ func TestResolveNeverCrossesRepos(t *testing.T) {
 func TestResolveEmpty(t *testing.T) {
 	if _, err := (Store{Dir: t.TempDir()}).Resolve("", ""); err == nil {
 		t.Error("Resolve on an empty store succeeded")
+	}
+}
+
+func TestCreateConcurrent(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	t0 := time.Date(2026, 12, 7, 18, 22, 52, 0, time.UTC)
+	const n = 8
+	ids := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			s := &Session{Created: t0}
+			if err := st.Create(s); err != nil {
+				t.Error(err)
+			}
+			ids <- s.ID
+		})
+	}
+	wg.Wait()
+	close(ids)
+	seen := map[string]bool{}
+	for id := range ids {
+		if seen[id] {
+			t.Errorf("ID %s given twice", id)
+		}
+		seen[id] = true
+	}
+	if all, err := st.List(); err != nil || len(all) != n {
+		t.Errorf("List = %d sessions, %v; want %d", len(all), err, n)
 	}
 }

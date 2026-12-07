@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -31,7 +32,12 @@ func (agy) Cloud() bool { return true }
 func (agy) Workdir() string { return SessionDir + "/{repo}" }
 
 func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
-	return provisionCloud(ctx, a, s, env, agyWaitS, a.launch)
+	err := provisionCloud(ctx, a, s, env, agyWaitS, a.launch)
+	if err != nil && strings.Contains(err.Error(), "no tailcat address") {
+		// seen 2026-12-07: "I can't start an SSH server or reverse tunnel (such as tailcat) to expose this VM"
+		return fmt.Errorf("%w; Antigravity's agent has declined to start the SSH server before, check its reply in agy /resume", err)
+	}
+	return err
 }
 
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }

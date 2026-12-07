@@ -160,3 +160,25 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	}
 	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", repoDir)
 }
+
+// Create gives s the ID of its Created time, or of the next free second, and reserves it with an
+// exclusive file create, so concurrent launches never share an ID.
+func (st Store) Create(s *Session) error {
+	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
+		return err
+	}
+	for t := s.Created; ; t = t.Add(time.Second) {
+		f, err := os.OpenFile(st.path(NewID(t)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		s.ID = NewID(t)
+		if err := f.Close(); err != nil {
+			return err
+		}
+		return st.Save(s)
+	}
+}

@@ -125,15 +125,12 @@ func microagentConfig() string {
 // start creates the session and brings the run up. On any failure, or Ctrl-C, it undoes what it did:
 // releases the machine, deletes the deploy key and forgets the session.
 func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err error) {
-	now := time.Now()
-	id := session.NewID(now)
-	for a.Store.Exists(id) {
-		now = now.Add(time.Second)
-		id = session.NewID(now)
-	}
 	s = &session.Session{
-		ID: id, Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-		Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: now,
+		Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+		Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: time.Now(),
+	}
+	if err := a.Store.Create(s); err != nil {
+		return nil, err
 	}
 	s.Workdir = backend.Workdir(l.backend, s)
 	if err := a.Store.Save(s); err != nil {
