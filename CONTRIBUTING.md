@@ -35,7 +35,7 @@ TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgo
 
 The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.
 
-`RUN` is a Go test regexp; omit it to run one whole package.
+`PKG` is required (`make test-one` without it fails with guidance instead of silently running the whole suite — that is `make test`). `RUN` is a Go test regexp; omit it to run one whole package.
 
 ## Before a pull request
 

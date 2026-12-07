@@ -77,12 +77,32 @@ endif
 ifeq ($(GO_VERSION),)
 $(error cannot parse go version from go.mod)
 endif
+# Preflight for the clean-clone case: name the pinned version instead of
+# leaving `go: command not found` / `go.mod requires go >= X` as the first
+# error. Only `help` runs without go; every other target needs it.
+ifneq ($(MAKECMDGOALS),help)
+ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
+LOCAL_GO := $(shell GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
+ifneq ($(LOCAL_GO),)
+LOWER := $(shell printf '%s\n%s\n' '$(LOCAL_GO)' '$(GO_VERSION)' | sort -V | head -n 1)
+ifeq ($(LOWER),$(LOCAL_GO))
+ifneq ($(LOCAL_GO),$(GO_VERSION))
+$(warning local Go $(LOCAL_GO) is older than the go.mod pin $(GO_VERSION); if GOTOOLCHAIN=local blocks the auto-download, install Go $(GO_VERSION) (see CONTRIBUTING.md Prerequisites) or unset GOTOOLCHAIN)
+endif
+endif
+endif
+else
+$(error go not found on PATH; this repo pins Go $(GO_VERSION) in go.mod — install it (https://go.dev/dl/) and re-run; CONTRIBUTING.md lists all prerequisites)
+endif
+endif
 SCRATCH := $(CURDIR)/.scratch
 # Test tempdirs must live outside the tree: with TMPDIR under .scratch/ inside this repo, a test
 # that chdirs to its tempdir is still inside the checkout, so git discovery finds this repo instead
 # of "outside a repo" (and a dirty tree here also fails repo checks). /tmp leaks nothing into git.
 TEST_TMP := $(if $(TMPDIR),$(TMPDIR),/tmp)/rvm-gauntlet-test-tmp
-PKG ?= ./...
+PKG ?=
+# Empty by default: `make test-one` without PKG must fail with guidance, not
+# silently run the whole suite (go test's ./... default) — `make test` is that.
 RUN ?=
 
 .PHONY: build check cross fmt help race test test-one release vuln
@@ -132,6 +152,8 @@ test:
 	exit $$ec
 
 test-one:
+	@test -n "$(PKG)" || { echo "make test-one: PKG is required (e.g. make test-one PKG=./internal/ntfy RUN=TestWaitAddress); without it go test would run the whole suite — use 'make test' for that" >&2; exit 1; }
+	@test -n "$(RUN)" || { echo "make test-one: RUN is empty; running all tests in $(PKG) (set RUN=TestName to run one test)"; }
 	mkdir -p $(TEST_TMP)
 	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1
 
