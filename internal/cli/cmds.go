@@ -638,21 +638,34 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 
 // writeDroppedWork fsyncs the list of machine-only commits a --force rm is
 // about to destroy, so the evidence outlives the session file and a crash.
+// Written to a unique temp and renamed over the target: two concurrent
+// --force rm runs (or a rerun racing itself) truncating one path in place
+// interleave at separate offsets and leave a torn evidence file; the rename
+// publishes one whole record or the other.
 func writeDroppedWork(logDir, id, unsaved string) error {
 	path := filepath.Join(logDir, id+".dropped")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	tmp, err := os.CreateTemp(logDir, id+".*.tmp")
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(unsaved + "\n"); err != nil {
-		f.Close()
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath) // no-op after the rename
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
+	if _, err := tmp.WriteString(unsaved + "\n"); err != nil {
+		tmp.Close()
 		return err
 	}
-	if err := f.Close(); err != nil {
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
 		return err
 	}
 	if d, err := os.Open(logDir); err == nil {

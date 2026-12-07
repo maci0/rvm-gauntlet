@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tailscale/tailcat"
@@ -457,20 +458,40 @@ const runCtxTimeout = 2 * time.Minute
 // boundedRunBytes caps one captured remote run (stdout+stderr share the budget, like a pipe would).
 const boundedRunBytes = 32 << 20
 
+// byteBudget is a shared remaining-bytes counter: x/crypto/ssh copies stdout
+// and stderr from separate goroutines, so the shared budget must be atomic
+// (a plain *int64 raced, losing updates and overrunning the cap).
+type byteBudget struct{ rem atomic.Int64 }
+
+func (b *byteBudget) take(n int) int {
+	for {
+		rem := b.rem.Load()
+		if rem <= 0 {
+			return 0
+		}
+		allowed := min(int(rem), n)
+		if b.rem.CompareAndSwap(rem, rem-int64(allowed)) {
+			return allowed
+		}
+	}
+}
+
 type cappedWriter struct {
-	w   io.Writer
-	rem *int64
+	w      io.Writer
+	budget *byteBudget
 }
 
 func (c cappedWriter) Write(p []byte) (int, error) {
-	allowed := p
-	if int64(len(allowed)) > *c.rem {
-		allowed = allowed[:*c.rem]
-	}
+	allowed := p[:c.budget.take(len(p))]
 	n, err := c.w.Write(allowed)
-	*c.rem -= int64(n)
-	if *c.rem < 0 {
-		*c.rem = 0
+	if refund := len(allowed) - n; refund > 0 {
+		// Hand back bytes the sink did not accept (short write/error).
+		for {
+			rem := c.budget.rem.Load()
+			if c.budget.rem.CompareAndSwap(rem, rem+int64(refund)) {
+				break
+			}
+		}
 	}
 	if err == nil && len(allowed) > n {
 		err = io.ErrShortWrite
@@ -522,9 +543,10 @@ func (v *VM) Output(cmd string) (string, error) {
 func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
 	defer cancel()
-	rem := int64(boundedRunBytes)
+	budget := &byteBudget{}
+	budget.rem.Store(boundedRunBytes)
 	var out, errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, nil, cappedWriter{&out, &rem}, cappedWriter{&errb, &rem}); err != nil {
+	if err := v.runCtx(ctx, cmd, nil, cappedWriter{&out, budget}, cappedWriter{&errb, budget}); err != nil {
 		return "", fmt.Errorf("%s: %w: %s", cmd, err, textbound.Snippet(errb.String()))
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
@@ -556,9 +578,10 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	}
 	tmp := remote.Path(rawTmp)
 	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
-	rem := int64(boundedRunBytes)
+	budget := &byteBudget{}
+	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{&errb, &rem}); err != nil {
+	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{&errb, budget}); err != nil {
 		// A failed upload (broken pipe mid-cat, chmod/mv failure) otherwise leaves the
 		// temp sibling behind on the machine, accumulating in the session dir.
 		// Surface a failed cleanup too: destroying the evidence of it would

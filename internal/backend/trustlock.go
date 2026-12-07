@@ -21,6 +21,10 @@ import (
 type trustLock struct {
 	path string
 	f    *os.File
+	// token (lock inode) distinguishes this holder's file from a successor's
+	// after a stale-break: release must not remove a lock another holder
+	// re-created under the same path.
+	dev, ino uint64
 }
 
 const (
@@ -35,7 +39,11 @@ func acquireTrustLock(target string) (*trustLock, error) {
 	for {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			return &trustLock{path: lockPath, f: f}, nil
+			l := &trustLock{path: lockPath, f: f}
+			if st, serr := f.Stat(); serr == nil {
+				l.dev, l.ino = fileIdentity(st)
+			}
+			return l, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return nil, fmt.Errorf("trust lock %s: %w", lockPath, err)
@@ -54,6 +62,18 @@ func acquireTrustLock(target string) (*trustLock, error) {
 func (l *trustLock) release() {
 	if l.f != nil {
 		_ = l.f.Close()
+	}
+	// Remove only our own lock file: if stale-break already removed it and a
+	// successor re-created the path, removing it would dissolve the live
+	// holder's lock and let a third racer enter alongside.
+	if l.ino != 0 {
+		st, err := os.Stat(l.path)
+		if err != nil {
+			return
+		}
+		if dev, ino := fileIdentity(st); dev != l.dev || ino != l.ino {
+			return
+		}
 	}
 	_ = os.Remove(l.path)
 }
