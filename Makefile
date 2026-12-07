@@ -54,9 +54,10 @@ check:
 	shellcheck internal/remote/*.sh
 	$(MAKE) test
 
-# dist/: one binary per platform plus checksums.txt, named as update expects
-# Checksums must be reproducible on macOS too (no sha256sum there): prefer sha256sum, fall back to
-# `shasum -a 256`. Either way the file is "<hex>  <name>" lines, which `update` parses by name.
+# dist/: one binary per platform plus checksums.txt, named as update expects.
+# Checksums must be reproducible on macOS too: sha256sum is GNU coreutils, absent on stock
+# macOS/BSD, where shasum -a 256 is the equivalent. Either way the file is "<hex>  <name>"
+# lines, which `update` parses by name.
 release: check
 	rm -rf dist && mkdir -p dist
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \

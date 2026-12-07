@@ -1,0 +1,6 @@
+# Shell scripts and Go sources must stay LF: a CRLF checkout breaks bash
+# ("$'\r': command not found") and gofmt. Force LF for text regardless of platform.
+* text=auto eol=lf
+*.sh text eol=lf
+*.go text eol=lf
+Makefile text eol=lf

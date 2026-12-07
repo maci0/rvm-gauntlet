@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -127,6 +128,7 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New("tok")
+	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	b, err := c.download(context.Background(), srv.URL+"/ok")
 	if err != nil || string(b) != string(content) {
 		t.Errorf("download ok = %q, %v", b, err)
@@ -134,6 +136,20 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	if _, err := c.download(context.Background(), srv.URL+"/notfound"); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Errorf("download 404 err = %v, want 404", err)
 	}
+	// production allowlist still refuses this host when trustedHosts is unset
+	if _, err := New("tok").download(context.Background(), srv.URL+"/ok"); err == nil || !strings.Contains(err.Error(), "untrusted") {
+		t.Errorf("download from untrusted host err = %v, want refusal", err)
+	}
+}
+
+// testHost extracts the hostname (no port) from an httptest server URL for trustedHosts.
+func testHost(t *testing.T, serverURL string) string {
+	t.Helper()
+	u, err := neturl.Parse(serverURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.Hostname()
 }
 
 type rewriteTransport struct{ base string }
@@ -184,6 +200,7 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 
 	c := New("sekret")
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
+	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	cache := t.TempDir()
 	path, gotTag, gotSum, err := c.FetchLatest(context.Background(), Gauntlet, cache)
 	if err != nil {
@@ -232,6 +249,7 @@ func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	serverURL = srv.URL
 	c := New("")
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
+	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	cache := t.TempDir()
 	if _, _, _, err := c.FetchLatest(context.Background(), Gauntlet, cache); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Errorf("FetchLatest bad sum err = %v, want checksum mismatch", err)
@@ -250,6 +268,7 @@ func TestFetchLatestMissingAsset(t *testing.T) {
 	defer srv.Close()
 	c := New("")
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
+	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	if _, _, _, err := c.FetchLatest(context.Background(), Gauntlet, t.TempDir()); err == nil || !strings.Contains(err.Error(), "lacks") {
 		t.Errorf("FetchLatest missing asset err = %v, want lacks", err)
 	}
@@ -266,6 +285,7 @@ func TestDeleteDeployKey404IsSuccess(t *testing.T) {
 	defer srv.Close()
 	c := New("")
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
+	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	if err := c.DeleteDeployKey(context.Background(), "maci0/zos", 42); err != nil {
 		t.Errorf("DeleteDeployKey 404 = %v, want nil", err)
 	}
@@ -292,6 +312,7 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 	defer srv.Close()
 	c := New("t")
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
+	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	tag, err := c.LatestTag(context.Background(), "maci0/zos")
 	if err != nil || tag != "v2.0.0" {
 		t.Errorf("LatestTag = %q, %v", tag, err)

@@ -29,7 +29,7 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	for _, bad := range [][]string{
 		{"--rvm-host"},     // missing value at end
 		{"--rvm-keep=x"},   // boolean with value
-		{"--rvm-backend="}, // blank value is an error, documented in README/CHANGELOG; never falls back to the default
+		{"--rvm-backend="}, // blank value is an error (documented in README/CHANGELOG); only an empty env value counts as unset, never falls back to the default
 		{"--rvm-host="},    // blank value is an error, never falls back to the default
 		{"--rvm-host=box", "--rvm-backend=agy"},
 	} {
@@ -190,7 +190,9 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 func TestWipeCmdCloudVsLocal(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	local := wipeCmd(s, false)
-	if strings.Contains(local, ".rvm-release") || !strings.Contains(local, "\"$HOME\"/'.rvm/1207-150000'") {
+	// session dir is remote.Quoted ("$HOME"/'.rvm/1207-150000'), never bare ~, and the
+	// cloud suffix is raw ~/.rvm-release appended after it.
+	if strings.Contains(local, ".rvm-release") || !strings.Contains(local, `"$HOME"/'.rvm/1207-150000'`) {
 		t.Errorf("local wipe = %q", local)
 	}
 	cloud := wipeCmd(s, true)

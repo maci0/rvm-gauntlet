@@ -28,6 +28,8 @@ go install github.com/maci0/rvm-gauntlet/cmd/rvm-gauntlet@latest
 
 Or download `rvm-gauntlet_<version>_<os>_<arch>` from the [latest release](https://github.com/maci0/rvm-gauntlet/releases/latest), check it against `checksums.txt`, and put it on your `PATH`. `rvm-gauntlet update` replaces the binary with the latest verified release later on.
 
+Supported local platforms: Linux and macOS on amd64/arm64 (releases ship `linux_amd64`, `linux_arm64`, `darwin_amd64`, `darwin_arm64`; CI runs `make check` on `ubuntu-24.04` and `macos-14` and cross-vets the release matrix plus windows/amd64 compilation). Windows is not a released or tested local platform — the `update` command and local `tmux`/`agy` paths assume a POSIX host — even though the tree compiles for `windows/amd64`. The remote machine must be Linux x86_64: gauntlet and microagent binaries are `linux_amd64`, and `setup.sh` refuses other architectures instead of silently fetching an x86_64 toolchain for an arm64 host.
+
 Versions follow Semantic Versioning; while the project is 0.x, breaking changes may land in a minor release and are flagged under "Breaking" in [CHANGELOG.md](CHANGELOG.md), which is the single record of what each release changed — releases are cut from it, so a tag without a matching section cannot publish. Only the latest 0.x line is maintained; older releases get fixes only by being superseded (see [SECURITY.md](SECURITY.md)).
 
 You need git, a GitHub token (`GH_TOKEN`, or a signed-in `gh`), an SSH key at `~/.ssh/id_ed25519` (`RVM_SSH_KEY` overrides; ssh-agent keys are offered too), and a microagent config at `~/.microagent/config.toml` (`MICROAGENT_CONFIG` overrides). `rvm-gauntlet doctor` checks all of it for a backend.
@@ -65,7 +67,7 @@ Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a fa
 |---|---|---|---|
 | `grok` | Grok Build cloud VM: 4 vCPU, 16 GB, repo at `/workspace` | `grok` CLI, signed in | 10 running agents on Premium; the 11th is refused |
 | `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments |
-| `ssh` | any server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it (plus `jq` and `xz` for Zig projects) | none |
+| `ssh` | any Linux x86_64 server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it (plus `jq` and `xz` for Zig projects) | none |
 
 A backend is one file in `internal/backend/` that registers itself; see [docs/architecture.md](docs/architecture.md).
 

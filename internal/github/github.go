@@ -57,6 +57,28 @@ type Client struct {
 	http  *http.Client
 	// attempts overrides the retry count for safe methods in tests; 0 uses retry.Network.
 	attempts int
+	// trustedHosts overrides the download allowlist; tests only, never set in production.
+	trustedHosts map[string]bool
+}
+
+// trustedURL validates a download URL against c's allowlist: when trustedHosts is set the
+// scheme is not checked (test seams serve http://127.0.0.1), otherwise safeDownloadURL
+// requires https on a known GitHub host.
+func (c *Client) trustedURL(raw string) error {
+	if c.trustedHosts != nil {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return err
+		}
+		if !c.trustedHosts[u.Hostname()] {
+			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
+		}
+		return nil
+	}
+	if err := safeDownloadURL(raw); err != nil {
+		return fmt.Errorf("refusing download from untrusted URL %q: %w", raw, err)
+	}
+	return nil
 }
 
 // New returns a client for token; an empty token makes anonymous calls (rate-limited to 60 an hour).
@@ -84,9 +106,6 @@ func safeDownloadURL(raw string) error {
 	}
 	return nil
 }
-
-// assetURL validates one browser_download_url from the API before fetching.
-func assetURL(raw string) error { return safeDownloadURL(raw) }
 
 // transient reports whether an HTTP status is worth retrying.
 func transient(code int) bool {
@@ -145,7 +164,7 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	// Asset URLs come from the API response; only follow them to GitHub's own hosts, so a
 	// compromised or spoofed release document cannot bounce the client (with no token attached)
 	// to an arbitrary internal/metadata endpoint.
-	if err := safeDownloadURL(url); err != nil {
+	if err := c.trustedURL(url); err != nil {
 		return nil, retry.Permanent(err)
 	}
 	var b []byte
@@ -284,7 +303,7 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	bin, sums := a.Binary(rel.Tag), a.Checksums(rel.Tag)
 	urls := map[string]string{}
 	for _, x := range rel.Assets {
-		if err := assetURL(x.URL); err != nil {
+		if err := c.trustedURL(x.URL); err != nil {
 			return "", "", "", err
 		}
 		urls[x.Name] = x.URL

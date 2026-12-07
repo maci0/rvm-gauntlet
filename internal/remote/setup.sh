@@ -39,7 +39,13 @@ git checkout -q "$BRANCH"
 git config user.name "$GN"
 git config user.email "$GE"
 
-# Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions
+# Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions.
+# Only linux/x86_64 is supported here: gauntlet/microagent binaries are linux_amd64 and grok
+# provides /workspace on x86_64, so an arm64 ssh server must fail loudly, not fetch an x86_64 zig.
+case "$(uname -sm)" in
+  "Linux x86_64") ;;
+  *) echo "this machine is $(uname -sm); only Linux x86_64 is supported (gauntlet/microagent are linux_amd64)" >&2; exit 1 ;;
+esac
 zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
 # build.zig.zon is repo-controlled and zig_v becomes a path component and curl/jq inputs:
 # accept only a plain version token, never ../.., leading dashes, or shell/URL metacharacters.

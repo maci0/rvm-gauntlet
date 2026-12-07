@@ -11,12 +11,10 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/signal"
 	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/tailscale/tailcat"
@@ -406,10 +404,9 @@ func (v *VM) Interactive(cmd string) error {
 		return err
 	}
 	defer term.Restore(fd, old) //nolint:errcheck // nothing useful to do if restoring fails at exit
-	winch := make(chan os.Signal, 1)
-	signal.Notify(winch, syscall.SIGWINCH)
+	winch, stopWinch := winchSignal()
 	done := make(chan struct{})
-	defer func() { signal.Stop(winch); close(done) }()
+	defer func() { stopWinch(); close(done) }()
 	go func() {
 		for {
 			select {
