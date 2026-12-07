@@ -2,8 +2,11 @@ name: release
 on:
   push:
     tags: ["v*"]
+# No workflow-level token: `contents: write` is scoped to the publish job
+# below, so the build/tag-check steps run with the default read-only token
+# and a compromised build step cannot publish over the release.
 permissions:
-  contents: write
+  contents: read
 # One release run at a time per tag, never cancelled: a cancelled publish can leave a half-uploaded release.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,6 +14,10 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    # Only this job publishes (`gh release upload`/`edit`); the write token
+    # never reaches steps that merely build or check the tag.
+    permissions:
+      contents: write
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

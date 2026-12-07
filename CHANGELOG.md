@@ -48,6 +48,7 @@ fails rather than publishing a tag with no section here.
 - `--rvm-host` now rejects empty DNS labels (`a..b`, `.box`) at launch instead of persisting a session that session validation would refuse to load back.
 - One corrupt session file no longer blocks the rest: `ls` warns (naming the file) and lists the good sessions, and ID-less resolution reaches a good session instead of failing; only `rm --all` still refuses until the corrupt file is fixed or deleted. Explicitly naming the corrupt ID still fails.
 - SSH key-file and known_hosts errors now collapse `$HOME` to `~/` like other shareable errors, instead of leaking the raw home path (doctor output). Backend, CLI and git errors likewise no longer echo argv or home paths.
+- Build outputs no longer tracked in git: a 32 MB Windows binary and a Python `__pycache__` file were committed by accident and are now removed and covered by `.gitignore` (`*.exe`, `__pycache__/`, `*.pyc`, plus the release-notes scratch file `dist-notes.md`); the release workflow's `contents: write` token is now scoped to the publish job instead of the whole workflow, so build and tag-check steps run read-only.
 
 ## 0.1.1
 

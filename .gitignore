@@ -1,2 +1,13 @@
 .scratch/
 dist/
+# Local build outputs and interpreter caches: `make build`/`make cross`
+# write them into the tree, and a stray `go build ./cmd/...` or
+# `python3 scripts/make-sbom.py` run drops them beside the sources.
+# They are never inputs (go.mod/go.sum and the embedded scripts are),
+# so tracking one would only bloat every clone and risk a stale binary
+# masquerading as a release asset.
+*.exe
+__pycache__/
+*.pyc
+# Extracted by release.yml before `make release` recreates dist/.
+dist-notes.md
