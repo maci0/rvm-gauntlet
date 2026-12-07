@@ -314,19 +314,6 @@ func ValidateID(id string) error {
 // Store is a directory of session files.
 type Store struct{ Dir string }
 
-// HomeDir returns the user's home directory, treating an empty result as an
-// error: os.UserHomeDir can return ("", nil) with $HOME empty-but-set, and
-// filepath.Join("", ...) is then cwd-relative — the silent cwd dependence
-// the XDG rule in DefaultStore exists to prevent. Callers building paths
-// from the home must not ignore the error.
-func HomeDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err == nil && home == "" {
-		err = errors.New("home directory is empty")
-	}
-	return home, err
-}
-
 // DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
 // spec a relative XDG_STATE_HOME is ignored, so sessions never silently move with the cwd.
 // With no home directory at all (HOME unset and no passwd entry) the fallback would be a
@@ -336,7 +323,7 @@ func DefaultStore() Store {
 	if d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n"); filepath.IsAbs(d) {
 		return Store{filepath.Join(d, "rvm-gauntlet")}
 	}
-	home, err := HomeDir()
+	home, err := textbound.HomeDir()
 	if err != nil {
 		return Store{filepath.Join(os.TempDir(), "rvm-gauntlet-state")}
 	}
@@ -406,6 +393,22 @@ func missingDirs(dir string) []string {
 	return missing
 }
 
+// SyncDir fsyncs dir so a create/rename inside it survives power loss.
+// One home for the open+Sync+Close sequence every durable publish needs;
+// callers wrap the returned error with their own context.
+func SyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	serr := d.Sync()
+	cerr := d.Close()
+	if serr != nil {
+		return serr
+	}
+	return cerr
+}
+
 // syncDir fsyncs dir so a rename/link/create inside it survives power loss.
 // Without it a crash can leave the directory entry absent or stale even
 // though the file data was flushed: the session record (agent id, deploy
@@ -413,7 +416,7 @@ func missingDirs(dir string) []string {
 // left to release them. Callers surface a failure instead of reporting
 // durable success: a rejected directory sync must not pass as saved.
 func syncDir(dir string) error {
-	if err := textbound.SyncDir(dir); err != nil {
+	if err := SyncDir(dir); err != nil {
 		return fmt.Errorf("session store %s: sync dir: %w", displayDir(dir), storeInner(err))
 	}
 	return nil

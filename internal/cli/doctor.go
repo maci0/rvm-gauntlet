@@ -49,7 +49,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if f.detach || f.keep {
 		return usageErrf("doctor takes no --rvm-detach or --rvm-keep (it starts nothing)")
 	}
-	home, herr := session.HomeDir()
+	home, herr := textbound.HomeDir()
 	if herr != nil {
 		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
 	}

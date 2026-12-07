@@ -58,7 +58,7 @@ func TestCacheDirXDGEdges(t *testing.T) {
 	if filepath.IsAbs(d) != true {
 		t.Errorf("cacheDir(blank) = %q, want an absolute path", d)
 	}
-	// Blank XDG with an empty (but set) HOME: session.HomeDir rejects the
+	// Blank XDG with an empty (but set) HOME: textbound.HomeDir rejects the
 	// ("", nil) home os.UserHomeDir can return for HOME="", so cacheDir
 	// errors rather than joining onto "" and returning a cwd-relative
 	// ".cache/rvm-gauntlet". Where the passwd database supplies a home

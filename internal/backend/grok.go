@@ -135,7 +135,7 @@ func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, rpcNowTim
 // trustGrokFolderAt is trustGrokFolder with the decided_at instant injected, so a
 // simulated run writes a reproducible trust file instead of the host wall clock.
 func trustGrokFolderAt(dir string, now time.Time) error {
-	home, herr := session.HomeDir()
+	home, herr := textbound.HomeDir()
 	if herr != nil {
 		return fmt.Errorf("grok trusted folders: home directory: %w", herr)
 	}
@@ -198,7 +198,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		if rerr := os.Rename(tmpPath, path); rerr != nil {
 			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(rerr))
 		}
-		if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
+		if err := session.SyncDir(filepath.Dir(path)); err != nil {
 			return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 		}
 		b = fixed
@@ -222,7 +222,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))
 	}
-	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
+	if err := session.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
@@ -454,7 +454,7 @@ func tomlUnquote(quoted string) (string, error) {
 }
 
 func grokToken() (string, error) {
-	home, herr := session.HomeDir()
+	home, herr := textbound.HomeDir()
 	if herr != nil {
 		return "", fmt.Errorf("grok login: home directory: %w", herr)
 	}

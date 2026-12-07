@@ -544,9 +544,9 @@ func cacheDir() (string, error) {
 	if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
 		// Blank counts as unset, but os.UserCacheDir would still see the
 		// raw blank value and call it relative; use the platform default.
-		// session.HomeDir also rejects a ("", nil) empty home, which would
+		// textbound.HomeDir also rejects a ("", nil) empty home, which would
 		// otherwise yield a cwd-relative ".cache/rvm-gauntlet".
-		home, err := session.HomeDir()
+		home, err := textbound.HomeDir()
 		if err != nil {
 			return "", err
 		}

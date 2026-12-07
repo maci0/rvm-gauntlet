@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -61,7 +60,7 @@ func TestKeyPathNoHomeNotCwdRelative(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		// os.UserHomeDir may resolve via passwd despite empty HOME on some
 		// setups; only assert the not-relative invariant when it cannot.
-		if h, err := session.HomeDir(); err == nil || h != "" {
+		if h, err := textbound.HomeDir(); err == nil || h != "" {
 			t.Skip("passwd home available")
 		}
 	}

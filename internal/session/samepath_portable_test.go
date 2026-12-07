@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // TestResolveThroughSymlink pins that Resolve matches a session whose stored
@@ -85,7 +87,7 @@ func TestDefaultStoreNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_STATE_HOME", "")
 	// os.UserHomeDir may still resolve via passwd; only assert when it cannot.
-	if _, err := HomeDir(); err == nil {
+	if _, err := textbound.HomeDir(); err == nil {
 		t.Skip("passwd home available; empty-HOME fallback not exercised")
 	}
 	dir := DefaultStore().Dir

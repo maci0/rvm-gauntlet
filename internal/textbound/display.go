@@ -79,28 +79,24 @@ func RedactHome(s string) string {
 	return redactHomeOnce(ns, nh)
 }
 
-// SyncDir fsyncs dir so a create/rename inside it survives power loss.
-// One home for the open+Sync+Close sequence every durable publish needs;
-// callers wrap the returned error with their own context.
-func SyncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
+// HomeDir returns the user's home directory, treating an empty result as an
+// error: os.UserHomeDir can return ("", nil) with $HOME empty-but-set, and
+// filepath.Join("", ...) is then cwd-relative — the silent cwd dependence
+// the XDG rules in session.DefaultStore/cli.cacheDir exist to prevent.
+// Callers building paths from the home must not ignore the error.
+func HomeDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err == nil && home == "" {
+		err = errors.New("home directory is empty")
 	}
-	serr := d.Sync()
-	cerr := d.Close()
-	if serr != nil {
-		return serr
-	}
-	return cerr
+	return home, err
 }
 
 // RedactFSErr strips the path-carrying layer from a filesystem error for
 // shareable messages, keeping the errno text; ErrNotExist reads as
 // "no such file". It is the one home for the wrapped-error rendering the
 // SSH (vm), session-store and CLI layers all need; those packages import it
-// instead of keeping private copies that drift (session's displayDir used
-// session.HomeDir, vm's DisplayPath used os.UserHomeDir — now one rule).
+// instead of keeping private copies that drift.
 func RedactFSErr(err error) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.New("no such file")

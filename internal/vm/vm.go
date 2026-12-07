@@ -67,7 +67,7 @@ func KeyPath() string {
 	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" {
 		return p
 	}
-	home, err := session.HomeDir()
+	home, err := textbound.HomeDir()
 	if err != nil {
 		// No home to anchor to (HOME unset, no passwd entry): an empty Join
 		// would make the key path cwd-relative and silently pick up a key
@@ -222,7 +222,7 @@ var errHostKey = errors.New("SSH host key check failed")
 // key algorithms recorded for addr: x/crypto reports a recorded host that offers another key type as a
 // mismatch, so the handshake must ask only for the recorded types, as OpenSSH does.
 func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
-	home, herr := session.HomeDir()
+	home, herr := textbound.HomeDir()
 	if herr != nil {
 		// Never fall back to a cwd-relative known_hosts: with HOME unset an
 		// empty Join would verify host keys against ./.ssh/known_hosts in
