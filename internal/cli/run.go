@@ -122,7 +122,7 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.gh = github.New(token).WithNow(a.Now)
+	l.gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
 	cache, err := cacheDir()
 	if err != nil {
 		return nil, err

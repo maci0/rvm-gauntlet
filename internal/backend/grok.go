@@ -59,7 +59,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 // launch starts through the grok CLI: the public create API needs a dashboard API key, and the CLI's
 // create call also records the branch state it starts from.
 func (g grok) launch(ctx context.Context, s *session.Session, prompt string) error {
-	return g.launchAt(ctx, s, prompt, time.Now())
+	return g.launchAt(ctx, s, prompt, rpcNowTime())
 }
 
 // launchAt is launch with the trust instant injected, so a simulated run writes a
@@ -134,7 +134,7 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 }
 
 // trustGrokFolder appends dir to grok's trusted folders; grok cloud send refuses untrusted folders.
-func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, time.Now()) }
+func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, rpcNowTime()) }
 
 // trustGrokFolderAt is trustGrokFolder with the decided_at instant injected, so a
 // simulated run writes a reproducible trust file instead of the host wall clock.
@@ -379,6 +379,11 @@ var (
 	rpcEndpoint    = cursorRPC
 	rpcHTTPClient  = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
 	rpcBackoffBase = retry.Network.Base
+	// rpcSleep waits between Connect retries; production leaves it nil
+	// (retry's real timer). A simulator sets it — mirrored from
+	// cli.App.Sleep at wiring — so retry backoff steps virtual time
+	// instead of host time, like rpcNow for the Retry-After parse.
+	rpcSleep func(ctx context.Context, d time.Duration) error
 	// rpcNow supplies the wall clock for HTTP-date Retry-After parsing;
 	// production leaves it nil (time.Now in rpcNowTime). A simulator/test
 	// sets it so a date-form hint derives a reproducible wait, mirroring
@@ -395,6 +400,13 @@ func rpcNowTime() time.Time {
 	return time.Now()
 }
 
+// SetRPCSleep mirrors cli.App.Sleep into rpcSleep; nil keeps retry's real
+// timer. Status/Release carry no Env/App, so cli.dispatch does this once
+// per run — the same package-level shape as rpcNow/rpcToken.
+func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
+	rpcSleep = sleep
+}
+
 // rpc calls an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
 	token, err := rpcToken()
@@ -409,6 +421,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	policy := retry.Network
 	policy.Base = rpcBackoffBase
 	policy.Attempts = rpcAttempts(method)
+	policy.Sleep = rpcSleep
 	return retry.Do(ctx, policy, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint+method, bytes.NewReader(payload))
 		if err != nil {

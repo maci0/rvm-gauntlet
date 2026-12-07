@@ -285,10 +285,21 @@ type VM struct {
 // DialRetry is Dial's retry policy; tests shrink it so an unreachable server fails fast.
 var DialRetry = retry.Network
 
+// DialSleep, when set, waits between dial retries (threaded into the retry
+// policy per call); production leaves it nil (retry's real timer). A
+// simulator sets it — mirrored from cli.App.Sleep at wiring — so dial
+// backoff steps virtual time instead of host time. A per-session
+// DialRetry's own Sleep, when set, wins over this one.
+var DialSleep func(ctx context.Context, d time.Duration) error
+
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
 // A per-session DialRetry override (tests only) wins over the package default.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
-	return dial(ctx, s, DialRetry, true)
+	p := DialRetry
+	if p.Sleep == nil {
+		p.Sleep = DialSleep
+	}
+	return dial(ctx, s, p, true)
 }
 
 // Probe connects to the session's machine with a single attempt, for one-off reachability and state

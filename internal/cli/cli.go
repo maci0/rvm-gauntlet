@@ -23,6 +23,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // defaultBackend is used when neither --rvm-backend nor RVM_BACKEND names one.
@@ -151,6 +152,11 @@ type App struct {
 	KeyReader io.Reader
 	// Sleep waits between `wait` polls; nil uses a real timer. A simulator sets
 	// it to advance virtual time; ctx cancellation still wins in both paths.
+	// It also drives every retry backoff that goes through retry.Do with the
+	// wiring in dispatch/prepare/rm/update: GitHub API and release downloads
+	// (github.Client.WithSleep), SSH dial (vm.DialSleep) and the grok Connect
+	// RPC (backend.SetRPCSleep), so a seeded run's whole attempt sequence —
+	// not just the poll loop — replays on virtual time.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
@@ -204,6 +210,13 @@ func Main(version string, args []string) int {
 }
 
 func (a *App) dispatch(ctx context.Context, args []string) error {
+	// Mirror the injected sleep into the package-level retry seams (dial,
+	// grok RPC) whose call sites carry no App/Env: a simulated run then
+	// steps every retry backoff on virtual time, not just `wait` polls and
+	// the GitHub client (wired per-construction with WithSleep). Nil in
+	// production leaves the real timers in place.
+	vm.DialSleep = a.Sleep
+	backend.SetRPCSleep(a.Sleep)
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]

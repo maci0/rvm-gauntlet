@@ -16,6 +16,12 @@ type Policy struct {
 	// Max caps a single wait. Zero means uncapped (wait keeps doubling from
 	// Base); a zero value must not collapse later waits to zero.
 	Max time.Duration
+	// Sleep waits between tries; nil uses the package timer (the sleep var
+	// below). A simulator sets it to advance virtual time instead of
+	// burning real backoff, so a seeded run's retries replay by attempt
+	// count, not by host speed. It receives every computed wait, zero
+	// included, and must honor ctx like the real timer.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Network suits a single HTTP request or tunnel dial.
@@ -36,8 +42,9 @@ func Permanent(err error) error {
 	return permanent{err}
 }
 
-// sleep waits d or until ctx ends. It is a var so tests and a simulator can advance virtual
-// time instead of burning real backoff; production wiring always leaves it as the real timer.
+// sleep waits d or until ctx ends. Policy.Sleep, when set, wins; the var
+// remains the process-wide test seam (tests swap it) and its default is the
+// real timer, which production wiring leaves in place.
 var sleep = func(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return nil
@@ -75,7 +82,11 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if p.Max > 0 && w > p.Max {
 			w = p.Max
 		}
-		if serr := sleep(ctx, w); serr != nil {
+		waitFn := p.Sleep
+		if waitFn == nil {
+			waitFn = sleep
+		}
+		if serr := waitFn(ctx, w); serr != nil {
 			return errors.Join(err, serr)
 		}
 		wait *= 2

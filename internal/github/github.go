@@ -91,6 +91,11 @@ type Client struct {
 	// time.Now (production). A simulator fixes it (via cli.App.Now) so a
 	// date-form hint derives a reproducible wait instead of the host clock.
 	now func() time.Time
+	// sleep waits between retries; nil uses retry's real timer. A simulator
+	// sets it (via cli.App.Sleep) to step virtual time per attempt instead
+	// of burning wall-clock backoff, so the attempt sequence replays
+	// byte-for-byte regardless of host speed.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // trustedURL validates a download URL against c's allowlist: when trustedHosts is set the
@@ -152,6 +157,34 @@ func (c *Client) nowTime() time.Time {
 	return time.Now()
 }
 
+// WithSleep sets the retry wait; nil keeps retry's real timer. Production
+// wiring passes cli.App.Sleep so a simulated run steps retry backoff on
+// virtual time instead of host time. Returns c for chaining at
+// construction sites.
+func (c *Client) WithSleep(sleep func(ctx context.Context, d time.Duration) error) *Client {
+	c.sleep = sleep
+	return c
+}
+
+// policy returns the client's retry policy with its sleep seam applied.
+// A test-set retryPolicy wins wholesale (attempts included); the sleep
+// still comes from the client unless that policy carries its own.
+func (c *Client) policy() retry.Policy {
+	if c.retryPolicy != nil {
+		p := *c.retryPolicy
+		if p.Sleep == nil {
+			p.Sleep = c.sleep
+		}
+		return p
+	}
+	p := retry.Network
+	if c.attempts > 0 {
+		p.Attempts = c.attempts
+	}
+	p.Sleep = c.sleep
+	return p
+}
+
 // safeDownloadURL requires an https URL on a trusted host, so a hostile or
 // compromised API response cannot redirect the client at an internal or
 // http endpoint, and the Authorization header is never forwarded off-host.
@@ -208,15 +241,9 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	// idempotent (a rerun finds the key gone, 404, which DeleteDeployKey
 	// maps to success), so its transient failures retry like a GET instead
 	// of stranding rm/rollback on the first 503 or lost response.
-	policy := retry.Network
-	if c.attempts > 0 {
-		policy.Attempts = c.attempts
-	}
-	if c.retryPolicy != nil {
-		// A test-set policy wins wholesale (attempts included) over the
-		// attempts shorthand above.
-		policy = *c.retryPolicy
-	}
+	// A test-set retryPolicy wins wholesale (attempts included) over the
+	// attempts shorthand; policy() still applies the client's sleep seam.
+	policy := c.policy()
 	if method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path) {
 		policy.Attempts = 1
 	}
@@ -326,7 +353,7 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	var blocked bool
 	hc := c.assetClient(&blocked)
 	var b []byte
-	err := retry.Do(ctx, retry.Network, func() error {
+	err := retry.Do(ctx, c.policy(), func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
@@ -374,7 +401,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 	var blocked bool
 	hc := c.assetClient(&blocked)
 	var sum string
-	err := retry.Do(ctx, retry.Network, func() error {
+	err := retry.Do(ctx, c.policy(), func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)

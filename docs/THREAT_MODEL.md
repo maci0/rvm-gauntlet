@@ -734,7 +734,10 @@ server authenticity for the ssh backend (`knownHosts`).
   (`internal/cli/cli.go`) default to real time and `crypto/rand`;
   `Main` constructs `App` with none of them set. A seeded reader would
   make topics/deploy keys predictable — the contract is documented on
-  the fields, and no production path sets them.
+  the fields, and no production path sets them. `Sleep` mirrors into the
+  GitHub client (`WithSleep`), SSH-dial (`vm.DialSleep`) and grok-RPC
+  (`backend.SetRPCSleep`) retry backoffs at `dispatch`; nil everywhere in
+  production keeps the real timers.
 - **Grok provision reruns adopt the recorded agent (deb113e).**
   `provisionCloud` returns at once when agent and address are already
   recorded, and `launchAt` returns at once when `s.Agent` is set, so a
