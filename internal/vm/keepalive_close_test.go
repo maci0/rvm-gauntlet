@@ -17,7 +17,8 @@ func (f *fakeTunnel) Close() { f.closed.Store(true) }
 
 // TestKeepaliveCloseReleasesTunnel pins the keepalive teardown: after repeated
 // unanswered keepalives the full Close (SSH + tunnel) runs, not a bare ssh.Close
-// that would leave the WireGuard tunnel up.
+// that would leave the WireGuard tunnel up. The caller's Close after that
+// teardown (attach's lost-connection path) must not panic on a closed channel.
 func TestKeepaliveCloseReleasesTunnel(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -61,6 +62,7 @@ func TestKeepaliveCloseReleasesTunnel(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if tun.closed.Load() {
+			v.Close()
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

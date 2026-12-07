@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.2.1
+
+### Fixed
+
+- `attach` and an interactive `ssh` shell no longer panic with "close of closed channel" when the connection drops. The keepalive's lost-connection path closed the VM's done channel outside the `sync.Once` that `Close` uses, so the `Close` that followed closed it again.
+
 ## 0.2.0
 
 ### Breaking

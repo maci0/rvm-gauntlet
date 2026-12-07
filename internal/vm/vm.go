@@ -480,7 +480,7 @@ func (v *VM) keepalive() {
 			// Teardown only, not Close: Close joins this goroutine, and a
 			// goroutine joining itself deadlocks. Returning here closes
 			// kaDone (deferred above), releasing any external Close join.
-			v.teardown()
+			v.once.Do(v.teardown)
 			return
 		}
 	}
