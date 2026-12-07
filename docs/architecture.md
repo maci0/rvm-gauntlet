@@ -10,6 +10,7 @@ flowchart LR
   cli --> vm[internal/vm<br/>SSH: tailcat or TCP]
   cli --> remote[internal/remote<br/>setup.sh, run.sh, vars]
   cli --> session[internal/session<br/>state files]
+  cli -.-> sshtest[internal/sshtest<br/>test SSH server]
   backend --> grok[grok.go<br/>grok cloud send, Connect RPC]
   backend --> agy[agy.go<br/>agy TUI in local tmux]
   backend --> ssh[ssh.go<br/>your server]
@@ -34,7 +35,9 @@ flowchart LR
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
 | `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset) |
-| `internal/retry` | exponential backoff with permanent errors |
+| `internal/retry` | exponential backoff; permanent errors |
+| `internal/textbound` | rune-safe truncation of untrusted error bodies |
+| `internal/sshtest` | in-process SSH server for tests |
 
 ## Adding a backend
 

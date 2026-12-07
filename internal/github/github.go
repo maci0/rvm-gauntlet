@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // apiBase is a var so tests can point the client at a local server.
@@ -191,7 +192,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: retry.TruncateBytes(msg, 512)}
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
 			if transient(resp.StatusCode) {
 				return err
 			}

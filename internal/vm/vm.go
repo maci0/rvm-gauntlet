@@ -30,13 +30,13 @@ import (
 
 const dialTimeout = 45 * time.Second
 
-// dialPolicy maps a session's optional DialRetry override (tests fail an unreachable
-// machine fast) onto retry.Policy; nil means the production network policy.
+// dialPolicy returns a session's optional DialRetry override (tests fail an unreachable
+// machine fast); nil means the production network policy.
 func dialPolicy(s *session.Session) retry.Policy {
 	if s.DialRetry == nil {
 		return retry.Network
 	}
-	return retry.Policy{Attempts: s.DialRetry.Attempts, Base: s.DialRetry.Base, Max: s.DialRetry.Max}
+	return *s.DialRetry
 }
 
 // Vars, not consts, so tests can shrink them (like DialRetry). keepaliveEvery

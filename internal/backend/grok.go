@@ -18,6 +18,7 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const (
@@ -233,7 +234,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			err := fmt.Errorf("%s: %s: %s", method, resp.Status, retry.TruncateBytes(msg, 512))
+			err := fmt.Errorf("%s: %s: %s", method, resp.Status, textbound.TruncateBytes(msg, 512))
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return err
 			}

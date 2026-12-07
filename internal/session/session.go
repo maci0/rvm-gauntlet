@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/maci0/rvm-gauntlet/internal/retry"
 )
 
 // Session is one remote run.
@@ -39,15 +41,7 @@ type Session struct {
 	// DialRetry, when non-nil, bounds vm.Dial's retries. Never persisted: it is a
 	// per-process knob so tests can fail an unreachable machine fast instead of
 	// mutating a global (which would race parallel dials in `ls`).
-	DialRetry *DialPolicy `json:"-"`
-}
-
-// DialPolicy mirrors retry.Policy's shape without importing it: session is below
-// retry's consumers (vm), and importing retry here would invert that. vm maps it.
-type DialPolicy struct {
-	Attempts int
-	Base     time.Duration
-	Max      time.Duration
+	DialRetry *retry.Policy `json:"-"`
 }
 
 // Transports a session reaches its machine by.

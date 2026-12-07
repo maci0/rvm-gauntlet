@@ -1,4 +1,5 @@
-package retry
+// Package textbound bounds untrusted text for display and error messages.
+package textbound
 
 import (
 	"strings"
