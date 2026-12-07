@@ -91,6 +91,10 @@ Limits:
 - `status`, `ls` and `rm` for Grok use the Connect RPC the grok CLI itself ships (`ArchiveBackgroundComposer`, `GetBackgroundComposerInfo`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
 - A deploy key stays on GitHub until `rm`; `ls` marks sessions that still have one.
 
+## Developing
+
+Go (version in `go.mod`) plus `shellcheck` on PATH. `make help` lists targets; `make check` is the full CI gate and `make test-one PKG=./internal/ntfy RUN=TestWaitAddress` runs one test. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 AGPL-3.0, like gauntlet and microagent.

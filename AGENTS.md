@@ -1,6 +1,6 @@
 # rvm-gauntlet
 
-Go CLI that runs gauntlet on a remote machine. Layout and design: [docs/architecture.md](docs/architecture.md). Provenance ledger: [docs/provenance.md](docs/provenance.md).
+Go CLI that runs gauntlet on a remote machine. Layout and design: [docs/architecture.md](docs/architecture.md). Provenance ledger: [docs/provenance.md](docs/provenance.md). Contributing (setup, single-test loop, PR gate): [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Gates
 

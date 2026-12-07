@@ -135,6 +135,9 @@ type VM struct {
 	done chan struct{}
 }
 
+// DialRetry is Dial's retry policy; tests shrink it so an unreachable server fails fast.
+var DialRetry = retry.Network
+
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 	am, err := auth()
@@ -142,7 +145,7 @@ func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 		return nil, err
 	}
 	var v *VM
-	err = retry.Do(ctx, retry.Network, func() error {
+	err = retry.Do(ctx, DialRetry, func() error {
 		var err error
 		switch s.Transport {
 		case session.TransportSSH:

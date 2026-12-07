@@ -35,6 +35,8 @@ var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 type Client struct {
 	Base string // server URL with trailing slash
 	HTTP *http.Client
+	// PollEvery overrides the poll interval between retries; zero uses pollEvery.
+	PollEvery time.Duration
 }
 
 // Default is a client for ntfy.sh.
@@ -48,6 +50,10 @@ func Default() *Client {
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	every := c.PollEvery
+	if every <= 0 {
+		every = pollEvery
+	}
 	var lastErr error
 	for {
 		addr, err := c.poll(ctx, topic)
@@ -66,7 +72,7 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
 			}
 			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
-		case <-time.After(pollEvery):
+		case <-time.After(every):
 		}
 	}
 }

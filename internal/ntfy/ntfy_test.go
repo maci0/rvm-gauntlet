@@ -30,7 +30,7 @@ func TestWaitAddress(t *testing.T) {
 		fmt.Fprintf(w, `{"event":"message","message":"tailcat=%s"}`+"\n", addr)
 	}))
 	defer srv.Close()
-	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
+	c := &Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: 10 * time.Millisecond}
 	got, err := c.WaitAddress(context.Background(), "topic", 30*time.Second, func() error { return nil })
 	if err != nil || got != addr {
 		t.Fatalf("WaitAddress = %q, %v; want %q", got, err, addr)
