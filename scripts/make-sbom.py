@@ -93,7 +93,7 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
     ).stdout
     mods = {}
     for line in out.splitlines():
-        parts = line.split("|")
+        parts = line.split("|", 2)
         if len(parts) != 3 or parts[0] == MAIN:
             continue
         mods[parts[0]] = (parts[1], parts[2])
