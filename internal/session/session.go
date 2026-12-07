@@ -250,7 +250,7 @@ func DefaultStore() Store {
 
 // KnownBackends are the backend names this build can load sessions for. session is a
 // lower layer than backend (backend imports session), so the list lives here and
-// backend's registry is builtible only from these names: backend.Register panics on
+// backend's registry can be built only from these names: backend.Register panics on
 // any other name, which keeps the session file contract and the registry in one place.
 var KnownBackends = []string{"agy", "grok", "ssh"}
 

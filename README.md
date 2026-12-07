@@ -67,7 +67,7 @@ Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a fa
 |---|---|---|---|
 | `grok` | Grok Build cloud VM: 4 vCPU, 16 GB, repo at `/workspace` | `grok` CLI, signed in | 10 running agents on Premium; the 11th is refused |
 | `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments |
-| `ssh` | any Linux x86_64 server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl and a SHA-256 tool (`sha256sum`, or `shasum` on macOS) on it (plus `jq` and `xz` for Zig projects) | machine must run linux/amd64 gauntlet/microagent assets (an arm64 remote cannot run them) |
+| `ssh` | any Linux x86_64 server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl and a SHA-256 tool (`sha256sum`, or BSD `shasum -a 256`) on it (plus `jq` and `xz` for Zig projects) | machine must run linux/amd64 gauntlet/microagent assets (an arm64 remote cannot run them) |
 
 A backend is one file in `internal/backend/` that registers itself; see [docs/architecture.md](docs/architecture.md).
 

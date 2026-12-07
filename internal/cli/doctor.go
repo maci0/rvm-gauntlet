@@ -47,7 +47,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	exists := func(p string) error { _, err := os.Stat(p); return err }
 	// Built first so the SSH-key check can match the backend: a cloud VM accepts only
 	// the key file (HasFileKey), an ssh server also takes ssh-agent keys (HasUsableKey).
-	// prepare enforces the same split, so doctor passes exactly when a launch could start.
+	// prepare enforces the same split, so the SSH-key check fails exactly when a launch would.
 	b, berr := backend.New(f.backend, f.options())
 	keyErr := vm.HasUsableKey()
 	if berr == nil && b.Cloud() {

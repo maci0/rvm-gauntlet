@@ -79,7 +79,7 @@ flowchart TD
 
 ## On the machine
 
-`~/.rvm/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent,zig}`, `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` and `known_hosts` (github.com pinned), `gauntlet.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `rvm-github`, which no cloud VM URL rewrite matches. `rm` deletes the directory after saving the log and checking for unpushed work.
+`~/.rvm/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created) and `known_hosts` (github.com pinned), `gauntlet.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `rvm-github`, which no cloud VM URL rewrite matches. `rm` deletes the directory after saving the log and checking for unpushed work.
 
 Remote commands run through the user's login shell, which may be zsh: quote anything zsh expands, such as a tmux target starting with `=`.
 

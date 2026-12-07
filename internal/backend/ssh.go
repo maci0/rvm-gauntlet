@@ -21,7 +21,7 @@ import (
 const statusTimeout = 20 * time.Second
 
 // sshServer is a machine you own, reached over plain SSH and verified against ~/.ssh/known_hosts. It
-// needs bash, git, tmux, curl and sha256sum; Zig projects also need jq and xz.
+// needs bash, git, tmux, curl and a SHA-256 tool (sha256sum or shasum); Zig projects also need jq and xz.
 type sshServer struct{ user, addr string }
 
 func init() {

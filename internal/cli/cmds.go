@@ -551,14 +551,14 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
 		}
 		// --force drops the work, but never silently: durable evidence of
-		// exactly what was destroyed (shas + subjects, fsynced) stays in
+		// exactly what was destroyed (SHAs + subjects, fsynced) stays in
 		// the state dir after the session file is gone, so the loss is
 		// auditable. A failed evidence write fails closed even under
 		// --force: wiping with no record is the bug this prevents.
 		if err := writeDroppedWork(logDir, s.ID, unsaved); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); shas recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), unsaved)
+		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), unsaved)
 	}
 	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
 }
@@ -639,8 +639,8 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 	return nil
 }
 
-// notLocal drops the lines ("<sha> <what>") whose object the local repo already has: commits, and the
-// tree of uncommitted work, both fetched by pull. Existence for every shas is asked in one
+// notLocalCtx drops the lines ("<sha> <what>") whose object the local repo already has: commits, and the
+// tree of uncommitted work, both fetched by pull. Existence for every SHA is asked in one
 // `git cat-file --batch-check` process (stdin in, "<sha> missing" out), not one process per line;
 // on any lookup failure every line is kept, so `rm` still refuses to drop unsaved work rather than
 // guessing it is safe.
@@ -685,7 +685,7 @@ func isHex40(s string) bool {
 	return true
 }
 
-// localObjects reports which of shas exist in repoDir; a run failure or a short reply returns nil,
+// localObjectsCtx reports which of the SHAs exist in repoDir; a run failure or a short reply returns nil,
 // which the caller reads as "unknown, keep all".
 func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[string]bool {
 	if len(shas) == 0 {

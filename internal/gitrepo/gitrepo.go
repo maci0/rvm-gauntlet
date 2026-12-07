@@ -104,7 +104,7 @@ type Info struct {
 }
 
 // Check enforces what a remote run needs: a clean tree (grok pushes local changes to a cursor/* branch),
-// a pushed branch (the VM clones the remote) and a GitHub origin.
+// a non-detached branch with no unpushed commits (the VM clones the remote) and a GitHub origin.
 func Check() (Info, error) {
 	return CheckCtx(context.Background())
 }
