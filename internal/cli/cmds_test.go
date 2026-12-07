@@ -40,6 +40,21 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	client, server, work := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
+	// rm resolves a GitHub token via the gh CLI when no env token is set.
+	// A stub gh that fails instantly keeps the suite hermetic: the real
+	// gh probes the host keyring under a temp HOME and can burn the full
+	// 30s tokenTimeout per rm dispatch (observed flakily under go test).
+	ghStub := filepath.Join(client, "bin")
+	if err := os.MkdirAll(ghStub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ghScript := "#!/bin/sh\necho 'no oauth token found for github.com' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(ghStub, "gh"), []byte(ghScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", ghStub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("RVM_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	// No token, no gh fallback: an ambient GH_TOKEN (a maintainer shell, CI

@@ -57,6 +57,17 @@ func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// Stub gh like newFixture: doctor resolves a token via the gh CLI,
+	// and the real gh can burn the 30s tokenTimeout probing the host
+	// keyring under a temp HOME.
+	ghStub := filepath.Join(home, "bin")
+	if err := os.MkdirAll(ghStub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ghStub, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", ghStub+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("RVM_BACKEND", "")

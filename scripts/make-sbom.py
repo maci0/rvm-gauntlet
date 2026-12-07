@@ -121,6 +121,22 @@ def main() -> int:
         digest = hashes.get((path, ver))
         if digest:
             comp["hashes"] = [{"alg": "SHA-256", "content": digest}]
+        # Fail the release rather than ship an inventory a scanner cannot
+        # use: every compiled module must carry a classified license and
+        # the go.sum-verified hash (missing go.sum already fails above).
+        if spdx is None or digest is None:
+            print(
+                "make-sbom: %s %s: %s"
+                % (
+                    path,
+                    ver,
+                    "no license classified"
+                    if spdx is None
+                    else "no go.sum hash",
+                ),
+                file=sys.stderr,
+            )
+            return 1
         components.append(comp)
     root_ref = "pkg:golang/%s@v%s" % (MAIN, version)
     payload = {
