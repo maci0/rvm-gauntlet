@@ -192,8 +192,12 @@ race:
 # verifies the exact binary — never a floating @latest fetch. It needs
 # the network (vuln DB), so like `race` it is nightly CI + manual, not
 # the per-push `check` gate (which must stay hermetic/offline-capable).
+# GOFLAGS must preserve the exported tailcat ts_omit_* tags: replacing it
+# with just -mod=readonly would scan the untagged superset (features the
+# shipped binary omits, e.g. ts_omit_dns/serve) and report CVEs in code
+# that never ships — or miss the exact shipped set the SBOM/release claim.
 vuln:
-	GOFLAGS=-mod=readonly go run golang.org/x/vuln/cmd/govulncheck ./...
+	GOFLAGS="-mod=readonly -tags=$(TAILCAT_TAGS)" go run golang.org/x/vuln/cmd/govulncheck ./...
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
@@ -260,7 +264,8 @@ check:
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
 	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1 ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
+	clver=$$(sed -n 's/^## //p' CHANGELOG.md | head -n 1); \
+	( PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
 # cross reproduces the ci.yml cross job locally: vet, fix-diff and build every release
