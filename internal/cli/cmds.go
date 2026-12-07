@@ -279,8 +279,17 @@ func (a *App) wait(ctx context.Context, args []string) error {
 				return fmt.Errorf("gauntlet exit status out of range: %d", code)
 			}
 			return exitCode(code)
-		default:
+		case st == "running":
 			misses = 0
+		default:
+			// Fail closed like every sibling string protocol: remote
+			// stdout is "running", "exited N", or "gone" by construction
+			// (runState). Anything else is a remote shell/config anomaly
+			// (MOTD/banner bleeding into stdout, a wrapped exit-code
+			// file, a future run.sh change); treating it as running
+			// would reset the miss counter and wait forever on a run
+			// that already ended. Surface it instead.
+			return fmt.Errorf("bad run state from the machine: %q", st)
 		}
 		if err := a.sleep(ctx, *every); err != nil {
 			if ctx.Err() != nil {
