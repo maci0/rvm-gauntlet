@@ -638,6 +638,13 @@ func sameDeployKey(title, key string, k deployKey) bool {
 	return norm.NFC.String(k.Title) == norm.NFC.String(title) && deployKeyMaterial(k.Key) == deployKeyMaterial(key)
 }
 
+// sameDeployKeyPrepared is sameDeployKey with the caller's title/key
+// normalized once, for scanning a page list: findDeployKey otherwise
+// recomputed NFC(title), Fields(pubkey) and the join per listed key.
+func sameDeployKeyPrepared(titleNFC, keyMaterial string, k deployKey) bool {
+	return norm.NFC.String(k.Title) == titleNFC && deployKeyMaterial(k.Key) == keyMaterial
+}
+
 func deployKeyMaterial(key string) string {
 	f := strings.Fields(key)
 	if len(f) >= 2 {
@@ -655,6 +662,7 @@ type deployKey struct {
 // findDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
 // matching title+key, or 0 when none does.
 func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+	titleNFC, keyMaterial := norm.NFC.String(title), deployKeyMaterial(pubkey)
 	for page := 1; page <= 100; page++ {
 		var keys []deployKey
 		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", repo, page)
@@ -662,7 +670,7 @@ func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) 
 			return 0, err
 		}
 		for _, k := range keys {
-			if sameDeployKey(title, pubkey, k) {
+			if sameDeployKeyPrepared(titleNFC, keyMaterial, k) {
 				return k.ID, nil
 			}
 		}

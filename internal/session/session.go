@@ -682,6 +682,20 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		}
 		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (rvm-gauntlet ls)", len(all))
 	}
+	// Stat repoDir once: samePath stats both sides per session, so an
+	// N-session store paid 2N stats (plus NFC + Lower copies) on every
+	// ID-less command. Both paths are classified once here; samePath fast
+	// path is a plain compare when both exist.
+	if fi, err := os.Stat(filepath.Clean(repoDir)); err == nil {
+		for _, s := range all {
+			if s.Dir == "" {
+				continue
+			}
+			if si, err := os.Stat(filepath.Clean(s.Dir)); err == nil && os.SameFile(si, fi) {
+				return s, nil
+			}
+		}
+	}
 	for _, s := range all {
 		if samePath(s.Dir, repoDir) {
 			return s, nil

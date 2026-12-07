@@ -52,9 +52,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	// the key file (HasFileKey), an ssh server also takes ssh-agent keys (HasUsableKey).
 	// prepare enforces the same split, so the SSH-key check fails exactly when a launch would.
 	b, berr := backend.New(f.backend, f.options())
-	keyErr := vm.HasUsableKey()
+	// Cloud needs the file key only: skip HasUsableKey's agent dial + file
+	// read, which its result would discard anyway.
+	var keyErr error
 	if berr == nil && b.Cloud() {
 		keyErr = vm.HasFileKey()
+	} else {
+		keyErr = vm.HasUsableKey()
 	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},

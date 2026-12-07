@@ -194,8 +194,12 @@ func trustedFolderPresent(b []byte, cleanDir string) bool {
 	if bytes.Contains(b, []byte(want)) {
 		return true
 	}
-	text := norm.NFC.String(string(b))
-	if bytes.Contains([]byte(text), []byte(want)) {
+	// NFC is identity on already-NFC text (norm.String returns input
+	// unchanged then), and the raw contains above already missed, so skip
+	// the second contains scan in that common case.
+	orig := string(b)
+	text := norm.NFC.String(orig)
+	if text != orig && strings.Contains(text, want) {
 		return true
 	}
 	for _, line := range strings.Split(text, "\n") {
