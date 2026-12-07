@@ -98,23 +98,35 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 		return
 	}
 	go ssh.DiscardRequests(reqs) // answers keepalives with false, which still counts as alive
+	// done closes when the client disconnects (chans exhausted). Session
+	// kill watchers key off it: the per-channel reqs channel alone is not
+	// closed promptly on hangup, and a session waiting on its child while
+	// holding the channel open would deadlock cleanup (the child keeps
+	// writing to a channel nobody closes) — real sshd kills the child on
+	// hangup, so the double must too.
+	done := make(chan struct{})
 	var wg sync.WaitGroup
-	defer wg.Wait()
-	for nc := range chans {
-		if nc.ChannelType() != "session" {
-			_ = nc.Reject(ssh.UnknownChannelType, "session only")
-			continue
+	var acceptWg sync.WaitGroup
+	acceptWg.Go(func() {
+		for nc := range chans {
+			if nc.ChannelType() != "session" {
+				_ = nc.Reject(ssh.UnknownChannelType, "session only")
+				continue
+			}
+			ch, creqs, err := nc.Accept()
+			if err != nil {
+				continue
+			}
+			wg.Go(func() { s.session(ch, creqs, done) })
 		}
-		ch, creqs, err := nc.Accept()
-		if err != nil {
-			continue
-		}
-		wg.Go(func() { s.session(ch, creqs) })
-	}
+		close(done)
+	})
+	acceptWg.Wait()
+	wg.Wait()
 }
 
 // session handles exec requests only; tests do not open PTYs.
-func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan struct{}) {
 	defer ch.Close()
 	for req := range reqs {
 		if req.Type != "exec" || len(req.Payload) < 4 {
@@ -137,6 +149,14 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			wg.Go(func() {
 				select {
 				case <-reqs:
+					_ = ch.Close()
+					_ = cmd.Process.Kill()
+				case <-hangup:
+					// Client gone: close the channel so the child's stdout/stderr
+					// copies fail at once and Wait returns, then kill it (a
+					// killed child whose copy goroutine is still blocked writing
+					// to a dead channel would otherwise pin Wait forever).
+					_ = ch.Close()
 					_ = cmd.Process.Kill()
 				case <-done:
 				}

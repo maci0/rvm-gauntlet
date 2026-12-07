@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -43,12 +42,14 @@ func TestAppClockInjection(t *testing.T) {
 	}
 	app.Store = st
 	// list() probes backends, which for ssh is offline; age must still render from `fixed`.
-	_ = app.list(t.Context())
-	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "3h0m") && !strings.Contains(app.Out.(*bytes.Buffer).String(), "180m") {
-		// Duration String() for 3h is "3h0m0s"->Rounded to minute prints "3h0m"; accept either form.
-		if out := app.Out.(*bytes.Buffer).String(); !strings.Contains(out, "3h") {
-			t.Errorf("list output %q lacks injected 3h age", out)
-		}
+	if err := app.list(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// sessionAgeAt rounds to the minute, so 3h renders exactly "3h0m" —
+	// pin that one rendering (a looser "contains 3h" would also pass a
+	// wrong 3-days/3-weeks age and hide an injected-clock regression).
+	if out := app.Out.(*bytes.Buffer).String(); !strings.Contains(out, "3h0m") {
+		t.Errorf("list output %q lacks exact injected 3h0m age", out)
 	}
 }
 
@@ -76,11 +77,17 @@ func TestAppDeterministicSeams(t *testing.T) {
 	if _, u3, err := other.newDeployKey("1207-150000"); err != nil || u3 == u1 {
 		t.Errorf("different seed gave same pub %q err=%v", u3, err)
 	}
-	_ = io.Discard
-	// Nil reader: production crypto keys differ per call.
+	// Nil reader: production crypto keys differ per call; assert the
+	// calls themselves succeed rather than ignoring their errors.
 	a, b := &App{}, &App{}
-	_, ua, _ := a.newDeployKey("1207-150000")
-	_, ub, _ := b.newDeployKey("1207-150000")
+	_, ua, err := a.newDeployKey("1207-150000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ub, err := b.newDeployKey("1207-150000")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if ua == ub || ua == "" {
 		t.Errorf("nil-reader keys collide or empty: %q %q", ua, ub)
 	}

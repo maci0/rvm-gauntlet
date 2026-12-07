@@ -78,13 +78,18 @@ func TestAddDeployKeyIdempotent(t *testing.T) {
 		const title, pub = "rvm-gauntlet 1207-120000", "ssh-ed25519 AAAAtest"
 		id1, err1 := c.AddDeployKey(ctx, "o/r", title, pub)
 		id2, err2 := c.AddDeployKey(ctx, "o/r", title, pub)
-		// With drop, the first call either reports the lost response or reconciles to the
-		// created key in-place; both are safe only if exactly one key exists afterwards.
-		_ = err1
+		// The lost-response case must reconcile inside the first call
+		// itself (AddDeployKey re-lists and adopts the key its POST
+		// created), so even the dropped run returns the id with no
+		// error — a caller must never see a failure for a key that
+		// exists, or rm/rollback would have no id to delete.
+		if err1 != nil || id1 == 0 {
+			t.Fatalf("drop=%v: first call = id %d, %v; want the created key reconciled, no error", drop, id1, err1)
+		}
 		if err2 != nil {
 			t.Fatalf("drop=%v: second call: %v", drop, err2)
 		}
-		if id1 != 0 && id1 != id2 {
+		if id1 != id2 {
 			t.Errorf("drop=%v: ids differ across runs: %d vs %d", drop, id1, id2)
 		}
 		if len(f.keys) != 1 || f.keys[0].ID != id2 {

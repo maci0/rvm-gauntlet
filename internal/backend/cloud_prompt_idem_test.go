@@ -1,9 +1,12 @@
 package backend
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -14,8 +17,16 @@ import (
 // agent or a second turn). Run twice it must converge: the second run
 // reuses the live server's log instead of starting tailcat again — a
 // second start fails to bind the listening address and truncates
-// /tmp/tc.log to the bind error, so the address harvest then posts
+// tc.log to the bind error, so the address harvest then posts
 // empty, and the topic gains an empty report alongside the real one.
+//
+// Isolation: the block derives its workdir from the topic
+// (/tmp/rvm-tailcat-<topic>.current -> /tmp/rvm-tailcat-XXXXXX), so a
+// fresh random topic per run keeps this test off every other run's
+// files (the previous fixed /tmp/tc.* paths raced across runs and
+// cleanup killed any "sleep 60" on the machine via pkill -f). The
+// stub server pid is read from tc_dir/tc.pid and only that pid is
+// killed, only in cleanup.
 func TestCloudPromptRerunDoesNotRestartTailcat(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
@@ -51,7 +62,12 @@ exit 0
 		}
 	}
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	prompt, err := cloudPrompt("https://ntfy.invalid/", "rvm-test", key, 540)
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	topic := "rvm-test-" + hex.EncodeToString(raw) // topic names the block's /tmp workdir link
+	prompt, err := cloudPrompt("https://ntfy.invalid/", topic, key, 540)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,15 +83,35 @@ exit 0
 	if err := os.WriteFile(blockPath, []byte(block+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The block cds to /tmp and writes /tmp/tc.log; HOME only carries the
-	// stubs' ledger files. Remove any stale /tmp artefacts first.
-	_ = os.Remove("/tmp/tc.log")
-	_ = os.Remove("/tmp/tc.tgz")
-	_ = os.Remove("/tmp/tailcat")
+	tcLink := "/tmp/rvm-tailcat-" + topic + ".current"
+	tcDir := func() string {
+		dir, err := os.Readlink(tcLink)
+		if err != nil {
+			return ""
+		}
+		return dir
+	}
+	// Registered before running the block so a fatal mid-test still
+	// kills the stub server (by its recorded pid only) and removes
+	// this run's /tmp dir and link; a leaked `sleep 60` would outlive
+	// the test.
 	t.Cleanup(func() {
-		_ = os.Remove("/tmp/tc.log")
-		_ = os.Remove("/tmp/tc.tgz")
-		_ = os.Remove("/tmp/tailcat")
+		if dir := tcDir(); dir != "" {
+			if b, err := os.ReadFile(filepath.Join(dir, "tc.pid")); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+					if proc, err := os.FindProcess(pid); err == nil {
+						_ = proc.Kill()
+					}
+				}
+			}
+			_ = os.RemoveAll(dir)
+		}
+		_ = os.Remove(tcLink)
+		// /tmp/tc.log is a symlink the block points at its tc.log:
+		// remove it only while it still names this run's dir.
+		if target, err := os.Readlink("/tmp/tc.log"); err == nil && target == filepath.Join(tcDir(), "tc.log") {
+			_ = os.Remove("/tmp/tc.log")
+		}
 	})
 	run := func() {
 		t.Helper()
@@ -86,6 +122,9 @@ exit 0
 		}
 	}
 	run()
+	if tcDir() == "" {
+		t.Fatalf("block did not create %s", tcLink)
+	}
 	run()
 	starts, _ := os.ReadFile(filepath.Join(home, "starts"))
 	if n := strings.Count(string(starts), "started"); n != 1 {
@@ -98,10 +137,11 @@ exit 0
 	if strings.Contains(string(posts), "tailcat=\n") || strings.HasSuffix(string(posts), "tailcat=") {
 		t.Errorf("rerun posted an empty address (log truncated by a second start): %q", posts)
 	}
-	log, _ := os.ReadFile("/tmp/tc.log")
-	if !strings.Contains(string(log), "address: tc") {
-		t.Errorf("/tmp/tc.log lost the address after rerun: %q", log)
+	log, err := os.ReadFile(filepath.Join(tcDir(), "tc.log"))
+	if err != nil {
+		t.Fatalf("read rerun tc.log: %v", err)
 	}
-	// Kill the stub server so no process outlives the test.
-	_ = exec.Command("pkill", "-f", "sleep 60").Run()
+	if !strings.Contains(string(log), "address: tc") {
+		t.Errorf("tc.log lost the address after rerun: %q", log)
+	}
 }
