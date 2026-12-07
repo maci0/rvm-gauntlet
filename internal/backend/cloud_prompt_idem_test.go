@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -91,27 +92,35 @@ exit 0
 		}
 		return dir
 	}
+	link := tcLink
+	killStub := func(dir string) {
+		if b, err := os.ReadFile(filepath.Join(dir, "tc.pid")); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	}
+	linkTarget := func() string {
+		target, _ := os.Readlink(link)
+		return target
+	}
 	// Registered before running the block so a fatal mid-test still
 	// kills the stub server (by its recorded pid only) and removes
 	// this run's /tmp dir and link; a leaked `sleep 60` would outlive
-	// the test.
+	// the test. /tmp/tc.log is removed only while it still names this
+	// run's dir.
 	t.Cleanup(func() {
-		if dir := tcDir(); dir != "" {
-			if b, err := os.ReadFile(filepath.Join(dir, "tc.pid")); err == nil {
-				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
-					if proc, err := os.FindProcess(pid); err == nil {
-						_ = proc.Kill()
-					}
-				}
-			}
+		dir := tcDir()
+		if dir != "" {
+			killStub(dir)
 			_ = os.RemoveAll(dir)
 		}
-		_ = os.Remove(tcLink)
-		// /tmp/tc.log is a symlink the block points at its tc.log:
-		// remove it only while it still names this run's dir.
-		if target, err := os.Readlink("/tmp/tc.log"); err == nil && target == filepath.Join(tcDir(), "tc.log") {
+		_ = os.Remove(link)
+		if target, err := os.Readlink("/tmp/tc.log"); err == nil && target == filepath.Join(dir, "tc.log") {
 			_ = os.Remove("/tmp/tc.log")
 		}
+		_ = os.Remove("/tmp/tc.tgz")
+		_ = os.Remove("/tmp/tailcat")
 	})
 	run := func() {
 		t.Helper()
@@ -126,13 +135,33 @@ exit 0
 		t.Fatalf("block did not create %s", tcLink)
 	}
 	run()
+	// Server-death rerun: the stub dies, the next run must take a fresh
+	// dir and remove the stale one, not accumulate /tmp trees.
+	stale := linkTarget()
+	if stale == "" {
+		t.Fatal("no current dir after two runs")
+	}
+	killStub(stale)
+	// The stub models the bound port with a marker file; a dead server
+	// frees it, so the restart below can bind again.
+	_ = os.Remove(filepath.Join(home, "running"))
+	run()
+	if target := linkTarget(); target == stale {
+		t.Errorf("rerun after server death kept stale dir %s", stale)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale dir %s not removed (err=%v)", stale, err)
+	}
+	// The fresh server is a second start overall (the first died), and
+	// the third run posts the address again.
+	defer killStub(linkTarget())
 	starts, _ := os.ReadFile(filepath.Join(home, "starts"))
-	if n := strings.Count(string(starts), "started"); n != 1 {
-		t.Errorf("tailcat started %d times across two step-1 runs, want 1:\n%s", n, starts)
+	if n := strings.Count(string(starts), "started"); n != 2 {
+		t.Errorf("tailcat started %d times (live rerun reuses, dead rerun restarts), want 2:\n%s", n, starts)
 	}
 	posts, _ := os.ReadFile(filepath.Join(home, "posts"))
-	if n := strings.Count(string(posts), "tailcat=tc"); n != 2 {
-		t.Errorf("address posts = %q, want the real address posted by both runs", posts)
+	if n := strings.Count(string(posts), "tailcat=tc"); n != 3 {
+		t.Errorf("address posts = %q, want the real address posted by all runs", posts)
 	}
 	if strings.Contains(string(posts), "tailcat=\n") || strings.HasSuffix(string(posts), "tailcat=") {
 		t.Errorf("rerun posted an empty address (log truncated by a second start): %q", posts)

@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
@@ -82,7 +83,7 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 	}
 	lctx, cancel := context.WithTimeout(ctx, grokLaunchTimeout)
 	defer cancel()
-	c := exec.CommandContext(lctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
+	c := execctx.Command(lctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
 	c.Dir = s.Dir
 	var out, errb bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, maxGrokOutputBytes)

@@ -14,7 +14,6 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,6 +23,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
@@ -55,7 +55,7 @@ func TokenCtx(ctx context.Context) (string, error) {
 	defer cancel()
 	var outBuf bytes.Buffer
 	tokenW := textbound.NewBoundedWriter(&outBuf, 64<<10)
-	tc := exec.CommandContext(ctx, "gh", "auth", "token")
+	tc := execctx.Command(ctx, "gh", "auth", "token")
 	tc.Stdout = tokenW
 	err := tc.Run()
 	out := outBuf.Bytes()

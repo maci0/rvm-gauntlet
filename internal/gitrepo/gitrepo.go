@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -58,7 +58,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// cannot spend the budget twice.
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	c := exec.CommandContext(ctx, "git", append(append([]string{}, safeGitConfig...), args...)...)
+	c := execctx.Command(ctx, "git", append(append([]string{}, safeGitConfig...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {

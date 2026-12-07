@@ -88,7 +88,11 @@ func validPubkey(pubkey string) (string, error) {
 // not restart tailcat. The download/extract half runs only when ./tailcat
 // is absent, and the server starts only when no address is logged yet; a
 // rerun over a live server re-posts the logged address instead of
-// truncating tc.log with a bind failure and posting an empty one.
+// truncating tc.log with a bind failure and posting an empty one. A rerun
+// whose predecessor server died takes a fresh dir and removes the stale
+// one (shape-guarded: the link name is in shared /tmp, so only a
+// mktemp-shaped target is ever deleted), or every ambiguous-failure rerun
+// would accumulate another stale tailcat tree (binary, tarball, log).
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -96,7 +100,7 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 	}
 	return fmt.Sprintf(`Worker VM setup for a remote gauntlet run. Do these steps with no commentary between them:
 1. Run this shell block as written:
-tc_link="/tmp/rvm-tailcat-%[5]s.current"; if [ -L "$tc_link" ] && [ -f "$tc_link/tc.pid" ] && kill -0 "$(cat "$tc_link/tc.pid")" 2>/dev/null && grep -q 'address:' "$tc_link/tc.log"; then tc_dir=$(readlink "$tc_link"); else tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link"; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { grep -q 'address:' "$tc_dir/tc.log" 2>/dev/null || (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && for i in $(seq 30); do grep -q 'address:' "$tc_dir/tc.log" && break; sleep 1; done && grep -q 'address:' "$tc_dir/tc.log" && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((RANDOM %% 30 + 15)); done && test -n "$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)"
+tc_link="/tmp/rvm-tailcat-%[5]s.current"; if [ -L "$tc_link" ] && [ -f "$tc_link/tc.pid" ] && kill -0 "$(cat "$tc_link/tc.pid")" 2>/dev/null && grep -q 'address:' "$tc_link/tc.log"; then tc_dir=$(readlink "$tc_link"); else old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { grep -q 'address:' "$tc_dir/tc.log" 2>/dev/null || (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && for i in $(seq 30); do grep -q 'address:' "$tc_dir/tc.log" && break; sleep 1; done && grep -q 'address:' "$tc_dir/tc.log" && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((RANDOM %% 30 + 15)); done && test -n "$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)"
 2. Then keep this turn open. Only if step 1 succeeded (its last command exited 0), run 'sleep %[6]d; test -e %[7]s && echo RELEASE || echo ok' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
 		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile), nil
