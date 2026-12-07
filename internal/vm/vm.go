@@ -600,10 +600,13 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	var overflow atomic.Bool
 	var out, errb bytes.Buffer
 	if err := v.runCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
+		// The command text is deliberately not echoed: callers embed remote
+		// workdirs and home paths in it, and these errors reach shareable
+		// output (status, doctor) that redacts home paths everywhere else.
 		if overflow.Load() {
-			return "", fmt.Errorf("%s: output exceeds %d byte limit: %w: %s", cmd, boundedRunBytes, err, textbound.Snippet(errb.String()))
+			return "", fmt.Errorf("output exceeds %d byte limit: %w: %s", boundedRunBytes, err, textbound.Snippet(errb.String()))
 		}
-		return "", fmt.Errorf("%s: %w: %s", cmd, err, textbound.Snippet(errb.String()))
+		return "", fmt.Errorf("%w: %s", err, textbound.Snippet(errb.String()))
 	}
 	// Trim one trailing line ending: LF, or CRLF from a remote whose shell
 	// echoes CRLF (e.g. a login shell on a Windows-backed host). Values

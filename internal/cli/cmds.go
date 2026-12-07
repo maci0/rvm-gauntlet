@@ -863,7 +863,11 @@ func worktreeCmd(s *session.Session) string {
 	// git writes <idx>.lock while building; on failure that lock file
 	// survives next to the index, so the trap removes both. The success
 	// path still removes explicitly so $t is set before callers append.
-	return fmt.Sprintf(`cd %s && trap 'rm -f %[2]s %[2]s.lock' EXIT && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
+	// The index path reaches the trap through $WIP_IDX, never spliced into
+	// the trap string: q is single-quoted (and may be "$HOME"/'…'), so
+	// embedding it inside trap '…' or trap "…" breaks the quoting — at best
+	// a syntax error, at worst path content executing when the trap fires.
+	return fmt.Sprintf(`WIP_IDX=%[2]s && cd %[1]s && trap 'rm -f "$WIP_IDX" "$WIP_IDX.lock"' EXIT && rm -f %[2]s %[2]s.lock && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
 		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock`, remote.Path(s.Workdir), q)
 }
 
