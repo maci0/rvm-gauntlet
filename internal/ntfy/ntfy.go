@@ -123,7 +123,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		// trimmed body snippet, so a 400/404/429 from the server is actionable
 		// instead of a bare status line. WaitAddress retries every poll error
 		// until its timeout, so the detail lands in the timeout message.
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		msg := textbound.ReadSnippet(resp.Body, 512)
 		if s := textbound.TruncateBytes(msg, 512); s != "" {
 			return "", fmt.Errorf("ntfy: %s: %s", resp.Status, s)
 		}

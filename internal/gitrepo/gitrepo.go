@@ -10,11 +10,18 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // gitTimeout bounds one local git call; without it a hung or prompting git
 // (credential ask, lock wait) hangs the caller forever.
 const gitTimeout = time.Minute
+
+// maxGitOutputBytes caps one git call's captured stdout+stderr (shared
+// budget). Git output here is paths, SHAs and status lines; a runaway git
+// must not grow this process without limit while it waits out the timeout.
+const maxGitOutputBytes = 32 << 20
 
 // Git runs the git CLI; there is no git API to call instead without vendoring a git implementation.
 // Only the trailing newline git appends is removed: a repo path or branch may legally start or
@@ -29,10 +36,21 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	var out, errb bytes.Buffer
+	// stdout gets the full budget (every caller here parses it); stderr
+	// keeps only a display snippet, capped separately so a verbose git
+	// cannot spend the budget twice.
+	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
+	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	c := exec.CommandContext(ctx, "git", args...)
-	c.Stdout, c.Stderr = &out, &errb
+	c.Stdout, c.Stderr = outW, errW
 	if err := c.Run(); err != nil {
+		if oerr := outW.Err(); oerr != nil {
+			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), oerr, strings.TrimSpace(errb.String()))
+		}
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+	}
+	if oerr := outW.Err(); oerr != nil {
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), oerr)
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,6 +28,12 @@ const (
 	// cursorRPC is the Connect endpoint the grok CLI itself calls, authenticated with its own login.
 	cursorRPC  = "https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/"
 	rpcTimeout = 30 * time.Second
+	// grokLaunchTimeout bounds one `grok cloud send`; without it a hung CLI
+	// pins the launch (and, via ctx, every later step) forever.
+	grokLaunchTimeout = 2 * time.Minute
+	// maxGrokOutputBytes caps `grok cloud send` capture: it prints one JSON
+	// line, so anything larger is a runaway CLI, not data to keep.
+	maxGrokOutputBytes = 1 << 20
 )
 
 type grok struct{}
@@ -55,11 +60,18 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	if err := trustGrokFolderAt(s.Dir, time.Now()); err != nil {
 		return err
 	}
-	c := exec.CommandContext(ctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
+	lctx, cancel := context.WithTimeout(ctx, grokLaunchTimeout)
+	defer cancel()
+	c := exec.CommandContext(lctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
 	c.Dir = s.Dir
 	var out, errb bytes.Buffer
-	c.Stdout, c.Stderr = &out, &errb
+	outW := textbound.NewBoundedWriter(&out, maxGrokOutputBytes)
+	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
+	c.Stdout, c.Stderr = outW, errW
 	runErr := c.Run()
+	if runErr == nil {
+		runErr = outW.Err()
+	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	var res struct {
 		BcID string `json:"bcId"`
@@ -236,7 +248,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			msg := textbound.ReadSnippet(resp.Body, 512)
 			err := fmt.Errorf("%s: %s: %s", method, resp.Status, textbound.TruncateBytes(msg, 512))
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))

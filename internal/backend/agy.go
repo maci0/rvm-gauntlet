@@ -14,6 +14,7 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const (
@@ -22,6 +23,9 @@ const (
 	// agyWaitS is a 9-minute sleep, the longest single wait measured to work on Antigravity.
 	agyWaitS = 540
 	agyModel = "gemini-4-neon-low"
+	// maxTmuxOutputBytes caps one tmux call's stdout (capture-pane -S -200
+	// is the largest; this leaves generous headroom over 200 lines).
+	maxTmuxOutputBytes = 1 << 20
 )
 
 type agy struct{}
@@ -53,11 +57,22 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 		return err
 	}
 	s.Agent = tmuxName(s)
+	lctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
+	defer cancel()
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
-	c := exec.CommandContext(ctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir,
+	c := exec.CommandContext(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir,
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions", "-i", prompt)
-	if out, err := c.CombinedOutput(); err != nil {
-		return fmt.Errorf("tmux: %w: %s", err, bytes.TrimSpace(out))
+	var out bytes.Buffer
+	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
+	c.Stdout, c.Stderr = outW, outW
+	if err := c.Run(); err != nil {
+		if oerr := outW.Err(); oerr != nil {
+			err = oerr
+		}
+		if out.Len() > 0 {
+			return fmt.Errorf("tmux: %w: %s", err, bytes.TrimSpace(out.Bytes()))
+		}
+		return fmt.Errorf("tmux: %w", err)
 	}
 	return nil
 }
@@ -136,7 +151,18 @@ func trustAgyWorkspace(dir string) error {
 func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
-	return exec.CommandContext(ctx, "tmux", args...).Output()
+	// capture-pane is the only verbose output here (bounded by -S -200);
+	// cap the rest at the same snippet bound so a runaway tmux cannot OOM.
+	var out bytes.Buffer
+	c := exec.CommandContext(ctx, "tmux", args...)
+	c.Stdout = textbound.NewBoundedWriter(&out, maxTmuxOutputBytes)
+	if err := c.Run(); err != nil {
+		return nil, err
+	}
+	if w := c.Stdout.(*textbound.Writer); w.Err() != nil {
+		return nil, w.Err()
+	}
+	return out.Bytes(), nil
 }
 
 func (agy) Status(ctx context.Context, s *session.Session) Status {

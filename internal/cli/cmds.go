@@ -22,6 +22,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
@@ -32,8 +33,10 @@ const (
 	waitInterval = time.Minute
 	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
 	waitMisses = 5
-	// listProbes caps concurrent Status probes in ls.
+	// listProbes caps concurrent Status probes (and probe workers) in ls.
 	listProbes = 8
+	// maxBundleBytes caps one pull bundle streamed to the local temp file.
+	maxBundleBytes = 2 << 30
 )
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
@@ -239,10 +242,17 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return err
 	}
 	var errb bytes.Buffer
+	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
 		`git update-ref refs/rvm/wip "$(git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
-	err = v.RunCtx(ctx, cmd, nil, f, &errb)
+	// Bundle streams to disk (temp file removed below); cap its size so a
+	// runaway machine cannot fill the local disk. ErrOverflow fails pull.
+	bundleW := textbound.NewBoundedWriter(f, maxBundleBytes)
+	err = v.RunCtx(ctx, cmd, nil, bundleW, errW)
+	if err == nil {
+		err = bundleW.Err()
+	}
 	v.Close()
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -276,29 +286,40 @@ func (a *App) list(ctx context.Context) error {
 		return nil
 	}
 	states := make([]backend.Status, len(all))
-	// Bounded fan-out: one probe goroutine, SSH dial or tmux call per stored session would
-	// exhaust FDs and hammer providers once the store grows; cap concurrency instead.
-	sem := make(chan struct{}, listProbes)
+	for i := range states {
+		states[i] = backend.Unknown
+	}
+	// Fixed worker pool: one probe goroutine per session would grow stacks
+	// without bound as the store accumulates sessions (each waiting probe
+	// is a goroutine + its backend state). Workers pull indices instead.
+	jobs := make(chan int)
 	var wg sync.WaitGroup
-	for i, s := range all {
+	workers := min(listProbes, len(all))
+	for range workers {
 		wg.Go(func() {
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				states[i] = backend.Unknown
-				return
+			for i := range jobs {
+				if ctx.Err() != nil {
+					continue
+				}
+				b, err := backendFor(all[i])
+				if err != nil {
+					continue
+				}
+				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+				states[i] = b.Status(pctx, all[i])
+				cancel()
 			}
-			b, err := backendFor(s)
-			if err != nil {
-				states[i] = backend.Unknown
-				return
-			}
-			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-			defer cancel()
-			states[i] = b.Status(pctx, s)
 		})
 	}
+feed:
+	for i := range all {
+		select {
+		case jobs <- i:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(jobs)
 	wg.Wait()
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY")
@@ -652,8 +673,11 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	c := exec.CommandContext(ctx, "git", "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
-	c.Stdout = &out
-	if err := c.Run(); err != nil {
+	// Replies are one line per query: 41 bytes each bounds the output.
+	// Overflow fails closed below (nil = keep every line), never OOMs.
+	outW := textbound.NewBoundedWriter(&out, int64(len(shas))*64+4096)
+	c.Stdout = outW
+	if err := c.Run(); err != nil || outW.Err() != nil {
 		return nil
 	}
 	// One reply line per query, in query order: "<sha>" when present, "<sha> missing" when not.

@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,7 +55,15 @@ func TokenCtx(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
+	var outBuf bytes.Buffer
+	tokenW := textbound.NewBoundedWriter(&outBuf, 64<<10)
+	tc := exec.CommandContext(ctx, "gh", "auth", "token")
+	tc.Stdout = tokenW
+	err := tc.Run()
+	out := outBuf.Bytes()
+	if err == nil {
+		err = tokenW.Err()
+	}
 	if err != nil {
 		return "", fmt.Errorf("no GitHub token: set GH_TOKEN or run gh auth login (gh auth token: %w)", err)
 	}
@@ -191,7 +200,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
-			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			msg := textbound.ReadSnippet(resp.Body, 512)
 			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
 			if transient(resp.StatusCode) {
 				// Honor the server's Retry-After (429 rate limits, 503):
@@ -480,7 +489,44 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	if err := os.Rename(tmp, path); err != nil {
 		return "", "", "", err
 	}
+	pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 	return path, rel.Tag, want, nil
+}
+
+// pruneReleaseCache removes all but the two newest version dirs under repoDir
+// (by mtime; keep is the just-fetched tag, always retained). Without it
+// every release version's binaries accumulate forever in the cache.
+// Best-effort: a failed prune never fails the fetch.
+func pruneReleaseCache(repoDir, keep string) {
+	ents, err := os.ReadDir(repoDir)
+	if err != nil {
+		return
+	}
+	type ver struct {
+		name string
+		t    time.Time
+	}
+	var vers []ver
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		vers = append(vers, ver{e.Name(), info.ModTime()})
+	}
+	if len(vers) <= 2 {
+		return
+	}
+	slices.SortFunc(vers, func(a, b ver) int { return b.t.Compare(a.t) })
+	for i, v := range vers {
+		if v.name == keep || i < 2 {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(repoDir, v.name))
+	}
 }
 
 // LatestTag returns the tag of repo's latest release.
