@@ -310,29 +310,22 @@ func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 // and remote path fragments, so a traversal id (../evil, a/b) must never
 // reach the filesystem; Remove of a missing well-formed id stays fine.
 // validate, checkID and the store entry points all use it, so a file that
-// saves can always load back.
+// saves can always load back. The field ranges are the calendar's, not a
+// digit shape: time.Parse rejects impossible dates (2026-02-31, Feb 29 in a
+// non-leap year, month 13, hour 24) that a shape-only check waved through as
+// launch instants. The legacy layout is year-less, so Feb 29 stays valid
+// there (year 0 is a leap year in the parse).
 func ValidID(id string) bool {
-	var dash int
+	layout := "20060102-150405" // NewID
 	switch len(id) {
 	case 11: // legacy MMDD-HHMMSS, still found in stored sessions and tests
-		dash = 4
+		layout = "0102-150405"
 	case 15: // NewID YYYYMMDD-HHMMSS
-		dash = 8
 	default:
 		return false
 	}
-	for i, c := range id {
-		if i == dash {
-			if c != '-' {
-				return false
-			}
-			continue
-		}
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
+	_, err := time.Parse(layout, id)
+	return err == nil
 }
 
 type Store struct{ Dir string }
