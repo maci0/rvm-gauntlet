@@ -96,6 +96,9 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
 		return nil, err
 	}
+	if err := vm.KeyPathErr(); err != nil {
+		return nil, err
+	}
 	if l.backend.Cloud() {
 		// The VM authorizes only this key's public half. Derive it from the
 		// private key (vm.FilePubKey) instead of trusting the sibling .pub:
@@ -193,6 +196,9 @@ func microagentConfig() string {
 // up. doctor runs the same check, so its "microagent config" line predicts
 // prepare() exactly.
 func checkMicroagentConfig(p string) error {
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("microagent config at %s is relative (set an absolute path in MICROAGENT_CONFIG or unset it)", textbound.DisplayPath(p))
+	}
 	fi, err := os.Stat(p)
 	if err != nil {
 		return fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))

@@ -70,11 +70,13 @@ ENVIRONMENT
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/rvm-gauntlet (default
-                       ~/.local/state/rvm-gauntlet; a relative value is ignored)
+                       ~/.local/state/rvm-gauntlet; a relative value is an error)
   XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /rvm-gauntlet,
                        i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS;
-                       on Windows, $LocalAppData/rvm-gauntlet when XDG_CACHE_HOME is blank)
-  TERM                 terminal type sent to the machine (default xterm-256color when unset)
+                       on Windows, $LocalAppData/rvm-gauntlet when XDG_CACHE_HOME is blank;
+                       a relative LocalAppData/XDG_CACHE_HOME is ignored/error)
+  TERM                 terminal type sent to the machine (default xterm-256color when unset
+                       or containing whitespace/controls)
 
 EXIT STATUS
   0    success; wait and ssh also exit 0 when the remote command exits 0
@@ -137,6 +139,11 @@ type App struct {
 	Out     io.Writer
 	Err     io.Writer
 	Store   session.Store
+	// storeFromEnv marks Store as session.DefaultStore() (production
+	// Main): only then does a relative XDG_STATE_HOME fail commands,
+	// since an explicitly injected Store (tests, simulators) is the
+	// operator's chosen location regardless of env.
+	storeFromEnv bool
 	// Now is the wall clock for session timestamps and ages; nil uses time.Now.
 	// A simulator fixes it so every persisted instant in a run derives from one
 	// instant; the monotonic timers (retry, poll, keepalive) still use real time
@@ -181,7 +188,7 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 func Main(version string, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	a := &App{Version: version, Out: os.Stdout, Err: os.Stderr, Store: session.DefaultStore()}
+	a := &App{Version: version, Out: os.Stdout, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true}
 	err := a.dispatch(ctx, args)
 	var code exitCode
 	var uerr usageError
@@ -215,6 +222,16 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
+	}
+	// A relative XDG_STATE_HOME names no state dir: fail every
+	// store-backed command at startup (mirroring cacheDir's relative
+	// rule) instead of silently using the home fallback store the
+	// operator did not configure. Help/version need no store, and
+	// doctor must stay runnable so it can report this line.
+	if a.storeFromEnv && cmd != "doctor" && cmd != "version" && cmd != "--version" && cmd != "help" && cmd != "-h" && cmd != "--help" && !isHelpArg(rest) {
+		if err := session.StateDirErr(); err != nil {
+			return err
+		}
 	}
 	switch cmd {
 	case "attach", "logs", "status", "pull":

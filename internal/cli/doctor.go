@@ -89,11 +89,27 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
 	keyPath, microCfg := vm.KeyPath(), microagentConfig()
+	// A relative RVM_SSH_KEY resolves against the cwd, so doctor (and a
+	// launch) must name that instead of probing whatever the cwd holds:
+	// fold it into both key checks so neither reads a cwd-relative key.
+	if kerr := vm.KeyPathErr(); kerr != nil {
+		keyErr = kerr
+		derivedErr = kerr
+		derivedPub = ""
+	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
 		{name: "microagent config " + textbound.DisplayPath(microCfg), err: checkMicroagentConfig(microCfg)},
 		{name: cacheName, err: cacheErr},
+	}
+	// State dir mirrors the cache check: a relative XDG_STATE_HOME is
+	// ignored by DefaultStore, so report it FAIL here (doctor stays
+	// runnable; store-backed commands refuse at dispatch).
+	if serr := session.StateDirErr(); serr != nil {
+		checks = append(checks, check{name: "session state dir", err: serr})
+	} else {
+		checks = append(checks, check{name: "session state dir " + textbound.DisplayPath(a.Store.Dir)})
 	}
 	_, terr := github.TokenCtx(ctx)
 	checks = append(checks, check{name: "GitHub token", err: terr})

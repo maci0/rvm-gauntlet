@@ -23,6 +23,21 @@ func TestDefaultStoreXDG(t *testing.T) {
 	}
 }
 
+func TestStateDirErr(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "relstate")
+	if err := StateDirErr(); err == nil || !strings.Contains(err.Error(), "relative") {
+		t.Errorf("StateDirErr(relative) = %v, want relative refusal", err)
+	}
+	t.Setenv("XDG_STATE_HOME", " /xdg/state ")
+	if err := StateDirErr(); err != nil {
+		t.Errorf("StateDirErr(padded abs) = %v, want nil", err)
+	}
+	t.Setenv("XDG_STATE_HOME", "   ")
+	if err := StateDirErr(); err != nil {
+		t.Errorf("StateDirErr(blank) = %v, want nil (unset)", err)
+	}
+}
+
 func TestLoadRejectsUnknownAndMismatched(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	write := func(id, body string) {

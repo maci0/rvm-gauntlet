@@ -322,7 +322,12 @@ func ValidID(id string) bool {
 type Store struct{ Dir string }
 
 // DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
-// spec a relative XDG_STATE_HOME is ignored, so sessions never silently move with the cwd.
+// spec a relative XDG_STATE_HOME does not name a state dir; DefaultStore
+// keeps the home fallback (so a test constructing a Store directly never
+// inherits a poisoned env), but the CLI must surface the misconfiguration
+// via StateDirErr instead of silently using a different store than the
+// operator configured — the same fail-fast cacheDir applies to
+// XDG_CACHE_HOME.
 // With no home directory at all (HOME unset and no passwd entry) the fallback would be a
 // cwd-relative ".local/state/..." — the same silent cwd dependence the XDG rule exists to
 // prevent — so use the system temp dir, where the store at least stays put across cwd changes.
@@ -335,6 +340,18 @@ func DefaultStore() Store {
 		return Store{filepath.Join(os.TempDir(), "rvm-gauntlet-state")}
 	}
 	return Store{filepath.Join(home, ".local", "state", "rvm-gauntlet")}
+}
+
+// StateDirErr reports a set-but-relative XDG_STATE_HOME: the value names
+// no state dir, so sessions would silently land in the home fallback
+// while the operator believes they configured a custom location (and
+// `ls`/`rm` then operate on the wrong store). Blank counts as unset.
+func StateDirErr() error {
+	d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n")
+	if d != "" && !filepath.IsAbs(d) {
+		return fmt.Errorf("path in $XDG_STATE_HOME is relative (set an absolute path or unset it)")
+	}
+	return nil
 }
 
 // KnownBackend reports whether name is a backend this build can load sessions for.

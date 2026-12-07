@@ -27,3 +27,31 @@ func TestAuthReportsAgentOnly(t *testing.T) {
 		t.Errorf("auth() err = %v", err)
 	}
 }
+
+func TestKeyPathErr(t *testing.T) {
+	t.Setenv("RVM_SSH_KEY", "relkey")
+	if err := KeyPathErr(); err == nil || !strings.Contains(err.Error(), "relative") {
+		t.Errorf("KeyPathErr(relative) = %v, want relative refusal", err)
+	}
+	t.Setenv("RVM_SSH_KEY", "  /keys/id  ")
+	if err := KeyPathErr(); err != nil {
+		t.Errorf("KeyPathErr(padded abs) = %v, want nil", err)
+	}
+	t.Setenv("RVM_SSH_KEY", "   ")
+	if err := KeyPathErr(); err != nil {
+		t.Errorf("KeyPathErr(blank) = %v, want nil (unset)", err)
+	}
+}
+
+func TestHasBadTermChars(t *testing.T) {
+	for _, good := range []string{"xterm-256color", "screen-256color", "tmux-256color", "rxvt-unicode-256color"} {
+		if hasBadTermChars(good) {
+			t.Errorf("hasBadTermChars(%q) = true, want false", good)
+		}
+	}
+	for _, bad := range []string{"xterm\t256", "xterm\x00", "x\x7f", "\xc3\x28"} {
+		if !hasBadTermChars(bad) {
+			t.Errorf("hasBadTermChars(%q) = false, want true", bad)
+		}
+	}
+}

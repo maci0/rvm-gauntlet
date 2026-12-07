@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tailscale/tailcat"
 	"golang.org/x/crypto/ssh"
@@ -76,6 +78,18 @@ func KeyPath() string {
 		home = os.TempDir()
 	}
 	return filepath.Join(home, ".ssh", "id_ed25519")
+}
+
+// KeyPathErr reports a set-but-relative RVM_SSH_KEY: a relative key path
+// resolves against the launch cwd, so the same command from another
+// directory would authorize a different (or planted) key. Blank counts
+// as unset (the ~/.ssh/id_ed25519 default). KeyPath itself stays total
+// for display paths; callers that read the key must check this first.
+func KeyPathErr() error {
+	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" && !filepath.IsAbs(p) {
+		return fmt.Errorf("path in $RVM_SSH_KEY is relative (set an absolute path or unset it)")
+	}
+	return nil
 }
 
 // redactedFS wraps a filesystem error without its username-bearing path:
@@ -699,6 +713,21 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 // ErrLost means the connection dropped while an interactive command ran; reconnecting may resume.
 var ErrLost = errors.New("connection to the VM lost")
 
+// hasBadTermChars reports whether s cannot be a terminfo name: invalid
+// UTF-8 or any control rune. Mirrors session.hasControl's rule for
+// shell-bound fields, kept local so vm need not export it.
+func hasBadTermChars(s string) bool {
+	if !utf8.ValidString(s) {
+		return true
+	}
+	for _, r := range s {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
 // returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
@@ -717,10 +746,13 @@ func (v *VM) Interactive(cmd string) error {
 	if err != nil {
 		w, h = 80, 24
 	}
-	// Same ASCII-trim rule as every other env value this tool reads:
-	// a padded TERM would otherwise request a pty type no terminfo names.
+	// A padded TERM would otherwise request a pty type no terminfo names;
+	// TrimEnvToken also drops a leading BOM and Unicode-space padding. A
+	// TERM with whitespace or controls inside is not a terminfo name
+	// either; sending it verbatim fails the pty request with a cryptic
+	// remote error, so fall back to the documented default instead.
 	termName := textbound.TrimEnvToken(os.Getenv("TERM"))
-	if termName == "" {
+	if termName == "" || strings.ContainsAny(termName, " \t\r\n") || hasBadTermChars(termName) {
 		termName = "xterm-256color"
 	}
 	if err := s.RequestPty(termName, h, w, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {

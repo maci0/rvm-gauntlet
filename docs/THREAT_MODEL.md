@@ -127,7 +127,8 @@ Local CLI (the only user-facing surface; all in `internal/cli/cli.go`
   `SSH_AUTH_SOCK` (`internal/vm/vm.go`), `MICROAGENT_CONFIG`
   (`internal/cli/run.go` `microagentConfig`), `GH_TOKEN`/`GITHUB_TOKEN`
   (`internal/github/github.go` `Token`), `XDG_STATE_HOME` (absolute only;
-  relative ignored, `internal/session/session.go` `DefaultStore`),
+  relative rejected at dispatch via `StateDirErr`, `doctor` FAILs the
+  session-state line, `internal/session/session.go` `DefaultStore`),
   `XDG_CACHE_HOME` (absolute required; blank counts as unset and falls
   back to the platform cache dir, `internal/cli/cli.go` `cacheDir`),
   `LocalAppData` (Windows only, absolute-only — a relative value is
@@ -143,7 +144,12 @@ Local CLI (the only user-facing surface; all in `internal/cli/cli.go`
   argument validation before the terminal check (`internal/cli/run.go`
   `run`); `MICROAGENT_CONFIG` must name a regular file, checked in
   `prepare` and by `doctor` (`checkMicroagentConfig`), so a directory
-  there fails before a machine starts rather than at install time; and
+  there fails before a machine starts rather than at install time;
+  relative `RVM_SSH_KEY`/`MICROAGENT_CONFIG` paths are likewise refused
+  (absolute only, `KeyPathErr`/`checkMicroagentConfig`) since they would
+  resolve against the cwd; a `TERM` containing whitespace/controls falls
+  back to `xterm-256color` in `Interactive` instead of failing the pty
+  request; and
   `doctor` reports the `cacheDir` resolution (relative `XDG_CACHE_HOME`
   FAILs) so its checks predict a launch exactly. The ssh
   backend host is NFC-normalized and IDNA/ASCII-folded before dialing
