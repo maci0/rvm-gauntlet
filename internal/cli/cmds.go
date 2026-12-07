@@ -84,7 +84,9 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	}
 	cmd := `case $TERM in dumb|"") TERM=xterm-256color ;; esac; ` +
 		`infocmp "$TERM" >/dev/null 2>&1 || TERM=xterm-256color; export TERM; ` +
-		"exec tmux attach -t " + tmuxTarget(s)
+		// -u: the SSH session has no locale (tailcat's server sets none), and tmux without UTF-8 draws
+		// every non-ASCII character as _.
+		"exec tmux -u attach -t " + tmuxTarget(s)
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	return vm.Attach(ctx, s, cmd, func(err error) {
