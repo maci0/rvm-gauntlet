@@ -118,7 +118,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 	if id == "" && len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
 		return usageErrf("ssh: unknown flag")
 	}
-	s, err := a.resolve(id)
+	s, err := a.resolve(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -230,7 +230,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
 		return usageErrf("invalid session id")
 	}
-	s, err := a.resolve(fs.Arg(0))
+	s, err := a.resolve(ctx, fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -448,7 +448,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 			return err
 		}
 	default:
-		s, err := a.resolve(fs.Arg(0))
+		s, err := a.resolve(ctx, fs.Arg(0))
 		if err != nil {
 			return err
 		}

@@ -670,13 +670,20 @@ func (st Store) List() ([]*Session, error) {
 // Resolve returns the session named id. Without an id it returns the newest session whose local repo is
 // repoDir; outside a repo (repoDir empty) only a sole session is picked, so a command never acts on
 // another repo's run by accident. Corrupt files other than an explicit id
-// are invisible here (List skips them): they must not block reaching a
-// good session by repo, and an explicit id still fails strict in Load.
+// do not block reaching a good session by repo (List skips them), and an
+// explicit id still fails strict in Load. But when nothing usable remains
+// — every file is corrupt, or the store is unreadable — Resolve must say
+// so: collapsing that to "no sessions" would send the operator to start
+// a run while a live session's file sits unreadable beside its machine
+// and deploy key (docs/recovery.md "Corrupt session file").
 func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	if id != "" {
 		return st.Load(id)
 	}
-	all, _ := st.List()
+	all, listErr := st.List()
+	if len(all) == 0 && listErr != nil {
+		return nil, fmt.Errorf("no usable session in %s: %w (fix or delete the named file, see docs/recovery.md)", displayDir(st.Dir), listErr)
+	}
 	if len(all) == 0 {
 		return nil, errors.New("no sessions; start one with: rvm-gauntlet [gauntlet flags]")
 	}

@@ -483,14 +483,22 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 // may have landed server-side. So Release first reads status: an already
 // stopped/archived agent needs no second archive, and a retry after a
 // lost-response 503 adopts the archive that applied instead of issuing
-// another. Only a live agent is archived; an unreadable status falls
-// through to the archive attempt, which is the pre-existing behaviour.
+// another. Only a proven live agent is archived: an unreadable status
+// (Unknown — provider down, login missing/expired, ctx cancelled) fails
+// closed instead of archiving blind and reporting success, because a
+// caller that forgets the session on this error path would strand a
+// maybe-live agent with no handle. The session survives the error, so
+// rm can be retried once the provider answers.
 func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
 		return nil
 	}
-	if st := (grok{}).Status(ctx, s); st == Stopped {
+	switch st := (grok{}).Status(ctx, s); st {
+	case Stopped:
 		return nil
+	case Running, Failed, Refused:
+		return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
+	default: // Unknown: no proven state; never archive blind.
+		return fmt.Errorf("release agent %s: status unknown (provider unreachable or login unavailable); session kept for retry", s.Agent)
 	}
-	return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
 }

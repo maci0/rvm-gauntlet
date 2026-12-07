@@ -235,13 +235,13 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		switch cmd {
 		case "attach":
-			return a.withSession(rest, func(s *session.Session) error { return a.attach(ctx, s) })
+			return a.withSession(ctx, rest, func(s *session.Session) error { return a.attach(ctx, s) })
 		case "logs":
-			return a.withSession(rest, func(s *session.Session) error { return a.logs(ctx, s) })
+			return a.withSession(ctx, rest, func(s *session.Session) error { return a.logs(ctx, s) })
 		case "status":
-			return a.withSession(rest, func(s *session.Session) error { return a.status(ctx, s) })
+			return a.withSession(ctx, rest, func(s *session.Session) error { return a.status(ctx, s) })
 		default:
-			return a.withSession(rest, func(s *session.Session) error { return a.pull(ctx, s) })
+			return a.withSession(ctx, rest, func(s *session.Session) error { return a.pull(ctx, s) })
 		}
 	case "ssh":
 		if isHelpArg(rest) {
@@ -360,22 +360,34 @@ func (a *App) help() {
 }
 
 // withSession resolves the one optional ID argument a command takes.
-func (a *App) withSession(args []string, fn func(*session.Session) error) error {
+func (a *App) withSession(ctx context.Context, args []string, fn func(*session.Session) error) error {
 	if len(args) > 1 {
 		return usageErrf("expected at most one session ID")
 	}
 	if id := first(args); id != "" && !session.ValidID(id) {
 		return usageErrf("invalid session id")
 	}
-	s, err := a.resolve(first(args))
+	s, err := a.resolve(ctx, first(args))
 	if err != nil {
 		return err
 	}
 	return fn(s)
 }
 
-func (a *App) resolve(id string) (*session.Session, error) {
-	top, _ := gitrepo.Top() // outside a repo, fall back to the newest session
+// resolveCtxTop is the repo-top lookup resolveCtx uses; a var so a test
+// can prove the explicit-id path never pays it (nor hangs on it). The
+// default is ctx-bounded: gitrepo.Top() runs git on context.Background()
+// with only gitrepo's own minute timeout, ignoring the caller's Ctrl-C.
+var resolveCtxTop = gitrepo.TopCtx
+
+func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) {
+	// An explicit id needs no repo lookup at all: Load by id only. Skipping
+	// the git call keeps a broken/hung git (or a cancelled ctx) from
+	// blocking a command that already named its session.
+	if id != "" {
+		return a.Store.Resolve(id, "")
+	}
+	top, _ := resolveCtxTop(ctx) // outside a repo (or ctx done), fall back to the newest session
 	return a.Store.Resolve(id, top)
 }
 

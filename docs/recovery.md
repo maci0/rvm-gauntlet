@@ -42,7 +42,9 @@ Disasters:
   in its error instead of blocking every session: `ls` warns and lists
   the survivors, `Resolve` by repo still reaches a good session, and
   only `rm --all` fails closed on the named error (a sweep claiming
-  "every session" must not silently leave one behind). Fix or delete
+  "every session" must not silently leave one behind). When every file
+  is corrupt, `Resolve` fails closed on the named error too instead of
+  claiming the store is empty. Fix or delete
   the one named `*.json` file by hand, then retry; that machine is
   then unreachable by id, so release it in the provider dashboard and
   delete its deploy key (`gh api repos/OWNER/REPO/keys`) yourself.
