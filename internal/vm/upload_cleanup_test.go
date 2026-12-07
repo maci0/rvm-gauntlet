@@ -3,7 +3,6 @@ package vm
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,5 +41,4 @@ func TestUploadFailureCleansTemp(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(srv.Home, "x/z.rvm-tmp")); !os.IsNotExist(err) {
 		t.Fatalf("clean upload left temp: %v", err)
 	}
-	_ = io.Discard
 }

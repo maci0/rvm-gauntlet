@@ -236,7 +236,6 @@ func (a *App) install(v *vm.VM, s *session.Session, l *launch, keyPEM []byte) er
 	defer cfg.Close()
 	jobs := make([]func() error, 0, len(files)+3)
 	for _, f := range files {
-		f := f
 		jobs = append(jobs, func() error { return v.Upload(f.path, f.mode, bytes.NewReader(f.data)) })
 	}
 	jobs = append(jobs,

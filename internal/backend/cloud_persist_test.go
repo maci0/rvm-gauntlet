@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -46,14 +45,11 @@ func TestProvisionPersistsAgentBeforeWait(t *testing.T) {
 	addressTimeout = 20 * time.Millisecond
 	defer func() { addressTimeout = old }()
 	env := Env{PubKey: key, Notify: client, Log: io.Discard, Persist: persist}
-	err := provisionCloudPersist(context.Background(), fakeCloud{}, s, env, 540, launch, persist)
+	err := provisionCloud(context.Background(), fakeCloud{}, s, env, 540, launch)
 	if err == nil {
 		t.Fatal("expected address wait to time out")
 	}
 	if persisted != "agent-123" {
 		t.Fatalf("persisted agent = %q, want agent-123 before wait (err=%v)", persisted, err)
-	}
-	if !strings.Contains("x", "x") {
-		t.Fatal("unreachable")
 	}
 }

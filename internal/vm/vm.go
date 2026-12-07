@@ -28,14 +28,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
 
-const (
-	dialTimeout = 45 * time.Second
-	// keepaliveEvery and keepaliveMisses detect a dead connection: it is closed after this many
-	// unanswered keepalives, so a hung attach turns into a reconnect instead of a frozen terminal.
-	// Vars, not consts, so tests can shrink them (like DialRetry).
-	keepaliveEveryVar  = 15 * time.Second
-	keepaliveMissesVar = 3
-)
+const dialTimeout = 45 * time.Second
 
 // dialPolicy maps a session's optional DialRetry override (tests fail an unreachable
 // machine fast) onto retry.Policy; nil means the production network policy.
@@ -46,8 +39,13 @@ func dialPolicy(s *session.Session) retry.Policy {
 	return retry.Policy{Attempts: s.DialRetry.Attempts, Base: s.DialRetry.Base, Max: s.DialRetry.Max}
 }
 
-var keepaliveEvery = keepaliveEveryVar
-var keepaliveMisses = keepaliveMissesVar
+// Vars, not consts, so tests can shrink them (like DialRetry). keepaliveEvery
+// and keepaliveMisses detect a dead connection: it is closed after this many
+// unanswered keepalives, so a hung attach turns into a reconnect instead of a frozen terminal.
+var (
+	keepaliveEvery  = 15 * time.Second
+	keepaliveMisses = 3
+)
 
 // KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
 // prompt. For TransportSSH, ssh-agent keys are offered too.
@@ -381,14 +379,9 @@ func (v *VM) Output(cmd string) (string, error) {
 // Upload writes r to path on the machine with the given mode, creating parent directories. path
 // may start with ~/; it is shell-quoted here (remote.Path), so callers must pass the raw path,
 // never a quoted one.
-// remoteShellPath quotes a remote path for the login shell, keeping a leading ~/ expandable.
-func remoteShellPath(p string) string { return remote.Path(p) }
-
-// remotePath quotes a remote path for the login shell, keeping ~ expandable.
-func remotePath(p string) string { return remoteShellPath(p) }
 
 func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
-	q := remoteShellPath(path)
+	q := remote.Path(path)
 	tmp := q + ".rvm-tmp"
 	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
 	var errb bytes.Buffer
@@ -403,8 +396,8 @@ func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
 
 // sha256Cmd verifies a remote file with whichever tool the machine has: GNU sha256sum
 // (Linux) or BSD shasum -a 256 (stock macOS, which has no sha256sum).
-func sha256Cmd(remote string) string {
-	q := remoteShellPath(remote)
+func sha256Cmd(path string) string {
+	q := remote.Path(path)
 	return "if command -v sha256sum >/dev/null; then sha256sum " + q + "; else shasum -a 256 " + q + "; fi"
 }
 

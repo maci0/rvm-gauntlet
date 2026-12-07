@@ -228,9 +228,6 @@ func ValidateID(id string) error {
 	return nil
 }
 
-// validateID is retained for existing internal callers; ValidateID is the exported form.
-func validateID(id string) error { return ValidateID(id) }
-
 // Store is a directory of session files.
 type Store struct{ Dir string }
 
@@ -386,60 +383,6 @@ func (st Store) SaveNew(s *Session) error {
 		}
 		return nil
 	})
-}
-
-// Claim atomically creates the session file for s, failing if the ID is already
-// taken. Two launches in the same second compute the same ID; Exists+Save would
-// let both proceed and overwrite each other's session file, leaking one machine.
-// Later saves for a claimed session use Save (overwrite).
-func (st Store) Claim(s *Session) error {
-	if !validID(s.ID) {
-		return fmt.Errorf("invalid session id %q", s.ID)
-	}
-	if err := s.validate(); err != nil {
-		return err
-	}
-	for _, f := range []struct{ name, v string }{
-		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
-		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
-	} {
-		if err := validUTF8(f.name, f.v); err != nil {
-			return err
-		}
-	}
-	for i, a := range s.Args {
-		if err := validUTF8("args", a); err != nil {
-			return fmt.Errorf("%w (args[%d])", err, i)
-		}
-	}
-	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(st.path(s.ID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("session %s already exists: %w", s.ID, err)
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		os.Remove(st.path(s.ID))
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(st.path(s.ID))
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(st.path(s.ID)) // a failed close may leave a partial claim behind
-		return err
-	}
-	syncDir(st.Dir)
-	return nil
 }
 
 // Remove deletes the session file; a missing file is not an error.

@@ -9,7 +9,7 @@ import (
 )
 
 // Crafted session files must not reach shell/path/dial sinks: every field
-// a later command acts on is validated on Load and on Save/SaveNew/Claim.
+// a later command acts on is validated on Load and on Save/SaveNew.
 func TestLoadRejectsCraftedFields(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	cases := map[string]string{
@@ -40,7 +40,7 @@ func TestSaveRejectsCraftedFields(t *testing.T) {
 	if err := st.Save(bad); err == nil {
 		t.Errorf("Save accepted crafted %+v", bad)
 	}
-	if err := st.Claim(bad); err == nil {
-		t.Errorf("Claim accepted crafted %+v", bad)
+	if err := st.SaveNew(bad); err == nil {
+		t.Errorf("SaveNew accepted crafted %+v", bad)
 	}
 }

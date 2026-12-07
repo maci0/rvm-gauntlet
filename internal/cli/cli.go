@@ -347,10 +347,7 @@ func sessionDirPath(s *session.Session) string {
 	return strings.ReplaceAll(remote.SessionDir, "{id}", s.ID)
 }
 
-// sessionDir is the session's raw directory on the machine.
-func sessionDir(s *session.Session) string { return sessionDirPath(s) }
-
-// qSessionDir is sessionDir shell-quoted for the remote login shell; IDs come from session
+// qSessionDir is sessionDirPath shell-quoted for the remote login shell; IDs come from session
 // state, so they must never reach a remote command unquoted. Paths handed to vm.Upload stay
 // raw: Upload quotes them itself.
 func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(s)) }

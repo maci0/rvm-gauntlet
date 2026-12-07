@@ -60,8 +60,6 @@ func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("RVM_BACKEND", "")
-	keyPath := filepath.Join(home, ".ssh", "id_ed25519")
-	_ = keyPath
 	// no key, no microagent config, no token, outside a repo (warn only): doctor must exit 1 via exitCode
 	dir := t.TempDir()
 	prev, _ := os.Getwd()
@@ -137,8 +135,8 @@ func TestBackendForAndDirs(t *testing.T) {
 	if _, err := backendFor(&session.Session{Backend: "nosuch"}); err == nil {
 		t.Error("backendFor unknown backend succeeded")
 	}
-	if got := sessionDir(s); got != "~/.rvm/1207-150000" {
-		t.Errorf("sessionDir = %q", got)
+	if got := sessionDirPath(s); got != "~/.rvm/1207-150000" {
+		t.Errorf("sessionDirPath = %q", got)
 	}
 	if got := tmuxTarget(s); got != "'=rvm-1207-150000'" {
 		t.Errorf("tmuxTarget = %q", got)
