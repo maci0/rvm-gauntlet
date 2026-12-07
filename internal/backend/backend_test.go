@@ -90,10 +90,14 @@ func TestCloudPrompt(t *testing.T) {
 	if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540); err == nil {
 		t.Error("cloud prompt accepted a key with shell metacharacters")
 	}
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + key + `"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
+	// Comment ("me", usually user@host) stays out of the prompt sent to the cloud agent.
+	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
+	}
+	if strings.Contains(p, key) {
+		t.Error("prompt leaks the public key comment")
 	}
 }
 

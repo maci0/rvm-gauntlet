@@ -384,8 +384,18 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err
 	}
+	// MkdirAll/OpenFile do not tighten pre-existing wider modes; run logs can hold repo content.
+	if err := os.Chmod(logDir, 0o700); err != nil {
+		return err
+	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err == nil {
+		if err := f.Chmod(0o600); err != nil {
+			f.Close()
+			return err
+		}
+	}
 	if err != nil {
 		if !force {
 			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", logPath, err)

@@ -23,8 +23,9 @@ const (
 )
 
 // validPubkey parses pubkey as exactly one authorized_keys line (type + base64
-// blob + optional comment without shell metacharacters) and returns the line
-// to embed. The cloud prompt embeds it inside a double-quoted shell argument
+// blob + optional comment) and returns only type+blob to embed: the comment
+// (usually user@host) is personal data the cloud agent does not need.
+// The cloud prompt embeds the result inside a double-quoted shell argument
 // the agent is told to run as written, so anything that could break out of
 // that quoting (", $, backtick, newline, ;) must be rejected here.
 func validPubkey(pubkey string) (string, error) {
@@ -40,19 +41,12 @@ func validPubkey(pubkey string) (string, error) {
 	if err != nil || len(blob) < 16 {
 		return "", errors.New("invalid SSH public key blob")
 	}
-	if len(fields) == 3 {
-		for _, r := range fields[2] {
-			if r < 0x21 || r > 0x7e {
-				return "", errors.New("invalid SSH public key comment")
-			}
-		}
-	}
 	switch fields[0] {
 	case "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
 	default:
 		return "", fmt.Errorf("unsupported SSH public key type %q", fields[0])
 	}
-	return line, nil
+	return fields[0] + " " + fields[1], nil
 }
 
 // cloudPrompt asks the agent to start a key-only tailcat SSH server, post its address to the ntfy topic
