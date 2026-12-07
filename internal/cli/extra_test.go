@@ -103,8 +103,8 @@ func TestReplaceFile(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(src, dst); err != nil {
-		t.Fatal(err)
+	if kept, err := replaceFile(src, dst); err != nil || !kept {
+		t.Fatalf("replaceFile = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	b, err := os.ReadFile(dst)
 	if err != nil || string(b) != "new-binary" {
@@ -120,7 +120,7 @@ func TestReplaceFile(t *testing.T) {
 			t.Errorf("temp update file left behind: %s", e.Name())
 		}
 	}
-	if err := replaceFile(filepath.Join(dir, "missing"), dst); err == nil {
+	if _, err := replaceFile(filepath.Join(dir, "missing"), dst); err == nil {
 		t.Error("replaceFile from a missing source succeeded")
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "new-binary" {

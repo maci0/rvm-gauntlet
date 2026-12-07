@@ -181,7 +181,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/null) || printf 'sha256sum/shasum '`
 
 // probeServer connects to an ssh backend's server and checks the tools the remote scripts need.
+// Bounded by probeTimeout like every sibling probe (runState, ls, rm): without
+// it a server that accepts TCP but never completes the SSH handshake (or a
+// remote command that never returns) hangs doctor forever.
 func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
 	s := &session.Session{ID: "doctor"}
 	if err := b.Provision(ctx, s, backend.Env{}); err != nil {
 		return check{name: "server", err: err}

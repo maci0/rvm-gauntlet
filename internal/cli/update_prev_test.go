@@ -20,8 +20,8 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(src, dst); err != nil {
-		t.Fatal(err)
+	if kept, err := replaceFile(src, dst); err != nil || !kept {
+		t.Fatalf("replaceFile = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {
 		t.Fatalf("dst = %q, %v; want new-binary", b, err)
@@ -39,8 +39,8 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	if err := os.WriteFile(src, []byte("newer-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(src, dst); err != nil {
-		t.Fatal(err)
+	if kept, err := replaceFile(src, dst); err != nil || !kept {
+		t.Fatalf("replaceFile (second) = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	if b, err := os.ReadFile(prev); err != nil || string(b) != "new-binary" {
 		t.Errorf("prev after second update = %q, %v; want new-binary", b, err)

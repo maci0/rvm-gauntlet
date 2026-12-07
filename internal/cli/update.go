@@ -65,42 +65,49 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := replaceFile(path, self); err != nil {
+	keptPrev, err := replaceFile(path, self)
+	if err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
-	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s); previous binary kept at %s\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
+	if keptPrev {
+		fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s); previous binary kept at %s\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
+	} else {
+		fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s); no previous binary kept (could not preserve %s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
+	}
 	return nil
 }
 
 func joinErr(err, cerr error) error { return errors.Join(err, cerr) }
 
 // replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
-// The replaced binary is kept at dst+".prev" for local rollback (see below).
+// The replaced binary is kept at dst+".prev" for local rollback (see below);
+// the returned bool reports whether that rollback copy exists, so the caller
+// never promises a .prev the link failed to create.
 // Windows cannot rename over a running executable (the file is locked) and
 // has no directory Sync, so the rename+fsync contract cannot hold there;
 // refuse before touching dst instead of failing mid-replace with a raw
 // locked-file error. update already assumes a POSIX host (see README).
-func replaceFile(src, dst string) error {
+func replaceFile(src, dst string) (bool, error) {
 	if runtime.GOOS == "windows" {
-		return fmt.Errorf("self-update is not supported on Windows; download the release manually")
+		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")
 	}
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer in.Close()
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".rvm-gauntlet-update-*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.Remove(tmp.Name()) // no-op after the rename
 	if _, err := io.Copy(tmp, in); err != nil {
 		cerr := tmp.Close()
-		return joinErr(err, cerr)
+		return false, joinErr(err, cerr)
 	}
 	if err := tmp.Chmod(0o755); err != nil {
 		cerr := tmp.Close()
-		return joinErr(err, cerr)
+		return false, joinErr(err, cerr)
 	}
 	// Flush before the rename, and fsync the directory after it: without
 	// both a power loss can roll the rename back to a truncated or absent
@@ -108,10 +115,10 @@ func replaceFile(src, dst string) error {
 	// expendable; dst only changes once the new bytes are durable.
 	if err := tmp.Sync(); err != nil {
 		cerr := tmp.Close()
-		return joinErr(err, cerr)
+		return false, joinErr(err, cerr)
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return false, err
 	}
 	// Keep the replaced binary as dst+".prev" (one generation, replaced
 	// each update): a bad release is then rolled back locally by renaming
@@ -121,18 +128,24 @@ func replaceFile(src, dst string) error {
 	// -- same dir), the update proceeds without a rollback copy rather
 	// than failing a verified install. The stale .prev from an earlier
 	// update must not survive as a false promise, so remove it first.
-	_ = os.Remove(dst + ".prev")
-	_ = os.Link(dst, dst+".prev")
+	// A Remove failure other than "already gone" is not best-effort: the
+	// stale .prev would survive beside the new binary and later read as
+	// the rollback for this update (it holds an older generation), so
+	// fail before the rename, leaving dst intact.
+	if err := os.Remove(dst + ".prev"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	keptPrev := os.Link(dst, dst+".prev") == nil
 	if err := os.Rename(tmp.Name(), dst); err != nil {
-		return err
+		return false, err
 	}
 	d, err := os.Open(filepath.Dir(dst))
 	if err != nil {
-		return fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+		return keptPrev, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	defer d.Close()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+		return keptPrev, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
-	return nil
+	return keptPrev, nil
 }
