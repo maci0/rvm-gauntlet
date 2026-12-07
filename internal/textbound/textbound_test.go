@@ -38,3 +38,20 @@ func TestTruncateBytesRuneSafe(t *testing.T) {
 		t.Errorf("exact boundary altered")
 	}
 }
+
+func TestTruncateBytesStripsTerminalEscapes(t *testing.T) {
+	t.Parallel()
+	in := []byte("ok\x1b]8;;https://evil.example\x07click\x1b]8;;\x07\x1b[2J overwritten\rFAKE\nLOG\x1b[31mred\u202egnop\u202c")
+	got := TruncateBytes(in, 512)
+	for _, bad := range []string{"\x1b", "\r", "\n", "\x07", "\u202e", "\u202c"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("kept control %q in %q", bad, got)
+		}
+	}
+	if !strings.Contains(got, "click") || !utf8.ValidString(got) {
+		t.Errorf("stripped = %q", got)
+	}
+	if got := TruncateBytes([]byte("a\tb"), 512); got != "a\tb" {
+		t.Errorf("tab = %q", got)
+	}
+}

@@ -344,9 +344,19 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 			}
 			return retry.Permanent(err)
 		}
-		f, err := os.Create(dst)
+		// 0600 until verified (FetchLatest chmods 0755 before rename), and
+		// no group/other read on a partially written binary.
+		f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 		if err != nil {
 			return retry.Permanent(err)
+		}
+		if fi, serr := f.Stat(); serr != nil || !fi.Mode().IsRegular() {
+			f.Close()
+			return retry.Permanent(fmt.Errorf("download destination %s is not a regular file", dst))
+		}
+		if cerr := f.Chmod(0o600); cerr != nil {
+			f.Close()
+			return retry.Permanent(cerr)
 		}
 		h := sha256.New()
 		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxAssetBytes+1))

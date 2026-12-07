@@ -15,10 +15,15 @@ import (
 // bodies. The cut is extended to no rune boundary to trim: drop the
 // incomplete tail instead. Also validates: invalid bytes become U+FFFD
 // only where they already were invalid, never manufactured by the cut.
+// Control characters are stripped first: an untrusted error body is later
+// printed to the operator terminal and into logs, so ESC/CSI/OSC sequences
+// (clear screen, hyperlinks, title spoofing) and embedded CR/LF log-line
+// breaks must not survive into that output.
 func TruncateBytes(b []byte, maxBytes int) string {
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
+	b = stripControls(b)
 	if len(b) <= maxBytes {
 		return strings.TrimSpace(string(b))
 	}
@@ -105,4 +110,47 @@ func (w *Writer) Write(p []byte) (int, error) {
 		return len(allowed), w.err
 	}
 	return n, nil
+}
+
+// stripControls drops C0/C1 controls except tab, and bidi/format runes that
+// can spoof displayed text. Interior invalid UTF-8 bytes are kept.
+func stripControls(b []byte) []byte {
+	has := false
+	for _, c := range b {
+		if (c < 0x20 && c != '\t') || c == 0x7f || c >= 0xc2 {
+			has = true
+			break
+		}
+	}
+	if !has {
+		return b
+	}
+	out := make([]byte, 0, len(b))
+	for len(b) > 0 {
+		r, size := utf8.DecodeRune(b)
+		if r == utf8.RuneError && size == 1 {
+			out = append(out, b[0])
+			b = b[1:]
+			continue
+		}
+		if dropRune(r) {
+			b = b[size:]
+			continue
+		}
+		out = append(out, b[:size]...)
+		b = b[size:]
+	}
+	return out
+}
+
+func dropRune(r rune) bool {
+	if r < 0x20 && r != '\t' {
+		return true
+	}
+	if r >= 0x7f && r <= 0x9f {
+		return true
+	}
+	return r == 0xad || r == 0x061c || (r >= 0x200b && r <= 0x200f) ||
+		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||
+		r == 0xfeff || (r >= 0xfff9 && r <= 0xfffb)
 }

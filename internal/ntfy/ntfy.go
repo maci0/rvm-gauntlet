@@ -24,6 +24,11 @@ const defaultBase = "https://ntfy.sh/"
 const (
 	pollEvery   = 5 * time.Second
 	pollTimeout = 30 * time.Second
+	// maxPollBytes bounds one poll body; an unauthenticated peer must not
+	// force an unbounded scan (and buffer) before the timeout.
+	maxPollBytes = 8 << 20
+	// maxMessages bounds distinct messages scanned per poll.
+	maxMessages = 4096
 )
 
 // ErrConflict reports two different tailcat addresses in one poll: someone
@@ -130,11 +135,15 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		return "", fmt.Errorf("ntfy: %s", resp.Status)
 	}
 	var addr string
-	sc := bufio.NewScanner(resp.Body)
+	cr := &countingReader{r: resp.Body}
+	sc := bufio.NewScanner(cr)
 	// Raise the 64KiB scanner cap: an oversized line must not silently truncate the stream (and
 	// with it a later, genuine message) while an earlier fake one still wins.
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
+	for n := 0; sc.Scan(); n++ {
+		if n >= maxMessages {
+			return "", fmt.Errorf("ntfy: too many messages in one poll")
+		}
 		var m struct {
 			Message string `json:"message"`
 		}
@@ -151,5 +160,22 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 			}
 		}
 	}
-	return addr, sc.Err()
+	if err := sc.Err(); err != nil {
+		return "", err
+	}
+	if cr.n > maxPollBytes {
+		return "", fmt.Errorf("ntfy: poll body exceeds %d bytes", maxPollBytes)
+	}
+	return addr, nil
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }

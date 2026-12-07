@@ -80,6 +80,22 @@ func ParseGitHubRemote(url string) (string, bool) {
 	return m[1], true
 }
 
+// ValidBranch reports whether name is safe as a git branch argv word.
+func ValidBranch(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) {
+			return false
+		}
+	}
+	return true
+}
+
 // Info identifies the repo a run starts from.
 type Info struct {
 	Top    string // local root
@@ -115,6 +131,13 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	}
 	if r.Branch == "HEAD" {
 		return r, errors.New("detached HEAD: check out a branch first")
+	}
+	// A branch is later an argv word on the machine (clone --branch, checkout).
+	// A leading '-' would be read as a git option there (including
+	// --upload-pack= command execution via fetch/clone), so refuse before
+	// any session or remote command is built from it.
+	if !ValidBranch(r.Branch) {
+		return r, fmt.Errorf("bad branch name %q", r.Branch)
 	}
 	if _, err := GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
 		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
