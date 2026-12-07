@@ -106,13 +106,20 @@ Local CLI (the only user-facing surface; all in `internal/cli/cli.go`
   `XDG_CACHE_HOME` (absolute required; blank counts as unset and falls
   back to the platform cache dir, `internal/cli/cli.go` `cacheDir`),
   `LocalAppData` (Windows only, used by `cacheDir` when `XDG_CACHE_HOME`
-  is set-but-blank before falling back to `~/.cache`), `TERM` (`internal/vm/vm.go`
-  `Interactive`). Path envs trim ASCII whitespace only (`RVM_SSH_KEY`,
+  is set-but-blank before falling back to `~/.cache`), `TERM` (ASCII-trimmed
+  like every other env value here, `internal/vm/vm.go` `Interactive`). Path envs trim ASCII whitespace only (`RVM_SSH_KEY`,
   `SSH_AUTH_SOCK`, `MICROAGENT_CONFIG`, `XDG_STATE_HOME` — a leading
   Unicode space is a distinct path, `internal/vm/vm.go` `KeyPath`/`auth`,
   `internal/cli/run.go` `microagentConfig`, `internal/session/session.go`
-  `DefaultStore`); `RVM_BACKEND`, tokens and `--rvm-*` values trim ASCII whitespace only. Blank counts as
-  unset except blank `--rvm-backend=`/`--rvm-host=` (error). The ssh
+  `DefaultStore`); `RVM_BACKEND`, tokens, `TERM` and `--rvm-*` values trim ASCII whitespace only. Blank counts as
+  unset except blank `--rvm-backend=`/`--rvm-host=` (error). An unknown
+  backend name (typo in `RVM_BACKEND`/`--rvm-backend`) fails at launch
+  argument validation before the terminal check (`internal/cli/run.go`
+  `run`); `MICROAGENT_CONFIG` must name a regular file, checked in
+  `prepare` and by `doctor` (`checkMicroagentConfig`), so a directory
+  there fails before a machine starts rather than at install time; and
+  `doctor` reports the `cacheDir` resolution (relative `XDG_CACHE_HOME`
+  FAILs) so its checks predict a launch exactly. The ssh
   backend host is NFC-normalized and IDNA/ASCII-folded before dialing
   (`internal/backend/ssh.go` `parseHost`: `idna.Lookup.ToASCII` for
   non-ASCII, reject invalid UTF-8), so NFD/Turkish-İ inputs cannot miss

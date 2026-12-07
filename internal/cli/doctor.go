@@ -79,10 +79,20 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	} else {
 		keyErr = vm.HasUsableKey()
 	}
+	// cacheDir is a launch/update precondition (a relative XDG_CACHE_HOME
+	// is an error there): report it here too, so doctor passes only when a
+	// launch could actually start. The resolved path is named on success
+	// so the operator can see where downloads will land.
+	cache, cacheErr := cacheDir()
+	cacheName := "release cache dir"
+	if cacheErr == nil {
+		cacheName = "release cache dir " + vm.DisplayPath(cache)
+	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + vm.DisplayPath(vm.KeyPath()), err: keyErr},
-		{name: "microagent config " + vm.DisplayPath(microagentConfig()), err: exists(microagentConfig())},
+		{name: "microagent config " + vm.DisplayPath(microagentConfig()), err: checkMicroagentConfig(microagentConfig())},
+		{name: cacheName, err: cacheErr},
 	}
 	_, terr := github.TokenCtx(ctx)
 	checks = append(checks, check{name: "GitHub token", err: terr})

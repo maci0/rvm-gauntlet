@@ -55,6 +55,14 @@ func (a *App) run(ctx context.Context, args []string) error {
 		a.help()
 		return nil
 	}
+	// Validate the backend name before the terminal check: a typo in
+	// RVM_BACKEND/--rvm-backend is a configuration error, and reporting
+	// "attaching needs a terminal" first would send the operator to fix
+	// their terminal instead of their backend. prepare() calls
+	// backend.New first thing, so validating here costs one map lookup.
+	if _, err := backend.New(f.backend, f.options()); err != nil {
+		return usageErrf("%s", err.Error())
+	}
 	if !f.detach && a.Out == os.Stdout && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
 	}
@@ -109,8 +117,8 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	l.microagentConfig = microagentConfig()
-	if _, err := os.Stat(l.microagentConfig); err != nil {
-		return nil, fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", vm.DisplayPath(l.microagentConfig), vm.RedactFSErr(err))
+	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
+		return nil, err
 	}
 	if l.gitName, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); err != nil {
 		return nil, fmt.Errorf("git user.name is not set; commits on the machine need it: %w", err)
@@ -149,6 +157,23 @@ func microagentConfig() string {
 		return filepath.Join(os.TempDir(), ".microagent", "config.toml")
 	}
 	return filepath.Join(home, ".microagent", "config.toml")
+}
+
+// checkMicroagentConfig requires p to name a regular file: the launch reads
+// the config only at install time, after a cloud VM has been provisioned and
+// an agent started, so a directory (or other non-file) at the configured
+// path must fail here — before anything starts — not after the machine is
+// up. doctor runs the same check, so its "microagent config" line predicts
+// prepare() exactly.
+func checkMicroagentConfig(p string) error {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", vm.DisplayPath(p), vm.RedactFSErr(err))
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("microagent config at %s is not a regular file (run microagent setup, or set MICROAGENT_CONFIG to a file)", vm.DisplayPath(p))
+	}
+	return nil
 }
 
 // start creates the session and brings the run up. On any failure, or Ctrl-C, it undoes what it did:
