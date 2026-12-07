@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/text/unicode/norm"
@@ -323,7 +324,7 @@ func downloadStatusError(resp *http.Response, url string) error {
 // initial URL: the first URL passing the trust check must not chain to an
 // untrusted host. *blocked is set when a hop is rejected, so the caller can
 // fail permanently instead of retrying a refusal.
-func (c *Client) assetClient(blocked *bool) *http.Client {
+func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
 		base = &http.Client{Timeout: httpTimeout}
@@ -335,7 +336,7 @@ func (c *Client) assetClient(blocked *bool) *http.Client {
 		}
 		raw := req.URL.String()
 		if !c.urlAllowed(raw) {
-			*blocked = true
+			blocked.Store(true)
 			return fmt.Errorf("refusing download redirect to untrusted URL %q", req.URL)
 		}
 		return nil
@@ -350,16 +351,17 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	if !c.urlAllowed(url) {
 		return nil, retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
 	}
-	var blocked bool
+	var blocked atomic.Bool
 	hc := c.assetClient(&blocked)
 	var b []byte
 	err := retry.Do(ctx, c.policy(), func() error {
+		blocked.Store(false)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
 		}
 		resp, err := hc.Do(req)
-		if err != nil && blocked {
+		if err != nil && blocked.Load() {
 			return retry.Permanent(err)
 		}
 		if err != nil {
@@ -398,10 +400,11 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 	if !c.urlAllowed(url) {
 		return "", retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
 	}
-	var blocked bool
+	var blocked atomic.Bool
 	hc := c.assetClient(&blocked)
 	var sum string
 	err := retry.Do(ctx, c.policy(), func() error {
+		blocked.Store(false)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
@@ -409,7 +412,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		// No Authorization header here: release assets are public, and the
 		// header must never follow a redirect to a third-party host.
 		resp, err := hc.Do(req)
-		if err != nil && blocked {
+		if err != nil && blocked.Load() {
 			return retry.Permanent(err)
 		}
 		if err != nil {
