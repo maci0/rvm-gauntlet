@@ -1,12 +1,19 @@
-VERSION ?= dev
-LDFLAGS := -s -w -X main.version=$(VERSION)
 # Hermetic, reproducible build: pin the toolchain to go.mod (`go 1.27.4`, so a go.mod bump
 # moves every build together), refuse to drift from go.sum, and strip VCS/build-path noise
 # (vcs.revision/vcs.time/vcs.modified/pseudo-version change the binary with commit, dirty
 # tree, or checkout path). CGO off matches the release build: `make build` must not produce
 # a dynamically linked binary the shipped artifacts never are. GOFLAGS is dropped so an
-# ambient value cannot silently redo flags; LC_ALL=C/TZ=UTC pin sort and dates in glue.
+# ambient value cannot silently redo flags; GOOS/GOARCH are pinned to the host so an ambient
+# GOOS=windows cannot silently cross-compile `make build` (cross/release set them explicitly
+# per target); GOEXPERIMENT/GOINSECURE are emptied so an ambient experiment or insecure
+# fetch cannot change the binary or skip verification; LC_ALL=C/TZ=UTC pin sort and dates
+# in glue. VERSION is the release version: the environment must not set it (`?=` would let
+# VERSION=x leak into `make build`), so it comes only from the command line (`make release
+# VERSION=x`); LDFLAGS is likewise command-line only — `override` would be needed to beat
+# an environment value, and an environment LDFLAGS could redo flags.
 # `go 1.27.4` in go.mod is the single pin: GOTOOLCHAIN=go1.27.4 derives from it below.
+VERSION := dev
+LDFLAGS := -s -w -X main.version=$(VERSION)
 GO_VERSION := $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod)
 export GOTOOLCHAIN := go$(GO_VERSION)
 # tailcat pulls in tailscale.com as a library; its official build-tags.txt
@@ -29,6 +36,16 @@ export GOSUMDB := sum.golang.org
 export GOPRIVATE :=
 export GONOPROXY :=
 export GONOSUMDB :=
+export GOEXPERIMENT :=
+export GOINSECURE :=
+# Host target for `make build`/`test`/`check`: pin GOOS/GOARCH to the build host so an
+# ambient cross-compile env cannot silently change what `make build` produces. Derived
+# from `go env` with GOOS/GOARCH blanked (blank means host), so it follows the toolchain
+# rather than host `uname` spellings. `cross`/`release` override per target explicitly.
+HOST_OS := $(shell GOOS= GOARCH= go env GOHOSTOS)
+HOST_ARCH := $(shell GOOS= GOARCH= go env GOHOSTARCH)
+export GOOS := $(HOST_OS)
+export GOARCH := $(HOST_ARCH)
 export CGO_ENABLED := 0
 export LC_ALL := C
 export TZ := UTC
@@ -118,15 +135,18 @@ race:
 # breaks tidiness. PYTHONWARNINGS=error promotes Python warnings (ResourceWarning
 # for unclosed files, SyntaxWarning, DeprecationWarning) in the SBOM scripts to
 # gate failures instead of ignorable stderr noise.
+# vet/shellcheck run in a subshell whose exit status is the check's, so a vet or
+# shellcheck failure stops the gate (each recipe line otherwise ends with the timing
+# echo, which would mask the failure and report success on a partial gate).
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@echo "--- gate timing ---"
 	@start=$$(date +%s); test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; exit 1; }; echo "gofmt: $$(( $$(date +%s) - start ))s"
-	@start=$$(date +%s); go vet ./...; echo "vet: $$(( $$(date +%s) - start ))s"
-	@start=$$(date +%s); go mod tidy -diff; echo "mod-tidy: $$(( $$(date +%s) - start ))s"
-	@start=$$(date +%s); shellcheck internal/remote/*.sh; echo "shellcheck: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); ( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); ( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); ( shellcheck internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"
 	$(MAKE) test
 	$(MAKE) race
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py
@@ -169,7 +189,7 @@ release: check
 	  for f in "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING*; do \
 	    [ -f "$$f" ] || continue; \
 	    case "$$f" in *license_test.go) continue;; esac; \
-	    cat "$$f"; echo; found=1; break; \
+	    cat "$$f" || exit 1; echo; found=1; break; \
 	  done; \
 	  [ -n "$$found" ] || echo "(no license file found in module)"; \
 	  echo; \

@@ -64,23 +64,23 @@ def module_license(mod_dir: str) -> "str | None":
 
 def go_sum_hashes() -> "dict[tuple[str, str], str]":
     hashes = {}
-    try:
-        with open("go.sum", encoding="utf-8") as fh:
-            for line in fh:
-                parts = line.split()
-                if len(parts) != 3 or not parts[2].startswith("h1:"):
-                    continue
-                mod, ver, h1 = parts
-                if ver.endswith("/go.mod"):
-                    continue
-                try:
-                    digest = base64.b64decode(h1[3:]).hex()
-                except Exception:
-                    continue
-                if len(digest) == 64:
-                    hashes[(mod, ver)] = digest
-    except OSError:
-        pass
+    # go.sum is the verified inventory the SBOM claims to reflect; a missing
+    # or unreadable go.sum must fail the release, not silently emit an SBOM
+    # with no hashes.
+    with open("go.sum", encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) != 3 or not parts[2].startswith("h1:"):
+                continue
+            mod, ver, h1 = parts
+            if ver.endswith("/go.mod"):
+                continue
+            try:
+                digest = base64.b64decode(h1[3:]).hex()
+            except Exception:
+                continue
+            if len(digest) == 64:
+                hashes[(mod, ver)] = digest
     return hashes
 
 
