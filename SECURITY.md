@@ -63,6 +63,16 @@ What the code actually does, so expectations match reality:
   provenance for every asset (including `checksums.txt`), but no
   client code here verifies it, so `update` remains same-origin
   checksum-only.
+- A relative `SSH_AUTH_SOCK` is refused (absolute only, `vm.AgentSockErr`):
+  it would otherwise dial against the launch cwd — a different or planted
+  agent per directory. The `ssh` backend checks it at launch and `doctor`
+  FAILs it; cloud backends ignore the variable (file key only).
+- Session files planted or widened by another local user are refused at
+  load: on Unix `Load` opens with `O_NOFOLLOW` and requires a regular file
+  no wider than 0600 owned by you (1 MiB cap, checked via the open handle);
+  on Windows only the symlink/non-regular refusal is portable
+  (`internal/session/fileguard_unix.go`, `fileguard_windows.go`). A file
+  crafted by your own user account is still trusted on shape alone (T9).
 - On the machine, gauntlet and microagent run as your SSH user with the
   uploaded secrets on the same filesystem. rvm-gauntlet provides no
   isolation between the workload (the repo being worked on) and those
@@ -70,8 +80,7 @@ What the code actually does, so expectations match reality:
   marker `run.sh` claims before starting gauntlet only prevents a replay
   from running gauntlet twice; it lives on the same filesystem as the
   workload and can be deleted by it — it is not isolation.
-- Captured remote command output is bounded: ctx-less `Output`/`Upload`
-  stop after 2 minutes and captured stdout+stderr share a 32 MiB budget;
+- Captured remote command output is bounded: `OutputCtx`/`UploadCtx` self-bound at 2 minutes (`runCtxTimeout`; there are no ctx-less `Output`/`Upload` wrappers) and captured stdout+stderr share a 32 MiB budget;
   cancelling a run closes the SSH connection. Local subprocess captures
   are bounded too (`git` 32 MiB stdout, `gh auth token` 64 KiB, `grok cloud
   send` 1 MiB under 2 minutes, `tmux` 1 MiB — `internal/textbound/textbound.go`
@@ -104,7 +113,12 @@ What the code actually does, so expectations match reality:
   (`internal/execctx`; a 5s `WaitDelay` also bounds any descendant that
   escaped the group and holds the pipes; the `agy` `tmux` launch is
   excepted from the process group because tmux daemonizes, but keeps
-  the pipe bound). Terminal-facing output
+  the pipe bound); the
+  same prefix ships as `scripts/rvm-git-safe.sh` for the operator's own
+  interactive git in a checkout, which plain `git` would otherwise run a
+  crafted `core.fsmonitor`/filter/textconv driver from the repo config
+  (the tool's hardened calls cover only the tool itself).
+  Terminal-facing output
   is single-line shaped, so a hostile tag or remote error cannot forge
   log lines (`internal/textbound/textbound.go` `SingleLine`).
 

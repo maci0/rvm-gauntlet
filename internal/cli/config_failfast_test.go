@@ -19,7 +19,7 @@ func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	t.Setenv("RVM_BACKEND", "bogus")
 	app := &App{Out: os.Stdout, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.run(context.Background(), nil)
-	if err == nil || !strings.Contains(err.Error(), `unknown backend "bogus"`) {
+	if err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "bogus") {
 		t.Errorf("run with bogus RVM_BACKEND = %v, want unknown-backend naming", err)
 	}
 	if _, ok := errors.AsType[usageError](err); !ok {
@@ -47,6 +47,20 @@ func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	}
 	if err := checkMicroagentConfig("relative/config.toml"); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("checkMicroagentConfig(relative) = %v, want relative refusal", err)
+	}
+	// An unreadable regular file passed Stat and failed only at install
+	// (after provisioning): it must fail here too. Root ignores mode bits,
+	// so only pin this where the open actually refuses.
+	if err := os.Chmod(cfg, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if f, oerr := os.Open(cfg); oerr == nil {
+		_ = f.Close()
+	} else if err := checkMicroagentConfig(cfg); err == nil || !strings.Contains(err.Error(), "microagent config at") {
+		t.Errorf("checkMicroagentConfig(unreadable) = %v, want unreadable refusal", err)
+	}
+	if err := os.Chmod(cfg, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -92,6 +106,14 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
+	// update reads no session state (only the cache dir, checked inside
+	// update itself), so a relative XDG_STATE_HOME must not block it:
+	// dispatch reaching update's own error (no token/network here) rather
+	// than the state refusal is the pin — any error naming XDG_STATE_HOME
+	// is the refusal above leaking through.
+	if err := app.dispatch(context.Background(), []string{"update", "--check"}); err != nil && strings.Contains(err.Error(), "XDG_STATE_HOME") {
+		t.Errorf("dispatch update with relative XDG_STATE_HOME = %v, want no state refusal", err)
+	}
 	out.Reset()
 	_ = app.doctor(context.Background(), nil)
 	if !strings.Contains(out.String(), "FAIL  session state dir") || !strings.Contains(out.String(), "relative") {
@@ -112,5 +134,26 @@ func TestDoctorReportsRelativeSSHKey(t *testing.T) {
 	_ = app.doctor(context.Background(), []string{"--rvm-backend=ssh", "--rvm-host=localhost"})
 	if !strings.Contains(out.String(), "FAIL  SSH key") || !strings.Contains(out.String(), "RVM_SSH_KEY is relative") {
 		t.Errorf("doctor with relative RVM_SSH_KEY lacks key FAIL line:\n%s", out)
+	}
+}
+
+// A relative SSH_AUTH_SOCK dialed cwd-relative, unlike every sibling
+// path env: doctor must FAIL the key line for the ssh backend, while
+// cloud backends ignore the agent socket entirely.
+func TestDoctorReportsRelativeAgentSock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GH_TOKEN", "unused")
+	t.Setenv("SSH_AUTH_SOCK", "rel.sock")
+	out := &bytes.Buffer{}
+	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
+	_ = app.doctor(context.Background(), []string{"--rvm-backend=ssh", "--rvm-host=localhost"})
+	if !strings.Contains(out.String(), "FAIL  SSH key") || !strings.Contains(out.String(), "SSH_AUTH_SOCK is relative") {
+		t.Errorf("doctor ssh with relative SSH_AUTH_SOCK lacks key FAIL line:\n%s", out)
+	}
+	out.Reset()
+	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
+	if strings.Contains(out.String(), "SSH_AUTH_SOCK is relative") {
+		t.Errorf("doctor grok must ignore SSH_AUTH_SOCK:\n%s", out)
 	}
 }

@@ -55,3 +55,43 @@ func TestHasBadTermChars(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentSockErr(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "rel.sock")
+	if err := AgentSockErr(); err == nil || !strings.Contains(err.Error(), "relative") {
+		t.Errorf("AgentSockErr(relative) = %v, want relative refusal", err)
+	}
+	t.Setenv("SSH_AUTH_SOCK", "  /run/agent.sock  ")
+	if err := AgentSockErr(); err != nil {
+		t.Errorf("AgentSockErr(padded abs) = %v, want nil", err)
+	}
+	t.Setenv("SSH_AUTH_SOCK", "   ")
+	if err := AgentSockErr(); err != nil {
+		t.Errorf("AgentSockErr(blank) = %v, want nil (unset)", err)
+	}
+}
+
+func TestAuthRefusesRelativeAgentSock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RVM_SSH_KEY", "/nonexistent/key")
+	t.Setenv("SSH_AUTH_SOCK", "relative/sock")
+	_, _, err := auth()
+	if err == nil || !strings.Contains(err.Error(), "SSH_AUTH_SOCK is relative") {
+		t.Errorf("auth(relative sock) err = %v, want relative refusal naming SSH_AUTH_SOCK", err)
+	}
+}
+
+func TestKeyReadsRefuseRelativeKeyPath(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RVM_SSH_KEY", "relkey")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	if _, err := FilePubKey(); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
+		t.Errorf("FilePubKey(relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	}
+	if _, _, err := auth(); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
+		t.Errorf("auth(relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	}
+	if _, _, err := authFor(""); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
+		t.Errorf("authFor(cloud, relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	}
+}

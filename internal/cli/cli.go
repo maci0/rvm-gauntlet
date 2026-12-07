@@ -69,6 +69,7 @@ ENVIRONMENT
                        unencrypted (its public half is derived from it), for ssh, ssh-agent keys
                        (SSH_AUTH_SOCK) are offered too
   SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
+                       (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
@@ -77,7 +78,7 @@ ENVIRONMENT
   XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /rvm-gauntlet,
                        i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS;
                        on Windows, $LocalAppData/rvm-gauntlet when XDG_CACHE_HOME is blank;
-                       a relative LocalAppData/XDG_CACHE_HOME is ignored/error)
+                       a relative XDG_CACHE_HOME is an error, a relative LocalAppData is ignored)
   TERM                 terminal type sent to the machine (default xterm-256color when unset
                        or containing whitespace/controls)
 
@@ -148,6 +149,12 @@ type App struct {
 	// since an explicitly injected Store (tests, simulators) is the
 	// operator's chosen location regardless of env.
 	storeFromEnv bool
+	// realOut marks Out as the process stdout (production Main, which
+	// wraps it in a OnceWriter): the launch terminal check keys on this
+	// instead of comparing Out to os.Stdout, which the wrapper breaks.
+	// Injected writers (tests, simulators) leave it false and skip the
+	// check, as they did when Out was a buffer.
+	realOut bool
 	// Now is the wall clock for session timestamps and ages; nil uses time.Now.
 	// A simulator fixes it so every persisted instant in a run derives from one
 	// instant; the monotonic timers (retry, poll, keepalive) still use real time
@@ -192,25 +199,34 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 func Main(version string, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	a := &App{Version: version, Out: os.Stdout, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true}
+	outW := textbound.NewOnceWriter(os.Stdout)
+	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
 	err := a.dispatch(ctx, args)
 	var code exitCode
 	var uerr usageError
 	switch {
 	case err == nil:
+		// Data that never reached stdout (closed fd, full disk) must not
+		// read as success: help, version, ls and friends ignore their
+		// Fprint errors, so the recorder is the only witness. A command
+		// that already failed keeps its own code/message above this.
+		if werr := outW.Err(); werr != nil {
+			fmt.Fprintln(a.Err, "rvm-gauntlet: write stdout:", textbound.SingleLine(textbound.RedactFSErr(werr).Error()))
+			return 1
+		}
 		return 0
 	case errors.As(err, &code):
 		return int(code)
 	case errors.As(err, &uerr):
 		if uerr.msg != "" {
-			fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(uerr.msg))
+			fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(textbound.RedactHome(uerr.msg)))
 		}
 		return 2
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
 		return 130
 	}
-	fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(err.Error()))
+	fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	return 1
 }
 
@@ -231,9 +247,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// A relative XDG_STATE_HOME names no state dir: fail every
 	// store-backed command at startup (mirroring cacheDir's relative
 	// rule) instead of silently using the home fallback store the
-	// operator did not configure. Help/version need no store, and
+	// operator did not configure. Help/version/update need no store
+	// (update reads only the cache dir, which fails on its own), and
 	// doctor must stay runnable so it can report this line.
-	if a.storeFromEnv && cmd != "doctor" && cmd != "version" && cmd != "--version" && cmd != "-version" && cmd != "help" && cmd != "-h" && cmd != "--help" && cmd != "-help" && !isHelpArg(rest) && !anyHelpArg(rest) {
+	if a.storeFromEnv && cmd != "doctor" && cmd != "update" && cmd != "upgrade" && cmd != "version" && cmd != "--version" && cmd != "-version" && cmd != "help" && cmd != "-h" && cmd != "--help" && cmd != "-help" && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
 		}
@@ -436,7 +453,9 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
-		fmt.Fprint(a.Err, buf.String())
+		// Same "rvm-gauntlet: " prefix as every other error line; the
+		// usage that follows keeps its own lines bare.
+		fmt.Fprintf(a.Err, "rvm-gauntlet: %s", textbound.RedactHome(buf.String()))
 		return false, usageError{""}
 	}
 	return false, nil
@@ -521,7 +540,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				v = val
 			} else {
 				if i+1 >= len(args) {
-					return "", usageErrf("--rvm-%s needs a value", name)
+					return "", usageErrf("--rvm- flag needs a value")
 				}
 				i++
 				v = args[i]
@@ -531,7 +550,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			// A host never legitimately starts with a Unicode space.
 			v = textbound.TrimEnvToken(v)
 			if v == "" {
-				return "", usageErrf("--rvm-%s needs a value", name)
+				return "", usageErrf("--rvm- flag needs a value")
 			}
 			if name == "backend" {
 				v = strings.ToLower(v)
@@ -540,7 +559,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		}
 		boolean := func(dst *bool) error {
 			if hasVal {
-				return usageErrf("--rvm-%s takes no value", name)
+				return usageErrf("--rvm- flag takes no value")
 			}
 			*dst = true
 			return nil
@@ -564,7 +583,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "help":
 			err = boolean(&f.help)
 		default:
-			err = usageErrf("unknown flag --rvm-%s (see rvm-gauntlet --rvm-help)", name)
+			err = usageErrf("unknown --rvm- flag (see rvm-gauntlet --rvm-help)")
 		}
 		if err != nil {
 			return f, err
@@ -574,7 +593,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		return f, nil // help wins over the host/backend cross-check below: nothing runs
 	}
 	if f.host != "" && f.backend != "ssh" {
-		return f, usageErrf("--rvm-host is for the ssh backend, not %s", f.backend)
+		return f, usageErrf("--rvm-host is for the ssh backend only")
 	}
 	if f.message != "" && f.backend == "ssh" {
 		return f, usageErrf("--rvm-message is for cloud backends; the ssh backend has no agent to read it")
@@ -611,12 +630,15 @@ func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(
 // remote login shell may be zsh.
 func tmuxTarget(s *session.Session) string { return remote.Quote("=rvm-" + s.ID) }
 
-// cacheDir holds verified release downloads. XDG_CACHE_HOME is handled
-// here rather than by os.UserCacheDir: environment values are trimmed and
-// a blank one counts as unset (see DefaultStore for the same rule), while
-// UserCacheDir treats a padded or blank value as a relative path and errors.
+// cacheDir holds verified release downloads. XDG_CACHE_HOME is a path
+// env (ASCII trim only, like XDG_STATE_HOME/RVM_SSH_KEY: a leading
+// Unicode space is a real path character, never packet-trimmed away)
+// and is handled here rather than by os.UserCacheDir: a blank one
+// counts as unset (see DefaultStore for the same rule), while
+// UserCacheDir treats a padded or blank value as a relative path and
+// errors.
 func cacheDir() (string, error) {
-	if d := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); d != "" {
+	if d := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); d != "" {
 		if !filepath.IsAbs(d) {
 			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
 		}
@@ -651,5 +673,5 @@ func cacheDir() (string, error) {
 func (a *App) step(format string, args ...any) {
 	// args include operator/network text (tags, workdirs); a raw embedded
 	// newline/escape must not forge a second log line or repaint the terminal.
-	fmt.Fprintf(a.Err, "%s\n", "==> "+textbound.SingleLine(fmt.Sprintf(format, args...)))
+	fmt.Fprintf(a.Err, "%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...))))
 }

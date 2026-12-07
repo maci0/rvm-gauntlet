@@ -100,6 +100,15 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		derivedErr = kerr
 		derivedPub = ""
 	}
+	// A relative SSH_AUTH_SOCK is dialed cwd-relative by auth(), the
+	// same silent cwd dependence KeyPathErr refuses for RVM_SSH_KEY:
+	// fold it into the key line for the ssh backend (cloud backends
+	// ignore the agent socket entirely).
+	if !cloud {
+		if serr := vm.AgentSockErr(); serr != nil && keyErr == nil {
+			keyErr = serr
+		}
+	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
@@ -125,7 +134,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	}
 
-	checks = append(checks, check{name: "backend " + f.backend, err: berr})
+	checks = append(checks, check{name: "backend", err: berr})
 	if berr == nil && b.Cloud() {
 		// Derive the public half from the private key, exactly as prepare
 		// does: a missing/stale/mismatched sibling .pub is then a doctor
@@ -180,9 +189,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// One shareable line: c.err may wrap os errors carrying the raw
 		// key/config paths, and terminal escapes must not survive into the
 		// pasted output either.
-		fmt.Fprintf(a.Out, "%s  %s", mark, textbound.SingleLine(c.name))
+		fmt.Fprintf(a.Out, "%s  %s", mark, textbound.SingleLine(textbound.RedactHome(c.name)))
 		if c.err != nil {
-			fmt.Fprintf(a.Out, ": %s", textbound.SingleLine(c.err.Error()))
+			fmt.Fprintf(a.Out, ": %s", textbound.SingleLine(textbound.RedactHome(c.err.Error())))
 		}
 		fmt.Fprintln(a.Out)
 	}

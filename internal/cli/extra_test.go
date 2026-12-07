@@ -86,7 +86,7 @@ func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	if !errors.As(err, &code) || code != 1 {
 		t.Errorf("doctor err = %v, want exitCode(1); out:\n%s", err, out.String())
 	}
-	for _, want := range []string{"FAIL", "backend nosuch"} {
+	for _, want := range []string{"FAIL", "backend:"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out.String())
 		}

@@ -9,9 +9,13 @@ survives what:
 | Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/rvm-gauntlet/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
 | Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; creating `logs/` also fsyncs each newly created ancestor, so the first-ever `rm` cannot roll back to no-`logs/` after the wipe; a failed or empty transfer never truncates a previously saved log |
 | Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget (ssh and cloud alike) and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
-| Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed (best-effort dir sync) and re-verified by hash on every fetch; re-downloaded on demand |
+| Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed with a directory `fsync` whose failure surfaces (not best-effort, `textbound.SyncDir`, `internal/github/github.go` fetchRelease) and re-verified by hash on every fetch; re-downloaded on demand |
 | Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm` (the bundle temp is fsynced before the local fetch, so a power loss cannot ack the pull then lose the only copy); plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
-| Microagent config, deploy key | `~/.rvm/ID/` on the machine | Uploaded per session; the local originals are the backup. The deploy key's GitHub registration dies with `rm`/rollback only |
+| Microagent config | local original (named by `MICROAGENT_CONFIG`) + `~/.rvm/ID/microagent.toml` on the machine | Uploaded per session; the local file is the backup and re-uploads on a fresh launch |
+| Deploy key (per-session ed25519 private key) | `~/.rvm/ID/deploy_key` on the machine only | **No local copy exists.** Generated in memory at launch, uploaded over SSH, never written to the local disk. Loss of the machine (or `rm` wipe) destroys the only copy — acceptable because the key is disposable: a fresh launch mints a new pair and a new GitHub registration (`rm`/rollback delete the old registration by id/title) |
+| agy CLI log (refusal/failure evidence for `agy` sessions) | `$XDG_CACHE_HOME/rvm-gauntlet/agy/ID.log` (user cache dir; `~/.cache/...` fallback) | Disposable cache, not in the state dir: lost with the cache dir (Status degrades to Unknown for a still-live tmux session, never Running) and removed by a successful `agy` Release. A failed Release keeps it — it is the only record of why the agent refused/failed |
+| Cloud-prompt tailcat state (`tc.private.json`, `posted` marker, `tc.pid`) | `/tmp/rvm-tailcat-XXXXXX/` on the cloud VM | Ephemeral by design: the fixed-region key keeps the tailcat address stable across server restarts on that VM only. It does not survive VM recycling, and no backup restores a live cloud VM from it (see Laptop loss) |
+| Grok/agy trust entries | `~/.grok/trusted_folders.toml`, `~/.gemini/antigravity-cli/settings.json` | Written by this tool (fsynced temp+rename / synced append) but owned by grok/agy themselves; re-created on the next launch if lost. Not part of this tool's state to back up |
 
 RPO/RTO for this tool (there is no backup job of its own to schedule):
 
@@ -50,7 +54,14 @@ Disasters:
   re-tighten before first use with `chmod 700` on the state and
   `logs/` dirs and `chmod 600` on `*.json` and `logs/*`, owned by you.
   A symlinked or foreign-owned restored file stays refused; copy it
-  as a regular file owned by you.
+  as a regular file owned by you. Then verify before trusting it:
+  `rvm-gauntlet ls` must list the restored sessions with no corrupt
+  warnings (any named file is still refused — re-check its mode/owner
+  or fix/delete it per Corrupt session file below), and a `logs/ID.log`
+  you expect is present. Note the restore proves only the local files:
+  a restored cloud session's tailcat address is useful only while its
+  agent still holds the turn open, and sessions whose machines are
+  already gone need `rm` (or a manual forget), not attach.
 - **Corrupt session file.** `Load` rejects it (unknown fields, id
   mismatch, trailing data). `List` skips corrupt files and names them
   in its error instead of blocking every session: `ls` warns and lists
@@ -72,7 +83,14 @@ Disasters:
   tool after a bad release therefore fails closed on any session that
   release touched, until those files are deleted by hand (above) or the
   fixed release replaces them. Do not roll back with live sessions you
-  still need; finish or `rm` them on the current version first.
+  still need; finish or `rm` them on the current version first. If you
+  must downgrade with such files present: after renaming `.prev` back,
+  the older binary names each rejected file as corrupt — `ls` still
+  lists the survivors, and each rejected session must be finished or
+  `rm`ed by hand *before* the downgrade if its machine is still needed
+  (after the downgrade it is unreachable by id: release it in the
+  provider dashboard and delete its deploy key yourself, per Corrupt
+  session file). Deleting the JSON alone never touches the machine.
 - **Bad deploy / rollback.** There is no schema to migrate: the session
   JSON contract above is the whole compatibility surface. `update`
   keeps the replaced binary beside the executable as `<binary>.prev`
@@ -82,7 +100,10 @@ Disasters:
   crash cannot leave the new release beside an absent/stale `.prev`), so rolling back a bad release is renaming it back locally,
   subject to the session-JSON trap above: finish or `rm` live
   sessions on the current version first, or the older binary rejects
-  them as corrupt.
+  them as corrupt. Verify the rollback the same way as a restore:
+  run the rolled-back binary's `ls`/`version` and confirm your
+  sessions still list; a `.prev` that itself fails to run is a fresh
+  download of the prior tag, not a reason to stay on the bad release.
 - **Malicious/fat-finger deletion.** `rm --force` is the
   mass-destruction path: it skips the unpushed-work refusal. It still
   records dropped shas first (above) and accepts no confirmation

@@ -161,8 +161,9 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		// step (or a future-dated mtime from another writer/clock) makes
 		// a live lock look stale and gets broken under its holder. Break
 		// only when one unchanged lock file has been observed for
-		// staleAfter of monotonic elapsed time; fall back to mtime only
-		// when identity is unavailable. A live holder's critical sections
+		// staleAfter of monotonic elapsed time; the same observed-window
+		// rule applies when identity is unavailable (mtime is a version
+		// token there, never an age). A live holder's critical sections
 		// here are a single file read-modify-write, far shorter than
 		// staleAfter, so breaking after that much continuous observation
 		// of one unchanged file cannot fire under a live holder in
@@ -192,9 +193,22 @@ func acquireTrustLock(target string) (*trustLock, error) {
 					}
 					firstSeen = time.Time{}
 				}
-			} else if lockNowTime().Sub(fi.ModTime()) > staleAfter {
+			} else if firstSeen.IsZero() || firstSeenKey != key {
+				// No identity: observe one unchanged file for staleAfter
+				// of monotonic time, exactly like the identity path.
+				// Reading mtime age against the wall clock here would
+				// break a live lock after a forward clock step (NTP
+				// correction, manual date change, a holder on a skewed
+				// clock): the file looks hours old while its holder is
+				// mid-write. firstSeen/firstSeenKey are shared with the
+				// identity path; a key carrying no identity resets only
+				// for itself, never another holder's window.
+				firstSeen = lockNowTime()
+				firstSeenKey = key
+			} else if lockNowTime().Sub(firstSeen) > staleAfter {
 				_ = os.Remove(lockPath) // no identity available; crashed holder; retry the create
 				broken = true
+				firstSeen = time.Time{}
 			}
 		}
 		if broken {

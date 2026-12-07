@@ -68,7 +68,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 	if _, err := backend.New(f.backend, f.options()); err != nil {
 		return usageErrf("%s", err.Error())
 	}
-	if !f.detach && a.Out == os.Stdout && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
 	}
 	l, err := a.prepare(ctx, f)
@@ -102,6 +102,11 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	}
 	if err := vm.KeyPathErr(); err != nil {
 		return nil, err
+	}
+	if !l.backend.Cloud() {
+		if err := vm.AgentSockErr(); err != nil {
+			return nil, err
+		}
 	}
 	if l.backend.Cloud() {
 		// The VM authorizes only this key's public half. Derive it from the
@@ -197,7 +202,7 @@ func parseGitIdentity(cfg string) (name, email string) {
 }
 
 func microagentConfig() string {
-	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
+	if p := textbound.TrimEnvToken(os.Getenv("MICROAGENT_CONFIG")); p != "" {
 		return p
 	}
 	home, herr := textbound.HomeDir()
@@ -207,12 +212,12 @@ func microagentConfig() string {
 	return filepath.Join(home, ".microagent", "config.toml")
 }
 
-// checkMicroagentConfig requires p to name a regular file: the launch reads
-// the config only at install time, after a cloud VM has been provisioned and
-// an agent started, so a directory (or other non-file) at the configured
-// path must fail here — before anything starts — not after the machine is
-// up. doctor runs the same check, so its "microagent config" line predicts
-// prepare() exactly.
+// checkMicroagentConfig requires p to name a readable regular file: the
+// launch reads the config only at install time, after a cloud VM has been
+// provisioned and an agent started, so a directory (or other non-file, or
+// an unreadable file) at the configured path must fail here — before
+// anything starts — not after the machine is up. doctor runs the same
+// check, so its "microagent config" line predicts prepare() exactly.
 func checkMicroagentConfig(p string) error {
 	if !filepath.IsAbs(p) {
 		return fmt.Errorf("microagent config at %s is relative (set an absolute path in MICROAGENT_CONFIG or unset it)", textbound.DisplayPath(p))
@@ -224,6 +229,11 @@ func checkMicroagentConfig(p string) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("microagent config at %s is not a regular file (run microagent setup, or set MICROAGENT_CONFIG to a file)", textbound.DisplayPath(p))
 	}
+	f, err := os.Open(p)
+	if err != nil {
+		return fmt.Errorf("microagent config at %s: %w (make it readable, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
+	}
+	_ = f.Close()
 	return nil
 }
 
@@ -278,7 +288,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 	}
 	if kerr != nil {
-		fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(kerr.Error()))
+		fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(textbound.RedactHome(kerr.Error())))
 		keyPEM = nil
 	} else {
 		s.DeployKeyID = kid
@@ -404,11 +414,11 @@ func (a *App) rollback(s *session.Session, l *launch) {
 		errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
 	}
 	if err := errors.Join(errs...); err != nil {
-		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(err.Error()))
+		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		return
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
-		fmt.Fprintln(a.Err, "warning:", textbound.SingleLine(err.Error()))
+		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 }
 

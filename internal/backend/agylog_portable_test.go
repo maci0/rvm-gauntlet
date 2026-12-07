@@ -25,8 +25,12 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 
 	t.Setenv("XDG_CACHE_HOME", "   ")
 	got := agyLog(s)
-	if !strings.HasPrefix(got, filepath.Join(home, ".cache")) {
-		t.Errorf("blank XDG: agyLog = %q, want under %q", got, filepath.Join(home, ".cache"))
+	// Blank counts as unset: platform cache dir (cli.cacheDir rule),
+	// never a hardcoded ~/.cache split from every other cache file.
+	if want, err := userCacheDir(); err != nil {
+		t.Fatalf("userCacheDir() = %v", err)
+	} else if want2 := filepath.Join(want, "rvm-gauntlet", "agy", s.ID+".log"); got != want2 {
+		t.Errorf("blank XDG: agyLog = %q, want %q (platform cache dir)", got, want2)
 	}
 
 	// Relative XDG errors in os.UserCacheDir; agyLog falls back to TempDir

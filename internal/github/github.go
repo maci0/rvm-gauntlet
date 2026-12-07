@@ -620,13 +620,19 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 		pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 		return path, rel.Tag, want, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	// 0700 like the session store: the tree holds the binaries update and
+	// launch execute, so no other local user gets even a listing of it.
+	// MkdirAll applies the mode (subject to umask) to every level it creates.
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", "", "", err
 	}
 	// Unique temp name: a fixed path+".tmp" lets two concurrent downloads (double-launched
 	// rvm-gauntlet, or update racing a launch) interleave write/rename and one process
 	// delete or rename the other's file mid-write. Rename over the destination is atomic,
 	// so running FetchLatest twice converges on the same verified file.
+	// Sweep partials stranded by a killed download (the deferred Remove
+	// below never ran); each is up to a whole release binary.
+	textbound.PruneStaleTemps(filepath.Dir(path), ".download-*", textbound.StaleTempMaxAge)
 	tmpF, err := os.CreateTemp(filepath.Dir(path), ".download-*")
 	if err != nil {
 		return "", "", "", err

@@ -103,7 +103,7 @@ func Names() []string {
 func New(name string, opts map[string]string) (Backend, error) {
 	f, ok := registry[name]
 	if !ok {
-		return nil, fmt.Errorf("unknown backend %q (one of: %s)", name, strings.Join(Names(), ", "))
+		return nil, fmt.Errorf("unknown backend (one of: %s)", strings.Join(Names(), ", "))
 	}
 	return f(opts)
 }

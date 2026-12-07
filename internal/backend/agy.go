@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -66,20 +67,47 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
 
+// userCacheDir mirrors cli.cacheDir's platform fallback without its
+// XDG handling (agyLog already handled XDG above): os.UserCacheDir on
+// the normal path, and on the blank-XDG path the same HomeDir-based
+// defaults cacheDir uses (~/Library/Caches on darwin, $LocalAppData
+// on windows when absolute, else ~/.cache).
+func userCacheDir() (string, error) {
+	if v, err := os.UserCacheDir(); err == nil && v != "" {
+		return v, nil
+	}
+	home, err := textbound.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Caches"), nil
+	case "windows":
+		if d := strings.Trim(os.Getenv("LocalAppData"), " \t\r\n"); d != "" && filepath.IsAbs(d) {
+			return d, nil
+		}
+	}
+	return filepath.Join(home, ".cache"), nil
+}
+
 // agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
 // error lines, so the pane does not. The cache root mirrors cli.cacheDir's
-// trimmed XDG_CACHE_HOME rule (blank counts as unset); os.UserCacheDir alone
-// errors on a blank/padded value and would silently route the log to the
-// temp dir, splitting it from every other cache file.
+// XDG_CACHE_HOME rule (path env: ASCII-trimmed, blank counts as unset);
+// os.UserCacheDir alone errors on a blank/padded value and would silently
+// route the log to the temp dir, splitting it from every other cache file.
 func agyLog(s *session.Session) string {
 	d := ""
-	if v := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); v != "" && filepath.IsAbs(v) {
+	if v := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); v != "" && filepath.IsAbs(v) {
 		d = v
-	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")) == "" {
-		if home, err := textbound.HomeDir(); err == nil {
-			d = filepath.Join(home, ".cache")
+	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n") == "" {
+		// Blank counts as unset: use the platform cache dir (like
+		// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
+		// that would split this log from every other cache file.
+		if v, err := userCacheDir(); err == nil {
+			d = v
 		}
-	} else if v, err := os.UserCacheDir(); err == nil {
+	} else if v, err := userCacheDir(); err == nil {
 		d = v
 	}
 	if d == "" {
@@ -228,6 +256,9 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Unique temp: a fixed suffix collides when two launches run concurrently (double-launch).
+	// Under the trust lock, sweep temps stranded by a killed launch
+	// (the deferred Remove below never ran); no live peer owns one now.
+	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*", textbound.StaleTempMaxAge)
 	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
 	if err != nil {
 		return fmt.Errorf("agy settings %s: temp: %w", disp, textbound.RedactFSErr(err))
@@ -342,16 +373,23 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 
 // Release closes the local CLI. That does not end the remote turn: the agent ends it when it sees the
 // release file, which rm writes, or by itself when nobody connected (orphanAfter).
+//
+// The agy log is removed only after the tmux session is gone: it is the
+// evidence Status classifies an agent as Refused/Failed from, so deleting
+// it first would turn a failed release (broken tmux) into Status=Unknown
+// with the refusal record gone, while the caller keeps the session for a
+// retry that can no longer tell why the agent never started. A stale log
+// left by a failed release is harmless: Status checks has-session first.
 func (agy) Release(ctx context.Context, s *session.Session) error {
+	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
+		if !tmuxAbsent(err) {
+			return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
+		}
+	} else if _, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
+		return err
+	}
 	if err := os.Remove(agyLog(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
-		if tmuxAbsent(err) {
-			return nil
-		}
-		return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
-	}
-	_, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s))
-	return err
+	return nil
 }

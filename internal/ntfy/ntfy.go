@@ -180,13 +180,34 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		}
 		wait := every
 		if err != nil {
-			lastErr = err
-			// Honor the server's Retry-After (429 rate limits, 503):
-			// re-polling at the fixed interval ignores what it asked
-			// for, like the github/grok clients between retries.
+			// A poll that starts with the budget nearly spent fails in the
+			// transport with the ctx deadline, not with the server's
+			// answer: recording it would overwrite the real last poll
+			// error (e.g. a 429) with "context deadline exceeded". Keep
+			// the earlier error when this one is only the deadline —
+			// unless the caller cancelled (parent), which the exits
+			// below surface separately.
+			if lastErr == nil || parent.Err() != nil || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+				lastErr = err
+			}
+			// Honor the server's Retry-After (429 rate limits, 503) as a
+			// floor over the poll interval, like the github/grok clients
+			// between retries — but never past the wait budget: the
+			// hint is server-controlled (an HTTP-date a year out, or a
+			// hostile delta at the duration ceiling), and sleeping it
+			// whole would park the loop blind for that long in real
+			// mode, where ctx is the only bound and it fires only at
+			// `timeout` — the VM's address could arrive long before the
+			// hinted retry moment and stay unseen until the deadline,
+			// misreported as a timeout. Cap at what remains of the
+			// budget; the hint still stretches a single wait to the
+			// deadline, never beyond it.
 			var se *pollStatusError
 			if errors.As(err, &se) && se.RetryAfter > wait {
 				wait = se.RetryAfter
+			}
+			if timeout > 0 && wait > timeout {
+				wait = timeout
 			}
 		}
 		if err := alive(); err != nil {

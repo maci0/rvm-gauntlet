@@ -35,6 +35,25 @@ func TestValidateID(t *testing.T) {
 			t.Errorf("ValidID(%q) = true, want false", id)
 		}
 	}
+	// Impossible calendar dates have the right digit shape but name no
+	// instant: Feb 29 outside a leap year (2026), Feb 30, Apr 31, month 13,
+	// hour 24, minute 60. The legacy year-less form keeps Feb 29 (it names
+	// some leap year) but still rejects Feb 30.
+	for _, id := range []string{
+		"20260229-120000", "20260230-120000", "20260431-120000",
+		"20261301-120000", "20260101-246000", "20260101-126000",
+		"20260001-120000", "20260100-120000",
+		"0230-120000", "1301-120000", "1207-240000",
+	} {
+		if ValidID(id) {
+			t.Errorf("ValidID(%q) = true, want false (impossible calendar date)", id)
+		}
+	}
+	for _, id := range []string{"20240229-120000", "0229-120000"} {
+		if !ValidID(id) {
+			t.Errorf("ValidID(%q) = false, want true (leap day)", id)
+		}
+	}
 	st2 := Store{Dir: t.TempDir()}
 	legacy := &Session{ID: "1207-150405", Backend: "ssh", Created: time.Now()}
 	if err := st2.Save(legacy); err != nil {

@@ -124,6 +124,10 @@ func replaceFile(src, dst string) (bool, error) {
 		return false, err
 	}
 	defer in.Close()
+	// Sweep update temps stranded by a killed update (the deferred
+	// Remove below never ran); each is a whole release binary beside
+	// the installed one.
+	textbound.PruneStaleTemps(filepath.Dir(dst), ".rvm-gauntlet-update-*", textbound.StaleTempMaxAge)
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".rvm-gauntlet-update-*")
 	if err != nil {
 		return false, err
