@@ -219,6 +219,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	vm.DialSleep = a.Sleep
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
+	backend.SetLockClock(a.Now, a.Sleep)
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]

@@ -45,3 +45,34 @@ func TestDialSleepThreadsIntoRetryPolicy(t *testing.T) {
 		t.Errorf("session waits = %v, package waits = %v, want session-only", sessWaits, waits)
 	}
 }
+
+// TestAttachWaitThreadsIntoDialSleep pins the reconnect seam: attachWait
+// (Attach's 1s pause between attempts) rides DialSleep when set, so a
+// seeded run's reconnects step virtual time instead of a real timer;
+// nil restores the real timer and a cancelled ctx surfaces at once.
+func TestAttachWaitThreadsIntoDialSleep(t *testing.T) {
+	old := DialSleep
+	defer func() { DialSleep = old }()
+	DialSleep = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	if err := attachWait(ctx); err == nil {
+		t.Fatal("attachWait with cancelled ctx succeeded on real timer")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("cancelled attachWait took %v; real timer path must honor ctx", d)
+	}
+	var got []time.Duration
+	DialSleep = func(_ context.Context, d time.Duration) error { got = append(got, d); return nil }
+	start = time.Now()
+	if err := attachWait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != time.Second {
+		t.Errorf("attachWait waits = %v, want [1s] through DialSleep", got)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("attachWait burned %v real time; DialSleep must step virtual time", d)
+	}
+}

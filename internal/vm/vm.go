@@ -798,6 +798,17 @@ func (v *VM) Interactive(cmd string) error {
 	}
 }
 
+// attachWait pauses one second between reconnect attempts. DialSleep
+// (mirrored from cli.App.Sleep at wiring) steps it on virtual time when
+// set; nil keeps the real timer. A per-session DialRetry.Sleep does not
+// apply here: Attach's pause has no retry policy, only this loop's.
+func attachWait(ctx context.Context) error {
+	if DialSleep != nil {
+		return DialSleep(ctx, time.Second)
+	}
+	return retry.Sleep(ctx, time.Second)
+}
+
 // Attach runs cmd interactively and reconnects while the connection keeps dropping, so a flaky network
 // behaves like a slow one. reconnecting is called before each new attempt. A nonzero remote exit
 // (*ssh.ExitError from Interactive) is returned as-is, not retried: the command ended.
@@ -816,12 +827,11 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 			return err
 		}
 		reconnecting(err)
-		rt := time.NewTimer(time.Second)
-		select {
-		case <-ctx.Done():
-			rt.Stop()
-			return errors.Join(err, ctx.Err())
-		case <-rt.C:
+		if werr := attachWait(ctx); werr != nil {
+			if ctx.Err() != nil {
+				return errors.Join(err, ctx.Err())
+			}
+			return errors.Join(err, werr)
 		}
 	}
 }

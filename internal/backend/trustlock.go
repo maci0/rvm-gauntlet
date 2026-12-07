@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -75,6 +76,28 @@ func lockSleepFor(d time.Duration) {
 		return
 	}
 	time.Sleep(d)
+}
+
+// SetLockClock mirrors cli.App.Now into lockNow and cli.App.Sleep into
+// lockSleep; nil keeps the real clock/timer. acquireTrustLock runs on
+// Status/Release-adjacent trust paths with no Env/App, so cli.dispatch
+// mirrors once per run — the same package-level shape as SetRPCSleep/SetRPCNow.
+// Without it a seeded run's trust-lock deadline/stale-break still burned
+// host time while every other seam stepped virtual time, and a fixed
+// App.Now that never advances would spin the poll loop forever: locking
+// pays only when Sleep advances the same clock Now reads.
+func SetLockClock(now func() time.Time, sleep func(ctx context.Context, d time.Duration) error) {
+	lockNow = now
+	if sleep == nil {
+		lockSleep = nil
+		return
+	}
+	lockSleep = func(d time.Duration) {
+		// No ctx reaches the poll loop; Background bounds the adapter,
+		// and the loop re-checks its deadline after every poll, so a
+		// cancelled wait surfaces as the existing timeout error.
+		_ = sleep(context.Background(), d)
+	}
 }
 
 const lockPoll = 5 * time.Millisecond

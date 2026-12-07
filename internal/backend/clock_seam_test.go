@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -60,5 +61,50 @@ func TestRPCNowTime(t *testing.T) {
 	rpcNow = func() time.Time { return fixed }
 	if got := rpcNowTime(); !got.Equal(fixed) {
 		t.Errorf("injected rpcNowTime = %v, want %v", got, fixed)
+	}
+}
+
+// TestSetLockClockMirrorsAppClock pins the dispatch mirror: SetLockClock
+// (fed from App.Now/App.Sleep at dispatch) makes a held trust lock time
+// out on virtual time, paired both ways -- the injected clock advances
+// by exactly the waits through the injected sleep, and nil restores the
+// real clock/timer.
+func TestSetLockClockMirrorsAppClock(t *testing.T) {
+	oldTimeout, oldNow, oldSleep := lockTimeout, lockNow, lockSleep
+	defer func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep }()
+	lockTimeout = 10 * time.Second
+	target := filepath.Join(t.TempDir(), "settings.json")
+	holder, err := acquireTrustLock(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.release()
+
+	now := time.Now()
+	var waits []time.Duration
+	SetLockClock(
+		func() time.Time { return now },
+		func(_ context.Context, d time.Duration) error { waits = append(waits, d); now = now.Add(d); return nil },
+	)
+	start := time.Now()
+	if _, err := acquireTrustLock(target); err == nil {
+		t.Fatal("second acquire succeeded on mirrored clock while holder held lock")
+	}
+	if len(waits) == 0 {
+		t.Fatal("SetLockClock sleep never called: poll loop bypassed the mirror")
+	}
+	var total time.Duration
+	for _, w := range waits {
+		total += w
+	}
+	if total < lockTimeout {
+		t.Errorf("mirrored virtual waits = %s, want >= lockTimeout %s", total, lockTimeout)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("held-lock acquire burned %v real time; mirror must step virtual time", d)
+	}
+	SetLockClock(nil, nil)
+	if lockNow != nil || lockSleep != nil {
+		t.Error("SetLockClock(nil, nil) must restore real clock/timer, got non-nil seam")
 	}
 }
