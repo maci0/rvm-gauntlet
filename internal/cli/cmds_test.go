@@ -147,8 +147,8 @@ func TestSSHPipedExitStatus(t *testing.T) {
 
 func TestPullThenRemove(t *testing.T) {
 	f := newFixture(t)
-	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "made on the machine") {
-		t.Fatalf("rm with unpulled work = %v, want a refusal naming the commit", err)
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "neither on GitHub nor pulled") || strings.Contains(err.Error(), "made on the machine") {
+		t.Fatalf("rm with unpulled work = %v, want a count-only refusal (no commit subjects in a shareable error)", err)
 	}
 	if !f.app.Store.Exists(f.s.ID) {
 		t.Fatal("refused rm forgot the session")
@@ -255,7 +255,7 @@ func TestPullUncommittedWork(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "new.md"), []byte("edited after pull\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "neither on GitHub nor pulled") {
 		t.Fatalf("rm with work changed since pull = %v, want a refusal", err)
 	}
 	if err := f.run("pull", f.s.ID); err != nil {

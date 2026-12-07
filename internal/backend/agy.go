@@ -87,7 +87,10 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 			err = errors.Join(err, oerr)
 		}
 		if out.Len() > 0 {
-			return fmt.Errorf("tmux: %w: %s", err, bytes.TrimSpace(out.Bytes()))
+			// Snippet+RedactHome like every shareable error: raw tmux
+			// output can carry controls and the -c workspace path
+			// ($HOME-prefixed s.Dir) into pasted bug reports.
+			return fmt.Errorf("tmux: %w: %s", err, textbound.RedactHome(textbound.Snippet(out.String())))
 		}
 		return fmt.Errorf("tmux: %w", err)
 	}

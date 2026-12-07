@@ -334,7 +334,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.SingleLine(errb.String()))
+		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
 	ns := "refs/remotes/rvm-" + s.ID
 	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
@@ -675,7 +675,11 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force); recorded in %s\n", s.ID, checkErr, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
-			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", textbound.Snippet(unsaved))
+			// Count only: subjects are free-form personal text and need
+			// not ride a shareable stderr error; --force keeps them in
+			// the 0600 .dropped evidence file instead.
+			n := strings.Count(strings.TrimSpace(unsaved), "\n") + 1
+			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it)", n)
 		}
 		// --force drops the work, but never silently: durable evidence of
 		// exactly what was destroyed (SHAs + subjects, fsynced) stays in
@@ -685,7 +689,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := writeDroppedWork(logDir, s.ID, unsaved); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n%s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")), textbound.Snippet(unsaved))
+		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
 	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
 }

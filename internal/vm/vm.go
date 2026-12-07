@@ -600,13 +600,15 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	var overflow atomic.Bool
 	var out, errb bytes.Buffer
 	if err := v.runCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
-		// The command text is deliberately not echoed: callers embed remote
-		// workdirs and home paths in it, and these errors reach shareable
-		// output (status, doctor) that redacts home paths everywhere else.
+		// The command text itself is dropped: callers embed paths (workdir,
+		// ~/.rvm/ID) and args in it, and the error reaches shareable
+		// stderr/bug reports. Remote stderr gets $HOME collapsed like
+		// every other shareable snippet (gitrepo.GitCtx).
+		snip := textbound.RedactHome(textbound.Snippet(errb.String()))
 		if overflow.Load() {
-			return "", fmt.Errorf("output exceeds %d byte limit: %w: %s", boundedRunBytes, err, textbound.Snippet(errb.String()))
+			return "", fmt.Errorf("output exceeds %d byte limit: %w: %s", boundedRunBytes, err, snip)
 		}
-		return "", fmt.Errorf("%w: %s", err, textbound.Snippet(errb.String()))
+		return "", fmt.Errorf("%w: %s", err, snip)
 	}
 	// Trim one trailing line ending: LF, or CRLF from a remote whose shell
 	// echoes CRLF (e.g. a login shell on a Windows-backed host). Values
@@ -650,10 +652,11 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), runCtxTimeout)
 		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		cleanupCancel()
+		snip := textbound.RedactHome(textbound.Snippet(errb.String()))
 		if cerr != nil {
-			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", textbound.DisplayPath(path), err, textbound.Snippet(errb.String()), textbound.DisplayPath(rawTmp), cerr)
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", textbound.DisplayPath(path), err, snip, textbound.DisplayPath(rawTmp), cerr)
 		}
-		return fmt.Errorf("upload %s: %w: %s", textbound.DisplayPath(path), err, textbound.Snippet(errb.String()))
+		return fmt.Errorf("upload %s: %w: %s", textbound.DisplayPath(path), err, snip)
 	}
 	return nil
 }

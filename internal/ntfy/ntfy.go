@@ -201,7 +201,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		// ReadSnippet drains up to 1 MiB for connection reuse; an empty
 		// snippet leaves Body empty and renders the status alone.
 		msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
+		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, time.Now())
 		}

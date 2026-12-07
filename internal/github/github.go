@@ -279,7 +279,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
 			if transient(resp.StatusCode) {
 				// Honor the server's Retry-After (429 rate limits, 503):
 				// re-hitting at the fixed backoff ignores what it asked for.
@@ -321,7 +321,7 @@ func (c *Client) urlAllowed(raw string) bool {
 // code callers match on). Path carries the full download URL.
 func downloadStatusError(resp *http.Response, url string) error {
 	msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
+	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
 }
 
 // assetClient is c.http with redirects held to the same trust rules as the

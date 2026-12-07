@@ -103,7 +103,7 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 	// it instead of leaking a running cloud agent that counts against the plan limit.
 	if last := textbound.LastLine(out.String()); last != "" {
 		if uerr := json.Unmarshal([]byte(last), &res); uerr != nil && runErr == nil {
-			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, textbound.SingleLine(out.String()))
+			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, textbound.RedactHome(textbound.SingleLine(out.String())))
 		}
 		if res.BcID != "" {
 			s.Agent = res.BcID
@@ -115,7 +115,7 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 		// ANSI/CR/bidi spoofing. The plan-limit substring check below
 		// runs on the same value — Snippet only drops controls/format,
 		// so the ASCII needle survives.
-		msg := textbound.SingleLine(errb.String() + "\n" + out.String())
+		msg := textbound.RedactHome(textbound.SingleLine(errb.String() + "\n" + out.String()))
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
 		}
@@ -583,7 +583,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
+			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}
