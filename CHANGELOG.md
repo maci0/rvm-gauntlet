@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.5.1
+
+### Fixed
+
+- `OnceWriter` now writes to the wrapped writer under its lock, as its "safe for concurrent use" contract says: SSH copies stdout and stderr from separate goroutines, and the race detector flagged the unguarded write. The v0.5.0 tag's release build failed on this and published nothing.
+
 ## 0.5.0
 
 ### Added

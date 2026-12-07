@@ -415,8 +415,10 @@ func (w *OnceWriter) Err() error {
 }
 
 func (w *OnceWriter) Write(p []byte) (int, error) {
-	n, err := w.w.Write(p)
+	// The inner write is under the lock too: the wrapped writer (a terminal, a bytes.Buffer) need not
+	// be safe for concurrent use.
 	w.mu.Lock()
+	n, err := w.w.Write(p)
 	if w.err == nil {
 		switch {
 		case err != nil:
