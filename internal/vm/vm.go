@@ -59,7 +59,8 @@ func KeyPath() string {
 // ssh transport: the key file parses as an unencrypted private key, or an
 // ssh-agent answers.
 func HasUsableKey() error {
-	if _, err := authFor(session.TransportSSH); err == nil {
+	if _, done, err := authFor(session.TransportSSH); err == nil {
+		done()
 		return nil
 	}
 	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", KeyPath())
@@ -77,22 +78,28 @@ func fileKeySigner() (ssh.Signer, error) {
 	return ssh.ParsePrivateKey(b)
 }
 
-// authFor returns the auth method for a transport: file-key-only for
-// tailcat, file key plus ssh-agent keys for the operator's own ssh server.
-func authFor(transport string) (ssh.AuthMethod, error) {
+// authFor returns the auth method for a transport and a closer for the
+// ssh-agent connection (see auth): file-key-only for tailcat, file key plus
+// ssh-agent keys for the operator's own ssh server.
+func authFor(transport string) (ssh.AuthMethod, func(), error) {
 	if transport == session.TransportTailcat || transport == "" {
 		s, err := fileKeySigner()
 		if err != nil {
-			return nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
+			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
 		}
-		return ssh.PublicKeys(s), nil
+		return ssh.PublicKeys(s), func() {}, nil
 	}
 	return auth()
 }
 
 // auth offers the unencrypted key file and every ssh-agent key. A passphrase-protected key file works
-// only through the agent.
-func auth() (ssh.AuthMethod, error) {
+// only through the agent. Agent signers sign by talking to the agent over their connection
+// (ssh/agent: agentKeyringSigner delegates Sign to the client), so that connection must stay
+// open until the handshake that uses them is done: the returned closer closes it, and every
+// caller must call it once its Dial finishes. Closing it early — as snapshotting signers and
+// shutting the socket would — leaves signers that can only fail with "use of closed network
+// connection", and agent-only logins (no usable key file) then never authenticate.
+func auth() (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
 	if b, err := os.ReadFile(KeyPath()); err != nil {
@@ -102,28 +109,33 @@ func auth() (ssh.AuthMethod, error) {
 	} else {
 		reasons = append(reasons, fmt.Sprintf("%s: %v", KeyPath(), err))
 	}
-	// Snapshot the agent's signers now and close its connection: auth runs on every Dial retry and
-	// reconnect, so holding the socket open in the callback would leak one per attempt.
-	var ag agent.ExtendedAgent
+	var closeAgent func()
 	if sock := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK")); sock != "" {
 		if conn, err := net.Dial("unix", sock); err == nil {
-			ag = agent.NewClient(conn)
+			ag := agent.NewClient(conn)
 			if more, err := ag.Signers(); err == nil {
 				signers = append(signers, more...)
+				closeAgent = func() { _ = conn.Close() }
 			} else {
 				reasons = append(reasons, "ssh-agent: "+err.Error())
+				_ = conn.Close()
 			}
-			_ = conn.Close()
 		} else {
 			reasons = append(reasons, "ssh-agent: "+err.Error())
 		}
 	}
 	if len(signers) == 0 {
-		return nil, fmt.Errorf("no usable SSH key (%s)", strings.Join(reasons, "; "))
+		if closeAgent != nil {
+			closeAgent()
+		}
+		return nil, nil, fmt.Errorf("no usable SSH key (%s)", strings.Join(reasons, "; "))
+	}
+	if closeAgent == nil {
+		closeAgent = func() {}
 	}
 	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		return signers, nil
-	}), nil
+	}), closeAgent, nil
 }
 
 // errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
@@ -187,10 +199,11 @@ func Probe(ctx context.Context, s *session.Session) (*VM, error) {
 }
 
 func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, error) {
-	am, err := authFor(s.Transport)
+	am, done, err := authFor(s.Transport)
 	if err != nil {
 		return nil, err
 	}
+	defer done() // agent signers need their connection until the handshake below finishes
 	if s.DialRetry != nil {
 		if p := dialPolicy(s); policy.Attempts != 1 {
 			policy = p
@@ -341,7 +354,8 @@ func (v *VM) Output(cmd string) (string, error) {
 }
 
 // Upload writes r to path on the machine with the given mode, creating parent directories. path
-// may start with ~/; it is shell-quoted here, so callers must pass the raw path, never a quoted one.
+// may start with ~/; it is shell-quoted here (remote.Path), so callers must pass the raw path,
+// never a quoted one.
 // remoteShellPath quotes a remote path for the login shell, keeping a leading ~/ expandable.
 func remoteShellPath(p string) string { return remote.Path(p) }
 

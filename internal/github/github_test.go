@@ -134,11 +134,14 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	c := New("tok")
 	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
 	c.allowLoopback = true
-	b, err := c.download(context.Background(), srv.URL+"/ok")
+	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
+	// Asset URLs are https on GitHub's hosts; the rewrite transport maps those to this
+	// loopback server, so the trusted-URL check passes and the transport does the dialling.
+	b, err := c.download(context.Background(), "https://github.com/ok")
 	if err != nil || string(b) != string(content) {
 		t.Errorf("download ok = %q, %v", b, err)
 	}
-	if _, err := c.download(context.Background(), srv.URL+"/notfound"); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := c.download(context.Background(), "https://github.com/notfound"); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Errorf("download 404 err = %v, want 404", err)
 	}
 	// production allowlist still refuses this host when trustedHosts is unset
@@ -163,11 +166,7 @@ func (rt rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	r2 := req.Clone(req.Context())
 	r2.URL.Scheme = "http"
 	r2.URL.Host = strings.TrimPrefix(rt.base, "http://")
-	host := r2.URL.Host
-	// apiBase is https://api.github.com; rewrite that host to the test server, keep paths.
-	if strings.Contains(host, "api.github.com") {
-		r2.URL.Host = strings.TrimPrefix(rt.base, "http://")
-	}
+	// Every github host (apiBase, asset URLs) is rewritten to the test server; paths carry over.
 	return http.DefaultTransport.RoundTrip(r2)
 }
 
@@ -179,7 +178,6 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 	sumsName := Gauntlet.Checksums(tag)
 	var binHits int
 	mux := http.NewServeMux()
-	var serverURL string
 	mux.HandleFunc("/repos/maci0/gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer sekret" {
 			t.Errorf("api auth header %q", r.Header.Get("Authorization"))
@@ -187,8 +185,8 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": tag,
 			"assets": []map[string]string{
-				{"name": binName, "browser_download_url": serverURL + "/dl/" + binName},
-				{"name": sumsName, "browser_download_url": serverURL + "/dl/" + sumsName},
+				{"name": binName, "browser_download_url": "https://github.com/dl/" + binName},
+				{"name": sumsName, "browser_download_url": "https://github.com/dl/" + sumsName},
 			},
 		})
 	})
@@ -201,7 +199,6 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	serverURL = srv.URL
 
 	c := New("sekret")
 	c.allowLoopback = true
@@ -235,14 +232,13 @@ func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	tag := "v1.0.0"
 	binName := Gauntlet.Binary(tag)
 	sumsName := Gauntlet.Checksums(tag)
-	var serverURL string
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/maci0/gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": tag,
 			"assets": []map[string]string{
-				{"name": binName, "browser_download_url": serverURL + "/dl/" + binName},
-				{"name": sumsName, "browser_download_url": serverURL + "/dl/" + sumsName},
+				{"name": binName, "browser_download_url": "https://github.com/dl/" + binName},
+				{"name": sumsName, "browser_download_url": "https://github.com/dl/" + sumsName},
 			},
 		})
 	})
@@ -252,7 +248,6 @@ func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	serverURL = srv.URL
 	c := New("")
 	c.allowLoopback = true
 	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
@@ -308,6 +303,9 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 	mux.HandleFunc("/repos/maci0/zos/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"tag_name": "v2.0.0"})
 	})
+	// AddDeployKey lists keys first (GET), then creates (POST): serve both on one path.
+	// Encoding the created key as a map would also satisfy the "id" decode, but answering
+	// the list with that object fails its []deployKey decode before the POST is reached.
 	mux.HandleFunc("/repos/maci0/zos/keys", func(w http.ResponseWriter, r *http.Request) {
 		// AddDeployKey lists first (GET, idempotent reconcile), then POSTs to create.
 		if r.Method == http.MethodGet {

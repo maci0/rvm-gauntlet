@@ -190,7 +190,8 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 func TestWipeCmdCloudVsLocal(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	local := wipeCmd(s, false)
-	// session dir is remote.Quoted ("$HOME"/'.rvm/1207-150000'), never bare ~, and the
+	// qSessionDir renders the session dir remote.Quoted ("$HOME"/'.rvm/1207-150000'), never a
+	// bare ~/.rvm/... (an unquoted ~ would not expand mid-word in every shell), and the
 	// cloud suffix is raw ~/.rvm-release appended after it.
 	if strings.Contains(local, ".rvm-release") || !strings.Contains(local, `"$HOME"/'.rvm/1207-150000'`) {
 		t.Errorf("local wipe = %q", local)

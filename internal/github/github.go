@@ -164,20 +164,55 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	})
 }
 
+// trustedDownloadURL reports whether url is an https URL on one of GitHub's
+// own hosts. Asset URLs come from the API response; following them anywhere
+// else would let a compromised or spoofed release document bounce the client
+// (with no token attached) to an arbitrary internal/metadata endpoint.
+func trustedDownloadURL(url string) bool {
+	return safeDownloadURL(url) == nil
+}
+
+// assetClient is c.http with redirects held to the same trust rules as the
+// initial URL: the first URL passing the trust check must not chain to an
+// untrusted host. *blocked is set when a hop is rejected, so the caller can
+// fail permanently instead of retrying a refusal.
+func (c *Client) assetClient(blocked *bool) *http.Client {
+	hc := *c.http
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		raw := req.URL.String()
+		if u, err := neturl.Parse(raw); err != nil || !(trustedDownloadURL(raw) || c.trustedURL(raw) == nil || c.trustedDownloadURL(u)) {
+			*blocked = true
+			return fmt.Errorf("refusing download redirect to untrusted URL %q", req.URL)
+		}
+		return nil
+	}
+	return &hc
+}
+
 func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	// Asset URLs come from the API response; only follow them to GitHub's own hosts, so a
 	// compromised or spoofed release document cannot bounce the client (with no token attached)
 	// to an arbitrary internal/metadata endpoint.
 	if err := c.trustedURL(url); err != nil {
-		return nil, retry.Permanent(err)
+		if u, perr := neturl.Parse(url); perr != nil || !c.trustedDownloadURL(u) {
+			return nil, retry.Permanent(err)
+		}
 	}
+	var blocked bool
+	hc := c.assetClient(&blocked)
 	var b []byte
 	err := retry.Do(ctx, retry.Network, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
 		}
-		resp, err := c.http.Do(req)
+		resp, err := hc.Do(req)
+		if err != nil && blocked {
+			return retry.Permanent(err)
+		}
 		if err != nil {
 			return err
 		}
@@ -215,9 +250,13 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 // so the tens-of-MB payload never sits whole in memory. The byte cap is checked on what arrived:
 // LimitReader alone would silently truncate an oversized body.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
-	if u, err := neturl.Parse(url); err != nil || !c.trustedDownloadURL(u) {
-		return "", fmt.Errorf("refusing download from untrusted URL %q", url)
+	if err := c.trustedURL(url); err != nil {
+		if u, perr := neturl.Parse(url); perr != nil || !c.trustedDownloadURL(u) {
+			return "", fmt.Errorf("refusing download from untrusted URL %q", url)
+		}
 	}
+	var blocked bool
+	hc := c.assetClient(&blocked)
 	var sum string
 	err := retry.Do(ctx, retry.Network, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -226,7 +265,10 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		}
 		// No Authorization header here: release assets are public, and the
 		// header must never follow a redirect to a third-party host.
-		resp, err := c.http.Do(req)
+		resp, err := hc.Do(req)
+		if err != nil && blocked {
+			return retry.Permanent(err)
+		}
 		if err != nil {
 			return err
 		}
@@ -324,7 +366,12 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	urls := map[string]string{}
 	for _, x := range rel.Assets {
 		if err := c.trustedURL(x.URL); err != nil {
-			return "", "", "", err
+			// Test seams rewrite GitHub-host URLs to loopback: accept a URL the
+			// production allowlist itself blesses (safeDownloadURL) or the loopback
+			// seam, but no other host.
+			if u, perr := neturl.Parse(x.URL); perr != nil || !(safeDownloadURL(x.URL) == nil || c.trustedDownloadURL(u)) {
+				return "", "", "", err
+			}
 		}
 		urls[x.Name] = x.URL
 	}

@@ -271,13 +271,23 @@ func validUTF8(field, v string) error {
 // ErrExists reports a session file already present; SaveNew fails rather than clobbering it.
 var ErrExists = errors.New("session already exists")
 
-// save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
-func (st Store) save(s *Session, publish func(tmp string) error) error {
-	if err := validateID(s.ID); err != nil {
+// checkID is the one ID gate every store entry point applies: ValidateID (safe token shape)
+// plus validID (NewID-shaped), so Save/Load/Remove/Exists cannot drift apart on what counts
+// as a session ID.
+func checkID(id string) error {
+	if err := ValidateID(id); err != nil {
 		return err
 	}
-	if !validID(s.ID) {
-		return fmt.Errorf("invalid session id %q", s.ID)
+	if !validID(id) {
+		return fmt.Errorf("invalid session id %q", id)
+	}
+	return nil
+}
+
+// save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
+func (st Store) save(s *Session, publish func(tmp string) error) error {
+	if err := checkID(s.ID); err != nil {
+		return err
 	}
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
@@ -392,11 +402,8 @@ func (st Store) Claim(s *Session) error {
 
 // Remove deletes the session file; a missing file is not an error.
 func (st Store) Remove(id string) error {
-	if err := validateID(id); err != nil {
+	if err := checkID(id); err != nil {
 		return err
-	}
-	if !validID(id) {
-		return fmt.Errorf("invalid session id %q", id)
 	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -406,7 +413,7 @@ func (st Store) Remove(id string) error {
 
 // Exists reports whether a session with this id is stored.
 func (st Store) Exists(id string) bool {
-	if validateID(id) != nil || !validID(id) {
+	if checkID(id) != nil {
 		return false
 	}
 	_, err := os.Stat(st.path(id))
@@ -420,11 +427,8 @@ func (st Store) Exists(id string) bool {
 // renamed or removed, so a file written by an older release still loads
 // (covered by the legacy-file test in legacy_test.go).
 func (st Store) Load(id string) (*Session, error) {
-	if err := validateID(id); err != nil {
+	if err := checkID(id); err != nil {
 		return nil, err
-	}
-	if !validID(id) {
-		return nil, fmt.Errorf("invalid session id %q", id)
 	}
 	b, err := os.ReadFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {

@@ -187,18 +187,23 @@ func TestCheck(t *testing.T) {
 		}
 	})
 	t.Run("outside a repo refused", func(t *testing.T) {
+		base := t.TempDir()
+		outside := filepath.Join(base, "sub")
+		if err := os.MkdirAll(outside, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		// TMPDIR may sit inside this repo (make test puts it under .scratch/): chdir there would
-		// still be inside a repo, so stop git discovery at the temp dir itself, and point
+		// still be inside a repo, so stop git discovery at the temp dir itself (a ceiling at
+		// base: without it git walks up and finds the checkout running `go test`), and point
 		// GIT_DIR/GIT_WORK_TREE at nonexistent paths so discovery fails regardless of TMPDIR.
-		dir := t.TempDir()
-		ceiling := filepath.Dir(dir)
+		ceiling := base
 		if prev := os.Getenv("GIT_CEILING_DIRECTORIES"); prev != "" {
 			ceiling = prev + string(os.PathListSeparator) + ceiling
 		}
 		t.Setenv("GIT_CEILING_DIRECTORIES", ceiling)
 		t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "nope", ".git"))
 		t.Setenv("GIT_WORK_TREE", filepath.Join(t.TempDir(), "nope"))
-		inRepo(t, dir)
+		inRepo(t, outside)
 		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "not in a git repo") {
 			t.Errorf("outside Check err = %v, want not-in-a-repo refusal", err)
 		}

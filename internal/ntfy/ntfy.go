@@ -67,10 +67,6 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if err := alive(); err != nil {
 			return "", err
 		}
-		every := c.PollEvery
-		if every <= 0 {
-			every = pollEvery
-		}
 		select {
 		case <-ctx.Done():
 			if lastErr != nil {
