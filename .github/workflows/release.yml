@@ -40,7 +40,7 @@ jobs:
           # Non-empty means content lines, not just a heading: scripts/check_changelog.py
           # enforces the AGENTS.md rule that the section must be non-empty, so a
           # header-only stub cannot publish an empty release note.
-          python3 scripts/check_changelog.py "$v" || exit 1
+          PYTHONWARNINGS=error python3 scripts/check_changelog.py "$v" || exit 1
       # `make release` runs `make check`, which requires shellcheck on PATH: the ubuntu
       # runner image ships it, but install it guarded so a future image without it cannot
       # fail the release after the tag check has passed.
@@ -57,7 +57,12 @@ jobs:
           # LICENSE, THIRD-PARTY and SBOM it does not list. Attest every
           # asset except the provenance file the generator adds.
           v="${GITHUB_REF_NAME#v}"
-          subjects=$(cd dist && sha256sum "rvm-gauntlet_${v}_linux_amd64" "rvm-gauntlet_${v}_linux_arm64" "rvm-gauntlet_${v}_darwin_amd64" "rvm-gauntlet_${v}_darwin_arm64" "rvm-gauntlet_${v}.cdx.json" LICENSE THIRD-PARTY-LICENSES.txt checksums.txt | base64 -w0)
+          # Pipefail is off in this step's default shell, so a sha256sum
+          # failure above (a missing release binary) would otherwise be
+          # masked by base64 succeeding on empty input and publish empty
+          # provenance subjects. Run sha256sum first, then encode.
+          subjects_raw=$(cd dist && sha256sum "rvm-gauntlet_${v}_linux_amd64" "rvm-gauntlet_${v}_linux_arm64" "rvm-gauntlet_${v}_darwin_amd64" "rvm-gauntlet_${v}_darwin_arm64" "rvm-gauntlet_${v}.cdx.json" LICENSE THIRD-PARTY-LICENSES.txt checksums.txt)
+          subjects=$(printf '%s' "$subjects_raw" | base64 -w0)
           echo "subjects=$subjects" >> "$GITHUB_OUTPUT"
       # dist-notes.md is extracted before the build and reused as the release notes:
       # `make release` recreates dist/, so a notes file under dist/ would not survive it.
@@ -71,8 +76,15 @@ jobs:
           # than shipping a half-set release. checksums.txt covers dist/rvm-gauntlet_*
           # plus LICENSE/THIRD-PARTY (see Makefile); the SBOM is named per AGENTS.md.
           v="${GITHUB_REF_NAME#v}"
-          test -f "dist/rvm-gauntlet_${v}_linux_amd64" && test -f "dist/rvm-gauntlet_${v}_linux_arm64" && test -f "dist/rvm-gauntlet_${v}_darwin_amd64" && test -f "dist/rvm-gauntlet_${v}_darwin_arm64" || { echo "dist/ misses a release binary for $v" >&2; ls dist >&2; exit 1; }
-          test -f dist/checksums.txt && test -f dist/LICENSE && test -f dist/THIRD-PARTY-LICENSES.txt && test -f "dist/rvm-gauntlet_${v}.cdx.json" || { echo "dist/ misses release metadata for $v" >&2; ls dist >&2; exit 1; }
+          # if-form, not A && B || C: the || arm must run only when a test
+          # fails, never when the chain succeeds and the error arm's echo
+          # happens to succeed/fail.
+          if ! { test -f "dist/rvm-gauntlet_${v}_linux_amd64" && test -f "dist/rvm-gauntlet_${v}_linux_arm64" && test -f "dist/rvm-gauntlet_${v}_darwin_amd64" && test -f "dist/rvm-gauntlet_${v}_darwin_arm64"; }; then
+            echo "dist/ misses a release binary for $v" >&2; ls dist >&2; exit 1
+          fi
+          if ! { test -f dist/checksums.txt && test -f dist/LICENSE && test -f dist/THIRD-PARTY-LICENSES.txt && test -f "dist/rvm-gauntlet_${v}.cdx.json"; }; then
+            echo "dist/ misses release metadata for $v" >&2; ls dist >&2; exit 1
+          fi
           # Keep the release a draft until every asset is uploaded AND read back,
           # then publish it, so `update` never sees checksums.txt and a binary from
           # different uploads — and never new notes over old assets.
@@ -99,10 +111,15 @@ jobs:
           # (rvm-gauntlet_${v}.cdx.json), uploading it twice, and would silently
           # ship any stray rvm-gauntlet_* file make release left in the directory.
           assets="dist/rvm-gauntlet_${v}_linux_amd64 dist/rvm-gauntlet_${v}_linux_arm64 dist/rvm-gauntlet_${v}_darwin_amd64 dist/rvm-gauntlet_${v}_darwin_arm64 dist/checksums.txt dist/LICENSE dist/THIRD-PARTY-LICENSES.txt dist/rvm-gauntlet_${v}.cdx.json"
+          # Word splitting of $assets is intentional here (the list above is
+          # fixed literals, no glob chars or spaces in an element); quoting
+          # it would pass one bogus "a b c" path to gh instead of 8 assets.
+          # shellcheck disable=SC2086 # intentional splitting of the fixed asset list above
           gh release upload "$GITHUB_REF_NAME" $assets --clobber
           # Read the asset set back and compare it exactly before undrafting: an
           # upload that reports success but drops or renames a file must fail
           # here, while the release is still an invisible draft a rerun can redo.
+          # shellcheck disable=SC2086 # intentional splitting of the fixed asset list above
           want=$(for f in $assets; do basename "$f"; done | LC_ALL=C sort)
           got=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | LC_ALL=C sort)
           if [ "$want" != "$got" ]; then

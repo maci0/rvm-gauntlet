@@ -133,7 +133,7 @@ help:
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, py-compile, tests, SBOM LF, changelog self-check"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, workflow-shell, py-compile, tests, SBOM LF, changelog self-check"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag): make release VERSION=0.1.0"
@@ -258,10 +258,16 @@ vuln:
 # set-e-suppression detection catch real defects, the rest are hygiene the
 # scripts already satisfy. Not enabled, each verified to fail on this tree:
 # require-double-brackets / require-variable-braces (mass style rewrite),
-# add-default-case (intentional fall-through cases), check-unassigned-uppercase
-# (run.sh/setup.sh read vars rendered into the sourced vars file by rvm-gauntlet).
+# check-unassigned-uppercase (run.sh/setup.sh read vars rendered into the
+# sourced vars file by rvm-gauntlet). add-default-case is enabled: every
+# case carries an explicit *) arm (empty where fall-through is intended),
+# so a new case without one fails the gate instead of silently ignoring
+# the unmatched value.
 # --norc keeps a stray .shellcheckrc (local or $HOME) from silently disabling
 # checks the gate promises; the enable list above is the whole configuration.
+# Workflow run blocks get the same shellcheck (scripts/check_workflow_shell.py,
+# stdlib extraction, fails loudly on an unrecognized run form): release.yml's
+# publish guard was an A && B || C chain no gate saw.
 # Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py
 # fails on syntax/warning regressions in every script, not only the two the
 # gate executes (make-sbom.py runs only at release; a syntax break there
@@ -284,7 +290,8 @@ check:
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) || { echo "workflow-shell: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "workflow-shell: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
@@ -358,5 +365,5 @@ release: check
 	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
 	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
-	python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
+	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; fi

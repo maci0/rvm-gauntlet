@@ -94,12 +94,14 @@ zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>
 # accept only a plain version token, never ../.., leading dashes, or shell/URL metacharacters.
 case $zig_v in
   ""|*[!0-9A-Za-z._-]*|.*) zig_v= ;;
+  *) ;;
 esac
 if [ -n "$zig_v" ]; then
   # build.zig.zon is repo-controlled input; the version becomes a path under
   # ~/.rvm/zig/ and a symlink target. Reject anything but a plain version.
   case $zig_v in
     *[!0-9A-Za-z._-]*|.*|*..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
+    *) ;;
   esac
   z=$HOME/.rvm/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
@@ -142,6 +144,7 @@ if [ -n "$zig_v" ]; then
     esac
     case $sha in
       *[!0-9a-f]*) echo "ziglang.org sent a non-hex shasum for $zig_v" >&2; exit 1 ;;
+      *) ;;
     esac
     # Per-process temp names: a racing rerun (retry after an ambiguous
     # failure) shares $D and $HOME/.rvm/zig with this run. Fixed

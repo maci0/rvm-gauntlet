@@ -24,6 +24,7 @@ for a in "${ARGS[@]}"; do
   case $a in
     --no-sandbox) extra=() ;;
     --log|--log=*) log=() ;;
+    *) ;;
   esac
 done
 gauntlet "${ARGS[@]}" "${extra[@]}" "${log[@]}"

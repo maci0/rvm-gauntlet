@@ -18,7 +18,7 @@ Supported platforms (the claim CI and releases are judged against): local runs o
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
-make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, py-compile, tests, SBOM LF + changelog self-check (PYTHONWARNINGS=error)
+make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, workflow-shell, py-compile, tests, SBOM LF + changelog self-check (PYTHONWARNINGS=error)
 make race          # tests under the race detector (needs a C compiler; nightly CI + `make release`, not in `make check`)
 make cross         # vet+fix-diff+build the CI cross matrix (release targets + windows/amd64); `make check` alone vets only the host GOOS
 make fmt           # gofmt -s -w cmd internal

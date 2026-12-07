@@ -15,7 +15,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _build(env_extra, binary):
+def _build(env_extra: dict[str, str], binary: str) -> str:
     env = dict(os.environ)
     env.update(env_extra)
     r = subprocess.run(
@@ -30,7 +30,7 @@ def _build(env_extra, binary):
         return hashlib.sha256(fh.read()).hexdigest()
 
 
-def _clean_hash():
+def _clean_hash() -> str:
     # Build once cleanly (writes .scratch/rvm-gauntlet) and hash it.
     scratch = os.path.join(ROOT, ".scratch", "rvm-gauntlet")
     return _build({}, scratch)
