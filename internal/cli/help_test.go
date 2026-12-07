@@ -124,3 +124,41 @@ func TestPerCommandHelpConsistent(t *testing.T) {
 		}
 	}
 }
+
+// Long flags render --name in FlagSet help (PrintDefaults' -name reads as a
+// different flag), one-letter -c stays single-dash, in help and error usage.
+func TestFlagHelpDoubleDash(t *testing.T) {
+	for _, cmd := range []string{"wait", "rm", "update"} {
+		for _, args := range [][]string{{cmd, "--help"}, {cmd, "--bogus"}} {
+			out, errb := &bytes.Buffer{}, &bytes.Buffer{}
+			app := &App{Version: "test", Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+			_ = app.dispatch(context.Background(), args)
+			text := out.String() + errb.String()
+			for _, bad := range []string{"\n  -interval", "\n  -force", "\n  -all", "\n  -check"} {
+				if strings.Contains(text, bad) {
+					t.Errorf("%v: single-dash long flag in usage:\n%s", args, text)
+				}
+			}
+		}
+	}
+	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	if err := app.dispatch(context.Background(), []string{"update", "--help"}); err != nil {
+		t.Fatal(err)
+	}
+	if out := app.Out.(*bytes.Buffer).String(); !strings.Contains(out, "\n  -c\t") || !strings.Contains(out, "\n  --check") {
+		t.Errorf("update --help: want -c and --check, got:\n%s", out)
+	}
+	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	err := app.dispatch(context.Background(), []string{"ssh", "--bogus"})
+	var uerr usageError
+	if !errors.As(err, &uerr) || !strings.Contains(uerr.msg, "(see rvm-gauntlet ssh --help)") {
+		t.Errorf("ssh --bogus: err = %v, want see-help usage error", err)
+	}
+	for _, args := range [][]string{{"rm", "--all", "x"}, {"rm", "--all", "bad!"}} {
+		app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		err = app.dispatch(context.Background(), args)
+		if !errors.As(err, &uerr) || !strings.Contains(uerr.msg, "not both") {
+			t.Errorf("%v: err = %v, want not-both usage error", args, err)
+		}
+	}
+}

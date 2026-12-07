@@ -317,10 +317,33 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: %s\n\n", line)
-		fs.PrintDefaults()
+		printFlagDefaults(fs)
 		if note != "" {
 			fmt.Fprintf(fs.Output(), "\n%s\n", note)
 		}
+	}
+}
+
+// printFlagDefaults is fs.PrintDefaults with long flags spelled --name, as
+// every usage line documents them; flag.PrintDefaults renders -name, which
+// reads as a different flag. One-letter names keep one dash.
+func printFlagDefaults(fs *flag.FlagSet) {
+	var buf bytes.Buffer
+	orig := fs.Output()
+	fs.SetOutput(&buf)
+	fs.PrintDefaults()
+	fs.SetOutput(orig)
+	for _, line := range strings.SplitAfter(buf.String(), "\n") {
+		if rest, ok := strings.CutPrefix(line, "  -"); ok && !strings.HasPrefix(rest, "-") {
+			name := rest
+			if i := strings.IndexAny(rest, " \t"); i >= 0 {
+				name = rest[:i]
+			}
+			if len(name) > 1 {
+				line = "  --" + rest
+			}
+		}
+		fmt.Fprint(orig, line)
 	}
 }
 

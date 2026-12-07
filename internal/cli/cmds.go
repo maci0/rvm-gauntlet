@@ -116,7 +116,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		id, args = args[0], args[1:]
 	}
 	if id == "" && len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
-		return usageErrf("ssh: unknown flag")
+		return usageErrf("ssh: unknown flag (see rvm-gauntlet ssh --help)")
 	}
 	s, err := a.resolve(ctx, id)
 	if err != nil {
@@ -429,6 +429,11 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	}
 	if fs.NArg() > 1 {
 		return usageErrf("rm: expected at most one session ID")
+	}
+	// --all with an ID is the more specific error, and any ID is a conflict
+	// there, valid or not: check it before ID validity.
+	if *all && fs.NArg() > 0 {
+		return usageErrf("rm takes an ID or --all, not both")
 	}
 	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
 		return usageErrf("invalid session id")
