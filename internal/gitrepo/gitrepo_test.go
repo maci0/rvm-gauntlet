@@ -187,12 +187,20 @@ func TestCheck(t *testing.T) {
 		}
 	})
 	t.Run("outside a repo refused", func(t *testing.T) {
+		dir := t.TempDir()
+		// t.TempDir() may sit inside a repo (make test sets TMPDIR=.scratch/tmp under the tree),
+		// so stop git's upward search at dir's parent: "outside" must be outside any repo.
+		ceiling := filepath.Dir(dir)
+		if prev := os.Getenv("GIT_CEILING_DIRECTORIES"); prev != "" {
+			ceiling = prev + string(os.PathListSeparator) + ceiling
+		}
+		t.Setenv("GIT_CEILING_DIRECTORIES", ceiling)
 		// t.TempDir() under a repo (e.g. TMPDIR=.scratch/tmp inside this checkout) is inside a repo,
 		// so Check() would find the checkout's branch, not "not in a git repo". Point GIT_DIR and
 		// GIT_WORK_TREE at paths that do not exist so discovery fails regardless of where TMPDIR is.
 		t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "nope", ".git"))
 		t.Setenv("GIT_WORK_TREE", filepath.Join(t.TempDir(), "nope"))
-		inRepo(t, t.TempDir())
+		inRepo(t, dir)
 		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "not in a git repo") {
 			t.Errorf("outside Check err = %v, want not-in-a-repo refusal", err)
 		}

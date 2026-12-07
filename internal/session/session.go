@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -421,6 +422,14 @@ func (st Store) Load(id string) (*Session, error) {
 	}
 	if err := ValidateID(s.ID); err != nil || s.ID != id {
 		return nil, fmt.Errorf("session %s is corrupt: stored id %q does not match", id, s.ID)
+	}
+	// Exactly one JSON value per file: trailing data after the object is corrupt, not ignored.
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("trailing data after session object")
+		}
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
 	switch {
 	case !validID(s.ID):

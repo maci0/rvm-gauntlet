@@ -23,6 +23,8 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	if err != nil || !f.help {
 		t.Errorf("--rvm-help: %+v, %v", f, err)
 	}
+	// Empty --rvm-backend= is a parse error (README/CHANGELOG: blank flag value is an
+	// error, not the default), already pinned in TestParseRunFlags; the rest belong here.
 	for _, bad := range [][]string{
 		{"--rvm-host"},     // missing value at end
 		{"--rvm-keep=x"},   // boolean with value
