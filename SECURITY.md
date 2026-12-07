@@ -16,6 +16,12 @@ What the code actually does, so expectations match reality:
   because the address itself is the server's key (`internal/vm/vm.go`
   `dialTailcat`). On that cloud path only the key file's signer is offered
   — no ssh-agent keys (`internal/vm/vm.go` `authFor`, `fileKeySigner`).
+  The split is enforced, not merely routed: session loading rejects a
+  backend/transport pair the backend never provisions (`ssh` only with
+  TCP, cloud backends only with tailcat), and `authFor` errors on an
+  unknown transport instead of falling through to agent keys
+  (`internal/session/session.go` `validTransportForBackend`,
+  `internal/vm/vm.go` `authFor`).
   That makes topic secrecy load-bearing — see threats T2 and T8 in the
   threat model. Topic entropy is fail-closed: a short `crypto/rand` read
   errors (returned by `NewTopic`, no panic path) rather than minting a guessable topic

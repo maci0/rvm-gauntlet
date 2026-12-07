@@ -23,7 +23,12 @@ evidence + safe trust lock (28dd8b9), Unicode alignment (48e765f),
 and the host-test correction + corrupt `wait` exits (f673366), grok
 provision-rerun agent adoption (deb113e), `rm` bad-ID usage gate
 (3a9e9f5), and CLI exit-code/stream/help corrections including bounded
-`ssh` remote exits (8476d6f).
+`ssh` remote exits (8476d6f) — and the later same-day commits after it
+(through `6ce94a8`): backend↔transport pairing in the session model
+with fail-closed `authFor` (`56e93f3`), masked-error surfacing, output-
+overflow naming, and parent-cancel visibility in address waits
+(`95e7ad9`), and atomic draft-first release publish, Zig index
+URL/shasum validation, and per-run tailcat prompt temps (`87dd23a`).
 Owner and review cadence are not named in this
 repository; that is an open organizational item (see §9), not invented here.
 
@@ -53,9 +58,9 @@ recorded as threats with locations, not fixed.
 | T6 | Launching a backend permanently auto-trusts the local folder in that provider's client (`grok`: appends `trusted = true`; `agy`: adds to `trustedWorkspaces` and launches with `--dangerously-skip-permissions`). Running once in an untrusted clone grants lasting trust. | Local client → provider CLIs | Medium; triggered by the operator's own invocation in a hostile checkout | `internal/backend/grok.go` `trustGrokFolder`, `launch`; `internal/backend/agy.go` `trustAgyWorkspace`, `launch` |
 | T7 | `pull` streams a git bundle from the machine and `git fetch`es it locally. A compromised machine (or a fake one via T2) controls bundle/object content fed to the local git parser and to whatever the operator later checks out. | Remote machine → local repo | Medium; needs a hostile machine | `internal/cli/cmds.go` `pull`, `worktreeCmd` |
 | T8 | SSH key offering is split by transport: the ssh backend offers the key file plus every ssh-agent key (`auth`), while a cloud tailcat server gets only the key-file signer that server authorizes (`authFor`/`fileKeySigner`, no agent). Residual: unrelated agent keys are still presented to your own ssh server, and the single file-key signer is offered to any lone fake tailcat address that wins T2. | Local client → SSH server | Medium-low: signatures are bound to that session, so they are not replayable to another server | `internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`, `KeyPath`; `internal/cli/doctor.go` `HasUsableKey` check |
-| T9 | Local state is shape-validated on load but not authenticated: session JSON fields (dial address, SSH user, workdir, base commit, deploy-key ID) must be well-formed (unknown keys, trailing data, filename/id mismatch, unknown backend/transport rejected in `Load`, a non-UTF-8 file rejected outright in `Load`, invisible/bidi/format and C1 characters rejected by `hasControl`; fuller field-shape checks in `validate`, called by `Load`/`Save`/`Claim`) yet a same-user writer can still craft a well-formed file that later commands act on. Gauntlet args (which may contain secrets) are still stored in plaintext in the session file, but `ls` no longer prints them: the ARGS column was dropped (81764b9, `internal/cli/cmds.go` `list` prints ID/BACKEND/MACHINE/REPO/AGE/KEY only), and `doctor` prints paths via `DisplayPath` and never echoes stray gauntlet args. State dir is chmodded 0700 on every save, tightening a pre-existing wider dir. | Local disk → client logic | Medium-low: mostly same-user attacker | `internal/session/session.go` `Save`, `SaveNew`, `Claim`, `Load`, `List`, `Resolve`, `validate`; `internal/cli/cmds.go` `list`, `drain` |
-| T10 | Zig toolchain is fetched from `ziglang.org` using the URL and SHA-256 from the same index document (same-origin trust), then cached shared across sessions in `~/.rvm/zig/<version>` and reused without re-verification (`[ ! -x "$z/zig" ]` guard); extraction stages per-call via `mktemp` (`zig_tmpdir` under `~/.rvm/zig/.install-XXXXXX`, tar via `mktemp` in the session dir, both under an `EXIT` trap) and publishes to the shared cache only if still absent, so concurrent installs no longer share a staging dir or tar name (7aec870, 521659b, `setup.sh` Zig block; downloads time-bounded, `-m 60` index / `-m 300` tarball). The version string is parsed from the repo's `build.zig.zon` but token-validated before use as a path/curl/jq input (plain `[0-9A-Za-z._-]` version, no leading dot or `..`). | Repo + ziglang.org → remote machine | Medium-low: poisoned index or poisoned shared cache executes on later runs | `internal/remote/setup.sh` (Zig block) |
-| T11 | Resource exhaustion, partly bounded now: captured remote output is capped (shared 32 MiB stdout+stderr budget in `OutputCtx`, stderr in `UploadCtx`) and ctx-less `Output`/`Upload` at 2 minutes (`runCtxTimeout`); cancelling a `RunCtx` closes the whole SSH connection (`context.AfterFunc` → `v.Close`). Still unbounded in bytes or time: interactive attach (reconnects until cancelled), `logs` (`tail -F`), plain `VM.Run` via `streamCmd` (background ctx, ended by caller `Close`/ctx cancel in `streamCmd`). Bounded since 72654ed: the `rm` log salvage is capped at 256 MiB (`maxLogBytes`, `textbound.NewBoundedWriter` in `saveRunLog`). Bounded since 3888a82/521659b: the `pull` bundle is capped at 2 GiB (`maxBundleBytes`, `textbound.NewBoundedWriter`); local `git` stdout capped at 32 MiB with a 64 KiB stderr snippet (`maxGitOutputBytes`, `GitCtx`); `grok cloud send` at 1 MiB stdout / 64 KiB stderr under a 2-minute timeout (`maxGrokOutputBytes`, `grokLaunchTimeout`); `tmux` calls at 1 MiB (`maxTmuxOutputBytes`); `gh auth token` at 64 KiB; `git cat-file --batch-check` replies bounded per query (`localObjectsCtx`); rollback wipe now runs under `RunCtx` with `rollbackTimeout` (2 minutes). Release binaries stream to disk under a 512 MiB cap (checksum file capped at 16 MiB, held in memory), and the release cache keeps only the newest 2 tags per repo (`pruneReleaseCache`); `ls` probes run on a fixed worker pool capped at 8 workers (1-minute timeout each, `listProbes`). | All network boundaries | Low: local/self-inflicted or compromised-server driven | `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`, `Attach`, `Interactive`; `internal/cli/cmds.go` `pull`, `maxBundleBytes`, `streamCmd`, `logs`, `list`, `listProbes`, `saveRunLog`, `localObjectsCtx`; `internal/cli/run.go` `rollback`, `rollbackTimeout`; `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`, `pruneReleaseCache`; `internal/gitrepo/gitrepo.go` `GitCtx`, `maxGitOutputBytes`; `internal/textbound/textbound.go` `NewBoundedWriter`; `internal/backend/grok.go` `maxGrokOutputBytes`, `agy.go` `maxTmuxOutputBytes` |
+| T9 | Local state is shape-validated on load but not authenticated: session JSON fields (dial address, SSH user, workdir, base commit, deploy-key ID) must be well-formed (unknown keys, trailing data, filename/id mismatch, unknown backend/transport rejected in `Load`, backend↔transport pairing enforced in `validate` (`validTransportForBackend`, 56e93f3: `ssh`↔`TransportSSH`, cloud backends↔`TransportTailcat`, empty transport only with empty addr), a non-UTF-8 file rejected outright in `Load`, invisible/bidi/format and C1 characters rejected by `hasControl`; fuller field-shape checks in `validate`, called by `Load`/`Save`/`Claim`) yet a same-user writer can still craft a well-formed file that later commands act on. Gauntlet args (which may contain secrets) are still stored in plaintext in the session file, but `ls` no longer prints them: the ARGS column was dropped (81764b9, `internal/cli/cmds.go` `list` prints ID/BACKEND/MACHINE/REPO/AGE/KEY only), and `doctor` prints paths via `DisplayPath` and never echoes stray gauntlet args. State dir is chmodded 0700 on every save, tightening a pre-existing wider dir. | Local disk → client logic | Medium-low: mostly same-user attacker | `internal/session/session.go` `Save`, `SaveNew`, `Claim`, `Load`, `List`, `Resolve`, `validate`; `internal/cli/cmds.go` `list`, `drain` |
+| T10 | Zig toolchain is fetched from `ziglang.org` using the URL and SHA-256 from the same index document (same-origin trust), then cached shared across sessions in `~/.rvm/zig/<version>` and reused without re-verification (`[ ! -x "$z/zig" ]` guard); extraction stages per-call via `mktemp` (`zig_tmpdir` under `~/.rvm/zig/.install-XXXXXX`, tar via `mktemp` in the session dir, both under an `EXIT` trap) and publishes to the shared cache only if still absent, so concurrent installs no longer share a staging dir or tar name (7aec870, 521659b, `setup.sh` Zig block; downloads time-bounded, `-m 60` index / `-m 300` tarball). The version string is parsed from the repo's `build.zig.zon` but token-validated before use as a path/curl/jq input (plain `[0-9A-Za-z._-]` version, no leading dot or `..`). The index entry itself is now validated before use (87dd23a): the tarball URL must be `https://ziglang.org/*` and the shasum exactly 64 lowercase hex, so a poisoned/malformed entry cannot steer `curl` to another host (or a leading-dash flag-like URL) or feed `sha256 -c` a crafted line whose file side escapes the tar path; same-origin trust in ziglang.org itself remains. | Repo + ziglang.org → remote machine | Medium-low: poisoned index or poisoned shared cache executes on later runs | `internal/remote/setup.sh` (Zig block) |
+| T11 | Resource exhaustion, partly bounded now: captured remote output is capped (shared 32 MiB stdout+stderr budget in `OutputCtx`, stderr in `UploadCtx`) and ctx-less `Output`/`Upload` at 2 minutes (`runCtxTimeout`); cancelling a `RunCtx` closes the whole SSH connection (`context.AfterFunc` → `v.Close`). Still unbounded in bytes or time: interactive attach (reconnects until cancelled), `logs` (`tail -F`), plain `VM.Run` via `streamCmd` (background ctx, ended by caller `Close`/ctx cancel in `streamCmd`). Bounded since 72654ed: the `rm` log salvage is capped at 256 MiB (`maxLogBytes`, `textbound.NewBoundedWriter` in `saveRunLog`). Bounded since 3888a82/521659b: the `pull` bundle is capped at 2 GiB (`maxBundleBytes`, `textbound.NewBoundedWriter`); local `git` stdout capped at 32 MiB with a 64 KiB stderr snippet (`maxGitOutputBytes`, `GitCtx`); `grok cloud send` at 1 MiB stdout / 64 KiB stderr under a 2-minute timeout (`maxGrokOutputBytes`, `grokLaunchTimeout`); `tmux` calls at 1 MiB (`maxTmuxOutputBytes`); `gh auth token` at 64 KiB; `git cat-file --batch-check` replies bounded per query (`localObjectsCtx`); rollback wipe now runs under `RunCtx` with `rollbackTimeout` (2 minutes). Since 95e7ad9 a budget refusal is named, not a bare short write: `cappedWriter.overflow` records the refusal and `OutputCtx` reports `output exceeds %d byte limit` (`boundedRunBytes`) wrapping the cause. Release binaries stream to disk under a 512 MiB cap (checksum file capped at 16 MiB, held in memory), and the release cache keeps only the newest 2 tags per repo (`pruneReleaseCache`); `ls` probes run on a fixed worker pool capped at 8 workers (1-minute timeout each, `listProbes`). | All network boundaries | Low: local/self-inflicted or compromised-server driven | `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`, `Attach`, `Interactive`; `internal/cli/cmds.go` `pull`, `maxBundleBytes`, `streamCmd`, `logs`, `list`, `listProbes`, `saveRunLog`, `localObjectsCtx`; `internal/cli/run.go` `rollback`, `rollbackTimeout`; `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`, `pruneReleaseCache`; `internal/gitrepo/gitrepo.go` `GitCtx`, `maxGitOutputBytes`; `internal/textbound/textbound.go` `NewBoundedWriter`; `internal/backend/grok.go` `maxGrokOutputBytes`, `agy.go` `maxTmuxOutputBytes` |
 | T12 | Local tools (`git`, `gh`, `grok`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment and repo working directory; env vars (`RVM_SSH_KEY`, `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` (handled in `cacheDir`, blank = unset; `LocalAppData` on Windows in that fallback), `RVM_BACKEND`, `SSH_AUTH_SOCK`) redirect key, config, token, state, and cache locations (path envs `RVM_SSH_KEY`/`SSH_AUTH_SOCK`/`MICROAGENT_CONFIG`/`XDG_STATE_HOME` trim ASCII whitespace only, so a leading Unicode space stays a distinct path; `RVM_BACKEND`, `GH_TOKEN`/`GITHUB_TOKEN` and `--rvm-*` values trim ASCII whitespace only; blank counts as unset except blank `--rvm-backend=`/`--rvm-host=`). | Operator environment → CLI | Low for the intended single-user invocation; relevant when scripts/automation wrap the CLI | `internal/gitrepo/gitrepo.go` `Git`; `internal/github/github.go` `Token`; `internal/vm/vm.go` `KeyPath`, `auth`; `internal/session/session.go` `DefaultStore`; `internal/cli/cli.go` `parseRunFlags`, `cacheDir`; `internal/cli/run.go` `microagentConfig` |
 
 ## 2. Attack surface inventory
@@ -164,19 +169,28 @@ binaries, c0f9af2, `Makefile` `release`) and a CycloneDX SBOM
 Binaries build as PIE (`-buildmode=pie`); module fetching is pinned
 (`GOPROXY=https://proxy.golang.org,direct`, `GOSUMDB=sum.golang.org`,
 empty `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, `GOFLAGS=-mod=readonly`,
-`GOTOOLCHAIN` from `go.mod` — `Makefile` header). `make check` runs
+`GOTOOLCHAIN` from `go.mod` — `Makefile` header). Publish is atomic
+and asset-checked (87dd23a): the workflow asserts the exact asset set
+`update` expects (all four binaries, `checksums.txt`, `LICENSE`,
+`THIRD-PARTY-LICENSES.txt`, the SBOM) before publishing, creates a
+missing release as a draft, uploads with `--clobber`, and only then
+undrafts — so `update` never sees `checksums.txt` and a binary from
+different uploads; a rerun over a published release re-uploads in
+place without re-hiding it (`.github/workflows/release.yml` Publish
+step). `make check` runs
 gofmt, vet, shellcheck, uncached tests, the race detector, and the SBOM
 LF test (c0f9af2, 40efdea); CI also runs a nightly scheduled race job
 (`cron: "23 4 * * *"` on main, `.github/workflows/ci.yml` `race` job —
-no path filter) and `make cross` for the release matrix. CI runs on
+no path filter) via `make race` itself (`-race -count=1`, 87dd23a, so
+local and nightly run the identical uncached target) and `make cross` for the release matrix. CI runs on
 `ubuntu-24.04` + `macos-15` with `contents: read`
-(`.github/workflows/ci.yml`; test-output artifact retained 7 days);
+(`.github/workflows/ci.yml`; test-output artifact retained 7 days,
+missing artifact is now an error, not a warning past a silently unrun
+suite, 87dd23a);
 `.github/dependabot.yml` watches `github-actions` and `gomod` weekly
 (open-PR limit 5 each) so the SHA pins and Go module pins (CVE fixes in
-`x/crypto`/`x/net`/tailcat) do not rot. Release mechanics: `Makefile`
-`release`; `.github/workflows/release.yml`, actions pinned by full
-commit SHA with version comment; publish is rerunnable via
-create-if-missing + `--clobber`.
+`x/crypto`/`x/net`/tailcat) do not rot. Exact-SHA action pins and the
+`contents: write`-only release job are unchanged.
 
 ### 2.2 Inputs that arrive from outside a trust boundary
 
@@ -225,8 +239,10 @@ create-if-missing + `--clobber`.
   Captured `OutputCtx` output shares a 32 MiB budget (`boundedRunBytes`).
 - Repo-controlled content cloned on the machine: branch code, and
   `build.zig.zon` version string (`internal/remote/setup.sh`).
-- Zig download index (`url` + `shasum` from one document)
-  (`internal/remote/setup.sh`).
+- Zig download index (`url` + `shasum` from one document, both
+  validated before use since 87dd23a: URL pinned to
+  `https://ziglang.org/*`, shasum 64 lowercase hex —
+  `internal/remote/setup.sh` Zig block).
 
 ### 2.3 Surface that no longer exists / never existed
 
@@ -264,7 +280,9 @@ shipped binary. The only listener in the tree is the test SSH server above.
 5. **CLI → your SSH server.** Server host key verified against
    `~/.ssh/known_hosts`, recorded types pinned per host
    (`internal/vm/vm.go` `knownHosts`); client authenticated by key file
-   plus every ssh-agent key (`authFor` non-tailcat path). The server then
+   plus every ssh-agent key (`auth`, reached only via `authFor`'s
+   explicit `TransportSSH` case since 56e93f3 — an unknown transport
+   is an error, never a fall-through to agent keys). The server then
    runs everything as your SSH user. Directory/permission hygiene on the
    server is the server's; the client writes under `~/.rvm/<id>/` plus the
    documented exceptions (§7).
@@ -316,7 +334,7 @@ only a manual relaunch (`internal/remote/run.sh`, `setup.sh`).
 
 | Secret | Enters | Lives | Leaves |
 |---|---|---|---|
-| SSH private key / agent keys | Local disk / agent, never copied | Local only; signers offered per connection — agent + file on the ssh backend, file-only on tailcat (`internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`) | Never transmitted; only its public half enters the cloud prompt |
+| SSH private key / agent keys | Local disk / agent, never copied | Local only; signers offered per connection — agent + file on the ssh backend, file-only on tailcat (`internal/vm/vm.go` `auth`, `authFor` (explicit per-transport cases, unknown transport refused, 56e93f3), `fileKeySigner`) | Never transmitted; only its public half enters the cloud prompt |
 | GitHub token | Env or `gh` keyring (`internal/github/github.go` `Token`) | Local process memory only | Never sent to the machine; used for API calls and deploy-key management |
 | Grok session token | `~/.grok/auth.json` (`internal/backend/grok.go` `grokToken`) | Local process memory; `Authorization` header to `api2.cursor.sh` | Never sent to the VM by this code |
 | microagent config | Local file (`MICROAGENT_CONFIG` or `~/.microagent/config.toml`) | Uploaded 0600 to `~/.rvm/<id>/microagent.toml` for the session; deleted only by wipe | Removed by `rm` drain/wipe or launch rollback (non-cloud); cloud: persists until VM recycling |
@@ -363,7 +381,13 @@ Classes below use the boundary numbers from §3.
   addresses in one poll are refused, `poll`). Tampering: wrong address denies the real
   VM or substitutes an attacker endpoint. Information disclosure: topic +
   address are visible to the provider's agent and to ntfy.sh. The prompt
-  itself is an unenforced instruction to an LLM (A3).
+  itself is an unenforced instruction to an LLM (A3). The prompt's
+  tailcat step now fails loudly and gates step 2 (87dd23a): per-run
+  `mktemp -d /tmp/rvm-tailcat-XXXXXX` staging (no fixed `/tmp` paths a
+  racing retry can clobber), a post-wait `grep -q 'address:'` plus a
+  final non-empty-address `test -n`, and step 2 runs only if step 1
+  exited 0 — a dead server no longer leaves the agent's turn open
+  posting nothing (`internal/backend/cloud.go` `cloudPrompt`).
 - **B5 your SSH server.** Spoofing is mitigated by `known_hosts` pinning
   (`internal/vm/vm.go` `knownHosts`, permanent error on mismatch); the
   residual is a server you mis-recorded once with `ssh`, which this code
@@ -392,7 +416,15 @@ Classes below use the boundary numbers from §3.
   targets and remote paths; shape is validated on load and on save
   (`Load` rejects unknown keys, trailing data, id mismatch, unknown
   backend/transport; `validate` fuller field-shape checks are called by
-  `Load`, `save`/`Save`/`SaveNew`, and `Claim`); `Load` also rejects a
+  `Load`, `save`/`Save`/`SaveNew`, and `Claim`); since 56e93f3
+  `validate` also enforces backend↔transport pairing
+  (`validTransportForBackend`: `ssh` backend only with `TransportSSH`,
+  cloud backends only with `TransportTailcat`, empty transport only
+  with empty addr) so a contradictory file cannot dial/authenticate as
+  a different machine kind than its backend lifecycle assumes, and
+  `authFor` fails closed on an unknown transport rather than falling
+  through to agent keys (`internal/vm/vm.go` `authFor`,
+  `internal/vm/transport_auth_test.go`); `Load` also rejects a
   non-UTF-8 file outright and `hasControl` rejects C1, bidi, zero-width
   and format characters in fields later interpolated into remote shell
   commands (`internal/session/session.go` `hasControl`, `Load`)
@@ -427,7 +459,7 @@ Classes below use the boundary numbers from §3.
 | Control | Covers | Evidence |
 |---|---|---|
 | ssh-backend host key verified against `~/.ssh/known_hosts`; recorded key types only offered; mismatch/unknown is permanent, never retried | Spoofing on B5 | `internal/vm/vm.go` `knownHosts`, `handshake`; `internal/vm/vm_test.go` `TestUnknownHostKeyFailsFast` |
-| tailcat server authorized for exactly one public key, published only inside the agent prompt; client offers only that key-file signer on tailcat (`authFor`/`fileKeySigner` — no ssh-agent keys offered to a cloud VM arrived at over unauthenticated ntfy), while the ssh backend offers file + all agent keys (`auth`) | Unauthorized SSH to cloud VM; unrelated-key disclosure to a disposable/fake VM (residual T8) | `internal/backend/cloud.go` `cloudPrompt`, `validPubkey`; `internal/cli/run.go` `prepare` (reads `.pub` only); `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth` |
+| tailcat server authorized for exactly one public key, published only inside the agent prompt; client offers only that key-file signer on tailcat (`authFor`/`fileKeySigner` — no ssh-agent keys offered to a cloud VM arrived at over unauthenticated ntfy), while the ssh backend offers file + all agent keys (`auth`). Since 56e93f3 the split is explicit and fail-closed: `authFor` switches on transport (`TransportTailcat`/empty → file signer, `TransportSSH` → `auth`, anything else → error), and session `validate` rejects backend/transport pairs the backend never provisions (`validTransportForBackend`) | Unauthorized SSH to cloud VM; unrelated-key disclosure to a disposable/fake VM; wrong-kind dial/auth from a mismatched session file (residual T8) | `internal/backend/cloud.go` `cloudPrompt`, `validPubkey`; `internal/cli/run.go` `prepare` (reads `.pub` only); `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth`; `internal/session/session.go` `validTransportForBackend`; `internal/vm/transport_auth_test.go`, `internal/session/transport_backend_test.go` |
 | tailcat download pinned by version and SHA-256, checked on the VM before execution | Tampering of the tunnel binary on B6 | `internal/backend/cloud.go` `tailcatVersion`, `tailcatSHA256` |
 | WireGuard node key in the tailcat address authenticates the server in place of the SSH host key | Spoofing on B6 (conditional on address authenticity, T2) | `internal/vm/vm.go` `dialTailcat` |
 | Secrets only over SSH: deploy key and microagent config uploaded with `umask 077` at 0600; never in prompt, argv, or log lines; GitHub/grok tokens never uploaded | Info disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/vm/vm.go` `Upload`; `internal/backend/cloud.go` `cloudPrompt` params |
@@ -439,10 +471,10 @@ Classes below use the boundary numbers from §3.
 | `rm` saves the log (0600, via fsynced temp renamed over `ID.log`, `saveRunLog` capped at 256 MiB (`maxLogBytes`, 72654ed) — a failed/empty transfer never truncates a prior copy, `errLogUnchanged`), refuses to wipe machine-only work unless `--force` (which first fsyncs a `ID.dropped` record, 0600, in the 0700 logs dir — shas when checked, `unreachable:`/`unchecked:` lines naming no shas when not, in `removeOne`/`drain` — a failed evidence write fails closed even under `--force`; the record is written to a unique temp and renamed over the target, so concurrent `--force rm` runs cannot interleave a torn file, 28dd8b9, `writeDroppedWork`); a rerun `rm` over an already-wiped machine dir succeeds without truncating the saved log (`sessionGone`); failed launch rolls back (wipe non-cloud under `RunCtx`/`rollbackTimeout`, release, delete key, forget session) | Data loss on B10/B7 | `internal/cli/cmds.go` `drain`, `saveRunLog`, `errLogUnchanged`, `removeOne`, `sessionGone`, `notLocal`, `writeDroppedWork`; `internal/cli/run.go` `rollback`, `rollbackTimeout`; `internal/cli/logsalvage_test.go`, `drain_rerun_test.go` |
 | State dir chmodded 0700 on every save (tightens pre-existing wider dir); session files via temp+rename (`Save`) or atomic install (`SaveNew` via `Link`, used by launch in `internal/cli/run.go`; `Claim` via `O_EXCL` defined and test-covered but no production caller yet); saved logs 0600 in 0700 dir (chmodded on pre-existing dirs too, `drain`); trust-file writes 0600 under a cross-process lock (`acquireTrustLock`, `internal/backend/trustlock.go`, in both `trustGrokFolderAt` — which also chmods `~/.grok` to 0700 — and `trustAgyWorkspace`, so concurrent launches cannot duplicate TOML sections or lose an agy entry; release removes only its own lock inode (`fileIdentity` dev+ino token, 28dd8b9) so a stale-broken predecessor cannot dissolve a successor's live lock); agy `Status`/`Release` distinguish tmux-absent (exit 1, `tmuxAbsent`) from broken tmux (→ `Unknown`/error, never a false stopped/released) | Other-local-user disclosure/tampering, same-second launch races, and shared-state corruption by concurrent reruns (residual same-user crafting remains, T9) | `internal/session/session.go` `Save`, `save`, `SaveNew`, `Claim`; `internal/cli/run.go`; `internal/cli/cmds.go` `drain`; `internal/backend/grok.go` `trustGrokFolderAt`; `internal/backend/agy.go` `trustAgyWorkspace`, `tmuxAbsent`, `Status`, `Release`; `internal/backend/trustlock.go`; `internal/backend/trust_concurrent_test.go`, `agy_tmux_test.go` |
 | Random 128-bit ntfy topic per launch (entropy read is fail-closed: short read errors, `NewTopic` returns that error — never a zero/predictable topic, no panic path); address regex; poll/address timeouts; agent-liveness check during the wait; conflicting addresses in one poll refused promptly (`ErrConflict`, no waiting out the timeout); grok provision/launch reruns adopt the recorded agent instead of spawning a second `grok cloud send` (deb113e, §7); corrupt remote exit statuses refused for both `wait` (file) and `ssh` (`ExitStatus`, 8476d6f) | Address guessing on B4 (lone first-message spoofing remains, T2); duplicate-agent quota leak on retry; exit-code truncation (`256`→`0`) | `internal/ntfy/ntfy.go` `NewTopic`, `NewTopicFrom`, `WaitAddress`, `poll`, `ErrConflict`; `internal/ntfy/conflict_test.go`, `internal/ntfy/topic_test.go`; `internal/backend/cloud.go` `provisionCloud`; `internal/backend/grok.go` `launchAt`; `internal/cli/cmds.go` `wait`, `ssh` |
-| Timeouts on all HTTP/SSH operations; cancelling a `RunCtx` closes the SSH connection; ctx-less `Output`/`Upload` bounded at 2 minutes with a shared 32 MiB cap on captured stdout+stderr; bounded retries (Grok mutating calls: 1 attempt); 512 MiB streamed binary cap + 16 MiB checksum cap; `ls` probes run on a fixed worker pool capped at 8 workers with 1-minute timeouts (`list`, `listProbes`); error bodies truncated to 512 bytes rune-safely (`textbound.TruncateBytes`, no manufactured U+FFFD; ntfy, GitHub-API and grok-RPC non-200 bodies all read via `textbound.ReadSnippet`, which drains up to 1 MiB for connection reuse, §2.2); subprocess captures bounded (`textbound.NewBoundedWriter`: `git` 32 MiB stdout / 64 KiB stderr, `grok cloud send` 1 MiB / 64 KiB under 2 minutes, `gh auth token` 64 KiB, `tmux` 1 MiB, `pull` bundle 2 GiB, `rm` log salvage 256 MiB, `git cat-file` replies per-query); ssh-agent calls bounded (45 s dial set-deadline on `SSH_AUTH_SOCK`, `internal/vm/vm.go` `auth`, deadline errors surfaced not swallowed); personal-data stops: `ls` drops the ARGS column and `doctor` renders paths via `DisplayPath` and never echoes stray gauntlet args (81764b9) | Slow-loris-style hangs; error-path leakage; pasted-output disclosure | `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `listProbes`, `pull`, `maxBundleBytes`, `maxLogBytes`, `localObjectsCtx`; `internal/backend/grok.go` `rpc`, `rpcAttempts`, `launch`; `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`, `auth`, `DisplayPath`; `internal/retry/retry.go`; `internal/textbound/textbound.go` `TruncateBytes`, `ReadSnippet`, `NewBoundedWriter`; `internal/gitrepo/gitrepo.go` `GitCtx`; `internal/cli/doctor.go` `doctor`; `internal/cli/privacy_test.go`, `internal/vm/displaypath_test.go` |
+| Timeouts on all HTTP/SSH operations; cancelling a `RunCtx` closes the SSH connection; ctx-less `Output`/`Upload` bounded at 2 minutes with a shared 32 MiB cap on captured stdout+stderr; bounded retries (Grok mutating calls: 1 attempt); 512 MiB streamed binary cap + 16 MiB checksum cap; `ls` probes run on a fixed worker pool capped at 8 workers with 1-minute timeouts (`list`, `listProbes`); error bodies truncated to 512 bytes rune-safely (`textbound.TruncateBytes`, no manufactured U+FFFD; ntfy, GitHub-API and grok-RPC non-200 bodies all read via `textbound.ReadSnippet`, which drains up to 1 MiB for connection reuse, §2.2); subprocess captures bounded (`textbound.NewBoundedWriter`: `git` 32 MiB stdout / 64 KiB stderr, `grok cloud send` 1 MiB / 64 KiB under 2 minutes, `gh auth token` 64 KiB, `tmux` 1 MiB, `pull` bundle 2 GiB, `rm` log salvage 256 MiB, `git cat-file` replies per-query); a budget refusal is named as such, not a bare short write (`cappedWriter.overflow` → `output exceeds %d byte limit` in `OutputCtx`, 95e7ad9); ssh-agent calls bounded (45 s dial set-deadline on `SSH_AUTH_SOCK`, `internal/vm/vm.go` `auth`, deadline errors surfaced not swallowed); personal-data stops: `ls` drops the ARGS column and `doctor` renders paths via `DisplayPath` and never echoes stray gauntlet args (81764b9) | Slow-loris-style hangs; error-path leakage; pasted-output disclosure | `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `listProbes`, `pull`, `maxBundleBytes`, `maxLogBytes`, `localObjectsCtx`; `internal/backend/grok.go` `rpc`, `rpcAttempts`, `launch`; `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`, `auth`, `DisplayPath`; `internal/retry/retry.go`; `internal/textbound/textbound.go` `TruncateBytes`, `ReadSnippet`, `NewBoundedWriter`; `internal/gitrepo/gitrepo.go` `GitCtx`; `internal/cli/doctor.go` `doctor`; `internal/cli/privacy_test.go`, `internal/vm/displaypath_test.go` |
 | One-shot remote launch: `run.sh` claims a `running` marker atomically (noclobber) before gauntlet starts and `setup.sh` exits over a live tmux session/`exit-code`, tolerating a racing duplicate `tmux new-session`; per-call unique temps remove the shared-name races a rerun could hit (upload `.rvm-upload-<rand>` in `UploadCtx`, Zig tar/staging via `mktemp` in `setup.sh`, scratch worktree index `wip-index-<rand>` in `worktreeCmd`/`wipIndexPath`); a failed `exit-code` write in `run.sh` is loud on stderr rather than a silent missing file `wait` misreports as gone | Duplicate commits/pushes/review passes on replay or racing rerun (A1-adjacent replay); corrupted interleaved uploads/downloads from concurrent reruns | `internal/remote/run.sh`; `internal/remote/setup.sh`; `internal/remote/run_idem_test.go`; `internal/vm/vm.go` `UploadCtx`, `uploadTempPath`; `internal/cli/cmds.go` `worktreeCmd`, `wipIndexPath`, `pull_concurrent_test.go`; `internal/vm/upload_concurrent_test.go` |
 | Unicode identity normalization: ssh host NFC+IDNA-folded and invalid UTF-8 rejected (`parseHost`); session `Load` rejects non-UTF-8 files and `hasControl` rejects C1/bidi/zero-width/format chars; trust-folder/workspace dedup on NFC-cleaned paths (`trustedFolderPresent`); path envs trim ASCII whitespace only | Look-alike host/path smuggling past `known_hosts`, session fields reaching remote shell commands, or a mangled-UTF-8 path acting on the wrong file (T9 residual same-user shaping remains) | `internal/backend/ssh.go` `parseHost`, `isASCIIHost`; `internal/session/session.go` `hasControl`, `Load`, `samePath`; `internal/backend/grok.go` `trustedFolderPresent`; `internal/backend/agy.go` `trustAgyWorkspace`; `internal/vm/vm.go` `KeyPath` |
-| Release workflow: `contents: write` only, checkout without persisted credentials, actions pinned by full commit SHA (kept current by `.github/dependabot.yml` `github-actions` weekly, `gomod` weekly for Go-module CVE bumps); binaries built PIE with pinned module fetching (`GOPROXY`/`GOSUMDB`, empty `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, `GOFLAGS=-mod=readonly` — `Makefile` header, c0f9af2); `checksums.txt` covers every asset (`LICENSE`, `THIRD-PARTY-LICENSES.txt`, SBOM, binaries), and a failed `go list` for the licenses file fails the release instead of shipping an empty list; CycloneDX SBOM published alongside the binaries (`scripts/make-sbom.py`, from `go list -deps` + `go.sum` h1: hashes — inventory, not a signature, T1 unchanged); CI workflow `contents: read`, `macos-15` + `ubuntu-24.04`, test-output artifact retained 7 days, `make check` includes the race detector (c0f9af2) plus a nightly scheduled race job on main (40efdea, `cron: "23 4 * * *"`) and `make cross` for the release matrix | CI credential/supply-chain exposure on B11 | `.github/workflows/release.yml`; `.github/workflows/ci.yml`; `.github/dependabot.yml`; `scripts/make-sbom.py`; `Makefile` `release`, `check`, `race`, `cross` |
+| Release workflow: `contents: write` only, checkout without persisted credentials, actions pinned by full commit SHA (kept current by `.github/dependabot.yml` `github-actions` weekly, `gomod` weekly for Go-module CVE bumps); binaries built PIE with pinned module fetching (`GOPROXY`/`GOSUMDB`, empty `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, `GOFLAGS=-mod=readonly` — `Makefile` header, c0f9af2); `checksums.txt` covers every asset (`LICENSE`, `THIRD-PARTY-LICENSES.txt`, SBOM, binaries), and a failed `go list` for the licenses file fails the release instead of shipping an empty list; CycloneDX SBOM published alongside the binaries (`scripts/make-sbom.py`, from `go list -deps` + `go.sum` h1: hashes — inventory, not a signature, T1 unchanged); CI workflow `contents: read`, `macos-15` + `ubuntu-24.04`, test-output artifact retained 7 days (missing artifact fails the job, 87dd23a), `make check` includes the race detector (c0f9af2) plus a nightly scheduled race job on main (40efdea, `cron: "23 4 * * *"`, via `make race` since 87dd23a) and `make cross` for the release matrix; publish asserts the exact asset set, uploads only to a draft, and undrafts last so `update` never sees a mixed set (87dd23a) | CI credential/supply-chain exposure on B11; half-published releases | `.github/workflows/release.yml`; `.github/workflows/ci.yml`; `.github/dependabot.yml`; `scripts/make-sbom.py`; `Makefile` `release`, `check`, `race`, `cross` |
 
 Single points of failure: TLS to github.com carries both release
 authenticity and checksum integrity (T1); the ntfy topic alone carries
@@ -466,15 +498,19 @@ server authenticity for the ssh backend (`knownHosts`).
 - **"Nothing outside `~/.rvm/<id>/` is written on an SSH server"**
   (README.md) holds for rvm-gauntlet's own files apart from the named Zig
   cache (`~/.rvm/zig/`) and `~/.cache/`; tmux's own socket lives wherever
-  tmux puts it, and on cloud VMs the prompt additionally writes
-  `/tmp/tc.tgz` and `/tmp/tc.log` (`internal/backend/cloud.go`).
+  tmux puts it, and on cloud VMs the prompt stages tailcat under a
+  per-run `mktemp -d /tmp/rvm-tailcat-XXXXXX` (87dd23a; formerly fixed
+  `/tmp/tc.tgz`/`/tmp/tc.log`, `internal/backend/cloud.go`).
 - **"The tailcat address is the server's WireGuard key, so the SSH host
   key is not checked again"** (`docs/architecture.md`) matches
   `internal/vm/vm.go` `dialTailcat`, but the premise (address authenticity)
   depends on topic secrecy — see T2.
 - **"Checksum-verified" Zig install** (`internal/remote/setup.sh` comment):
   the SHA-256 comes from the same `ziglang.org` index as the tarball URL
-  (T10), i.e. same-origin consistency.
+  (T10), i.e. same-origin consistency. Since 87dd23a the entry is
+  validated before use (URL on `https://ziglang.org/*`, shasum 64
+  lowercase hex), which bounds a malformed/poisoned entry's steering
+  but does not authenticate ziglang.org itself.
 - `SECURITY.md` exists (created in the 2026-12-07 pass) and states the
   same-origin checksum limit, known_hosts/tailcat distinction, and
   no-isolation-on-machine facts checkable above; it publishes no
@@ -587,6 +623,42 @@ server authenticity for the ssh backend (`knownHosts`).
   prints `no sessions` on stdout, not stderr (`internal/cli/cmds.go`
   `list`). No new entry point; `help [COMMAND]` was already inventoried
   in §2.1.
+- **Backend↔transport pairing enforced in the session model (56e93f3).**
+  `validate` rejects a session whose transport is not the one its
+  backend provisions (`validTransportForBackend`: `ssh`↔`TransportSSH`,
+  cloud backends↔`TransportTailcat`, empty transport only with empty
+  addr for legacy minimal files), and `authFor` now switches explicitly
+  per transport and errors on unknown values instead of falling through
+  to agent keys (`internal/session/session.go` `validTransportForBackend`;
+  `internal/vm/vm.go` `authFor`; `internal/session/transport_backend_test.go`,
+  `internal/vm/transport_auth_test.go`). A crafted file can still be
+  internally consistent and wrong (T9) — pairing only removes the
+  contradictory-pair class where dial and lifecycle disagree.
+- **Masked errors surfaced; overflow and parent-cancel named (95e7ad9).**
+  A `grok cloud send` that created an agent but exited nonzero now
+  reports the exit instead of falling through to "no agent id"
+  (`internal/backend/grok.go` `launchAt`); a missing upstream wraps
+  its `git` cause (`internal/gitrepo/gitrepo.go` `CheckCtx`); `OutputCtx`
+  names a budget refusal (`output exceeds %d byte limit`,
+  `cappedWriter.overflow` in `internal/vm/vm.go`) instead of a bare
+  short write; `WaitAddress` keeps caller cancellation `errors.Is`-visible
+  via the parent context, so Ctrl-C still maps to 130, not a generic
+  timeout (`internal/ntfy/ntfy.go` `WaitAddress`, `parent.Err()`).
+  No new boundary; error-path truthfulness only.
+- **Atomic publish; Zig index validation; prompt gating (87dd23a).**
+  Release publish asserts the four binaries plus `checksums.txt`,
+  `LICENSE`, `THIRD-PARTY-LICENSES.txt`, and the SBOM exist, uploads
+  only to a draft, and undrafts last (a rerun over an already-published
+  release re-uploads in place), so `update` cannot observe a mixed
+  asset set (`.github/workflows/release.yml` Publish step). The Zig
+  index entry is validated before fetch (`https://ziglang.org/*` URL,
+  64-hex lowercase shasum, `internal/remote/setup.sh`), and the cloud
+  prompt stages tailcat in a per-run `mktemp` dir, fails loudly when
+  no address appears, and gates step 2 on step 1 success
+  (`internal/backend/cloud.go` `cloudPrompt`). CI's `make race` target
+  is now the single race invocation locally and nightly
+  (`-race -count=1`) and a missing test-output artifact fails the job
+  (`Makefile` `race`; `.github/workflows/ci.yml`).
 
 ## 8. Abuse cases
 
@@ -672,7 +744,11 @@ the race/nightly/cross gates (`Makefile`, `.github/workflows/ci.yml`),
 release-tag cache confinement and checksums BOM handling
 (`validReleaseTag`, `checksumFor`), snippet/display-vs-parse text
 boundaries (`Snippet`/`TruncateBytes`/`LastLine`), corrupt-exit-code
-refusal (`wait` file and `ssh` `ExitStatus`, both 0–255), provision/launch
+refusal (`wait` file and `ssh` `ExitStatus`, both 0–255), backend↔transport
+pairing + fail-closed `authFor` (`validTransportForBackend`, 56e93f3),
+masked-error/overflow naming and parent-cancel visibility (95e7ad9),
+atomic draft-first publish + Zig index validation + prompt `mktemp`
+gating (87dd23a), provision/launch
 rerun adoption (`provisionCloud`/`launchAt`), the `rm` ID gate
 (`session.ValidID` in `remove`), the cache-dir platform fallback
 (`LocalAppData` in `cacheDir`), `App` simulation seams (`Now`/`TopicReader`/`KeyReader`/
