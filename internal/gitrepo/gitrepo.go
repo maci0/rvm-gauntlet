@@ -213,7 +213,17 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// cannot spend the budget twice.
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), driverOverrides(ctx, args)...), args...)...)
+	// Subcommands that never invoke filter/textconv/merge drivers (they
+	// read refs, object ids or config only) skip the config listing:
+	// driverOverrides spawns a whole extra `git config --list` process per
+	// GitCtx call, and a launch's CheckCtx alone makes ~7 GitCtx calls.
+	// Every other subcommand (status, diff, add, log -p, ...) pays the
+	// listing exactly as before.
+	var overrides []string
+	if !driverFreeSubcommand(gitSubcommand(args)) {
+		overrides = driverOverrides(ctx, args)
+	}
+	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
 	c.Env = sanitizedGitEnv()
 	// Never echo argv: callers pass "-C <repo>" and refspecs, and the repo
@@ -251,7 +261,41 @@ func gitLabel(args []string) string {
 	return ""
 }
 
-// Top returns the root of the repo containing the working directory.
+// gitSubcommand returns the first non-flag arg (skipping "-C <dir>" /
+// "-c <k=v>" pairs), mirroring gitLabel's walk but without rendering it.
+func gitSubcommand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "-C" || a == "-c" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return a
+	}
+	return ""
+}
+
+// driverFreeSubcommand reports whether sub runs no filter, textconv or
+// merge driver named by repo config, so enumerating driver overrides for
+// it buys nothing: rev-parse/rev-list resolve refs and object ids,
+// config reads settings, remote/for-each-ref list refs, cat-file reads
+// objects by hash. Kept narrow on purpose: only the subcommands this
+// package and its callers actually run on driver-free paths.
+// status/diff/add/log/checkout and anything unknown default to the
+// listing (fail-safe: pay a subprocess, never skip a neutralization
+// that mattered).
+func driverFreeSubcommand(sub string) bool {
+	switch sub {
+	case "rev-parse", "rev-list", "config", "remote", "for-each-ref", "cat-file":
+		return true
+	}
+	return false
+}
+
+// Top returns the root of the repo containing the working directory (ctx-bounded via TopCtx).
 func Top() (string, error) { return TopCtx(context.Background()) }
 
 // TopCtx is Top bounded by ctx.

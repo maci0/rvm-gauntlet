@@ -133,12 +133,16 @@ func trustAgyWorkspace(dir string) error {
 	}
 	// A non-list trustedWorkspaces is corrupt user config, not an empty
 	// list: appending via a nil list would silently discard every trust.
-	// Unmarshalling the raw value into []any (with UseNumber-equivalent
-	// semantics irrelevant here: only strings are read) validates its
-	// shape without disturbing other raw values.
-	var rawList []any
+	// Unmarshalling the raw value validates its shape without disturbing
+	// other raw values. One parse serves both checks below: elems keeps
+	// each item's raw
+	// bytes for the splice, and decoding each still-string element of the
+	// same raw value is the validated shape (non-list is still refused);
+	// parsing the value twice (once []any, once []RawMessage) doubled this
+	// cost on every cold-process launch for no extra safety.
+	var elems []json.RawMessage
 	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
-		if err := json.Unmarshal(raw, &rawList); err != nil {
+		if err := json.Unmarshal(raw, &elems); err != nil {
 			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", disp)
 		}
 	}
@@ -148,8 +152,9 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy trusted workspace %q is not valid UTF-8; rename it to valid UTF-8", dir)
 	}
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
-	for _, d := range rawList {
-		if s, ok := d.(string); ok && norm.NFC.String(filepath.Clean(s)) == cleanDir {
+	for _, e := range elems {
+		var s string
+		if err := json.Unmarshal(e, &s); err == nil && norm.NFC.String(filepath.Clean(s)) == cleanDir {
 			return nil
 		}
 	}
@@ -159,12 +164,6 @@ func trustAgyWorkspace(dir string) error {
 	// (json.RawMessage elements round-trip verbatim), and cleanDir is
 	// marshalled fresh. Other settings keys keep their exact raw bytes,
 	// so big integers and float spellings survive untouched.
-	var elems []json.RawMessage
-	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
-		if err := json.Unmarshal(raw, &elems); err != nil {
-			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", disp)
-		}
-	}
 	enc, err := json.Marshal(cleanDir)
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
