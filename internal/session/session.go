@@ -196,10 +196,7 @@ func (s *Session) validate() error {
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
-		// @ is legal in an SSH user (parseHost splits on the last @, so
-		// a@b@box stores user a@b); ;/space/slash are not. Agent IDs never
-		// contain @ either, so rejecting it there too is harmless.
-		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /;") {
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") {
 			return fmt.Errorf("bad %s %q", f.name, f.val)
 		}
 	}

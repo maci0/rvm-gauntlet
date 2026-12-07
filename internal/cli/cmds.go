@@ -42,6 +42,11 @@ const (
 	// ceiling (upgrade path: raise only with a reason a run's new commits could
 	// legitimately exceed it); pull bundles work since the run's base commit.
 	maxBundleBytes = 2 << 30
+	// maxLogBytes caps the run log salvaged on rm: gauntlet output is text
+	// lines for a human, so a runaway remote must not fill the local disk
+	// unbounded via `cat gauntlet.log`. Deliberate ceiling, same upgrade
+	// path as maxBundleBytes.
+	maxLogBytes = 256 << 20
 )
 
 // cappedFile counts bytes written and fails once limit is exceeded, so a
@@ -583,7 +588,11 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		tmp.Close()
 		return err
 	}
-	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, tmp, nil)
+	logW := textbound.NewBoundedWriter(tmp, maxLogBytes)
+	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, logW, nil)
+	if rerr == nil {
+		rerr = logW.Err()
+	}
 	var serr error
 	if rerr == nil {
 		serr = tmp.Sync()
