@@ -28,7 +28,10 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z" >&2; exit 1; }
           awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > dist-notes.md
-          test -s dist-notes.md || { echo "CHANGELOG.md has no section for $v" >&2; exit 1; }
+          # Non-empty means content lines, not just a heading: scripts/check_changelog.py
+          # enforces the AGENTS.md rule that the section must be non-empty, so a
+          # header-only stub cannot publish an empty release note.
+          python3 scripts/check_changelog.py "$v" || exit 1
       # `make release` runs `make check`, which requires shellcheck on PATH: the ubuntu
       # runner image ships it, but install it guarded so a future image without it cannot
       # fail the release after the tag check has passed.

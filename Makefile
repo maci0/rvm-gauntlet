@@ -126,6 +126,7 @@ check:
 	$(MAKE) test
 	$(MAKE) race
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py
+	PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1
 
 # cross reproduces the ci.yml cross job locally: vet and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.

@@ -18,10 +18,12 @@ fails rather than publishing a tag with no section here.
 - Environment values for `RVM_BACKEND`, `GH_TOKEN`/`GITHUB_TOKEN`, `MICROAGENT_CONFIG`, `RVM_SSH_KEY`, `XDG_STATE_HOME` and `SSH_AUTH_SOCK` are trimmed of surrounding ASCII whitespace, and a blank (or whitespace-only) `--rvm-backend=`/`--rvm-host=` value is now an error instead of silently falling back to the default; `RVM_BACKEND=` set to blank still means the default backend. `doctor` also now fails its SSH-key check when the key file exists but is unparseable (or passphrase-protected) and no ssh-agent answers, where it previously only checked that the file exists.
 - Usage errors — a bad flag or argument, before anything ran — now exit with status 2 instead of 1, and extra arguments are rejected instead of being silently ignored (`ls`/`version`/`update` with any argument, `attach`/`logs`/`status`/`pull`/`wait`/`rm` with more than one ID, an unknown `help` topic). `wait`/`rm`/`update` flag-parse errors print usage once to stderr instead of twice. Scripts testing `$? = 1` for these cases must switch to 2; a valid `wait` still mirrors gauntlet's exit status.
 - A launch without `--rvm-detach`, `attach`, and an interactive `ssh` shell now refuse to run without a terminal instead of failing obscurely inside the remote tmux/SSH session; start detached with `--rvm-detach` and follow with `wait` or `logs`.
+- `ls` output changed: the `ARGS` column is gone (gauntlet flags may carry paths or personal data; the full args stay in the session file), and an empty `ls` prints `no sessions` on stdout instead of stderr. Scripts parsing the old columns, or reading `no sessions` from stderr, must adjust.
+- `ssh ID COMMAND` now exits with the remote command's status instead of 1 for every failure (output already shown, no extra message); an interactive `ssh` shell still needs a terminal. Scripts testing `$? = 1` for a failing remote command must read the command's own code.
 
 ### Added
 
-- Release assets now include `LICENSE` and `THIRD-PARTY-LICENSES.txt`, generated from the modules compiled into the binary, alongside `checksums.txt`.
+- Release assets now include `LICENSE` and `THIRD-PARTY-LICENSES.txt`, generated from the modules compiled into the binary, alongside `checksums.txt`. The CycloneDX SBOM (`rvm-gauntlet_X.Y.Z.cdx.json`, from `go list -deps` + `go.sum`) ships as a release asset too and is covered by `checksums.txt`.
 
 ### Fixed
 
