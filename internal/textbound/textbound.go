@@ -135,7 +135,11 @@ func stripANSI(s string) string {
 			}
 			i = j
 		default:
-			i += 2
+			// Skip a whole rune, not a byte: ESC before a multi-byte
+			// rune must not orphan its continuation bytes (invalid
+			// UTF-8 out of valid input).
+			_, size := utf8.DecodeRuneInString(s[i+1:])
+			i += 1 + size
 		}
 	}
 	return b.String()
@@ -231,6 +235,13 @@ func stripControls(b []byte) []byte {
 		if r == utf8.RuneError && size == 1 {
 			out = append(out, b[0])
 			b = b[1:]
+			// Kept invalid bytes can combine across a dropped rune
+			// into a valid control/format rune (e.g. C2, a dropped
+			// \x18, then 85 forms U+0085): drop a synthesized tail
+			// rune that decoding would have dropped.
+			if r, sz := utf8.DecodeLastRune(out); r != utf8.RuneError && sz <= len(out) && dropRune(r) {
+				out = out[:len(out)-sz]
+			}
 			continue
 		}
 		if dropRune(r) {

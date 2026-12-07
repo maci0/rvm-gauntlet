@@ -549,7 +549,11 @@ server authenticity for the ssh backend (`knownHosts`).
   `internal/cli/fuzz_test.go`, `FuzzSafeDownloadURL` +
   `FuzzChecksumFor` `internal/github/fuzz_test.go`,
   `FuzzParseRetryAfter` `internal/retry/fuzz_test.go` — the last three
-  added dae5e3c); `ParseGitHubRemote` also refuses `.`/`..`
+  added dae5e3c), plus the untrusted-text sanitizers (`FuzzTruncateBytes`
+  + `FuzzBoundedWriterAndSnippet` `internal/textbound/fuzz_test.go`,
+  whose seed corpus pins two synthesized-control-rune regressions in
+  `stripControls`/`stripANSI`) and the address poll (`FuzzPoll`
+  `internal/ntfy/fuzz_test.go`); `ParseGitHubRemote` also refuses `.`/`..`
   owner/name components the session validator would reject. These are
   regression harnesses, not a mitigation claim beyond coverage.
 - **Simulation seams stay out of production wiring (f279432).**
