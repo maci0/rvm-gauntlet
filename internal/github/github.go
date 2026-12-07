@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	neturl "net/url"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,6 +63,30 @@ type Client struct {
 func New(token string) *Client {
 	return &Client{token: token, http: &http.Client{Timeout: httpTimeout}}
 }
+
+// safeDownloadURL requires an https URL on a trusted host, so a hostile or
+// compromised API response cannot redirect the client at an internal or
+// http endpoint, and the Authorization header is never forwarded off-host.
+func safeDownloadURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("refusing non-https download URL %q", raw)
+	}
+	switch u.Hostname() {
+	case "github.com", "api.github.com", "objects.githubusercontent.com", "githubusercontent.com":
+	default:
+		if !strings.HasSuffix(u.Hostname(), ".githubusercontent.com") {
+			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
+		}
+	}
+	return nil
+}
+
+// assetURL validates one browser_download_url from the API before fetching.
+func assetURL(raw string) error { return safeDownloadURL(raw) }
 
 // transient reports whether an HTTP status is worth retrying.
 func transient(code int) bool {
@@ -121,12 +145,11 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	// Asset URLs come from the API response; only follow them to GitHub's own hosts, so a
 	// compromised or spoofed release document cannot bounce the client (with no token attached)
 	// to an arbitrary internal/metadata endpoint.
-	u, err := neturl.Parse(url)
-	if err != nil || u.Scheme != "https" || (u.Hostname() != "github.com" && u.Hostname() != "objects.githubusercontent.com" && u.Hostname() != "api.github.com") {
-		return nil, fmt.Errorf("refusing download from untrusted URL %q", url)
+	if err := safeDownloadURL(url); err != nil {
+		return nil, retry.Permanent(err)
 	}
 	var b []byte
-	err = retry.Do(ctx, retry.Network, func() error {
+	err := retry.Do(ctx, retry.Network, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return retry.Permanent(err)
@@ -162,6 +185,8 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		if err != nil {
 			return retry.Permanent(err)
 		}
+		// No Authorization header here: release assets are public, and the
+		// header must never follow a redirect to a third-party host.
 		resp, err := c.http.Do(req)
 		if err != nil {
 			return err
@@ -263,6 +288,9 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	bin, sums := a.Binary(rel.Tag), a.Checksums(rel.Tag)
 	urls := map[string]string{}
 	for _, x := range rel.Assets {
+		if err := assetURL(x.URL); err != nil {
+			return "", "", "", err
+		}
 		urls[x.Name] = x.URL
 	}
 	if urls[bin] == "" || urls[sums] == "" {

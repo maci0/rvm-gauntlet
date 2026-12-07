@@ -50,4 +50,23 @@ func TestLoadRejectsUnknownAndMismatched(t *testing.T) {
 	if _, err := st.Load("0105-000000"); err != nil {
 		t.Errorf("legacy empty transport: %v", err)
 	}
+	write("0106-000000", "{\"id\":\"0106-000000\",\"backend\":\"grok\",\"branch\":\"main\\ntouch pwned\"}")
+	if _, err := st.Load("0106-000000"); err == nil || !strings.Contains(err.Error(), "corrupt") {
+		t.Errorf("control character in branch: err = %v, want corrupt", err)
+	}
+}
+
+func TestSaveRejectsBadID(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	for _, id := range []string{"x'; touch pwned; echo '", "../evil", "a/b", "doctor", ""} {
+		if err := st.Save(&Session{ID: id, Backend: "grok"}); err == nil {
+			t.Errorf("Save(%q) succeeded, want error", id)
+		}
+	}
+	if _, err := st.Load("../evil"); err == nil {
+		t.Error("Load(../evil) succeeded, want error")
+	}
+	if err := st.Remove("../evil"); err == nil {
+		t.Error("Remove(../evil) succeeded, want error")
+	}
 }

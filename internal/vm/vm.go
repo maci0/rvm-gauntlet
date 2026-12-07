@@ -48,13 +48,39 @@ func KeyPath() string {
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
-// HasUsableKey reports whether auth() could offer at least one key: the key
-// file parses as an unencrypted private key, or an ssh-agent answers.
+// HasUsableKey reports whether authFor could offer at least one key for the
+// ssh transport: the key file parses as an unencrypted private key, or an
+// ssh-agent answers.
 func HasUsableKey() error {
-	if _, err := auth(); err == nil {
+	if _, err := authFor(session.TransportSSH); err == nil {
 		return nil
 	}
 	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", KeyPath())
+}
+
+// fileKeySigner loads only the key file (no agent). Cloud tailcat servers
+// authorize exactly this key's public half (see cloudPrompt), so offering
+// agent keys there would leak unrelated key material to a disposable VM
+// whose address arrived over an unauthenticated channel.
+func fileKeySigner() (ssh.Signer, error) {
+	b, err := os.ReadFile(KeyPath())
+	if err != nil {
+		return nil, err
+	}
+	return ssh.ParsePrivateKey(b)
+}
+
+// authFor returns the auth method for a transport: file-key-only for
+// tailcat, file key plus ssh-agent keys for the operator's own ssh server.
+func authFor(transport string) (ssh.AuthMethod, error) {
+	if transport == session.TransportTailcat || transport == "" {
+		s, err := fileKeySigner()
+		if err != nil {
+			return nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
+		}
+		return ssh.PublicKeys(s), nil
+	}
+	return auth()
 }
 
 // auth offers the unencrypted key file and every ssh-agent key. A passphrase-protected key file works
@@ -154,7 +180,7 @@ func Probe(ctx context.Context, s *session.Session) (*VM, error) {
 }
 
 func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, error) {
-	am, err := auth()
+	am, err := authFor(s.Transport)
 	if err != nil {
 		return nil, err
 	}
@@ -315,9 +341,13 @@ func remoteShellPath(p string) string {
 	return remote.Quote(p)
 }
 
+// remotePath quotes a remote path for the login shell, keeping ~ expandable.
+func remotePath(p string) string { return remoteShellPath(p) }
+
 func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
 	q := remoteShellPath(path)
-	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[1]s.rvm-tmp && chmod %[2]o %[1]s.rvm-tmp && mv -f %[1]s.rvm-tmp %[1]s`, q, mode)
+	tmp := q + ".rvm-tmp"
+	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
 	var errb bytes.Buffer
 	if err := v.Run(cmd, r, io.Discard, &errb); err != nil {
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
@@ -335,7 +365,7 @@ func (v *VM) UploadVerified(local, remote string, mode os.FileMode, sum string) 
 	if err := v.Upload(remote, mode, f); err != nil {
 		return err
 	}
-	got, err := v.Output("sha256sum " + remoteShellPath(remote))
+	got, err := v.Output("sha256sum " + remotePath(remote))
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,8 @@ package backend
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -20,34 +22,53 @@ const (
 	addressTimeout = 10 * time.Minute
 )
 
+// validPubkey parses pubkey as exactly one authorized_keys line (type + base64
+// blob + optional comment without shell metacharacters) and returns the line
+// to embed. The cloud prompt embeds it inside a double-quoted shell argument
+// the agent is told to run as written, so anything that could break out of
+// that quoting (", $, backtick, newline, ;) must be rejected here.
+func validPubkey(pubkey string) (string, error) {
+	line := strings.TrimSpace(pubkey)
+	if line == "" || strings.ContainsAny(line, "\r\n\"$`\\;|&<>(){}[]!#*?~") {
+		return "", errors.New("invalid SSH public key")
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 2 || len(fields) > 3 {
+		return "", errors.New("invalid SSH public key")
+	}
+	blob, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil || len(blob) < 16 {
+		return "", errors.New("invalid SSH public key blob")
+	}
+	if len(fields) == 3 {
+		for _, r := range fields[2] {
+			if r < 0x21 || r > 0x7e {
+				return "", errors.New("invalid SSH public key comment")
+			}
+		}
+	}
+	switch fields[0] {
+	case "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
+	default:
+		return "", fmt.Errorf("unsupported SSH public key type %q", fields[0])
+	}
+	return line, nil
+}
+
 // cloudPrompt asks the agent to start a key-only tailcat SSH server, post its address to the ntfy topic
 // (retrying: providers share egress IPs that ntfy rate-limits), and hold its turn until released. It is
 // plain shell text: a base64-encoded command made Grok fail the run within seconds.
-// safePubKey returns only a well-formed ssh-ed25519 authorized_keys payload (type + base64), or
-// "". The prompt is later executed as shell text by the cloud agent, so a key-file comment with
-// shell metacharacters must never reach it.
-func safePubKey(pubkey string) string {
-	f := strings.Fields(pubkey)
-	if len(f) < 2 || f[0] != "ssh-ed25519" {
-		return ""
+func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
+	key, err := validPubkey(pubkey)
+	if err != nil {
+		return "", err
 	}
-	for _, r := range f[1] {
-		switch {
-		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '+', r == '/', r == '=':
-		default:
-			return ""
-		}
-	}
-	return f[0] + " " + f[1]
-}
-
-func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) string {
 	return fmt.Sprintf(`Worker VM setup for a remote gauntlet run. Do these steps with no commentary between them:
 1. Run this shell block as written:
 cd /tmp && curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | sha256sum -c - && tar -xzf tc.tgz tailcat && (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > /tmp/tc.log 2>&1 < /dev/null &) && for i in $(seq 30); do grep -q 'address:' /tmp/tc.log && break; sleep 1; done && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' /tmp/tc.log | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((RANDOM %% 30 + 15)); done
 2. Then keep this turn open: run 'sleep %[6]d; test -e %[7]s && echo RELEASE || echo ok' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs.
 Do not edit repository files, commit, push, or open a PR.`,
-		tailcatVersion, tailcatSHA256, safePubKey(pubkey), ntfyBase, topic, waitS, ReleaseFile)
+		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile), nil
 }
 
 // provisionCloud is the Provision shared by cloud-agent backends: launch the agent with the prompt, then
@@ -55,7 +76,11 @@ Do not edit repository files, commit, push, or open a PR.`,
 func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
 	topic := ntfy.NewTopic()
-	if err := launch(ctx, s, cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)); err != nil {
+	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
+	if err != nil {
+		return err
+	}
+	if err := launch(ctx, s, prompt); err != nil {
 		return err
 	}
 	fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)

@@ -315,3 +315,26 @@ func TestChecksumForSpacedName(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadRejectsUntrustedURL(t *testing.T) {
+	c := New("")
+	for _, u := range []string{
+		"http://github.com/x",
+		"https://evil.example/x",
+		"https://127.0.0.1/x",
+		"ftp://github.com/x",
+	} {
+		if _, err := c.download(context.Background(), u); err == nil {
+			t.Errorf("download(%q) succeeded, want refusal", u)
+		}
+	}
+	for _, u := range []string{
+		"https://github.com/x",
+		"https://objects.githubusercontent.com/x",
+		"https://foo.githubusercontent.com/x",
+	} {
+		if err := safeDownloadURL(u); err != nil {
+			t.Errorf("safeDownloadURL(%q) = %v, want nil", u, err)
+		}
+	}
+}

@@ -80,13 +80,32 @@ func TestRegistry(t *testing.T) {
 
 func TestCloudPrompt(t *testing.T) {
 	t.Parallel()
-	p := cloudPrompt("https://ntfy.sh/", "rvm-abc", "ssh-ed25519 AAAA me\n", 540)
-	if strings.Contains(cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540), "rm -rf") {
-		t.Error("cloud prompt embeds key comment shell metacharacters")
+	// Structurally valid blob (type string + key material); content need
+	// not parse as a real key for the prompt-shape assertion.
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
+	p, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key+"\n", 540)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="ssh-ed25519 AAAA"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
+	if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540); err == nil {
+		t.Error("cloud prompt accepted a key with shell metacharacters")
+	}
+	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + key + `"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
+		}
+	}
+}
+
+func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
+	for _, bad := range []string{
+		"ssh-ed25519 AAAA $(touch pwned)",
+		"ssh-ed25519 AAAA\nmalicious second line",
+		"ssh-ed25519 AAAA\"; touch pwned",
+		"not-a-key",
+	} {
+		if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", bad, 540); err == nil {
+			t.Errorf("cloudPrompt(%q) succeeded, want error", bad)
 		}
 	}
 }

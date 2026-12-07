@@ -199,7 +199,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	if err := v.Run("bash "+qSessionDir(s)+"/setup.sh", nil, a.Err, a.Err); err != nil {
+	if err := v.Run("bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err); err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()
@@ -207,7 +207,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 
 // install uploads the session's files into its directory on the machine.
 func (a *App) install(v *vm.VM, s *session.Session, l *launch, keyPEM []byte) error {
-	d := sessionDir(s)
+	d := sessionDirPath(s)
 	vars := remote.Vars{
 		ID: s.ID, Dir: d, Repo: s.Repo, Branch: s.Branch, Workdir: s.Workdir,
 		GitName: l.gitName, GitEmail: l.gitEmail, HaveKey: keyPEM != nil, Keep: s.Keep,

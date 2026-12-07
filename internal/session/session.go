@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -39,6 +42,121 @@ const (
 	TransportTailcat = "tailcat"
 	TransportSSH     = "ssh"
 )
+
+// RegExp patterns for persisted session fields. Session files are written by
+// this tool but read back by later invocations that interpolate ID, Addr,
+// User, Workdir and Base into remote shell commands, local paths and dial
+// calls; a crafted file must not reach those sinks unchecked.
+var (
+	idPattern          = regexp.MustCompile(`^\d{4,8}-\d{6}$`)
+	tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
+)
+
+// ValidID reports whether id has the form NewID produces.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+func hasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func isHex(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'A' <= r && r <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// validate checks every field a later command acts on. Empty fields stay
+// allowed so minimal/legacy session files still load; a present field must
+// be well-formed.
+func (s *Session) validate() error {
+	if !ValidID(s.ID) {
+		return fmt.Errorf("bad session id %q", s.ID)
+	}
+	if !validBackend(s.Backend) {
+		return fmt.Errorf("unknown backend %q", s.Backend)
+	}
+	switch s.Transport {
+	case "", TransportTailcat, TransportSSH:
+	default:
+		return fmt.Errorf("unknown transport %q", s.Transport)
+	}
+	for _, f := range []struct{ name, val string }{
+		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
+	} {
+		if hasControl(f.val) {
+			return fmt.Errorf("%s contains control characters", f.name)
+		}
+	}
+	for _, a := range s.Args {
+		if hasControl(a) {
+			return errors.New("args contain control characters")
+		}
+	}
+	if s.Base != "" && !isHex(s.Base) {
+		return fmt.Errorf("bad base commit %q", s.Base)
+	}
+	if s.Repo != "" {
+		owner, name, ok := strings.Cut(s.Repo, "/")
+		if !ok || owner == "" || name == "" || strings.Contains(name, "/") ||
+			owner == "." || owner == ".." || name == "." || name == ".." {
+			return fmt.Errorf("bad repo %q", s.Repo)
+		}
+		for _, r := range s.Repo {
+			if r != '/' && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '_' || r == '-') {
+				return fmt.Errorf("bad repo %q", s.Repo)
+			}
+		}
+	}
+	if s.Branch != "" && (strings.HasPrefix(s.Branch, "-") || strings.Contains(s.Branch, "..") ||
+		strings.ContainsAny(s.Branch, " ~^:?*[") || strings.Contains(s.Branch, "\\")) {
+		return fmt.Errorf("bad branch %q", s.Branch)
+	}
+	if s.Dir != "" && !filepath.IsAbs(s.Dir) {
+		return fmt.Errorf("dir %q is not absolute", s.Dir)
+	}
+	if s.Workdir != "" {
+		if s.Workdir != "~" && !strings.HasPrefix(s.Workdir, "~/") && !strings.HasPrefix(s.Workdir, "/") {
+			return fmt.Errorf("bad workdir %q", s.Workdir)
+		}
+		for _, seg := range strings.Split(s.Workdir, "/") {
+			if seg == ".." {
+				return fmt.Errorf("workdir %q contains ..", s.Workdir)
+			}
+		}
+	}
+	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") {
+			return fmt.Errorf("bad %s %q", f.name, f.val)
+		}
+	}
+	switch s.Transport {
+	case TransportSSH:
+		if s.Addr != "" {
+			host, port, err := net.SplitHostPort(s.Addr)
+			n, perr := strconv.Atoi(port)
+			if err != nil || host == "" || perr != nil || n < 1 || n > 65535 {
+				return fmt.Errorf("bad addr %q", s.Addr)
+			}
+		}
+	case TransportTailcat:
+		if s.Addr != "" && !tailcatAddrPattern.MatchString(s.Addr) {
+			return fmt.Errorf("bad addr %q", s.Addr)
+		}
+	}
+	return nil
+}
 
 // NewID names a session by its start time in UTC, which also sorts sessions by age.
 // UTC (not local time) keeps the ID unique and ordered across DST transitions: in a fall-back
@@ -149,13 +267,23 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		if err := ValidUTF8(f.name, f.v); err != nil {
 			return err
 		}
+		if hasControl(f.v) {
+			return fmt.Errorf("%s contains control characters", f.name)
+		}
 	}
 	for i, a := range s.Args {
 		if err := ValidUTF8("args", a); err != nil {
 			return fmt.Errorf("%w (args[%d])", err, i)
 		}
+		if hasControl(a) {
+			return errors.New("args contain control characters")
+		}
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
+		return err
+	}
+	// MkdirAll does not tighten a pre-existing wider state dir; do.
+	if err := os.Chmod(st.Dir, 0o700); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
@@ -168,6 +296,10 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful publish
 	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -256,6 +388,19 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("session %s is corrupt: unknown backend %q", id, s.Backend)
 	case s.Transport != "" && s.Transport != TransportTailcat && s.Transport != TransportSSH:
 		return nil, fmt.Errorf("session %s is corrupt: unknown transport %q", id, s.Transport)
+	}
+	for _, f := range []struct{ name, val string }{
+		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
+	} {
+		if hasControl(f.val) {
+			return nil, fmt.Errorf("session %s is corrupt: %s contains control characters", id, f.name)
+		}
+	}
+	for _, a := range s.Args {
+		if hasControl(a) {
+			return nil, fmt.Errorf("session %s is corrupt: args contain control characters", id)
+		}
 	}
 	return &s, nil
 }

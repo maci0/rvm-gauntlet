@@ -47,6 +47,11 @@ case $zig_v in
   ""|*[!0-9A-Za-z._-]*|.*) zig_v= ;;
 esac
 if [ -n "$zig_v" ]; then
+  # build.zig.zon is repo-controlled input; the version becomes a path under
+  # ~/.rvm/zig/ and a symlink target. Reject anything but a plain version.
+  case $zig_v in
+    *[!0-9A-Za-z._-]*|.*|..*|*..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
+  esac
   z=$HOME/.rvm/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
