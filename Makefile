@@ -1,5 +1,21 @@
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
+# Hermetic, reproducible build: pin the toolchain to go.mod (`go 1.27.4`, so a go.mod bump
+# moves every build together), refuse to drift from go.sum, and strip VCS/build-path noise
+# (vcs.revision/vcs.time/vcs.modified/pseudo-version change the binary with commit, dirty
+# tree, or checkout path). CGO off matches the release build: `make build` must not produce
+# a dynamically linked binary the shipped artifacts never are. GOFLAGS is dropped so an
+# ambient value cannot silently redo flags; LC_ALL=C/TZ=UTC pin sort and dates in glue.
+# `go 1.27.4` in go.mod is the single pin: GOTOOLCHAIN=go1.27.4 derives from it below.
+GO_VERSION := $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod)
+export GOTOOLCHAIN := go$(GO_VERSION)
+export GOFLAGS := -mod=readonly
+export CGO_ENABLED := 0
+export LC_ALL := C
+export TZ := UTC
+ifeq ($(GO_VERSION),)
+$(error cannot parse go version from go.mod)
+endif
 SCRATCH := $(CURDIR)/.scratch
 # Test tempdirs must live outside the tree: with TMPDIR under .scratch/ inside this repo, a test
 # that chdirs to its tempdir is still inside the checkout, so git discovery finds this repo instead
@@ -20,7 +36,7 @@ help:
 
 build:
 	mkdir -p $(SCRATCH)
-	go build -trimpath -ldflags '$(LDFLAGS)' -o $(SCRATCH)/rvm-gauntlet ./cmd/rvm-gauntlet
+	go build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(SCRATCH)/rvm-gauntlet ./cmd/rvm-gauntlet
 
 fmt:
 	gofmt -w cmd internal
@@ -29,7 +45,7 @@ fmt:
 # the output, then the slowest tests and any skips, and exits with go test's status. -v is
 # what makes per-test times visible at all; a bare go test prints only per-package times.
 test:
-	mkdir -p $(TEST_TMP)
+	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@TMPDIR=$(TEST_TMP) go test -v ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
 	echo "--- slowest tests ---"; \
@@ -58,10 +74,12 @@ check:
 # Checksums must be reproducible on macOS too: sha256sum is GNU coreutils, absent on stock
 # macOS/BSD, where shasum -a 256 is the equivalent. Either way the file is "<hex>  <name>"
 # lines, which `update` parses by name.
+# The glob is sorted explicitly (LC_ALL=C above makes it bytewise on every libc): checksum
+# order must not depend on shell locale or filesystem enumeration order.
 release: check
 	rm -rf dist && mkdir -p dist
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -ldflags '$(LDFLAGS)' \
+	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' \
 	    -o dist/rvm-gauntlet_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/rvm-gauntlet || exit 1; \
 	done
-	cd dist && if command -v sha256sum >/dev/null; then sha256sum rvm-gauntlet_* > checksums.txt; else shasum -a 256 rvm-gauntlet_* > checksums.txt; fi
+	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; fi

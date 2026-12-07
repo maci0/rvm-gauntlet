@@ -119,29 +119,26 @@ func TestTokenEnvPrecedence(t *testing.T) {
 // covered by FetchLatest-with-rewritten-transport.
 func TestDownloadAndCacheHelpers(t *testing.T) {
 	content := []byte("binary-bytes")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ok" {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/releases/ok" {
 			_, _ = w.Write(content)
 			return
 		}
-		if r.URL.Path == "/notfound" {
+		if r.URL.Path == "/releases/notfound" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	c := New("tok")
-	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
-	c.allowLoopback = true
-	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
-	// Asset URLs are https on GitHub's hosts; the rewrite transport maps those to this
-	// loopback server, so the trusted-URL check passes and the transport does the dialling.
-	b, err := c.download(context.Background(), "https://github.com/ok")
+	c := tlsTestClient(srv, "tok")
+	// download validates the URL before fetching, so use the production shape
+	// (https on github.com); the transport rewrites the dial to the test server.
+	b, err := c.download(context.Background(), "https://github.com/releases/ok")
 	if err != nil || string(b) != string(content) {
 		t.Errorf("download ok = %q, %v", b, err)
 	}
-	if _, err := c.download(context.Background(), "https://github.com/notfound"); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := c.download(context.Background(), "https://github.com/releases/notfound"); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Errorf("download 404 err = %v, want 404", err)
 	}
 	// production allowlist still refuses this host when trustedHosts is unset
@@ -160,14 +157,32 @@ func testHost(t *testing.T, serverURL string) string {
 	return u.Hostname()
 }
 
-type rewriteTransport struct{ base string }
+// rewriteTransport dials the local TLS test server for every host while leaving
+// the URL untouched, so production URL validation (safeDownloadURL: https on a
+// trusted host) sees the real github.com URLs the API returns. The server is
+// TLS (NewTLSServer) and its cert is trusted via srv.Client().Transport.
+type rewriteTransport struct {
+	base string
+	next http.RoundTripper
+}
 
 func (rt rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r2 := req.Clone(req.Context())
-	r2.URL.Scheme = "http"
-	r2.URL.Host = strings.TrimPrefix(rt.base, "http://")
 	// Every github host (apiBase, asset URLs) is rewritten to the test server; paths carry over.
-	return http.DefaultTransport.RoundTrip(r2)
+	r2.URL.Scheme = "https"
+	r2.URL.Host = strings.TrimPrefix(rt.base, "https://")
+	next := rt.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return next.RoundTrip(r2)
+}
+
+// tlsTestClient returns a client wired to srv (a TLS test server).
+func tlsTestClient(srv *httptest.Server, token string) *Client {
+	c := New(token)
+	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL, next: srv.Client().Transport}}
+	return c
 }
 
 func TestFetchLatestVerifiedAndCached(t *testing.T) {
@@ -197,13 +212,9 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(sum + "  " + binName + "\n"))
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
-
-	c := New("sekret")
-	c.allowLoopback = true
-	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
-	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
+	c := tlsTestClient(srv, "sekret")
 	cache := t.TempDir()
 	path, gotTag, gotSum, err := c.FetchLatest(context.Background(), Gauntlet, cache)
 	if err != nil {
@@ -246,12 +257,9 @@ func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(sha256Hex([]byte("good")) + "  " + binName + "\n"))
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
-	c := New("")
-	c.allowLoopback = true
-	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
-	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
+	c := tlsTestClient(srv, "")
 	cache := t.TempDir()
 	if _, _, _, err := c.FetchLatest(context.Background(), Gauntlet, cache); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Errorf("FetchLatest bad sum err = %v, want checksum mismatch", err)
@@ -266,11 +274,9 @@ func TestFetchLatestMissingAsset(t *testing.T) {
 	mux.HandleFunc("/repos/maci0/gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v9.9.9", "assets": []map[string]string{}})
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
-	c := New("")
-	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
-	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
+	c := tlsTestClient(srv, "")
 	if _, _, _, err := c.FetchLatest(context.Background(), Gauntlet, t.TempDir()); err == nil || !strings.Contains(err.Error(), "lacks") {
 		t.Errorf("FetchLatest missing asset err = %v, want lacks", err)
 	}
@@ -278,16 +284,14 @@ func TestFetchLatestMissingAsset(t *testing.T) {
 
 func TestDeleteDeployKey404IsSuccess(t *testing.T) {
 	status := http.StatusNotFound
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete || !strings.HasSuffix(r.URL.Path, "/repos/maci0/zos/keys/42") {
 			t.Errorf("delete request %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(status)
 	}))
 	defer srv.Close()
-	c := New("")
-	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
-	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
+	c := tlsTestClient(srv, "")
 	if err := c.DeleteDeployKey(context.Background(), "maci0/zos", 42); err != nil {
 		t.Errorf("DeleteDeployKey 404 = %v, want nil", err)
 	}
@@ -308,21 +312,24 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 	// the list with that object fails its []deployKey decode before the POST is reached.
 	mux.HandleFunc("/repos/maci0/zos/keys", func(w http.ResponseWriter, r *http.Request) {
 		// AddDeployKey lists first (GET, idempotent reconcile), then POSTs to create.
-		if r.Method == http.MethodGet {
+		switch r.Method {
+		case http.MethodGet:
+			// AddDeployKey lists first (findDeployKey) to adopt a key a lost
+			// POST response already created; empty list means create it.
+			if sawBody != nil {
+				t.Errorf("list after create")
+			}
 			_ = json.NewEncoder(w).Encode([]deployKey{})
-			return
-		}
-		if r.Method != http.MethodPost {
+		case http.MethodPost:
+			_ = json.NewDecoder(r.Body).Decode(&sawBody)
+			_ = json.NewEncoder(w).Encode(map[string]int64{"id": 99})
+		default:
 			t.Errorf("method %s", r.Method)
 		}
-		_ = json.NewDecoder(r.Body).Decode(&sawBody)
-		_ = json.NewEncoder(w).Encode(map[string]int64{"id": 99})
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
-	c := New("t")
-	c.http = &http.Client{Transport: rewriteTransport{base: srv.URL}}
-	c.trustedHosts = map[string]bool{testHost(t, srv.URL): true}
+	c := tlsTestClient(srv, "t")
 	tag, err := c.LatestTag(context.Background(), "maci0/zos")
 	if err != nil || tag != "v2.0.0" {
 		t.Errorf("LatestTag = %q, %v", tag, err)
