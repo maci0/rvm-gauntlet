@@ -38,7 +38,7 @@ USAGE
   rvm-gauntlet ls|list                        list sessions and their machine state
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
-  rvm-gauntlet update|upgrade [--check]          replace this binary with the latest verified release
+  rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
   rvm-gauntlet version                           print the version
 
 RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)

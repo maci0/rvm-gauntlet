@@ -3,7 +3,11 @@
 Last reviewed: 2026-12-07. Scope: this repository as of that date, read from
 code and deployment artifacts. Includes the same-day commits after c0b4e5a:
 bounded remote runs (9838f79), API retry/status contracts (3040c17),
-Unicode identity handling (80f7534), run.sh/`rm` idempotency (44bee28).
+Unicode identity handling (80f7534), run.sh/`rm` idempotency (44bee28),
+and the same-day follow-ups after 460ed9d: prompt conflicting-address
+refusal (15a384a), topic entropy + agent-call bounds (41ef8ba), `ls`/
+`doctor` personal-data stops (81764b9), unified session ID gate
+(c08d746), and CI/release wiring (7aec870).
 Owner and review cadence are not named in this
 repository; that is an open organizational item (see §9), not invented here.
 
@@ -26,15 +30,15 @@ recorded as threats with locations, not fixed.
 | # | Threat | Boundary | Impact / exploitability | Evidence |
 |---|---|---|---|---|
 | T1 | Release integrity is same-origin only: binary and its SHA-256 come from the same GitHub release, and `update` replaces the running executable. A compromised release account/workflow ships a matching checksum. No signature is checked anywhere. | Build → local runtime | Critical impact (code execution as the user on next run); needs GitHub/release compromise | `internal/github/github.go` `FetchLatest`, `checksumFor`; `internal/cli/update.go` `replaceFile`; `.github/workflows/release.yml` |
-| T2 | A fake tailcat address posted to the ntfy topic is accepted when it is the only report in a poll, and the SSH host key on that path is not checked (`InsecureIgnoreHostKey`). Two different addresses in one poll are refused (`poll` conflicting-address error), but a lone early fake still wins. Anyone who learns the topic (it travels inside the cloud-agent prompt) can point the client at an attacker VM: dialing it, offering it the key-file signer, and presenting a fake interactive session. | Cloud agent → local client (via ntfy.sh) | High impact; needs topic disclosure. Private keys are never sent, but the client will talk to, and offer the file-key signer to, the wrong server | `internal/ntfy/ntfy.go` `WaitAddress`, `poll`, `addrRe`, `NewTopic`; `internal/vm/vm.go` `dialTailcat`, `authFor`, `fileKeySigner`; `internal/backend/cloud.go` `cloudPrompt` |
+| T2 | A fake tailcat address posted to the ntfy topic is accepted when it is the only report in a poll, and the SSH host key on that path is not checked (`InsecureIgnoreHostKey`). Two different addresses in one poll are refused promptly (`poll` `errConflict`, returned at once by `WaitAddress` rather than after the full timeout), but a lone early fake still wins. Anyone who learns the topic (it travels inside the cloud-agent prompt) can point the client at an attacker VM: dialing it, offering it the key-file signer, and presenting a fake interactive session. | Cloud agent → local client (via ntfy.sh) | High impact; needs topic disclosure. Private keys are never sent, but the client will talk to, and offer the file-key signer to, the wrong server | `internal/ntfy/ntfy.go` `WaitAddress`, `poll`, `addrRe`, `NewTopic`, `NewTopicFrom`; `internal/vm/vm.go` `dialTailcat`, `authFor`, `fileKeySigner`; `internal/backend/cloud.go` `cloudPrompt` |
 | T3 | Secrets on the machine (`microagent.toml`, `deploy_key`) are usable by every process running as the SSH user there — including gauntlet, microagent, and anything the cloned repo or a prompt-injected agent induces them to run. rvm-gauntlet adds no isolation between the workload and the secrets; `--sandbox-write` is a gauntlet flag it merely forwards or adds, and subcommands get none. | Local client → remote workload | High impact if repo content or the cloud agent is malicious; by-design access is the exposure | `internal/cli/run.go` `install`; `internal/remote/run.sh`; `internal/remote/setup.sh` |
 | T4 | Secrets persist on the machine until wipe: queued behind VM recycling on cloud backends (minutes to 40+ after release), and left in place on an unreachable SSH server when `rm --force` forgets the session without wiping. | Remote machine at rest | High impact (long-lived config; deploy key is dead only after GitHub-side deletion succeeds); needs machine/provider access | `internal/cli/cmds.go` `removeOne`, `drain`, `wipeCmd`; `internal/cli/run.go` `rollback` (cloud rollback does not wipe); README.md Status section |
 | T5 | Per-session deploy key is write-capable (`read_only: false`) for its whole lifetime and stays valid on GitHub until `rm`/rollback deletion succeeds. Lost local state means a live write key nobody remembers. | Remote machine → GitHub | Medium-high: full push rights to one repo | `internal/github/github.go` `AddDeployKey`; `internal/cli/run.go` `newDeployKey`, `rollback`; `internal/cli/cmds.go` `removeOne` |
 | T6 | Launching a backend permanently auto-trusts the local folder in that provider's client (`grok`: appends `trusted = true`; `agy`: adds to `trustedWorkspaces` and launches with `--dangerously-skip-permissions`). Running once in an untrusted clone grants lasting trust. | Local client → provider CLIs | Medium; triggered by the operator's own invocation in a hostile checkout | `internal/backend/grok.go` `trustGrokFolder`, `launch`; `internal/backend/agy.go` `trustAgyWorkspace`, `launch` |
 | T7 | `pull` streams a git bundle from the machine and `git fetch`es it locally. A compromised machine (or a fake one via T2) controls bundle/object content fed to the local git parser and to whatever the operator later checks out. | Remote machine → local repo | Medium; needs a hostile machine | `internal/cli/cmds.go` `pull`, `worktreeCmd` |
 | T8 | SSH key offering is split by transport: the ssh backend offers the key file plus every ssh-agent key (`auth`), while a cloud tailcat server gets only the key-file signer that server authorizes (`authFor`/`fileKeySigner`, no agent). Residual: unrelated agent keys are still presented to your own ssh server, and the single file-key signer is offered to any lone fake tailcat address that wins T2. | Local client → SSH server | Medium-low: signatures are bound to that session, so they are not replayable to another server | `internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`, `KeyPath`; `internal/cli/doctor.go` `HasUsableKey` check |
-| T9 | Local state is shape-validated on load but not authenticated: session JSON fields (dial address, SSH user, workdir, base commit, deploy-key ID) must be well-formed (unknown keys, trailing data, filename/id mismatch, unknown backend/transport rejected in `Load`, a non-UTF-8 file rejected outright in `Load`, invisible/bidi/format and C1 characters rejected by `hasControl`; fuller field-shape checks in `validate`, called by `Load`/`Save`/`Claim`) yet a same-user writer can still craft a well-formed file that later commands act on. Gauntlet args (which may contain secrets) are stored in plaintext and printed by `ls`. State dir is chmodded 0700 on every save, tightening a pre-existing wider dir. | Local disk → client logic | Medium-low: mostly same-user attacker | `internal/session/session.go` `Save`, `SaveNew`, `Claim`, `Load`, `List`, `Resolve`, `validate`; `internal/cli/cmds.go` `list`, `drain` |
-| T10 | Zig toolchain is fetched from `ziglang.org` using the URL and SHA-256 from the same index document (same-origin trust), then cached shared across sessions in `~/.rvm/zig/<version>` and reused without re-verification (`[ ! -x "$z/zig" ]` guard). The version string is parsed from the repo's `build.zig.zon` but token-validated before use as a path/curl/jq input (plain `[0-9A-Za-z._-]` version, no leading dot or `..`). | Repo + ziglang.org → remote machine | Medium-low: poisoned index or poisoned shared cache executes on later runs | `internal/remote/setup.sh` (Zig block) |
+| T9 | Local state is shape-validated on load but not authenticated: session JSON fields (dial address, SSH user, workdir, base commit, deploy-key ID) must be well-formed (unknown keys, trailing data, filename/id mismatch, unknown backend/transport rejected in `Load`, a non-UTF-8 file rejected outright in `Load`, invisible/bidi/format and C1 characters rejected by `hasControl`; fuller field-shape checks in `validate`, called by `Load`/`Save`/`Claim`) yet a same-user writer can still craft a well-formed file that later commands act on. Gauntlet args (which may contain secrets) are still stored in plaintext in the session file, but `ls` no longer prints them: the ARGS column was dropped (81764b9, `internal/cli/cmds.go` `list` prints ID/BACKEND/MACHINE/REPO/AGE/KEY only), and `doctor` prints paths via `DisplayPath` and never echoes stray gauntlet args. State dir is chmodded 0700 on every save, tightening a pre-existing wider dir. | Local disk → client logic | Medium-low: mostly same-user attacker | `internal/session/session.go` `Save`, `SaveNew`, `Claim`, `Load`, `List`, `Resolve`, `validate`; `internal/cli/cmds.go` `list`, `drain` |
+| T10 | Zig toolchain is fetched from `ziglang.org` using the URL and SHA-256 from the same index document (same-origin trust), then cached shared across sessions in `~/.rvm/zig/<version>` and reused without re-verification (`[ ! -x "$z/zig" ]` guard); extraction stages per-session (`$zig_v.tmp.$ID`) and publishes to the shared cache only if still absent, so concurrent installs no longer share one staging dir (7aec870, `setup.sh` Zig block). The version string is parsed from the repo's `build.zig.zon` but token-validated before use as a path/curl/jq input (plain `[0-9A-Za-z._-]` version, no leading dot or `..`). | Repo + ziglang.org → remote machine | Medium-low: poisoned index or poisoned shared cache executes on later runs | `internal/remote/setup.sh` (Zig block) |
 | T11 | Resource exhaustion, partly bounded now: captured remote output is capped (shared 32 MiB stdout+stderr budget in `OutputCtx`, stderr in `UploadCtx`) and ctx-less `Output`/`Upload` at 2 minutes (`runCtxTimeout`); cancelling a `RunCtx` closes the whole SSH connection (`context.AfterFunc` → `v.Close`). Still unbounded in bytes or time: the `pull` bundle streamed to a local temp file (no size cap), interactive attach (reconnects until cancelled), `logs` (`tail -F`), plain `Run` callers (`streamCmd`, rollback wipe — background ctx, ended only by caller `Close`/keepalive), and uncapped `bytes.Buffer` captures in local `git`/`grok cloud send` output (time-bounded only). Release binaries stream to disk under a 512 MiB cap (checksum file capped at 16 MiB, held in memory); `ls` caps concurrent probes at 8 (1-minute timeout each). | All network boundaries | Low: local/self-inflicted or compromised-server driven | `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`, `Attach`, `Interactive`; `internal/cli/cmds.go` `pull`, `streamCmd`, `logs`, `list`, `listProbes`; `internal/cli/run.go` `rollback`; `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`; `internal/gitrepo/gitrepo.go` `GitCtx` |
 | T12 | Local tools (`git`, `gh`, `grok`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment and repo working directory; env vars (`RVM_SSH_KEY`, `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` via `os.UserCacheDir`, `RVM_BACKEND`, `SSH_AUTH_SOCK`) redirect key, config, token, state, and cache locations (path envs `RVM_SSH_KEY`/`SSH_AUTH_SOCK`/`MICROAGENT_CONFIG`/`XDG_STATE_HOME` trim ASCII whitespace only, so a leading Unicode space stays a distinct path; `RVM_BACKEND`, `GH_TOKEN`/`GITHUB_TOKEN` and `--rvm-*` values still `TrimSpace`; blank counts as unset except blank `--rvm-backend=`/`--rvm-host=`). | Operator environment → CLI | Low for the intended single-user invocation; relevant when scripts/automation wrap the CLI | `internal/gitrepo/gitrepo.go` `Git`; `internal/github/github.go` `Token`; `internal/vm/vm.go` `KeyPath`, `auth`; `internal/session/session.go` `DefaultStore`; `internal/cli/cli.go` `parseRunFlags`, `cacheDir`; `internal/cli/run.go` `microagentConfig` |
 
@@ -131,17 +135,22 @@ connection):
   creation, `rm` drain/wipe (`internal/cli/cmds.go`).
 
 Build/release surface: tag push builds and publishes binaries plus
-`checksums.txt` with `contents: write` (`Makefile` `release`;
-`.github/workflows/release.yml`, actions pinned by full commit SHA with
-version comment; publish is rerunnable via create-if-missing + `--clobber`).
+`checksums.txt` with `contents: write`. CI runs on `ubuntu-24.04` +
+`macos-15` with `contents: read` (`.github/workflows/ci.yml`; test-output
+artifact retained 7 days); `.github/dependabot.yml` watches
+`github-actions` weekly (open-PR limit 5) so the SHA pins do not rot.
+Release mechanics: `Makefile` `release`; `.github/workflows/release.yml`,
+actions pinned by full commit SHA with version comment; publish is
+rerunnable via create-if-missing + `--clobber`.
 
 ### 2.2 Inputs that arrive from outside a trust boundary
 
 - ntfy message body `tailcat=<address>`: unauthenticated, matched by regex
   (`internal/ntfy/ntfy.go` `addrRe`, topic `PathEscape`d into one path
-  segment in `poll`); conflicting addresses in one poll refused. See T2.
-  Non-200 polls now surface a 512-byte body snippet (rune-safe via
-  `retry.TruncateBytes`).
+  segment in `poll`); conflicting addresses in one poll refused promptly (`errConflict`). See T2.
+  Non-200 polls surface a 512-byte body snippet (raw `LimitReader` +
+  `TrimSpace` of the untrusted server body, `internal/ntfy/ntfy.go` `poll`
+  — not the rune-safe `textbound.TruncateBytes` the GitHub client uses).
 - GitHub API JSON (release tag, asset names/URLs, deploy-key ID):
   `internal/github/github.go` `FetchLatest`, `AddDeployKey`. A missing
   `tag_name` is now an error (`FetchLatest`, `LatestTag`) instead of
@@ -152,7 +161,7 @@ version comment; publish is rerunnable via create-if-missing + `--clobber`).
   (`trustedURL`/`safeDownloadURL`, `trustedDownloadURL`); a URL to any
   other host is refused before dialing. Non-2xx responses are typed
   `statusError` (numeric `Code` matched with `errors.As`, bodies through
-  `retry.TruncateBytes`); `DeleteDeployKey` treats only a 404 code as
+  `textbound.TruncateBytes`); `DeleteDeployKey` treats only a 404 code as
   already-gone, not a body mentioning "404 Not Found". Requests pin
   `X-GitHub-Api-Version: 2022-11-28` and JSON `Content-Type` (`api`).
 - Grok RPC status JSON, and `grok cloud send` stdout's last line parsed for
@@ -196,7 +205,11 @@ shipped binary. The only listener in the tree is the test SSH server above.
 4. **Cloud agent → CLI via ntfy.sh.** The tailcat address crosses a public
    third-party service with no message authentication; the 128-bit random
    topic (`internal/ntfy/ntfy.go` `NewTopic`) is the only protection, and
-   ntfy.sh itself sees topic and address. See T2.
+   ntfy.sh itself sees topic and address. See T2. Entropy failure is
+   fail-closed: `NewTopicFrom` errors on a short read (never a zero-padded
+   topic) and `NewTopic` panics rather than launching on a guessable topic;
+   a seeded `TopicReader` error aborts provisioning (`internal/backend/cloud.go`
+   `provisionCloud`).
 5. **CLI → your SSH server.** Server host key verified against
    `~/.ssh/known_hosts`, recorded types pinned per host
    (`internal/vm/vm.go` `knownHosts`); client authenticated by key file
@@ -255,13 +268,17 @@ only a manual relaunch (`internal/remote/run.sh`, `setup.sh`).
 | Grok session token | `~/.grok/auth.json` (`internal/backend/grok.go` `grokToken`) | Local process memory; `Authorization` header to `api2.cursor.sh` | Never sent to the VM by this code |
 | microagent config | Local file (`MICROAGENT_CONFIG` or `~/.microagent/config.toml`) | Uploaded 0600 to `~/.rvm/<id>/microagent.toml` for the session; deleted only by wipe | Removed by `rm` drain/wipe or launch rollback (non-cloud); cloud: persists until VM recycling |
 | Per-session deploy private key | Generated locally (`internal/cli/run.go` `newDeployKey`) | Uploaded 0600 to `~/.rvm/<id>/deploy_key`; corresponding public key registered on GitHub with ID in session JSON | File wiped with the session dir; GitHub key deleted on `rm`/successful rollback. Failed cleanup keeps both until retry |
-| ntfy topic | Generated per cloud launch (`internal/ntfy/ntfy.go` `NewTopic`) | In the agent prompt and in ntfy.sh polls | Discarded after the address wait; no rotation or second use |
+| ntfy topic | Generated per cloud launch (`internal/ntfy/ntfy.go` `NewTopic`/`NewTopicFrom`) | In the agent prompt and in ntfy.sh polls | Discarded after the address wait (or on conflict refusal); no rotation or second use |
 | tailcat address | ntfy message | Stored in session JSON (`Addr`) | Session file deleted on `rm` |
 
 Rotation: the deploy key is fresh per session (the only rotation). The SSH
 key, GitHub token, grok token, and microagent config are operator-managed
 with no expiry handling in this code. Session IDs are timestamps
-(`internal/session/session.go` `NewID`) — locators, not secrets.
+(`internal/session/session.go` `NewID`, UTC `YYYYMMDD-HHMMSS`; legacy
+`MMDD-HHMMSS` still loads via the one `ValidID`/`validID` gate) — locators,
+not secrets. Persisted `Created` is normalised to UTC on save/load/claim
+(`normalizeCreated`); `ls` age treats a zero `Created` as unknown (0), not
+year 1 (`internal/cli/cmds.go` `sessionAgeAt`).
 
 ## 4. Assets and impact
 
@@ -361,13 +378,13 @@ Classes below use the boundary numbers from §3.
 | Fresh per-session deploy key, scoped to one repo; add is idempotent (list-then-POST, reconcile on 422/lost response; non-GET GitHub API calls are not retried, and Grok's mutating `ArchiveBackgroundComposer` likewise gets one attempt while read-only `GetBackgroundComposerInfo` retries); deleted on `rm`/rollback success (a 404 matched by numeric `statusError.Code`, not body text); `ls` marks sessions still holding one | Blast radius of B8 (lifetime risk remains, T5) | `internal/github/github.go` `AddDeployKey`, `api`, `statusError`, `DeleteDeployKey`; `internal/backend/grok.go` `rpcReadOnly`, `rpcAttempts`; `internal/cli/run.go` `newDeployKey`, `rollback`; `internal/cli/cmds.go` `list` |
 | Remote `vars` values single-quoted; tmux targets quoted (zsh `=` expansion); bundle base commit quoted | Shell injection via repo/branch/arg values on B7 | `internal/remote/remote.go` `Quote`, `Path`; `internal/cli/cli.go` `tmuxTarget`; `internal/cli/cmds.go` `pull` |
 | Session resolution never crosses repos without an explicit ID | Wrong-session destructive actions | `internal/session/session.go` `Resolve` |
-| `rm` saves the log, refuses to wipe machine-only work unless `--force`; a rerun `rm` over an already-wiped machine dir succeeds without truncating the saved log (`sessionGone`); failed launch rolls back (wipe non-cloud, release, delete key, forget session) | Data loss on B10/B7 | `internal/cli/cmds.go` `drain`, `sessionGone`, `notLocal`; `internal/cli/run.go` `rollback` |
+| `rm` saves the log, refuses to wipe machine-only work unless `--force` (which first fsyncs a `ID.dropped` commit list, 0600, in the 0700 logs dir — a failed evidence write fails closed even under `--force`); a rerun `rm` over an already-wiped machine dir succeeds without truncating the saved log (`sessionGone`); failed launch rolls back (wipe non-cloud, release, delete key, forget session) | Data loss on B10/B7 | `internal/cli/cmds.go` `drain`, `sessionGone`, `notLocal`, `writeDroppedWork`; `internal/cli/run.go` `rollback` |
 | State dir chmodded 0700 on every save (tightens pre-existing wider dir); session files via temp+rename (`Save`) or atomic install (`SaveNew` via `Link`, used by launch in `internal/cli/run.go`; `Claim` via `O_EXCL` defined and test-covered but no production caller yet); saved logs 0600 in 0700 dir (chmodded on pre-existing dirs too, `drain`); trust-file writes 0600 | Other-local-user disclosure/tampering and same-second launch races (residual same-user crafting remains, T9) | `internal/session/session.go` `Save`, `save`, `SaveNew`, `Claim`; `internal/cli/run.go`; `internal/cli/cmds.go` `drain`; `internal/backend/grok.go` `trustGrokFolderAt`; `internal/backend/agy.go` `trustAgyWorkspace` |
-| Random 128-bit ntfy topic per launch; address regex; poll/address timeouts; agent-liveness check during the wait; conflicting addresses in one poll refused | Address guessing on B4 (lone first-message spoofing remains, T2) | `internal/ntfy/ntfy.go` `NewTopic`, `WaitAddress`, `poll`; `internal/ntfy/conflict_test.go` |
-| Timeouts on all HTTP/SSH operations; cancelling a `RunCtx` closes the SSH connection; ctx-less `Output`/`Upload` bounded at 2 minutes with a shared 32 MiB cap on captured stdout+stderr; bounded retries (Grok mutating calls: 1 attempt); 512 MiB streamed binary cap + 16 MiB checksum cap; `ls` probe concurrency capped at 8 with 1-minute timeouts; error bodies truncated to 512 bytes rune-safely (`retry.TruncateBytes`, no manufactured U+FFFD) | Slow-loris-style hangs; error-path leakage | `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `listProbes`; `internal/backend/grok.go` `rpc`, `rpcAttempts`; `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`; `internal/retry/retry.go`, `internal/retry/truncate.go` |
+| Random 128-bit ntfy topic per launch (entropy read is fail-closed: short read errors, `NewTopic` panics on `crypto/rand` failure — never a zero/predictable topic); address regex; poll/address timeouts; agent-liveness check during the wait; conflicting addresses in one poll refused promptly (`errConflict`, no waiting out the timeout) | Address guessing on B4 (lone first-message spoofing remains, T2) | `internal/ntfy/ntfy.go` `NewTopic`, `NewTopicFrom`, `WaitAddress`, `poll`, `errConflict`; `internal/ntfy/conflict_test.go`, `internal/ntfy/topic_test.go`; `internal/backend/cloud.go` `provisionCloud` |
+| Timeouts on all HTTP/SSH operations; cancelling a `RunCtx` closes the SSH connection; ctx-less `Output`/`Upload` bounded at 2 minutes with a shared 32 MiB cap on captured stdout+stderr; bounded retries (Grok mutating calls: 1 attempt); 512 MiB streamed binary cap + 16 MiB checksum cap; `ls` probe concurrency capped at 8 with 1-minute timeouts; error bodies truncated to 512 bytes rune-safely (`textbound.TruncateBytes`, no manufactured U+FFFD; ntfy non-200 bodies are only `LimitReader`+`TrimSpace`-ed, §2.2); ssh-agent calls bounded (45 s dial set-deadline on `SSH_AUTH_SOCK`, `internal/vm/vm.go` `auth`); personal-data stops: `ls` drops the ARGS column and `doctor` renders paths via `DisplayPath` and never echoes stray gauntlet args (81764b9) | Slow-loris-style hangs; error-path leakage; pasted-output disclosure | `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `listProbes`; `internal/backend/grok.go` `rpc`, `rpcAttempts`; `internal/vm/vm.go` `runCtx`, `runCtxTimeout`, `boundedRunBytes`, `cappedWriter`, `auth`, `DisplayPath`; `internal/retry/retry.go`; `internal/textbound/textbound.go`; `internal/cli/doctor.go` `doctor`; `internal/cli/privacy_test.go`, `internal/vm/displaypath_test.go` |
 | One-shot remote launch: `run.sh` claims a `running` marker atomically (noclobber) before gauntlet starts and `setup.sh` exits over a live tmux session/`exit-code`, tolerating a racing duplicate `tmux new-session` | Duplicate commits/pushes/review passes on replay or racing rerun (A1-adjacent replay) | `internal/remote/run.sh`; `internal/remote/setup.sh`; `internal/remote/run_idem_test.go` |
 | Unicode identity normalization: ssh host NFC+IDNA-folded and invalid UTF-8 rejected (`parseHost`); session `Load` rejects non-UTF-8 files and `hasControl` rejects C1/bidi/zero-width/format chars; trust-folder/workspace dedup on NFC-cleaned paths (`trustedFolderPresent`); path envs trim ASCII whitespace only | Look-alike host/path smuggling past `known_hosts`, session fields reaching remote shell commands, or a mangled-UTF-8 path acting on the wrong file (T9 residual same-user shaping remains) | `internal/backend/ssh.go` `parseHost`, `isASCIIHost`; `internal/session/session.go` `hasControl`, `Load`, `samePath`; `internal/backend/grok.go` `trustedFolderPresent`; `internal/backend/agy.go` `trustAgyWorkspace`; `internal/vm/vm.go` `KeyPath` |
-| Release workflow: `contents: write` only, checkout without persisted credentials, actions pinned by full commit SHA | CI credential/supply-chain exposure on B11 | `.github/workflows/release.yml` |
+| Release workflow: `contents: write` only, checkout without persisted credentials, actions pinned by full commit SHA (kept current by `.github/dependabot.yml` `github-actions` weekly); CI workflow `contents: read`, `macos-15` + `ubuntu-24.04`, test-output artifact retained 7 days | CI credential/supply-chain exposure on B11 | `.github/workflows/release.yml`; `.github/workflows/ci.yml`; `.github/dependabot.yml` |
 
 Single points of failure: TLS to github.com carries both release
 authenticity and checksum integrity (T1); the ntfy topic alone carries
@@ -413,6 +430,31 @@ server authenticity for the ssh backend (`knownHosts`).
   Grok mutating (`ArchiveBackgroundComposer`) calls get one attempt,
   reads retry (`internal/github/github.go` `api`;
   `internal/backend/grok.go` `rpcAttempts`).
+- **`ls`/`doctor` personal-data stops (81764b9).** `ls` no longer prints
+  gauntlet args (ARGS column removed; ARGS stay only in the 0600/0700
+  session file, `internal/cli/cmds.go` `list`), `doctor` renders key/config
+  paths via `vm.DisplayPath` (`~/…` or trailing components only) and names
+  stray gauntlet args without echoing them (`internal/cli/doctor.go`
+  `doctor`, `internal/vm/vm.go` `DisplayPath`; tests `privacy_test.go`,
+  `displaypath_test.go`). T9's plaintext-at-rest exposure remains; the
+  pasted-output exposure does not.
+- **ntfy conflict is now prompt (15a384a).** `WaitAddress` returns
+  `errConflict` at once instead of polling to the address timeout
+  (`internal/ntfy/ntfy.go` `WaitAddress`, `poll`, `errConflict`), and topic
+  entropy failures are errors/panics, never a zero topic (`NewTopicFrom`,
+  `NewTopic`; `internal/backend/cloud.go` `provisionCloud` aborts on a
+  seeded-reader error). The lone-fake-address race (T2) is unchanged.
+- **Truncation package moved.** Rune-safe 512-byte truncation is
+  `internal/textbound/textbound.go` `TruncateBytes` (GitHub `statusError`
+  body, grok RPC error); there is no `internal/retry/truncate.go`. The
+  ntfy non-200 snippet is raw bytes + `TrimSpace`, not rune-safe (§2.2).
+- **Fuzz entry points exist** for the parsers that gate dial/host/session
+  identities (`FuzzParseHost` `internal/backend/fuzz_test.go`,
+  `FuzzParseGitHubRemote` `internal/gitrepo/fuzz_test.go`,
+  `FuzzStoreLoad` `internal/session/fuzz_test.go`, `FuzzCompareVersion`
+  `internal/cli/fuzz_test.go`); `ParseGitHubRemote` also refuses `.`/`..`
+  owner/name components the session validator would reject. These are
+  regression harnesses, not a mitigation claim beyond coverage.
 
 ## 8. Abuse cases
 
@@ -462,8 +504,10 @@ the operator's own flags.
 
 - **Audit trail.** There is no security audit log. Progress goes to stderr
   (`internal/cli/cli.go` `step`); the durable artifacts are session JSON,
-  the remote `gauntlet.log` copied locally on `rm`
-  (`internal/cli/cmds.go` `drain`), and provider-side records. Deploy-key
+  the remote `gauntlet.log` copied locally on `rm` and the fsynced
+  `ID.dropped` record a `--force` `rm` writes before destroying
+  machine-only work (`internal/cli/cmds.go` `drain`, `writeDroppedWork`),
+  and provider-side records. Deploy-key
   creation/deletion is inferable from session state and the warning paths
   in `internal/cli/run.go`, not from a dedicated log. Log structure is
   o11y-review's subject.
@@ -483,10 +527,12 @@ the operator's own flags.
 
 Re-verify against code when any of these change: a new backend
 (`internal/backend/` registry), a new outbound endpoint or env var, the
-ntfy/tailcat address flow, release/`update` mechanics, the remote
+ntfy/tailcat address flow (topic entropy, conflict refusal), release/`update` mechanics, the remote
 script set (`internal/remote/`), remote-run bounds
-(`internal/vm/vm.go` `runCtx`/`boundedRunBytes`), or Unicode/IDNA
-identity handling (`internal/backend/ssh.go`, `internal/session/`).
+(`internal/vm/vm.go` `runCtx`/`boundedRunBytes`), Unicode/IDNA
+identity handling (`internal/backend/ssh.go`, `internal/session/`),
+`ls`/`doctor` output fields (`DisplayPath`, `list`), or CI/release
+workflow pins (`.github/workflows/`, `.github/dependabot.yml`).
 Handoff: T1–T12 are threats for
 sec-review to confirm and fix; this document should then move fixed items
 to §6 with their evidence.

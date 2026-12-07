@@ -17,7 +17,10 @@ What the code actually does, so expectations match reality:
   `dialTailcat`). On that cloud path only the key file's signer is offered
   — no ssh-agent keys (`internal/vm/vm.go` `authFor`, `fileKeySigner`).
   That makes topic secrecy load-bearing — see threats T2 and T8 in the
-  threat model.
+  threat model. Topic entropy is fail-closed: a short `crypto/rand` read
+  errors (or panics in `NewTopic`) rather than minting a guessable topic
+  (`internal/ntfy/ntfy.go` `NewTopicFrom`, `NewTopic`), and two different
+  tailcat addresses in one poll are refused immediately (`errConflict`).
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
   prompt (`internal/cli/run.go`). The GitHub token and SSH private key
@@ -53,10 +56,13 @@ affected command, backend, versions, and the code path involved.
 Maintainers: publishing a contact, then linking it here, remains an open
 item (see §9 of the threat model).
 
-Supported versions: only the latest 0.x line is maintained. Security
-fixes land in a new tagged release (version and CHANGELOG section kept
-in sync at release time) and are picked up by `rvm-gauntlet update`;
-older releases are not patched after a successor ships, so staying on
-the latest release is the support policy. While the project is 0.x,
-SemVer permits breaking changes in a minor release; any such change is
-flagged under "Breaking" in CHANGELOG.md.
+Supported versions: only the latest tagged release line is maintained
+(`CHANGELOG.md` currently carries `## Unreleased` ahead of `0.1.1`; the
+next tag ships that section). Security fixes land in a new tagged
+release (version and CHANGELOG section kept in sync at release time) and
+are picked up by `rvm-gauntlet update`, which refuses to downgrade a
+build ahead of the latest release (`internal/cli/update.go` `update`,
+`isOlder`); older releases are not patched after a successor ships, so
+staying on the latest release is the support policy. While the project
+is 0.x, SemVer permits breaking changes in a minor release; any such
+change is flagged under "Breaking" in CHANGELOG.md.
