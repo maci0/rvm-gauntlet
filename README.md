@@ -80,7 +80,7 @@ Secrets travel only over SSH, never through an agent's prompt. Nothing outside `
 
 ## Status
 
-Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). The agy backend has not been run since the Go rewrite; the bash prototype ran it. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
+Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). A real `--once -r doc-review` run went through the ssh backend, and its pulled fixes are in this repo. The agy backend has not completed a run: twice the agent never answered its multi-line prompt, and later launches were refused at the account's 15-environment limit. 0.1.2 sends agy a one-line prompt without the key comment, untested so far. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
 
 Limits:
 

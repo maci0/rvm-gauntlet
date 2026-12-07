@@ -54,8 +54,11 @@ func TestRegistry(t *testing.T) {
 }
 
 func TestCloudPrompt(t *testing.T) {
-	p := cloudPrompt("https://ntfy.sh/", "rvm-abc", "ssh-ed25519 AAAA me\n", 540)
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="ssh-ed25519 AAAA me"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
+	p := cloudPrompt("https://ntfy.sh/", "rvm-abc", "ssh-ed25519 AAAA me@box\n", 540)
+	if strings.Contains(p, "me@box") {
+		t.Error("prompt carries the key comment")
+	}
+	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="ssh-ed25519 AAAA"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}

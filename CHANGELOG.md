@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+### Changed
+
+- The cloud prompt carries the public key without its comment, so the provider no longer sees the local user and host name.
+- agy gets the prompt on one line; a multi-line prompt showed only its first line and got no reply (untested fix: the account was at its environment limit).
+
 ## 0.1.1
 
 ### Fixed

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -38,6 +39,8 @@ func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
 // launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode
 // ("--remote-agent does not support --print yet"), and tmux keeps the conversation open after we exit.
 func (agy) launch(ctx context.Context, s *session.Session, prompt string) error {
+	// one line: a multi-line -i prompt showed only its first line in the TUI and got no reply
+	prompt = strings.ReplaceAll(prompt, "\n", " ")
 	for _, bin := range []string{"agy", "tmux"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			return fmt.Errorf("%s not found: %w", bin, err)
