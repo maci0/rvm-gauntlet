@@ -103,9 +103,13 @@ func replaceFile(src, dst string) error {
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return err
 	}
-	if d, err := os.Open(filepath.Dir(dst)); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
+	d, err := os.Open(filepath.Dir(dst))
+	if err != nil {
+		return fmt.Errorf("sync dir %s: %w", filepath.Dir(dst), err)
+	}
+	defer d.Close()
+	if err := d.Sync(); err != nil {
+		return fmt.Errorf("sync dir %s: %w", filepath.Dir(dst), err)
 	}
 	return nil
 }

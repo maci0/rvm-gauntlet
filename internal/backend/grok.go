@@ -178,7 +178,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	}
 	// Flush before success is reported: otherwise a crash right after a
 	// "trusted" launch can lose the entry and the next launch re-trusts
-	// (or fails) inconsistently. Best-effort directory sync for the create.
+	// (or fails) inconsistently. Directory sync confirms the create landed.
 	if err := f.Sync(); err != nil {
 		f.Close()
 		return fmt.Errorf("grok trusted folders %s: sync: %w", path, err)
@@ -186,9 +186,13 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("grok trusted folders %s: close: %w", path, err)
 	}
-	if d, err := os.Open(filepath.Dir(path)); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
+	if d, err := os.Open(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("grok trusted folders %s: sync dir: %w", path, err)
+	} else if err := d.Sync(); err != nil {
+		d.Close()
+		return fmt.Errorf("grok trusted folders %s: sync dir: %w", path, err)
+	} else if err := d.Close(); err != nil {
+		return fmt.Errorf("grok trusted folders %s: sync dir: %w", path, err)
 	}
 	return nil
 }

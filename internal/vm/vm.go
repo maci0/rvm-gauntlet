@@ -329,6 +329,9 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectS
 		var herr error
 		hk, algos, herr = knownHosts(s.Addr)
 		if herr != nil {
+			if errors.Is(herr, errHostKey) {
+				return nil, herr
+			}
 			return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
 		}
 	}
@@ -346,6 +349,9 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectS
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
+			return nil, fmt.Errorf("%w: %v", errHostKey, err)
+		}
 		return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
 	}
 	return v, nil
@@ -543,6 +549,9 @@ func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	s.Stdin, s.Stdout, s.Stderr = stdin, stdout, stderr
 	err = s.Run(cmd)
 	if ctx.Err() != nil {
+		if err != nil {
+			return errors.Join(err, ctx.Err())
+		}
 		return ctx.Err()
 	}
 	return err
@@ -750,7 +759,7 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 		select {
 		case <-ctx.Done():
 			rt.Stop()
-			return ctx.Err()
+			return errors.Join(err, ctx.Err())
 		case <-rt.C:
 		}
 	}

@@ -261,7 +261,10 @@ func (a *App) wait(ctx context.Context, args []string) error {
 			misses = 0
 		}
 		if err := a.sleep(ctx, *every); err != nil {
-			return ctx.Err()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
 		}
 	}
 }
@@ -632,9 +635,13 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	if err := os.Rename(tmpPath, logPath); err != nil {
 		return fmt.Errorf("%w: rename: %v", errLogUnchanged, err)
 	}
-	if d, err := os.Open(logDir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
+	if d, err := os.Open(logDir); err != nil {
+		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+	} else if err := d.Sync(); err != nil {
+		d.Close()
+		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+	} else if err := d.Close(); err != nil {
+		return fmt.Errorf("sync log dir %s: %w", logDir, err)
 	}
 	fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
 	return nil
@@ -672,9 +679,13 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 	if err := os.Rename(tmpPath, path); err != nil {
 		return err
 	}
-	if d, err := os.Open(logDir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
+	if d, err := os.Open(logDir); err != nil {
+		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+	} else if err := d.Sync(); err != nil {
+		d.Close()
+		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+	} else if err := d.Close(); err != nil {
+		return fmt.Errorf("sync log dir %s: %w", logDir, err)
 	}
 	return nil
 }

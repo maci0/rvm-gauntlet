@@ -375,13 +375,18 @@ func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json"
 // Without it a crash can leave the directory entry absent or stale even
 // though the file data was flushed: the session record (agent id, deploy
 // key id, addr) would be lost and its machine/key leaked with no handle
-// left to release them. Best-effort on filesystems that reject directory
-// sync (some networks): durability there is the volume's, not ours.
-func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
+// left to release them. Callers surface a failure instead of reporting
+// durable success: a rejected directory sync must not pass as saved.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("session store %s: sync dir: %w", dir, err)
 	}
+	defer d.Close()
+	if err := d.Sync(); err != nil {
+		return fmt.Errorf("session store %s: sync dir: %w", dir, err)
+	}
+	return nil
 }
 
 // validUTF8 reports whether s is valid UTF-8. Session fields holding paths are stored as
@@ -492,7 +497,9 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := publish(tmp.Name()); err != nil {
 		return fmt.Errorf("session %s publish: %w", s.ID, err)
 	}
-	syncDir(st.Dir)
+	if err := syncDir(st.Dir); err != nil {
+		return fmt.Errorf("session %s: %w", s.ID, err)
+	}
 	return nil
 }
 
@@ -565,7 +572,10 @@ func (st Store) Claim(s *Session) error {
 		os.Remove(st.path(s.ID))
 		return fmt.Errorf("session %s close: %w", s.ID, err)
 	}
-	syncDir(st.Dir)
+	if err := syncDir(st.Dir); err != nil {
+		os.Remove(st.path(s.ID))
+		return fmt.Errorf("session %s: %w", s.ID, err)
+	}
 	return nil
 }
 
@@ -577,7 +587,9 @@ func (st Store) Remove(id string) error {
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("session %s remove: %w", id, err)
 	}
-	syncDir(st.Dir)
+	if err := syncDir(st.Dir); err != nil {
+		return fmt.Errorf("session %s: %w", id, err)
+	}
 	return nil
 }
 
