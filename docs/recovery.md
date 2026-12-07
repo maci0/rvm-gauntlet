@@ -16,12 +16,18 @@ survives what:
 RPO/RTO for this tool (there is no backup job of its own to schedule):
 
 - **RPO, local state:** zero for acked session records — every save is
-  fsynced (data plus directory) before the operation it enables proceeds,
-  so power loss cannot acknowledge a session and then lose it. The one
-  unsynced window is a crash between publishing a session and recording
-  its agent id (`Provision` persists the agent before the address wait,
-  and `start` persists again after `Provision`), bounded by retrying
-  `rm`/`ls` from the session file.
+  fsynced (data plus directory; a first save that creates the store dir
+  also fsyncs each newly created ancestor) before the operation it
+  enables proceeds, so power loss cannot acknowledge a session and then
+  lose it. Two bounded windows remain, both crash-only (the running
+  process sees the durable state throughout): a crash between publishing
+  a session and recording its agent id (`Provision` persists the agent
+  before the address wait, and `start` persists again after `Provision`),
+  bounded by retrying `rm`/`ls` from the session file; and the evidence
+  ordering in `rm --force`: a crash after `Release` (machine released,
+  deploy key deleted) but before the session file is removed leaves a
+  session record pointing at a gone machine — re `rm` it, or delete the
+  file by hand.
 - **RPO, remote-only work:** everything `gauntlet` committed or pushed
   not — until `pull` or a push copies it off the machine. That window is
   the whole run; there is no point-in-time recovery of it (GitHub history

@@ -384,6 +384,31 @@ func validBackend(name string) bool {
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
 
+// missingDirs lists the chain at or above dir that does not exist yet,
+// deepest first. save() snapshots it before MkdirAll so the first-ever
+// save can fsync every directory it creates, not just the store dir:
+// syncing the store dir alone durably records the file's entry inside
+// it, but a power loss can still roll back the store dir's own entry in
+// its parent (and the grandparent's, for a nested XDG_STATE_HOME) —
+// acked session, whole store gone, machine and deploy key leaked with
+// no handle left. That is the first-launch window docs/recovery.md's
+// "RPO, local state: zero" claim must not exempt.
+func missingDirs(dir string) []string {
+	var missing []string
+	for d := filepath.Clean(dir); ; {
+		if _, err := os.Stat(d); err == nil {
+			break
+		}
+		missing = append(missing, d)
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+	return missing
+}
+
 // syncDir fsyncs dir so a rename/link/create inside it survives power loss.
 // Without it a crash can leave the directory entry absent or stale even
 // though the file data was flushed: the session record (agent id, deploy
@@ -467,6 +492,13 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := s.validUTF8Fields(); err != nil {
 		return err
 	}
+	// Snapshot the not-yet-existing chain before MkdirAll: after the
+	// create, which levels are new (and each needs its entry fsynced in
+	// its parent) is unknowable. A save that created the store dir
+	// chain must sync it before acking, or the first session can vanish
+	// whole on power loss despite the file+dir fsyncs below (see
+	// missingDirs).
+	created := missingDirs(st.Dir)
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return storeErr(st.Dir, err)
 	}
@@ -507,6 +539,19 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	}
 	if err := syncDir(st.Dir); err != nil {
 		return fmt.Errorf("session %s: %w", s.ID, err)
+	}
+	// First save in a fresh store: also fsync each newly created
+	// ancestor, deepest first, so the store dir's own entry is durable
+	// in its parent too — otherwise the acked session can still roll
+	// back to "no store dir at all" (see missingDirs). syncDir(st.Dir)
+	// above already made the file entry durable inside the store.
+	for _, d := range created {
+		if d == filepath.Clean(st.Dir) {
+			continue
+		}
+		if err := syncDir(filepath.Dir(d)); err != nil {
+			return fmt.Errorf("session %s: %w", s.ID, err)
+		}
 	}
 	return nil
 }

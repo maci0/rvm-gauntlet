@@ -66,6 +66,13 @@ func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	if !strings.Contains(string(b), "unreachable") {
 		t.Errorf("evidence = %q, want an unreachable note", b)
 	}
+	fi, err := os.Stat(filepath.Join(f.app.Store.Dir, "logs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Errorf("logs dir mode = %o, want 700 (evidence must not sit in a wider dir)", fi.Mode().Perm())
+	}
 }
 
 // TestRemoveForceUncheckedRecordsEvidence: when the unpushed-work check

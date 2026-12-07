@@ -503,6 +503,13 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			if werr := os.MkdirAll(logDir, 0o700); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
+			// Same tightening drain() does: MkdirAll never narrows a
+			// pre-existing wider logs dir, and this evidence names the
+			// destroyed work. A chmod failure fails closed like the
+			// evidence write below, before anything is wiped.
+			if werr := os.Chmod(logDir, 0o700); werr != nil {
+				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+			}
 			if werr := writeDroppedWork(logDir, s.ID, "unreachable: "+err.Error()); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
