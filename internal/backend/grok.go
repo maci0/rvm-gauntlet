@@ -63,6 +63,16 @@ func (g grok) launch(ctx context.Context, s *session.Session, prompt string) err
 // launchAt is launch with the trust instant injected, so a simulated run writes a
 // reproducible trusted_folders.toml instead of the host wall clock.
 func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now time.Time) error {
+	// Idempotent rerun: a launch retry after an ambiguous failure (the
+	// CLI created the agent but its reply was lost, or Provision is
+	// re-entered with s already recorded) must adopt the recorded agent,
+	// not spawn a second one. grok cloud send has no idempotency key and
+	// counts against the plan limit, so a duplicate leaks a running VM.
+	// Same guard shape as agy's tmux-name check and grok Release's
+	// status-first reconcile.
+	if s.Agent != "" {
+		return nil
+	}
 	if _, err := exec.LookPath("grok"); err != nil {
 		return fmt.Errorf("grok CLI not found: %w", err)
 	}

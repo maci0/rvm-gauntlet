@@ -89,6 +89,17 @@ Do not edit repository files, commit, push, or open a PR.`,
 // wait for the VM to report its tailcat address, failing early if the agent dies.
 func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
+	// Idempotent rerun: a session that already recorded its agent and
+	// address is fully provisioned — a Provision retry after an ambiguous
+	// failure must converge on it, not launch a second agent (grok cloud
+	// send has no dedup key and counts against the plan limit, orphaning
+	// the first VM since s.Agent would name only the newcomer) and not
+	// wait on a fresh topic the running agent never posts to. Same guard
+	// shape as agy's tmux-name check and grok Release's status-first
+	// reconcile; the launchAt guard covers a direct grok launch call.
+	if s.Agent != "" && s.Addr != "" {
+		return nil
+	}
 	topicSrc := env.TopicReader
 	if topicSrc == nil {
 		topicSrc = rand.Reader
@@ -101,8 +112,10 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	if err != nil {
 		return err
 	}
-	if err := launch(ctx, s, prompt); err != nil {
-		return err
+	if s.Agent == "" {
+		if err := launch(ctx, s, prompt); err != nil {
+			return err
+		}
 	}
 	// Persist the agent id before the long address wait: a kill or crash in that window
 	// otherwise orphans a running cloud VM that counts against the plan limit, with no
