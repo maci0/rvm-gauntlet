@@ -2,8 +2,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -57,12 +59,27 @@ ENVIRONMENT
                        ~/.local/state/rvm-gauntlet; a relative value is ignored)
   XDG_CACHE_HOME       release downloads cache (default ~/.cache/rvm-gauntlet, via
                        os.UserCacheDir)
+
+EXIT STATUS
+  0    success; wait also exits 0 when gauntlet exits 0
+  1    an error (see the message on stderr); doctor uses it for a failed check
+  2    a usage error: a bad flag or argument, before anything ran
+  130  interrupted with Ctrl-C
+  Any other code comes only from wait, mirroring gauntlet's exit status.
 `
 
 // exitCode is an error that carries a process exit status and prints nothing.
 type exitCode int
 
 func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
+// usageError is a bad flag or argument, before anything ran: exit 2.
+type usageError struct{ msg string }
+
+func (e usageError) Error() string { return e.msg }
+
+// usageErrf builds a usageError.
+func usageErrf(format string, args ...any) error { return usageError{fmt.Sprintf(format, args...)} }
 
 // App holds what every command shares.
 type App struct {
@@ -79,11 +96,15 @@ func Main(version string, args []string) int {
 	a := &App{Version: version, Out: os.Stdout, Err: os.Stderr, Store: session.DefaultStore()}
 	err := a.dispatch(ctx, args)
 	var code exitCode
+	var uerr usageError
 	switch {
 	case err == nil:
 		return 0
 	case errors.As(err, &code):
 		return int(code)
+	case errors.As(err, &uerr):
+		fmt.Fprintln(a.Err, "rvm-gauntlet:", uerr.msg)
+		return 2
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
 		return 130
@@ -98,19 +119,40 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		cmd, rest = args[0], args[1:]
 	}
 	switch cmd {
-	case "attach":
-		return a.withSession(rest, func(s *session.Session) error { return a.attach(ctx, s) })
-	case "logs":
-		return a.withSession(rest, func(s *session.Session) error { return a.logs(ctx, s) })
+	case "attach", "logs", "status", "pull":
+		if isHelpArg(rest) {
+			a.help()
+			return nil
+		}
+		if len(rest) > 1 {
+			return usageErrf("%s: expected at most one session ID, got %q", cmd, rest)
+		}
+		switch cmd {
+		case "attach":
+			return a.withSession(rest, func(s *session.Session) error { return a.attach(ctx, s) })
+		case "logs":
+			return a.withSession(rest, func(s *session.Session) error { return a.logs(ctx, s) })
+		case "status":
+			return a.withSession(rest, func(s *session.Session) error { return a.status(ctx, s) })
+		default:
+			return a.withSession(rest, func(s *session.Session) error { return a.pull(ctx, s) })
+		}
 	case "ssh":
+		if isHelpArg(rest) {
+			a.help()
+			return nil
+		}
 		return a.ssh(ctx, rest)
-	case "status":
-		return a.withSession(rest, func(s *session.Session) error { return a.status(ctx, s) })
 	case "wait":
 		return a.wait(ctx, rest)
-	case "pull":
-		return a.withSession(rest, func(s *session.Session) error { return a.pull(ctx, s) })
 	case "ls", "list":
+		if len(rest) > 0 {
+			if isHelpArg(rest) {
+				a.help()
+				return nil
+			}
+			return usageErrf("%s takes no arguments, got %q", cmd, rest)
+		}
 		return a.list(ctx)
 	case "rm":
 		return a.remove(ctx, rest)
@@ -119,13 +161,50 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	case "update", "upgrade":
 		return a.update(ctx, rest)
 	case "version", "--version":
+		if len(rest) > 0 {
+			if isHelpArg(rest) {
+				a.help()
+				return nil
+			}
+			return usageErrf("%s takes no arguments, got %q", cmd, rest)
+		}
 		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
 		return nil
 	case "help", "-h", "--help":
+		if len(rest) > 0 && rest[0] != "" && !strings.HasPrefix(rest[0], "-") {
+			switch rest[0] {
+			case "attach", "logs", "ssh", "status", "wait", "pull", "ls", "list", "rm", "doctor", "update", "upgrade", "version":
+				a.help()
+				return nil
+			default:
+				return usageErrf("unknown command %q (see rvm-gauntlet --help)", rest[0])
+			}
+		}
 		a.help()
 		return nil
 	}
 	return a.run(ctx, args)
+}
+
+// isHelpArg reports whether the first argument asks for help.
+func isHelpArg(args []string) bool {
+	return len(args) > 0 && (args[0] == "-h" || args[0] == "--help")
+}
+
+// parseFlagsErr parses fs with output captured so help prints once to stdout
+// (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
+func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
+	var buf bytes.Buffer
+	fs.SetOutput(&buf)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(a.Out, buf.String())
+			return true, nil
+		}
+		fmt.Fprint(a.Err, buf.String())
+		return false, usageError{err.Error()}
+	}
+	return false, nil
 }
 
 func (a *App) help() {
@@ -135,7 +214,7 @@ func (a *App) help() {
 // withSession resolves the one optional ID argument a command takes.
 func (a *App) withSession(args []string, fn func(*session.Session) error) error {
 	if len(args) > 1 {
-		return fmt.Errorf("expected at most one session ID, got %q", args)
+		return usageErrf("expected at most one session ID, got %q", args)
 	}
 	s, err := a.resolve(first(args))
 	if err != nil {
@@ -189,20 +268,20 @@ func parseRunFlags(args []string) (runFlags, error) {
 				v = val
 			} else {
 				if i+1 >= len(args) {
-					return "", fmt.Errorf("--rvm-%s needs a value", name)
+					return "", usageErrf("--rvm-%s needs a value", name)
 				}
 				i++
 				v = args[i]
 			}
 			v = strings.TrimSpace(v)
 			if v == "" {
-				return "", fmt.Errorf("--rvm-%s needs a value", name)
+				return "", usageErrf("--rvm-%s needs a value", name)
 			}
 			return v, nil
 		}
 		boolean := func(dst *bool) error {
 			if hasVal {
-				return fmt.Errorf("--rvm-%s takes no value", name)
+				return usageErrf("--rvm-%s takes no value", name)
 			}
 			*dst = true
 			return nil
@@ -220,14 +299,14 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "help":
 			err = boolean(&f.help)
 		default:
-			err = fmt.Errorf("unknown flag --rvm-%s (see rvm-gauntlet --rvm-help)", name)
+			err = usageErrf("unknown flag --rvm-%s (see rvm-gauntlet --rvm-help)", name)
 		}
 		if err != nil {
 			return f, err
 		}
 	}
 	if f.host != "" && f.backend != "ssh" {
-		return f, fmt.Errorf("--rvm-host is for the ssh backend, not %s", f.backend)
+		return f, usageErrf("--rvm-host is for the ssh backend, not %s", f.backend)
 	}
 	return f, nil
 }

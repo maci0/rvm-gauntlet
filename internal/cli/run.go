@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/term"
 
 	"github.com/maci0/rvm-gauntlet/internal/backend"
 	"github.com/maci0/rvm-gauntlet/internal/github"
@@ -50,6 +51,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 	if f.help {
 		a.help()
 		return nil
+	}
+	if !f.detach && a.Out == os.Stdout && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
 	}
 	l, err := a.prepare(ctx, f)
 	if err != nil {

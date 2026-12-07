@@ -36,6 +36,9 @@ const (
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
 // terminfo for this terminal (dumb, kitty, ghostty), so TERM falls back to xterm-256color there.
 func (a *App) attach(ctx context.Context, s *session.Session) error {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return fmt.Errorf("attach needs a terminal; use 'rvm-gauntlet logs %s' or 'rvm-gauntlet ssh %s COMMAND'", s.ID, s.ID)
+	}
 	cmd := `case $TERM in dumb|"") TERM=xterm-256color ;; esac; ` +
 		`infocmp "$TERM" >/dev/null 2>&1 || TERM=xterm-256color; export TERM; ` +
 		"exec tmux attach -t " + tmuxTarget(s)
@@ -82,6 +85,9 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 	}
 	cd := "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
 	if len(args) == 0 {
+		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
+		}
 		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, func(err error) {
 			fmt.Fprintf(a.Err, "\r\n==> %v; reconnecting\r\n", err)
 		})
@@ -133,13 +139,23 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 // wait polls until gauntlet exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
-	fs.SetOutput(a.Err)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage: rvm-gauntlet wait [--interval DUR] [ID]\n\n")
+		fs.PrintDefaults()
+	}
 	every := fs.Duration("interval", waitInterval, "poll period")
-	if err := fs.Parse(args); err != nil {
+	help, err := a.parseFlagsErr(fs, args)
+	if help {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	if *every <= 0 {
-		return errors.New("--interval must be positive")
+		return usageErrf("--interval must be positive")
+	}
+	if fs.NArg() > 1 {
+		return usageErrf("wait: expected at most one session ID, got %q", fs.Args())
 	}
 	s, err := a.resolve(fs.Arg(0))
 	if err != nil {
@@ -266,16 +282,26 @@ func sessionAge(created time.Time) time.Duration {
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	fs.SetOutput(a.Err)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage: rvm-gauntlet rm [--force] [ID | --all]\n\n")
+		fs.PrintDefaults()
+	}
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "remove even when the machine has unpushed work or cannot be reached")
-	if err := fs.Parse(args); err != nil {
+	help, err := a.parseFlagsErr(fs, args)
+	if help {
+		return nil
+	}
+	if err != nil {
 		return err
+	}
+	if fs.NArg() > 1 {
+		return usageErrf("rm: expected at most one session ID, got %q", fs.Args())
 	}
 	var targets []*session.Session
 	switch {
 	case *all && fs.NArg() > 0:
-		return errors.New("rm takes an ID or --all, not both")
+		return usageErrf("rm takes an ID or --all, not both")
 	case *all:
 		var err error
 		if targets, err = a.Store.List(); err != nil {

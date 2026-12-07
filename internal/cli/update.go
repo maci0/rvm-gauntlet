@@ -15,11 +15,21 @@ import (
 // update replaces the running binary with the latest release, verified against its checksums.txt.
 func (a *App) update(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	fs.SetOutput(a.Err)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage: rvm-gauntlet update [--check]\n\n")
+		fs.PrintDefaults()
+	}
 	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
 	fs.BoolVar(checkOnly, "c", false, "short for --check")
-	if err := fs.Parse(args); err != nil {
+	help, err := a.parseFlagsErr(fs, args)
+	if help {
+		return nil
+	}
+	if err != nil {
 		return err
+	}
+	if fs.NArg() > 0 {
+		return usageErrf("update takes no arguments, got %q", fs.Args())
 	}
 	token, _ := github.Token() // optional: a public release downloads anonymously
 	gh := github.New(token)
