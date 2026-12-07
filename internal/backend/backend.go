@@ -32,7 +32,7 @@ type Env struct {
 	PubKey  string            // authorized_keys line the machine's SSH server must accept
 	Notify  *ntfy.Client      // address channel for cloud agents
 	Log     io.Writer         // progress output
-	Options map[string]string // --rvm-<key>=<value> flags not consumed elsewhere, e.g. host for ssh
+	Options map[string]string // --rvm-* options (today only host); the built-in backends read theirs in their factory
 }
 
 // Backend is one kind of machine.
@@ -45,6 +45,8 @@ type Backend interface {
 	// Provision makes a machine reachable and records how in s.Transport, s.Addr and s.User. It may
 	// record s.Agent before failing, so Release can clean up.
 	Provision(ctx context.Context, s *session.Session, env Env) error
+	// Status reports the machine's state. status and ls bound it with a one-minute context;
+	// provisionCloud calls it with the launch context, so implementations should still return promptly.
 	Status(ctx context.Context, s *session.Session) Status
 	// Release gives the machine back: ends the cloud agent, or nothing for a server you own.
 	Release(ctx context.Context, s *session.Session) error

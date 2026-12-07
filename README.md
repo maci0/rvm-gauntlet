@@ -39,7 +39,7 @@ rvm-gauntlet logs [ID]                         follow the gauntlet log
 rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the checkout
 rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
 rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
-rvm-gauntlet pull [ID]                         fetch the run's commits as refs/remotes/rvm-ID/*
+rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
 rvm-gauntlet ls                                list sessions and their machine state
 rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
 rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
@@ -50,9 +50,10 @@ rvm-gauntlet version                           print the version
 --rvm-host=[USER@]HOST[:PORT]   server for the ssh backend
 --rvm-detach         start the run but do not attach
 --rvm-keep           keep a cloud VM alive after gauntlet exits
+--rvm-help           show help
 ```
 
-Every other flag goes to gauntlet unchanged. ID defaults to the newest session for the current repo, else the newest session. Sessions are JSON files in `~/.local/state/rvm-gauntlet/`; `rm` saves the run log to `logs/ID.log` there.
+Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset); `rm` saves the run log to `logs/ID.log` there.
 
 ## Backends
 
@@ -60,22 +61,22 @@ Every other flag goes to gauntlet unchanged. ID defaults to the newest session f
 |---|---|---|---|
 | `grok` | Grok Build cloud VM: 4 vCPU, 16 GB, repo at `/workspace` | `grok` CLI, signed in | 10 running agents on Premium; the 11th is refused |
 | `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments |
-| `ssh` | any server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it | none |
+| `ssh` | any server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it (plus `jq` and `xz` for Zig projects) | none |
 
 A backend is one file in `internal/backend/` that registers itself; see [docs/architecture.md](docs/architecture.md).
 
 ## How a run works
 
 1. Checks the repo (clean tree, branch pushed, GitHub origin) and fetches the latest gauntlet and microagent releases, checksum-verified and cached in `~/.cache/rvm-gauntlet`. Nothing has started yet, so a mistake costs nothing.
-2. Adds a fresh write deploy key for this session to the GitHub repo. A Grok VM's own GitHub token expires an hour after boot.
+2. Tries to add a fresh write deploy key for this session to the GitHub repo (when the token lacks admin rights it warns and continues without one). A Grok VM's own GitHub token expires an hour after boot.
 3. Gets a machine. A cloud backend starts an agent whose prompt starts a key-only [tailcat](https://github.com/tailscale/tailcat) SSH server and posts its address to a random [ntfy.sh](https://ntfy.sh) topic, then keeps the turn open. The ssh backend just connects.
-4. Over SSH, uploads into `~/.rvm/ID/`: the binaries, your microagent config, the deploy key, your git name and email, and two scripts. Setup clones or updates the repo, installs the Zig version `build.zig.zon` asks for, and starts `gauntlet <your flags> --sandbox-write ~/.cache --log ~/.rvm/ID/gauntlet.log` in tmux session `rvm-ID`.
+4. Over SSH, uploads into `~/.rvm/ID/`: the binaries, your microagent config, the deploy key (if one was created), your git name and email, and two scripts. Setup clones or updates the repo, installs the Zig version `build.zig.zon` asks for, and starts `gauntlet <your flags>` in tmux session `rvm-ID`. For a review run (no subcommand, or `review`) it adds `--sandbox-write ~/.cache --log ~/.rvm/ID/gauntlet.log` unless you already pass `--no-sandbox` or `--log`; subcommands get neither flag.
 5. Attaches, reconnecting while the network drops.
 6. When gauntlet exits, its status goes to `~/.rvm/ID/exit-code`. A cloud VM is released (the agent ends its turn at its next check) unless `--rvm-keep` was given.
 
-If any step fails, or you press Ctrl-C during the launch, everything already done is undone: the agent is stopped, the deploy key deleted, the session forgotten.
+If any step fails, or you press Ctrl-C during the launch, everything already done is undone (on an SSH server, including wiping `~/.rvm/ID/`): the agent is stopped, the deploy key deleted, the session forgotten. If cleanup itself fails, the session is kept so `rvm-gauntlet rm` can retry.
 
-Secrets travel only over SSH, never through an agent's prompt. Nothing outside `~/.rvm/ID/` is written on an SSH server, apart from the Zig cache in `~/.rvm/zig/`.
+Secrets travel only over SSH, never through an agent's prompt. Nothing outside `~/.rvm/ID/` is written on an SSH server, apart from the Zig cache in `~/.rvm/zig/` and `~/.cache/` (created for `--sandbox-write` and the Zig cache).
 
 ## Status
 
@@ -85,7 +86,7 @@ Limits:
 
 - Only microagent is installed on the machine; `-a claude` and other agents fail there.
 - Without admin rights on the repo there is no deploy key. Grok pushes then stop an hour after boot, and other machines can clone only public repos.
-- `rm` and `status` for Grok use the Connect RPC the grok CLI itself ships (`ArchiveBackgroundComposer`, `GetBackgroundComposerInfo`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
+- `status`, `ls` and `rm` for Grok use the Connect RPC the grok CLI itself ships (`ArchiveBackgroundComposer`, `GetBackgroundComposerInfo`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
 - A deploy key stays on GitHub until `rm`; `ls` marks sessions that still have one.
 
 ## License

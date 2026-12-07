@@ -43,7 +43,9 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
 	alive := func() error {
 		switch st := b.Status(ctx, s); st {
-		case Refused, Failed, Stopped:
+		case Refused:
+			return fmt.Errorf("agent %s was refused: the provider's limit of running agents is reached (grok: 10, agy: 15); stop one first", s.Agent)
+		case Failed, Stopped:
 			return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
 		}
 		return nil

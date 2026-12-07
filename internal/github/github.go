@@ -124,7 +124,8 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	return b, err
 }
 
-// Asset names one linux x86_64 binary in a release and the checksum file that covers it.
+// Asset names one release binary (linux x86_64 for Gauntlet and Microagent, the local OS/arch for
+// Self) and the checksum file that covers it.
 type Asset struct {
 	Repo      string
 	Binary    func(tag string) string

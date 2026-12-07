@@ -93,7 +93,7 @@ func (agy) Status(_ context.Context, s *session.Session) Status {
 	if _, err := tmux("has-session", "-t", "="+tmuxName(s)); err != nil {
 		return Stopped
 	}
-	pane, err := tmux("capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s))
+	pane, err := tmux("capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s)+":") // a pane target needs the trailing colon
 	switch {
 	case err != nil:
 		return Unknown

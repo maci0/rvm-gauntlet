@@ -133,7 +133,9 @@ func (st Store) List() ([]*Session, error) {
 	return out, nil
 }
 
-// Resolve returns the session named id, else the newest whose local repo is repoDir, else the newest.
+// Resolve returns the session named id. Without an id it returns the newest session whose local repo is
+// repoDir; outside a repo (repoDir empty) only a sole session is picked, so a command never acts on
+// another repo's run by accident.
 func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	if id != "" {
 		return st.Load(id)
@@ -145,10 +147,16 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	if len(all) == 0 {
 		return nil, errors.New("no sessions; start one with: rvm-gauntlet [gauntlet flags]")
 	}
+	if repoDir == "" {
+		if len(all) == 1 {
+			return all[0], nil
+		}
+		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (rvm-gauntlet ls)", len(all))
+	}
 	for _, s := range all {
-		if repoDir != "" && s.Dir == repoDir {
+		if s.Dir == repoDir {
 			return s, nil
 		}
 	}
-	return all[0], nil
+	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", repoDir)
 }

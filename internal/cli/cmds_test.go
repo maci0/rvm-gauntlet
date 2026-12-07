@@ -88,7 +88,7 @@ func TestStatusWaitSSHList(t *testing.T) {
 		t.Errorf("status: %v\n%s", err, f.out)
 	}
 	var code exitCode
-	if err := f.run("wait", "--interval", "10ms"); !errors.As(err, &code) || code != 3 {
+	if err := f.run("wait", "--interval", "10ms", f.s.ID); !errors.As(err, &code) || code != 3 {
 		t.Errorf("wait = %v, want exit status 3", err)
 	}
 	if err := f.run("ssh", f.s.ID, "git", "log", "-1", "--format=%s"); err != nil || f.out.String() != "made on the machine\n" {
@@ -133,7 +133,7 @@ func TestPullNothingNew(t *testing.T) {
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.run("pull"); err != nil || !strings.Contains(f.err.String(), "no new commits") {
+	if err := f.run("pull", f.s.ID); err != nil || !strings.Contains(f.err.String(), "no new commits") {
 		t.Errorf("pull: %v, %q", err, f.err)
 	}
 }
@@ -156,5 +156,34 @@ func TestRemoveUnreachableServer(t *testing.T) {
 	}
 	if err := f.run("rm", f.s.ID); err == nil || !f.app.Store.Exists(f.s.ID) {
 		t.Errorf("rm of an unreachable server = %v; want a refusal that keeps the session", err)
+	}
+}
+
+func TestPullUncommittedWork(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	if err := os.WriteFile(filepath.Join(repo, "new.md"), []byte("fixed docs\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull: %v\n%s", err, f.err)
+	}
+	if got := git(t, f.local, "show", "rvm-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
+		t.Errorf("wip new.md = %q", got)
+	}
+	if st := git(t, repo, "status", "--porcelain"); st != "?? new.md" {
+		t.Errorf("pull changed the machine's checkout: status %q", st)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "new.md"), []byte("edited after pull\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("rm with work changed since pull = %v, want a refusal", err)
+	}
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", f.s.ID); err != nil {
+		t.Errorf("rm after the second pull: %v", err)
 	}
 }

@@ -20,9 +20,8 @@ func TestStore(t *testing.T) {
 		t.Fatalf("List = %v, %v; want newest (%s) first", all, err, b.ID)
 	}
 	for _, tc := range []struct{ id, dir, want string }{
-		{"", "/r/a", a.ID},       // newest for this repo
-		{"", "/elsewhere", b.ID}, // newest overall
-		{a.ID, "/r/b", a.ID},     // explicit id wins
+		{"", "/r/a", a.ID},   // newest for this repo
+		{a.ID, "/r/b", a.ID}, // explicit id wins
 	} {
 		s, err := st.Resolve(tc.id, tc.dir)
 		if err != nil || s.ID != tc.want {
@@ -37,6 +36,22 @@ func TestStore(t *testing.T) {
 	}
 	if _, err := st.Load(a.ID); err == nil {
 		t.Error("Load of a removed session succeeded")
+	}
+}
+
+func TestResolveNeverCrossesRepos(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	t0 := time.Now()
+	for i, dir := range []string{"/r/a", "/r/b"} {
+		if err := st.Save(&Session{ID: NewID(t0.Add(time.Duration(i) * time.Second)), Dir: dir, Created: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, err := st.Resolve("", "/r/c"); err == nil {
+		t.Errorf("Resolve for a repo without sessions picked %s", s.ID)
+	}
+	if s, err := st.Resolve("", ""); err == nil {
+		t.Errorf("Resolve outside a repo with two sessions picked %s", s.ID)
 	}
 }
 

@@ -192,7 +192,10 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return err
 	}
 	var errb bytes.Buffer
-	err = v.Run(fmt.Sprintf("cd %s && git bundle create - --branches ^%s", remote.Path(s.Workdir), remote.Quote(s.Base)), nil, f, &errb)
+	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
+		`git update-ref refs/rvm/wip "$(git commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
+		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
+	err = v.Run(cmd, nil, f, &errb)
 	v.Close()
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -205,7 +208,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, strings.TrimSpace(errb.String()))
 	}
 	ns := "refs/remotes/rvm-" + s.ID
-	if _, err := gitrepo.Git("-C", s.Dir, "fetch", "-q", path, "refs/heads/*:"+ns+"/*"); err != nil {
+	if _, err := gitrepo.Git("-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
 		return err
 	}
 	refs, err := gitrepo.Git("-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
@@ -348,8 +351,8 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 		}
 	}
 	if !force {
-		out, err := v.Output("cd " + remote.Path(s.Workdir) + " 2>/dev/null && " +
-			"{ git status --porcelain; git log --format='%H %s' --branches --not --remotes; }")
+		out, err := v.Output(worktreeCmd(s) + ` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` +
+			"git log --format='%H %s' --branches --not --remotes; }")
 		if unsaved := notLocal(s.Dir, out); err == nil && unsaved != "" {
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
 		}
@@ -357,15 +360,15 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 	return v.Run(wipeCmd(s, cloud), nil, nil, nil)
 }
 
-// notLocal drops the commit lines ("<sha> <subject>") of commits the local repo already has, such as
-// ones fetched by pull; uncommitted-change lines always stay.
+// notLocal drops the lines ("<sha> <what>") whose object the local repo already has: commits, and the
+// tree of uncommitted work, both fetched by pull.
 func notLocal(repoDir, lines string) string {
 	var keep []string
 	for line := range strings.Lines(lines) {
 		line = strings.TrimRight(line, "\n")
 		sha, _, _ := strings.Cut(line, " ")
 		if len(sha) == 40 && strings.Trim(sha, "0123456789abcdef") == "" {
-			if _, err := gitrepo.Git("-C", repoDir, "cat-file", "-e", sha+"^{commit}"); err == nil {
+			if _, err := gitrepo.Git("-C", repoDir, "cat-file", "-e", sha); err == nil {
 				continue
 			}
 		}
@@ -374,4 +377,12 @@ func notLocal(repoDir, lines string) string {
 		}
 	}
 	return strings.Join(keep, "\n")
+}
+
+// worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
+// and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
+func worktreeCmd(s *session.Session) string {
+	idx := sessionDir(s) + "/wip-index"
+	return fmt.Sprintf(`cd %s && rm -f %[2]s && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
+		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s`, remote.Path(s.Workdir), idx)
 }

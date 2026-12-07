@@ -30,14 +30,14 @@ USAGE
   rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the checkout
   rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
   rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
-  rvm-gauntlet pull [ID]                         fetch the run's commits as refs/remotes/rvm-ID/*
+  rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
   rvm-gauntlet ls                                list sessions and their machine state
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
   rvm-gauntlet update [--check]                  replace this binary with the latest verified release
   rvm-gauntlet version                           print the version
 
-RVM FLAGS (all other flags go to gauntlet unchanged)
+RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
   --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)
   --rvm-host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
@@ -45,7 +45,7 @@ RVM FLAGS (all other flags go to gauntlet unchanged)
   --rvm-keep           keep a cloud VM alive after gauntlet exits
   --rvm-help           show this help
 
-ID defaults to the newest session for the current repo, else the newest session.
+ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
 ENVIRONMENT
   RVM_BACKEND          default backend
@@ -160,7 +160,8 @@ type runFlags struct {
 }
 
 // parseRunFlags takes --rvm-NAME and --rvm-NAME=VALUE (or --rvm-NAME VALUE for valued flags) anywhere
-// on the line. An unknown --rvm- flag is an error, never forwarded.
+// on the line, up to a "--" after which everything is gauntlet's. An unknown --rvm- flag is an error,
+// never forwarded.
 func parseRunFlags(args []string) (runFlags, error) {
 	f := runFlags{backend: os.Getenv("RVM_BACKEND")}
 	if f.backend == "" {
@@ -168,6 +169,10 @@ func parseRunFlags(args []string) (runFlags, error) {
 	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "--" { // the rest goes to gauntlet as given; gauntlet itself rejects a "--"
+			f.gauntlet = append(f.gauntlet, args[i+1:]...)
+			break
+		}
 		name, ok := strings.CutPrefix(arg, "--rvm-")
 		if !ok {
 			f.gauntlet = append(f.gauntlet, arg)

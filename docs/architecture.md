@@ -33,7 +33,7 @@ flowchart LR
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset) |
 | `internal/retry` | exponential backoff with permanent errors |
 
 ## Adding a backend
@@ -43,7 +43,7 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 - `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches `ReleaseFile`; `provisionCloud` does the prompt and address wait for such backends.
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `SessionDir + "/{repo}"` unless the provider checks the repo out itself.
-- `Status` must not block for long; callers give it a one-minute context.
+- `Status` must not block for long; `status` and `ls` call it with a one-minute context, but `provisionCloud` passes its own launch context.
 
 ## Launch
 

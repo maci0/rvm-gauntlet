@@ -14,6 +14,10 @@ func TestParseRunFlags(t *testing.T) {
 	if f.backend != "ssh" || f.host != "me@box" || !f.detach || !f.keep || strings.Join(f.gauntlet, " ") != "-j 10 --push" {
 		t.Errorf("parsed %+v", f)
 	}
+	f, err = parseRunFlags([]string{"--rvm-detach", "--", "-r", "project", "--rvm-keep"})
+	if err != nil || !f.detach || f.keep || strings.Join(f.gauntlet, " ") != "-r project --rvm-keep" {
+		t.Errorf("after --: %+v, %v", f, err)
+	}
 	if f, _ := parseRunFlags(nil); f.backend != defaultBackend {
 		t.Errorf("default backend %q", f.backend)
 	}
