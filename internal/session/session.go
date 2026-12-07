@@ -78,7 +78,9 @@ func hasControl(s string) bool {
 }
 
 func isHex(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
+	// 7..64: short forms (7+) are what git itself prints for abbreviated ids;
+	// legacy files in the wild carry them, so they must stay loadable.
+	if len(s) < 7 || len(s) > 64 {
 		return false
 	}
 	for _, r := range s {
@@ -136,7 +138,9 @@ func (s *Session) validate() error {
 		strings.ContainsAny(s.Branch, " ~^:?*[") || strings.Contains(s.Branch, "\\")) {
 		return fmt.Errorf("bad branch %q", s.Branch)
 	}
-	if s.Dir != "" && !filepath.IsAbs(s.Dir) {
+	// A repo path may legally start with a space (see gitrepo.Git), which IsAbs
+	// would call relative; judge absoluteness past any leading spaces.
+	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeft(s.Dir, " ")) {
 		return fmt.Errorf("dir %q is not absolute", s.Dir)
 	}
 	if s.Workdir != "" {
@@ -287,6 +291,9 @@ func checkID(id string) error {
 // save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
 func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := checkID(s.ID); err != nil {
+		return err
+	}
+	if err := s.validate(); err != nil {
 		return err
 	}
 	if err := s.validate(); err != nil {
@@ -460,6 +467,9 @@ func (st Store) Load(id string) (*Session, error) {
 		if err == nil {
 			err = errors.New("trailing data after session object")
 		}
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
+	}
+	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
 	if err := s.validate(); err != nil {
