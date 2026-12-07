@@ -525,7 +525,7 @@ func (v *VM) Interactive(cmd string) error {
 	if err != nil {
 		return err
 	}
-	defer term.Restore(fd, old) //nolint:errcheck // nothing useful to do if restoring fails at exit
+	defer term.Restore(fd, old) // nothing useful to do if restoring fails at exit
 	winch, stopWinch := winchSignal()
 	done := make(chan struct{})
 	defer func() { stopWinch(); close(done) }()

@@ -63,13 +63,15 @@ test-one:
 # gofmt is scoped to cmd/ and internal/: `gofmt -l .` also lists generated files elsewhere in the
 # tree, so a second `make check` could fail on a clean tree. Tests also keep TMPDIR outside the
 # tree (see TEST_TMP) so their tempdirs never sit inside this repo.
-# vet runs its default analyzers plus composites and unusedresult named explicitly: unkeyed
-# cross-package struct literals break silently when a field is added, and a dropped
-# error/result merge unseen. Both pass on the current tree; naming them pins them against
-# a future change to vet's defaults silently dropping them.
+# vet runs every analyzer: naming any analyzer explicitly (e.g. -composites) makes vet
+# run ONLY the named analyzers, silently dropping the default defect checks (printf,
+# stringintconv, copylocks, ...). Composites and unusedresult are defaults too (unkeyed
+# cross-package struct literals and dropped errors/results), so plain `go vet ./...`
+# covers them. The cross job in ci.yml runs the same plain `go vet ./...` per GOOS, so
+# local `make check` and CI vet identical analyzer sets on every shipped host.
 check:
 	test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
-	go vet -composites -unusedresult ./...
+	go vet ./...
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	shellcheck internal/remote/*.sh
 	$(MAKE) test
