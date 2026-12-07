@@ -1,6 +1,7 @@
 #!/bin/bash
-# Runs on the machine once per session, after the vars file, scripts, binaries and keys are in
-# ~/.rvm/<id>. Prepares the checkout and starts run.sh in tmux session rvm-<id>.
+# Runs on the machine at launch, after the vars file, scripts, binaries and keys are in
+# ~/.rvm/<id> (safe to re-run after an ambiguous failure). Prepares the checkout and starts
+# run.sh in tmux session rvm-<id>.
 set -euo pipefail
 # shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
 . "$(dirname "$0")/vars"

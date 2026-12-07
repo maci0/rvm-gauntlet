@@ -250,7 +250,8 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 
 // downloadTo streams a release binary to dst (a .tmp sibling the caller renames), hashing as it goes
 // so the tens-of-MB payload never sits whole in memory. The byte cap is checked on what arrived:
-// LimitReader alone would silently truncate an oversized body.
+// LimitReader alone would silently truncate an oversized body. Like download, it refuses
+// non-HTTPS and untrusted-host URLs via safeDownloadURL before fetching.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
 	if err := c.trustedURL(url); err != nil {
 		if u, perr := neturl.Parse(url); perr != nil || !c.trustedDownloadURL(u) {

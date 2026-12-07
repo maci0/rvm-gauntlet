@@ -19,7 +19,9 @@ import (
 )
 
 const (
-	// grokWaitS stays under the ~54 min after which Grok moves a foreground command to the background.
+	// grokWaitS is a ~58-minute sleep holding the VM between agent steps. Grok moves a foreground
+	// command to the background after ~54 min; cloudPrompt tells the agent to re-run the release
+	// check immediately when a sleep returns or times out, so the longer wait is safe.
 	grokWaitS = 3500
 	// cursorRPC is the Connect endpoint the grok CLI itself calls, authenticated with its own login.
 	cursorRPC  = "https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/"

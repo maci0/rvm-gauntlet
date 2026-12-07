@@ -44,10 +44,10 @@ rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the che
 rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
 rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
 rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-rvm-gauntlet ls                                list sessions and their machine state
+rvm-gauntlet ls|list                        list sessions and their machine state
 rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
 rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
-rvm-gauntlet update [--check]                  replace this binary with the latest verified release
+rvm-gauntlet update|upgrade [--check]          replace this binary with the latest verified release
 rvm-gauntlet version                           print the version
 
 --rvm-backend=NAME   grok, agy or ssh (default: $RVM_BACKEND, else grok)
@@ -59,7 +59,7 @@ rvm-gauntlet version                           print the version
 
 Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset or relative — a relative value is ignored); `rm` saves the run log to `logs/ID.log` there. Release downloads cache under `$XDG_CACHE_HOME/rvm-gauntlet/` (via `os.UserCacheDir` otherwise: `~/.cache/rvm-gauntlet/` on Linux, `~/Library/Caches/rvm-gauntlet/` on macOS; a relative `XDG_CACHE_HOME` is an error). Environment values are trimmed of surrounding whitespace; a blank value counts as unset except for `--rvm-backend=`/`--rvm-host=`, which is an error.
 
-Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a failed check), 2 a usage error (a bad flag or argument, before anything ran), 130 interrupted. Any other code comes only from `wait`, mirroring gauntlet's exit status. Data goes to stdout, progress and errors to stderr; `attach`, an interactive `ssh` shell, and a launch without `--rvm-detach` need a terminal and refuse without one.
+Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a failed check), 2 a usage error (a bad flag or argument, before anything ran), 130 interrupted (Ctrl-C or SIGTERM). Any other code comes only from `wait`, mirroring gauntlet's exit status. Data goes to stdout, progress and errors to stderr; `attach`, an interactive `ssh` shell, and a launch without `--rvm-detach` need a terminal and refuse without one.
 
 ## Backends
 

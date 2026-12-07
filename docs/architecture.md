@@ -43,7 +43,7 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 - `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches `ReleaseFile`; `provisionCloud` does the prompt and address wait for such backends.
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
-- `Status` must not block for long; `status` and `ls` call it with a one-minute context, but `provisionCloud` passes its own launch context.
+- `Status` must not block for long; `status` and `ls` call it with a one-minute context, but `provisionCloud` passes its own launch context. (`wait` and `rm` bound their SSH probes with that timeout via `runState`/`Probe`, but do not call `Status`.)
 
 ## Launch
 
@@ -57,7 +57,8 @@ flowchart TD
   F --> G[upload to ~/.rvm/ID]
   G --> H[setup.sh: clone, Zig, start tmux]
   H --> I[attach]
-  D -. failure or Ctrl-C .-> R[rollback: wipe, Release, delete key, forget session]
+  C -. failure or Ctrl-C .-> R[rollback: wipe, Release, delete key, forget session]
+  D -.-> R
   E -.-> R
   F -.-> R
   G -.-> R
@@ -80,4 +81,4 @@ Remote commands run through the user's login shell, which may be zsh: quote anyt
 
 ## Cloud agents
 
-The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with random back-off, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.rvm-release`. N is 3500 s on Grok (a foreground command is moved to the background after ~54 min) and 540 s on Antigravity. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.
+The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with random back-off, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.rvm-release`, re-running immediately when a sleep returns or times out. N is 3500 s on Grok and 540 s on Antigravity; Grok moves a foreground command to the background after ~54 min, which is safe because the agent re-runs the release check at once. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.

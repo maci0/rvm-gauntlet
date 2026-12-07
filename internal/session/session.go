@@ -425,11 +425,15 @@ func (st Store) Exists(id string) bool {
 }
 
 // Load reads one session. Unknown keys, a filename/id mismatch, an unknown
-// backend or transport are corrupt: silently accepting them would act on a
-// run this build does not understand. The JSON schema is the compatibility
-// contract across versions: keys are only ever added with omitempty, never
-// renamed or removed, so a file written by an older release still loads
-// (covered by the legacy-file test in legacy_test.go).
+// backend or transport, and any field Session.validate rejects are corrupt:
+// silently accepting them would act on a run this build does not understand.
+// The JSON schema is the compatibility contract across versions: keys are
+// only ever added with omitempty, never renamed or removed, so a file
+// written by an older release still loads (covered by the legacy-file test
+// in legacy_test.go). validate allows empty fields for legacy/minimal
+// files, but a present Base must be a full hex commit and a present Dir
+// absolute — both hold for every file prepare() writes (rev-parse HEAD and
+// --show-toplevel).
 func (st Store) Load(id string) (*Session, error) {
 	if err := checkID(id); err != nil {
 		return nil, err
@@ -447,7 +451,7 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
-	if err := ValidateID(s.ID); err != nil || s.ID != id {
+	if s.ID != id {
 		return nil, fmt.Errorf("session %s is corrupt: stored id %q does not match", id, s.ID)
 	}
 	// Exactly one JSON value per file: trailing data after the object is corrupt, not ignored.
@@ -457,27 +461,6 @@ func (st Store) Load(id string) (*Session, error) {
 			err = errors.New("trailing data after session object")
 		}
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
-	}
-	switch {
-	case !validID(s.ID):
-		return nil, fmt.Errorf("invalid session id %q", s.ID)
-	case !validBackend(s.Backend):
-		return nil, fmt.Errorf("session %s is corrupt: unknown backend %q", id, s.Backend)
-	case s.Transport != "" && s.Transport != TransportTailcat && s.Transport != TransportSSH:
-		return nil, fmt.Errorf("session %s is corrupt: unknown transport %q", id, s.Transport)
-	}
-	for _, f := range []struct{ name, val string }{
-		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
-		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
-	} {
-		if hasControl(f.val) {
-			return nil, fmt.Errorf("session %s is corrupt: %s contains control characters", id, f.name)
-		}
-	}
-	for _, a := range s.Args {
-		if hasControl(a) {
-			return nil, fmt.Errorf("session %s is corrupt: args contain control characters", id)
-		}
 	}
 	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)

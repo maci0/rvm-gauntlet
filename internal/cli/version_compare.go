@@ -52,6 +52,12 @@ func compareVersion(a, b string) int {
 	return 0
 }
 
+// isNewer reports whether tag is strictly newer than version. An
+// unparseable side (dev build, odd tag) is never newer, nor older.
+func isNewer(tag, version string) bool {
+	return compareVersion(tag, version) == 1
+}
+
 // isOlder reports whether tag is strictly older than version, so a build
 // ahead of the latest release is never silently downgraded. An
 // unparseable side (dev build, odd tag) is never older: update then

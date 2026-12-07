@@ -33,10 +33,10 @@ USAGE
   rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
   rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
   rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-  rvm-gauntlet ls                                list sessions and their machine state
+  rvm-gauntlet ls|list                        list sessions and their machine state
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
-  rvm-gauntlet update [--check]                  replace this binary with the latest verified release
+  rvm-gauntlet update|upgrade [--check]          replace this binary with the latest verified release
   rvm-gauntlet version                           print the version
 
 RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
@@ -64,7 +64,7 @@ EXIT STATUS
   0    success; wait also exits 0 when gauntlet exits 0
   1    an error (see the message on stderr); doctor uses it for a failed check
   2    a usage error: a bad flag or argument, before anything ran
-  130  interrupted with Ctrl-C
+  130  interrupted (Ctrl-C or SIGTERM)
   Any other code comes only from wait, mirroring gauntlet's exit status.
 `
 

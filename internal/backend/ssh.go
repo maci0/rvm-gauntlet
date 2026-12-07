@@ -65,7 +65,7 @@ func parseHost(spec string) (user, addr string, err error) {
 		// Bare IPv6 and box:22:extra land here; box:ssh is caught by the port check above.
 		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, host)
 	}
-	// Hostnames are case-insensitive ASCII (RFC 4343); known_hosts records the case the
+	// Hostnames are case-insensitive (RFC 1035 §2.3.3); known_hosts records the case the
 	// user first used, and x/crypto/knownhosts compares the dialled host byte-for-byte,
 	// so "EXAMPLE.com" would miss a key recorded for "example.com". Fold to lower case
 	// for the host only (never a user name, which is case-sensitive), after stripping

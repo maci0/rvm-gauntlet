@@ -113,10 +113,9 @@ func TestTokenEnvPrecedence(t *testing.T) {
 	}
 }
 
-// fetchServer serves one release (apiBase is a const, so FetchLatest's api call goes to a handler
-// only through a transport rewrite in TestFetchLatestUsesClient... see below) — here we test the
-// download/cache core through an httptest server via Client.download and manual cache layout is
-// covered by FetchLatest-with-rewritten-transport.
+// TestDownloadAndCacheHelpers exercises Client.download against a local server. Asset URLs
+// must be https on a trusted host, so the test passes https://github.com URLs and rewrites
+// the transport to the local server; FetchLatest itself is covered below the same way.
 func TestDownloadAndCacheHelpers(t *testing.T) {
 	content := []byte("binary-bytes")
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
