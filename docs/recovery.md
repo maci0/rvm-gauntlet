@@ -7,11 +7,28 @@ survives what:
 | State | Where | Durability |
 |---|---|---|
 | Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/rvm-gauntlet/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
-| Saved run logs | `logs/ID.log` beside them | fsynced in `rm` drain before the machine is wiped |
-| Dropped-work evidence | `logs/ID.dropped` | fsynced list of shas `rm --force` destroyed; survives the session file |
+| Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; a failed or empty transfer never truncates a previously saved log |
+| Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
 | Release binary cache | user cache dir | Disposable; re-downloaded and re-verified on demand |
 | Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm`; plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
 | Microagent config, deploy key | `~/.rvm/ID/` on the machine | Uploaded per session; the local originals are the backup. The deploy key's GitHub registration dies with `rm`/rollback only |
+
+RPO/RTO for this tool (there is no backup job of its own to schedule):
+
+- **RPO, local state:** zero for acked session records — every save is
+  fsynced (data plus directory) before the operation it enables proceeds,
+  so power loss cannot acknowledge a session and then lose it. The one
+  unsynced window is a crash between publishing a session and recording
+  its agent id (`Provision` persists the agent before the address wait,
+  and `start` persists again after `Provision`), bounded by retrying
+  `rm`/`ls` from the session file.
+- **RPO, remote-only work:** everything `gauntlet` committed or pushed
+  not — until `pull` or a push copies it off the machine. That window is
+  the whole run; there is no point-in-time recovery of it (GitHub history
+  is the PITR for pushed branches).
+- **RTO:** manual. A lost laptop re-provisions a fresh machine and
+  re-runs; a corrupt session file is fixed or deleted by hand (below);
+  a bad release is a fresh download of the prior tag (below).
 
 Disasters:
 
@@ -23,12 +40,21 @@ Disasters:
 - **Corrupt session file.** `Load` rejects it (unknown fields, id
   mismatch, trailing data) and `List` fails closed rather than guessing
   — `ls`/`rm --all` report it instead of acting on a half-understood
-  run. Fix or delete the one `*.json` file by hand; the machine is then
-  unreachable by id, so release it in the provider dashboard and delete
-  its deploy key (`gh api repos/OWNER/REPO/keys`) yourself.
+  run, and one bad file blocks the whole `List`. Fix or delete the one
+  `*.json` file by hand; the machine is then unreachable by id, so
+  release it in the provider dashboard and delete its deploy key
+  (`gh api repos/OWNER/REPO/keys`) yourself.
+- **Rollback of the binary must not strand state.** Session JSON is
+  additive (`omitempty` only, never renamed/removed), so a *newer*
+  binary loads files an older release wrote. The reverse is false:
+  `Load` disallows unknown fields, so a file a newer release wrote with
+  a new key is rejected as corrupt by an older binary — downgrading the
+  tool after a bad release therefore fails closed on any session that
+  release touched, until those files are deleted by hand (above) or the
+  fixed release replaces them. Do not roll back with live sessions you
+  still need; finish or `rm` them on the current version first.
 - **Bad deploy / rollback.** There is no schema to migrate: the session
-  JSON contract is additive (`omitempty` only, never renamed/removed),
-  so an older binary still loads newer files missing new keys.
+  JSON contract above is the whole compatibility surface.
 - **Malicious/fat-finger deletion.** `rm --force` is the
   mass-destruction path: it skips the unpushed-work refusal. It still
   records dropped shas first (above) and accepts no confirmation
@@ -40,5 +66,10 @@ Disasters:
 Known gaps: no point-in-time recovery of remote-only work (GitHub
 history is the PITR for pushed branches); `update` replaces the binary
 atomically but keeps no copy of the previous one — recovery from a bad
-release is a fresh download of the prior tag; backup of the state dir
-itself is the operator's existing home backup, not scheduled here.
+release is a fresh download of the prior tag (subject to the rollback
+trap above); backup of the state dir itself is the operator's existing
+home backup, not scheduled here. Restore of the state dir *is* proven,
+but only against the filesystem contract the unit tests pin (atomic
+save, fsync-before-ack, corrupt-file rejection, log salvage without
+truncation) — it has never been drilled against a real lost laptop, so
+treat RTO above as an estimate, not a measured drill.

@@ -407,6 +407,19 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		switch {
 		case err != nil && !b.Cloud() && !force:
 			return fmt.Errorf("server unreachable, so its run and checkout cannot be removed (--force forgets the session anyway): %w", err)
+		case err != nil && force && !b.Cloud():
+			// --force forgets an unreachable ssh session whose checkout, log
+			// and unpushed work were never even inspected: leave the same
+			// durable evidence as a checked drop, fsynced before the session
+			// file (the only pointer to that work) is deleted below.
+			logDir := filepath.Join(a.Store.Dir, "logs")
+			if werr := os.MkdirAll(logDir, 0o700); werr != nil {
+				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+			}
+			if werr := writeDroppedWork(logDir, s.ID, "unreachable: "+err.Error()); werr != nil {
+				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+			}
+			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"))
 		case err != nil:
 			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log\n", s.ID)
 		default:
@@ -462,39 +475,19 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		return err
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err == nil {
-		if err := f.Chmod(0o600); err != nil {
-			f.Close()
-			return err
-		}
-	}
-	if err != nil {
+	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
 		if !force {
+			if errors.Is(err, errLogUnchanged) {
+				// The previously saved log is intact and nothing was wiped; the
+				// transfer failure is not a save failure to mask.
+				return err
+			}
 			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", logPath, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
-	} else {
-		// A subcommand run gets no --log from run.sh, so a missing log is normal, not a save failure.
-		rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, f, nil)
-		// Flush the local copy before it is the only copy: drain wipes the
-		// machine right after this, so an unflushed log a power loss
-		// reverts to empty would lose the run's whole record. A sync
-		// failure is a save failure (fail closed below), never silent.
-		var serr error
-		if rerr == nil {
-			serr = f.Sync()
-		}
-		cerr := errors.Join(serr, f.Close())
-		switch {
-		case rerr == nil && cerr == nil:
-			if b, _ := os.Stat(logPath); b == nil || b.Size() > 0 {
-				fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
-			}
-		case !force:
-			return fmt.Errorf("save run log from the machine to %s: %v (rvm-gauntlet rm --force drops it)", logPath, errors.Join(rerr, cerr))
-		default:
-			fmt.Fprintf(a.Err, "==> %s: log not saved (%v); removing anyway (--force)\n", s.ID, errors.Join(rerr, cerr))
+		if errors.Is(err, errLogUnchanged) {
+			fmt.Fprintf(a.Err, "==> %s: %v (--force)\n", s.ID, err)
+		} else {
+			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
 		}
 	}
 	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
@@ -503,7 +496,12 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if !force {
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force)\n", s.ID, checkErr)
+		// --force with no check result has nothing to list, but the wipe still
+		// needs durable evidence that an unverified destruction happened.
+		if err := writeDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error()); err != nil {
+			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
+		}
+		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force); recorded in %s\n", s.ID, checkErr, filepath.Join(logDir, s.ID+".dropped"))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
@@ -519,6 +517,56 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); shas recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), unsaved)
 	}
 	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
+}
+
+// errLogUnchanged marks a failed log transfer that left the previously saved
+// log untouched: drain extracted saveRunLog only because truncating ID.log in
+// place destroyed the only surviving copy before the transfer failed.
+var errLogUnchanged = errors.New("log transfer failed; saved log unchanged")
+
+// saveRunLog transfers the machine log to a temp fsynced beside logPath, then
+// renames it over logPath and fsyncs the dir. A failed or empty transfer
+// never truncates a saved log: the temp publishes only after a complete
+// transfer. A missing machine log with no prior copy publishes nothing.
+func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, s *session.Session) error {
+	tmp, err := os.CreateTemp(logDir, s.ID+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, tmp, nil)
+	var serr error
+	if rerr == nil {
+		serr = tmp.Sync()
+	}
+	cerr := errors.Join(serr, tmp.Close())
+	if rerr != nil || cerr != nil {
+		return fmt.Errorf("%w: %v", errLogUnchanged, errors.Join(rerr, cerr))
+	}
+	st, err := os.Stat(tmpPath)
+	if err != nil {
+		return err
+	}
+	if st.Size() == 0 {
+		if _, err := os.Stat(logPath); err == nil {
+			return fmt.Errorf("%w: machine log is empty but %s already holds the run", errLogUnchanged, logPath)
+		}
+		return nil
+	}
+	if err := os.Rename(tmpPath, logPath); err != nil {
+		return fmt.Errorf("%w: rename: %v", errLogUnchanged, err)
+	}
+	if d, err := os.Open(logDir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
+	return nil
 }
 
 // writeDroppedWork fsyncs the list of machine-only commits a --force rm is

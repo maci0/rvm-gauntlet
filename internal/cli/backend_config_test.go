@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // Backend names from env or flag are configuration, and casing is not meaning:
@@ -140,7 +141,7 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 	t.Setenv("RVM_SSH_KEY", keyPath)
 	out.Reset()
 	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
-	if !strings.Contains(out.String(), "FAIL  public key "+keyPath+".pub") {
+	if !strings.Contains(out.String(), "FAIL  public key "+vm.DisplayPath(keyPath+".pub")) {
 		t.Errorf("doctor grok garbage .pub not a FAIL:\n%s", out)
 	}
 	if strings.Contains(out.String(), "FAIL  SSH key") {

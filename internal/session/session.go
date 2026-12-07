@@ -500,7 +500,9 @@ func (st Store) Exists(id string) bool {
 // The JSON schema is the compatibility contract across versions: keys are
 // only ever added with omitempty, never renamed or removed, so a file
 // written by an older release still loads (covered by the legacy-file test
-// in legacy_test.go). validate allows empty fields for legacy/minimal
+// in legacy_test.go); the reverse is false — an older binary rejects a
+// newer file's unknown keys as corrupt, so rollback must not strand
+// sessions written by the newer release (see docs/recovery.md). validate allows empty fields for legacy/minimal
 // files, but a present Base must be a full hex commit and a present Dir
 // absolute — both hold for every file prepare() writes (rev-parse HEAD and
 // --show-toplevel).
