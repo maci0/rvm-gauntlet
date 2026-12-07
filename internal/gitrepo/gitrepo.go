@@ -51,6 +51,14 @@ func ParseGitHubRemote(url string) (string, bool) {
 	if m == nil {
 		return "", false
 	}
+	// session.validate rejects "." / ".." components (path traversal in
+	// later path/URL interpolation); refuse them here so Check never
+	// hands out a repo that cannot persist. The regex alone accepts
+	// "maci0/..git" as name "." (the .git suffix strips to ".").
+	owner, name, _ := strings.Cut(m[1], "/")
+	if owner == "." || owner == ".." || name == "." || name == ".." {
+		return "", false
+	}
 	return m[1], true
 }
 

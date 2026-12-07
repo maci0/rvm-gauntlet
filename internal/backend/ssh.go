@@ -55,10 +55,12 @@ func parseHost(spec string) (user, addr string, err error) {
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, port)
 	}
-	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f") || strings.HasPrefix(host, "-") {
+	// Brackets in a non-bracketed host (e.g. "]0") would make the joined
+	// addr fail net.SplitHostPort, which session.validate requires.
+	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
-	if strings.ContainsAny(user, " /\t\r\n\v\f") || strings.HasPrefix(user, "-") {
+	if strings.ContainsAny(user, " /\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
 	}
 	if bracketed {
@@ -73,9 +75,10 @@ func parseHost(spec string) (user, addr string, err error) {
 	// user first used, and x/crypto/knownhosts compares the dialled host byte-for-byte,
 	// so "EXAMPLE.com" would miss a key recorded for "example.com". Fold to lower case
 	// for the host only (never a user name, which is case-sensitive), after stripping
-	// one trailing root dot. IP literals contain no letters to fold except IPv6 hex,
+	// trailing root dots (all of them, so re-parsing the result is stable).
+	// IP literals contain no letters to fold except IPv6 hex,
 	// which is also case-insensitive.
-	host = strings.TrimSuffix(host, ".")
+	host = strings.TrimRight(host, ".")
 	if host == "" || !utf8.ValidString(host) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
