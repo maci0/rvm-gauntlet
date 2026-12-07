@@ -154,6 +154,12 @@ func (s *Session) validate() error {
 	if !KnownBackend(s.Backend) {
 		return fmt.Errorf("unknown backend")
 	}
+	// DeployKeyID is 0 when absent and a positive GitHub id when present;
+	// every reader tests != 0, so a negative id would read as present
+	// (ls KEY=yes, rm demands a token) and name a key that cannot exist.
+	if s.DeployKeyID < 0 {
+		return fmt.Errorf("bad deploy key id")
+	}
 	switch s.Transport {
 	case "", TransportTailcat, TransportSSH:
 	default:

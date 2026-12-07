@@ -23,6 +23,7 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0108-000000": `{"id":"0108-000000","backend":"ssh","workdir":"relative/../evil"}`,
 		"0109-000000": `{"id":"0109-000000","backend":"ssh","base":"zzz"}`,
 		"0110-000000": `{"id":"0110-000000","backend":"ssh","agent":"a;b"}`,
+		"0111-000000": `{"id":"0111-000000","backend":"ssh","deploy_key_id":-1}`,
 	}
 	for id, body := range cases {
 		if err := os.WriteFile(filepath.Join(st.Dir, id+".json"), []byte(body), 0o600); err != nil {
@@ -42,5 +43,12 @@ func TestSaveRejectsCraftedFields(t *testing.T) {
 	}
 	if err := st.SaveNew(bad); err == nil {
 		t.Errorf("SaveNew accepted crafted %+v", bad)
+	}
+	neg := &Session{ID: NewID(time.Now()), Backend: "ssh", DeployKeyID: -1}
+	if err := st.Save(neg); err == nil {
+		t.Errorf("Save accepted negative DeployKeyID %+v", neg)
+	}
+	if err := st.SaveNew(neg); err == nil {
+		t.Errorf("SaveNew accepted negative DeployKeyID %+v", neg)
 	}
 }
