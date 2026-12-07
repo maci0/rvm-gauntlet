@@ -47,6 +47,24 @@ flowchart LR
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`) and `HomeDir` for every layer above it |
 | `internal/sshtest` | in-process SSH server for tests |
+| `internal/tools` | build-tagged `tools` only: pins `govulncheck` (`golang.org/x/vuln`) in go.mod so `make vuln` runs the go.sum-verified binary, never a floating fetch; never compiled into the shipped binary |
+
+## Dependencies
+
+Direct requires in `go.mod` (each justified — default is no new dependency; a bump needs the same "beats hand-writing it" reason recorded here):
+
+| Module | Why this, not stdlib | Surface |
+|---|---|---|
+| `github.com/tailscale/tailcat` | WireGuard-tunnel SSH client (`NewClient`/`Addr`/`DialTCPPort` in `internal/vm`); no stdlib WireGuard. `ts_omit_*` tags (Makefile) compile out unused `tailscale.com` features. | compiled set, ~33 modules |
+| `golang.org/x/crypto` | SSH client, handshake, known_hosts, agent (`internal/vm`, `internal/cli`), PQ-first exchange names; stdlib has no SSH client. | `ssh`, `ssh/agent`, `ssh/knownhosts` |
+| `golang.org/x/term` | Terminal raw mode and size for attach (`internal/vm`, `internal/cli`); stdlib has no termios. | small |
+| `golang.org/x/text` | Unicode NFC normalization at filesystem-display boundaries (`unicode/norm`); hand-rolled NFC is unsafe. | `unicode/norm` only |
+| `golang.org/x/net` | IDNA/punycode for ssh host validation (`idna.Lookup` in `internal/backend/ssh.go`); hand-rolled IDNA is unsafe. | `idna` only |
+| `golang.org/x/vuln` | Tool-only pinned `govulncheck` (see `internal/tools` above); nightly `make vuln`, not per-push. | not compiled |
+
+Supply-chain posture: every module exact-pinned in `go.mod`, hashes verified against `sum.golang.org` in committed `go.sum`; Makefile pins `GOPROXY`/`GOSUMDB`, empties `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, forces `-mod=readonly`/`GOWORK=off`. Dependabot bumps `gomod` and `github-actions` weekly (`.github/dependabot.yml`); workflows use full-SHA action pins. Releases ship CycloneDX SBOM (`scripts/make-sbom.py` from `go list -deps` plus `go.sum` hashes; fails on unclassified license or missing hash) plus `THIRD-PARTY-LICENSES.txt` and `checksums.txt` covering all assets; `update` verifies SHA-256 before replacing the binary. Full module graph (`go list -m all`, ~666 modules) is mostly `tailscale.com` test/tooling deps (e.g. golangci-lint) and is not shipped — SBOM/license inventory is the compiled set only.
+
+Known pins to watch: `tailscale.com` is pre-release (`v1.105.0-pre.…`) exactly as `tailcat v0.8.0` requires — bump only with tailcat, never independently. Remote tailcat binary download (`internal/backend/cloud.go`) is version- and SHA-256-pinned and verified on the VM before execution.
 
 ## Adding a backend
 

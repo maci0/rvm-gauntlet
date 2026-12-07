@@ -82,7 +82,7 @@ TEST_TMP := $(if $(TMPDIR),$(TMPDIR),/tmp)/rvm-gauntlet-test-tmp
 PKG ?= ./...
 RUN ?=
 
-.PHONY: build check cross fmt help race test test-one release
+.PHONY: build check cross fmt help race test test-one release vuln
 
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
@@ -92,6 +92,7 @@ help:
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
 	@echo "make check      full CI gate (timed): gofmt -s, go vet, go mod tidy, shellcheck, tests, SBOM LF"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
+	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
 
 build:
@@ -154,6 +155,14 @@ race:
 	grep -E -- '--- SKIP' $(SCRATCH)/race-output.txt || echo "(no --- SKIP lines)"; \
 	grep -E -- 'no test files' $(SCRATCH)/race-output.txt || echo "(every package has tests)"; \
 	exit $$ec
+
+# vuln scans the compiled module set for reachable known vulnerabilities.
+# govulncheck is pinned as a direct require (internal/tools) so go.sum
+# verifies the exact binary — never a floating @latest fetch. It needs
+# the network (vuln DB), so like `race` it is nightly CI + manual, not
+# the per-push `check` gate (which must stay hermetic/offline-capable).
+vuln:
+	GOFLAGS=-mod=readonly go run golang.org/x/vuln/cmd/govulncheck ./...
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
