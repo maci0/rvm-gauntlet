@@ -11,7 +11,7 @@ Go CLI that runs gauntlet on a remote machine. Layout and design: [docs/architec
 ## Rules
 
 - Never weaken `make check` to pass it; fix the code that fails it.
-- A new flag or command lands in `usage` (`internal/cli/cli.go`) and the README in the same change.
+- A new flag or command lands in its help in the same change: top-level flags and the command list in `usage` (`internal/cli/cli.go`); `wait`/`rm`/`update` flags in their `fs.Usage` (`internal/cli/cmds.go`, `internal/cli/update.go`); and the README usage block. The per-command `fs.Usage` strings are the only help for those flags — `usage` does not repeat them.
 - Secrets (microagent config, deploy keys): upload only over SSH; never put them in a cloud-agent prompt, argv, or a log line. The GitHub token and SSH private key never leave the local machine.
 - Remote commands run in the user's login shell (bash or zsh); quote values zsh expands (e.g. a leading `=`) with `remote.Quote`/`remote.Path` (`internal/remote/remote.go`), e.g. `tmuxTarget` in `internal/cli/cli.go`.
-- Releases: push a `## X.Y.Z` CHANGELOG section to main first, then tag `vX.Y.Z`; `.github/workflows/release.yml` fails without that section, runs `make release`, and publishes `rvm-gauntlet_X.Y.Z_<os>_<arch>` and `checksums.txt`, the asset names `update` expects (`internal/github/github.go`).
+- Releases: push a `## X.Y.Z` CHANGELOG section to main first, then tag `vX.Y.Z` (exact semver, no suffix; the tag is stripped to `X.Y.Z` for the `make release VERSION` and `## X.Y.Z` lookups, and the section must be non-empty); `.github/workflows/release.yml` fails without that section, runs `make release`, and publishes `rvm-gauntlet_X.Y.Z_<os>_<arch>`, `checksums.txt`, `LICENSE`, and `THIRD-PARTY-LICENSES.txt` — the first two are the asset names `update` expects (`internal/github/github.go` `Self`), the license files ship alongside.

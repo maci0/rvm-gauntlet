@@ -45,7 +45,15 @@ func TestAgentsFileReferences(t *testing.T) {
 		t.Errorf("CLAUDE.md -> %q, want AGENTS.md", tgt)
 	}
 	// Release asset names AGENTS.md promises must match update's builder.
-	if !strings.Contains(text, "checksums.txt") {
-		t.Error("AGENTS.md lost the checksums.txt release asset name")
+	for _, asset := range []string{"rvm-gauntlet_X.Y.Z_<os>_<arch>", "checksums.txt", "LICENSE", "THIRD-PARTY-LICENSES.txt"} {
+		if !strings.Contains(text, asset) {
+			t.Errorf("AGENTS.md lost the release asset name %q", asset)
+		}
+	}
+	// The per-command help anchors AGENTS.md promises must stay where it says.
+	for _, anchor := range []string{"fs.Usage", "internal/cli/cmds.go", "internal/cli/update.go"} {
+		if !strings.Contains(text, anchor) {
+			t.Errorf("AGENTS.md lost the per-command help anchor %q", anchor)
+		}
 	}
 }
