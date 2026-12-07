@@ -82,8 +82,22 @@ func trustAgyWorkspace(dir string) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".rvm-tmp"
-	if err := os.WriteFile(tmp, out, 0o600); err != nil {
+	// Unique temp: a fixed suffix collides when two launches run concurrently (double-launch).
+	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp) // no-op after the rename succeeds
+	if _, err := f.Write(out); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

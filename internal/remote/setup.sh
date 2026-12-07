@@ -8,8 +8,12 @@ set -euo pipefail
 for t in git tmux curl sha256sum; do
   command -v "$t" >/dev/null || { echo "missing on this machine: $t" >&2; exit 1; }
 done
-if tmux has-session -t "=rvm-$ID" 2>/dev/null; then
-  echo "tmux session rvm-$ID already exists" >&2; exit 1
+# Re-running setup.sh (a launch retry after an ambiguous failure) must converge, not start
+# gauntlet twice: a live tmux session, or an exit-code from a finished run, means this
+# session already launched. Without this guard a rerun after tmux died would re-run the
+# whole gauntlet run — duplicate commits, pushes and review passes.
+if tmux has-session -t "=rvm-$ID" 2>/dev/null || [ -e "$D/exit-code" ]; then
+  exit 0
 fi
 
 # The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig

@@ -88,6 +88,9 @@ func trustGrokFolder(dir string) error {
 	if bytes.Contains(b, []byte(fmt.Sprintf("[folders.%q]", dir))) {
 		return nil
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

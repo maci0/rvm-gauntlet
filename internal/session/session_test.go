@@ -56,7 +56,7 @@ func TestResolveNeverCrossesRepos(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	t0 := time.Now()
 	for i, dir := range []string{"/r/a", "/r/b"} {
-		if err := st.Save(&Session{ID: NewID(t0.Add(time.Duration(i) * time.Second)), Dir: dir, Created: t0}); err != nil {
+		if err := st.Save(&Session{ID: NewID(t0.Add(time.Duration(i) * time.Second)), Backend: "ssh", Dir: dir, Created: t0}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -96,7 +96,7 @@ func TestResolveNFDDir(t *testing.T) {
 func TestSaveRejectsNonUTF8Dir(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	bad := string([]byte{0xff, 0xfe}) + "/repo"
-	s := &Session{ID: NewID(time.Now()), Dir: bad}
+	s := &Session{ID: NewID(time.Now()), Backend: "ssh", Dir: bad}
 	if err := st.Save(s); err == nil {
 		t.Fatal("Save accepted a non-UTF-8 dir that JSON would corrupt to U+FFFD")
 	}

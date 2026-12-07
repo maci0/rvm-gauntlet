@@ -23,8 +23,10 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 )
 
+// apiBase is a var so tests can point the client at a local server.
+var apiBase = "https://api.github.com"
+
 const (
-	apiBase = "https://api.github.com"
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
 	HostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 	// maxAssetBytes caps one release download; the binaries are tens of MB.
@@ -53,6 +55,8 @@ func Token() (string, error) {
 type Client struct {
 	token string
 	http  *http.Client
+	// attempts overrides the retry count for safe methods in tests; 0 uses retry.Network.
+	attempts int
 }
 
 // New returns a client for token; an empty token makes anonymous calls (rate-limited to 60 an hour).
@@ -73,7 +77,18 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			return err
 		}
 	}
-	return retry.Do(ctx, retry.Network, func() error {
+	// Only safe methods retry: POST /keys creates a deploy key, and a retry after a lost
+	// response (server created it, reply never arrived) would create a second key whose ID
+	// is never recorded or deleted. Callers needing create-once reconcile by listing first.
+	policy := retry.Network
+	if c.attempts > 0 {
+		policy.Attempts = c.attempts
+	}
+	if method != http.MethodGet && method != http.MethodHead {
+		policy.Attempts = 1
+	}
+	return retry.Do(ctx, policy, func() error {
+		// Fresh reader per attempt: a retry must not resend a drained body.
 		req, err := http.NewRequestWithContext(ctx, method, apiBase+path, bytes.NewReader(payload))
 		if err != nil {
 			return retry.Permanent(err)
@@ -268,20 +283,31 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", "", "", err
 	}
-	tmp := path + ".tmp"
+	// Unique temp name: a fixed path+".tmp" lets two concurrent downloads (double-launched
+	// rvm-gauntlet, or update racing a launch) interleave write/rename and one process
+	// delete or rename the other's file mid-write. Rename over the destination is atomic,
+	// so running FetchLatest twice converges on the same verified file.
+	tmpF, err := os.CreateTemp(filepath.Dir(path), ".download-*")
+	if err != nil {
+		return "", "", "", err
+	}
+	tmp := tmpF.Name()
+	defer func() { _ = os.Remove(tmp) }() // no-op after the rename succeeds; no partial binary left on failure
+	// downloadTo (re)creates dst itself, so release the CreateTemp handle first; the
+	// unique name guarantees no other download can claim this path in between.
+	if err := tmpF.Close(); err != nil {
+		return "", "", "", err
+	}
 	got, err := c.downloadTo(ctx, urls[bin], tmp)
 	if err != nil {
 		return "", "", "", err
 	}
 	if got != want {
-		os.Remove(tmp)
 		return "", "", "", fmt.Errorf("%s: checksum mismatch: got %s, want %s", bin, got, want)
 	}
 	if err := os.Chmod(tmp, 0o755); err != nil {
-		os.Remove(tmp)
 		return "", "", "", err
 	}
-	defer func() { _ = os.Remove(tmp) }() // no-op after the rename succeeds; no partial binary left on failure
 	if err := os.Rename(tmp, path); err != nil {
 		return "", "", "", err
 	}
@@ -335,16 +361,70 @@ func SHA256(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+// sameDeployKey reports whether a listed key is the one this operation means: same title
+// and same key material. Title alone is not a dedup token (a user can create another key
+// with the same title); the key string is what makes re-running AddDeployKey converge.
+func sameDeployKey(title, key string, k deployKey) bool {
+	return k.Title == title && strings.TrimSpace(k.Key) == strings.TrimSpace(key)
+}
+
+type deployKey struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	Key   string `json:"key"`
+}
+
+// findDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
+// matching title+key, or 0 when none does.
+func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+	for page := 1; page <= 100; page++ {
+		var keys []deployKey
+		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", repo, page)
+		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
+			return 0, err
+		}
+		for _, k := range keys {
+			if sameDeployKey(title, pubkey, k) {
+				return k.ID, nil
+			}
+		}
+		if len(keys) < 100 {
+			return 0, nil
+		}
+	}
+	return 0, fmt.Errorf("deploy key list for %s exceeds 100 pages", repo)
+}
+
 // AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
+//
+// Idempotent for one logical operation: the caller generates pubkey once per session and
+// re-calling with the same (title, pubkey) returns the existing key's id instead of creating
+// a second write key. That covers the lost-response case — POST succeeded server-side, reply
+// never arrived — where the caller retries the whole launch step: the retry adopts the key
+// the first attempt created (so rm/rollback deletes exactly that key) instead of POSTing
+// again. The POST itself is never retried (see api); a 422 "already exists" from a racing
+// create is reconciled the same way.
 func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+	if id, err := c.findDeployKey(ctx, repo, title, pubkey); err != nil {
+		return 0, err
+	} else if id != 0 {
+		return id, nil
+	}
 	var out struct {
 		ID int64 `json:"id"`
 	}
 	body := map[string]any{"title": title, "key": pubkey, "read_only": false}
-	if err := c.api(ctx, http.MethodPost, "/repos/"+repo+"/keys", body, &out); err != nil {
-		return 0, err
+	err := c.api(ctx, http.MethodPost, "/repos/"+repo+"/keys", body, &out)
+	if err == nil {
+		return out.ID, nil
 	}
-	return out.ID, nil
+	// A concurrent/previous attempt may have created exactly this key between the list and
+	// the POST (GitHub answers 422), or the POST landed but its response was lost and a
+	// caller-level retry re-enters here only to find it via the list above. Reconcile once.
+	if id, ferr := c.findDeployKey(ctx, repo, title, pubkey); ferr == nil && id != 0 {
+		return id, nil
+	}
+	return 0, err
 }
 
 // DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.
