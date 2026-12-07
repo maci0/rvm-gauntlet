@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
@@ -49,7 +51,7 @@ func Token() (string, error) {
 // TokenCtx is Token bounded by ctx.
 func TokenCtx(ctx context.Context) (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if v := strings.Trim(os.Getenv(k), " \t\r\n"); v != "" {
 			return v, nil
 		}
 	}
@@ -604,6 +606,7 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 // strings.Fields would split it. A generous line cap replaces Scanner's 64 KiB default,
 // whose error was previously swallowed as "no checksum".
 func checksumFor(text []byte, name string) (string, error) {
+	text = bytes.TrimPrefix(text, []byte{0xef, 0xbb, 0xbf})
 	sc := bufio.NewScanner(bytes.NewReader(text))
 	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for sc.Scan() {
@@ -632,7 +635,15 @@ func checksumFor(text []byte, name string) (string, error) {
 // and same key material. Title alone is not a dedup token (a user can create another key
 // with the same title); the key string is what makes re-running AddDeployKey converge.
 func sameDeployKey(title, key string, k deployKey) bool {
-	return k.Title == title && strings.TrimSpace(k.Key) == strings.TrimSpace(key)
+	return norm.NFC.String(k.Title) == norm.NFC.String(title) && deployKeyMaterial(k.Key) == deployKeyMaterial(key)
+}
+
+func deployKeyMaterial(key string) string {
+	f := strings.Fields(key)
+	if len(f) >= 2 {
+		return f[0] + " " + f[1]
+	}
+	return strings.TrimSpace(key)
 }
 
 type deployKey struct {

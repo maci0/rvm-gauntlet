@@ -362,7 +362,7 @@ type runFlags struct {
 // (one place) also keeps the value recorded in the session file canonical, so session validation,
 // doctor, and backend.New all see the same spelling.
 func parseRunFlags(args []string) (runFlags, error) {
-	f := runFlags{backend: strings.ToLower(strings.TrimSpace(os.Getenv("RVM_BACKEND")))}
+	f := runFlags{backend: strings.ToLower(strings.Trim(os.Getenv("RVM_BACKEND"), " \t\r\n"))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
@@ -389,7 +389,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				i++
 				v = args[i]
 			}
-			v = strings.TrimSpace(v)
+			v = strings.Trim(v, " \t\r\n")
 			if v == "" {
 				return "", usageErrf("--rvm-%s needs a value", name)
 			}

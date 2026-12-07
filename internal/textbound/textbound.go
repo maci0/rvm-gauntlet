@@ -28,15 +28,20 @@ func TruncateBytes(b []byte, maxBytes int) string {
 	return strings.TrimSpace(truncateBytes(b, maxBytes))
 }
 
-// Snippet returns s as a display string with C0/C1 controls (except tab/newline)
-// replaced by U+FFFD, for text that reaches the operator's terminal/log from an
-// untrusted peer (remote stderr, provider CLI output). Use instead of TrimSpace
-// on such bytes: TrimSpace trims ends only and leaves interior ESC/OSC intact.
+// Snippet returns s as a display string with C0/C1 controls (except tab/newline),
+// CR, and bidi/format runes replaced by U+FFFD, for text that reaches the
+// operator's terminal/log from an untrusted peer (remote stderr, provider CLI
+// output). Use instead of TrimSpace on such bytes: TrimSpace trims ends only
+// and leaves interior ESC/OSC intact. The bidi/format set matches
+// stripControls/dropRune (TruncateBytes): a "gnop" wrapped in U+202E must not
+// reach the terminal through this path either. Callers that parse the result
+// (grok launch) must parse the raw output instead — a U+FFFD for CR would
+// glue onto the last JSON line and fail the parse.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
 // stripControlsString is the string counterpart of stripControls ([]byte,
-// below): it replaces C0/C1 controls except tab/newline with U+FFFD rather
-// than dropping them (and keeps bidi/format runes), because Snippet callers
+// below): it replaces C0/C1 controls except tab/newline, CR, and bidi/format
+// runes with U+FFFD rather than dropping them, because Snippet callers
 // split/parse the result by line. Go has no overloading, hence the name.
 func stripControlsString(s string) string {
 	if strings.IndexFunc(s, isControl) < 0 {
@@ -51,7 +56,17 @@ func stripControlsString(s string) string {
 }
 
 func isControl(r rune) bool {
-	return (r < 0x20 && r != '\t' && r != '\n') || (r >= 0x7f && r <= 0x9f)
+	return (r < 0x20 && r != '\t' && r != '\n') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
+}
+
+// isFormat reports runes that can spoof displayed text without being visible:
+// the same set dropRune drops, shared so Snippet and TruncateBytes cannot
+// diverge. ZWJ (U+200D) inside emoji sequences is dropped here too, as it
+// already is by TruncateBytes: display snippets are error text, not identifiers.
+func isFormat(r rune) bool {
+	return r == 0xad || r == 0x061c || (r >= 0x200b && r <= 0x200f) ||
+		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||
+		r == 0xfeff || (r >= 0xfff9 && r <= 0xfffb)
 }
 
 func truncateBytes(b []byte, maxBytes int) string {
@@ -70,6 +85,60 @@ func truncateBytes(b []byte, maxBytes int) string {
 		b = b[:len(b)-1]
 	}
 	return string(b)
+}
+
+// LastLine returns the last non-blank line of s, with trailing CR (CRLF
+// output) and ANSI escapes removed, for parsing a provider CLI final JSON
+// line. Snippet is wrong here: CR/ESC become U+FFFD glued to the JSON.
+func LastLine(s string) string {
+	var last string
+	for _, line := range strings.Split(s, "\n") {
+		line = stripANSI(strings.TrimSuffix(line, "\r"))
+		if strings.TrimSpace(line) != "" {
+			last = line
+		}
+	}
+	return last
+}
+
+func stripANSI(s string) string {
+	if !strings.ContainsRune(s, 0x1b) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] != 0x1b {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		if i+1 >= len(s) {
+			break
+		}
+		switch s[i+1] {
+		case '[':
+			j := i + 2
+			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
+				j++
+			}
+			i = j + 1
+		case ']':
+			j := i + 2
+			for j < len(s) && s[j] != 0x07 && !(s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\') {
+				j++
+			}
+			if j < len(s) && s[j] == 0x1b {
+				j += 2
+			} else if j < len(s) {
+				j++
+			}
+			i = j
+		default:
+			i += 2
+		}
+	}
+	return b.String()
 }
 
 // DrainCapBytes bounds how much of an HTTP error body is read-and-discarded
@@ -181,7 +250,5 @@ func dropRune(r rune) bool {
 	if r >= 0x7f && r <= 0x9f {
 		return true
 	}
-	return r == 0xad || r == 0x061c || (r >= 0x200b && r <= 0x200f) ||
-		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||
-		r == 0xfeff || (r >= 0xfff9 && r <= 0xfffb)
+	return isFormat(r)
 }

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
@@ -42,8 +43,13 @@ func parseHost(spec string) (user, addr string, err error) {
 	host := spec
 	if i := strings.LastIndex(spec, "@"); i >= 0 {
 		user, host = spec[:i], spec[i+1:]
-		if user == "" {
-			return "", "", fmt.Errorf("--rvm-host %q: empty user", spec)
+		if user == "" || strings.Contains(user, "@") {
+			// A second '@' would land in the user: session validation rejects
+			// '@' in users, so accepting "a@b@box" here would strand the
+			// session (saved by Claim, unloadable). Reject at parse time;
+			// a user that truly contains '@' cannot round-trip through
+			// "[user@]host" anyway.
+			return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
 		}
 	}
 	bracketed := strings.HasPrefix(host, "[")
@@ -60,7 +66,7 @@ func parseHost(spec string) (user, addr string, err error) {
 	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
-	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) {
+	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) || hasUnicodeSpace(user) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
 	}
 	if bracketed {
@@ -105,6 +111,18 @@ func parseHost(spec string) (user, addr string, err error) {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
 	return user, net.JoinHostPort(host, port), nil
+}
+
+// hasUnicodeSpace reports whether s contains a Unicode space separator
+// (NBSP, en/em spaces, ideographic space, ...). The ASCII ContainsAny
+// checks in parseHost/session validation miss those.
+func hasUnicodeSpace(s string) bool {
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // isASCIIHost reports whether host is pure ASCII (the common case, where

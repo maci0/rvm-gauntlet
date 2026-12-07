@@ -81,14 +81,16 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 	if runErr == nil {
 		runErr = outW.Err()
 	}
-	lines := strings.Split(textbound.Snippet(out.String()), "\n")
 	var res struct {
 		BcID string `json:"bcId"`
 	}
+	// Parse the raw output, not Snippet: Snippet replaces CR/ESC with U+FFFD,
+	// which glues onto a CRLF- or ANSI-wrapped final JSON line and fails the
+	// parse (leaking the agent). LastLine strips the CR and ANSI sequences.
 	// Record any agent the CLI created before reporting failure, so rollback's Release can archive
 	// it instead of leaking a running cloud agent that counts against the plan limit.
-	if len(lines) > 0 && lines[len(lines)-1] != "" {
-		if uerr := json.Unmarshal([]byte(lines[len(lines)-1]), &res); uerr != nil && runErr == nil {
+	if last := textbound.LastLine(out.String()); last != "" {
+		if uerr := json.Unmarshal([]byte(last), &res); uerr != nil && runErr == nil {
 			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, textbound.Snippet(out.String()))
 		}
 		if res.BcID != "" {
