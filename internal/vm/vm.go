@@ -275,7 +275,11 @@ type VM struct {
 	tc   tunnel // nil for TransportSSH
 	ssh  *ssh.Client
 	done chan struct{}
-	once sync.Once
+	// kaDone closes when the keepalive goroutine exits; nil on hand-built
+	// VMs (tests) that never started one. Close joins it so no keepalive
+	// goroutine (or its in-flight SendRequest) outlives the VM.
+	kaDone chan struct{}
+	once   sync.Once
 }
 
 // DialRetry is Dial's retry policy; tests shrink it so an unreachable server fails fast.
@@ -408,11 +412,15 @@ func handshake(conn net.Conn, addr string, tc tunnel, cfg *ssh.ClientConfig) (*V
 		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
-	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{})}
+	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{})}
 	go v.keepalive()
 	return v, nil
 }
 func (v *VM) keepalive() {
+	if v.kaDone != nil {
+		defer close(v.kaDone)
+	}
+
 	t := time.NewTicker(keepaliveEvery)
 	defer t.Stop()
 	misses := 0
@@ -444,21 +452,39 @@ func (v *VM) keepalive() {
 		case <-kt.C:
 		}
 		if misses++; misses >= keepaliveMisses {
-			v.Close() // unblocks every session and releases the WG tunnel; a bare ssh.Close left it up
+			// Teardown only, not Close: Close joins this goroutine, and a
+			// goroutine joining itself deadlocks. Returning here closes
+			// kaDone (deferred above), releasing any external Close join.
+			v.teardown()
 			return
 		}
 	}
 }
 
-// Close ends the connection and the tunnel.
+// teardown ends the connection and the tunnel, without joining the
+// keepalive goroutine. It is the sync.Once body shared by Close and the
+// keepalive's own miss path (which cannot join itself).
+func (v *VM) teardown() {
+	close(v.done)
+	v.ssh.Close()
+	if v.tc != nil {
+		v.tc.Close()
+	}
+}
+
+// Close ends the connection and the tunnel, then joins the keepalive
+// goroutine: an unjoined keepalive SendRequest blocked on a dead peer would
+// otherwise linger (holding the VM and its ssh.Client) past Close, one per
+// closed connection. The join cannot deadlock: done is closed and
+// ssh.Close unblocks any in-flight SendRequest before the join, and the
+// keepalive's miss path calls teardown (not Close) then returns, closing
+// kaDone. A Close racing that miss path runs teardown via once first, then
+// joins the returning goroutine.
 func (v *VM) Close() {
-	v.once.Do(func() {
-		close(v.done)
-		v.ssh.Close()
-		if v.tc != nil {
-			v.tc.Close()
-		}
-	})
+	v.once.Do(v.teardown)
+	if v.kaDone != nil {
+		<-v.kaDone
+	}
 }
 
 // runCtxTimeout bounds ctx-less remote work (Output/Upload) so a silent peer cannot pin the session forever.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,11 @@ import (
 type trustLock struct {
 	path string
 	f    *os.File
+	// once makes release idempotent: a second release must not remove a
+	// successor's lock file re-created under this path after our own
+	// release (or stale-break) removed ours — the (dev,ino) check alone
+	// cannot distinguish that case once our file is gone.
+	once sync.Once
 	// token (lock inode) distinguishes this holder's file from a successor's
 	// after a stale-break: release must not remove a lock another holder
 	// re-created under the same path.
@@ -121,20 +127,22 @@ func acquireTrustLock(target string) (*trustLock, error) {
 }
 
 func (l *trustLock) release() {
-	if l.f != nil {
-		_ = l.f.Close()
-	}
-	// Remove only our own lock file: if stale-break already removed it and a
-	// successor re-created the path, removing it would dissolve the live
-	// holder's lock and let a third racer enter alongside.
-	if l.ino != 0 {
-		st, err := os.Stat(l.path)
-		if err != nil {
-			return
+	l.once.Do(func() {
+		if l.f != nil {
+			_ = l.f.Close()
 		}
-		if dev, ino := fileIdentity(st); dev != l.dev || ino != l.ino {
-			return
+		// Remove only our own lock file: if stale-break already removed it and a
+		// successor re-created the path, removing it would dissolve the live
+		// holder's lock and let a third racer enter alongside.
+		if l.ino != 0 {
+			st, err := os.Stat(l.path)
+			if err != nil {
+				return
+			}
+			if dev, ino := fileIdentity(st); dev != l.dev || ino != l.ino {
+				return
+			}
 		}
-	}
-	_ = os.Remove(l.path)
+		_ = os.Remove(l.path)
+	})
 }
