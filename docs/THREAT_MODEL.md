@@ -381,8 +381,8 @@ Windows binary, `__pycache__`) were untracked with an ignore rule.
   would glue onto a CRLF/ANSI-wrapped final line and fail the parse,
   48e765f, `internal/backend/grok.go` `launch`, `rpc`, `Status`).
 - Grok TOML trust entry: written with a TOML-correct quoted key (`tomlQuote`, 4d2281e — Go `%q` emitted `\xHH`/`\v` forms TOML rejects, which would corrupt the whole `trusted_folders.toml`), read back via `tomlUnquote` (tolerates legacy `%q` escapes); agy settings round-trip preserves unrelated numbers byte-exact (`UseNumber`, 4d2281e). Also: `textbound.SingleLine` (96df260) renders terminal-facing hostile text (tags, versions, remote errors) as one safe line — `internal/textbound/textbound.go` `SingleLine`, `internal/cli/cli.go` `step`.
-- agy pane text scraped for `resource_exhausted` / `Failed to send message`
-  (`internal/backend/agy.go` `Status`).
+- agy CLI log (`--log-file`) scraped for `RESOURCE_EXHAUSTED` / `Failed to send message`
+  (`internal/backend/agy.go` `Status`, `agyLog`); the TUI redraws over pane errors.
 - Remote command output the client parses: exit-code file (parsed as an
   integer in `wait`, `internal/cli/cmds.go` — non-numeric or out-of-range
   values are refused rather than returned as the process exit status:

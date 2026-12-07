@@ -53,6 +53,34 @@ fails rather than publishing a tag with no section here.
 - SSH key-file and known_hosts errors now collapse `$HOME` to `~/` like other shareable errors, instead of leaking the raw home path (doctor output). Backend, CLI and git errors likewise no longer echo argv or home paths.
 - Build outputs no longer tracked in git: a 32 MB Windows binary and a Python `__pycache__` file were committed by accident and are now removed and covered by `.gitignore` (`*.exe`, `__pycache__/`, `*.pyc`, plus the release-notes scratch file `dist-notes.md`); the release workflow's `contents: write` token is now scoped to the publish job instead of the whole workflow, so build and tag-check steps run read-only.
 
+## 0.1.4
+
+### Fixed
+
+- Two launches in the same second got the same session ID and shared a state file; IDs are now reserved with an exclusive create.
+
+### Changed
+
+- The cloud prompt states plainly whose workspace it is, what the SSH server is for, and that it accepts only the owner's key. Verified on Grok. Antigravity's agent still declines, and an agy timeout now says so.
+
+## 0.1.3
+
+### Fixed
+
+- A cloud agent whose VM was never reached (address lost, launch rolled back) ended its turn never, holding a provider slot; it now ends it 20 minutes after start unless rvm-gauntlet connected. Closing the local agy CLI does not end a remote turn.
+- agy refusals are read from the CLI's own log (`--log-file`): the TUI redrew over the error, so a refused launch waited 10 minutes.
+
+### Reverted
+
+- 0.1.2's one-line agy prompt: the launches it addressed had been refused at the environment limit, not confused by the prompt.
+
+## 0.1.2
+
+### Changed
+
+- The cloud prompt carries the public key without its comment, so the provider no longer sees the local user and host name.
+- agy gets the prompt on one line; a multi-line prompt showed only its first line and got no reply (untested fix: the account was at its environment limit).
+
 ## 0.1.1
 
 ### Fixed

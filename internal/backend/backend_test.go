@@ -95,7 +95,12 @@ func TestCloudPrompt(t *testing.T) {
 	// without coreutils has shasum but no sha256sum (BSD/BusyBox-minimal),
 	// and a bare `sha256sum -c` would exit 127 before tailcat ever starts.
 	// Same probe setup.sh and vm.sha256Cmd already use.
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`, "sleep 540; test -e ~/.rvm-release", tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -"} {
+	for _, want := range []string{
+		"I own this cloud workspace", "accepts only my public key", "within 20 minutes",
+		"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`,
+		"sleep 540; if test -e ~/.rvm-release", "test ! -e ~/.rvm-connected", "-gt 1200", "date +%s",
+		tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -",
+	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}

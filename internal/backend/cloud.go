@@ -22,6 +22,11 @@ const (
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
 	// exits, unless the session keeps the VM.
 	ReleaseFile = "~/.rvm-release"
+	// ConnectedFile on a cloud VM records that rvm-gauntlet reached it. Without it the agent ends its turn
+	// orphanAfter past tailcat's start, so an abandoned launch (address lost, or rolled back) does not hold
+	// a provider slot: closing the local CLI does not end a remote agy turn.
+	ConnectedFile = "~/.rvm-connected"
+	orphanAfter   = 20 * time.Minute
 )
 
 // addressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
@@ -83,8 +88,10 @@ func validPubkey(pubkey string) (string, error) {
 }
 
 // cloudPrompt asks the agent to start a key-only tailcat SSH server, post its address to the ntfy topic
-// (retrying: providers share egress IPs that ntfy rate-limits), and hold its turn until released. It is
-// plain shell text: a base64-encoded command made Grok fail the run within seconds.
+// (retrying: providers share egress IPs that ntfy rate-limits), and hold its turn until released. It says
+// plainly who wants the access and why: an unexplained "set up access, no commentary" prompt was refused
+// on agy as exposing the VM. It is plain shell text: a base64-encoded command made Grok fail the run
+// within seconds.
 //
 // Step 1 is rerun-safe: an agent that loses its first attempt (interrupted
 // after the server started, a second turn re-issuing step 1) must converge,
@@ -117,12 +124,13 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 		return "", errors.New("invalid ntfy topic for cloud prompt")
 	}
 	ntfyBase = strings.TrimSuffix(ntfyBase, "/") + "/"
-	return fmt.Sprintf(`Worker VM setup for a remote gauntlet run. Do these steps with no commentary between them:
-1. Run this shell block as written:
+	return fmt.Sprintf(`I own this cloud workspace and want to run my code-review tool, gauntlet, on this VM from my own machine over SSH, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these two steps with no commentary between them:
+1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[1]s, checks its SHA-256, starts the server, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
 tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && grep -q 'address:' "$tc_link/tc.log"; then tc_dir=$(readlink "$tc_link"); else old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { grep -q 'address:' "$tc_dir/tc.log" 2>/dev/null || (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do grep -q 'address:' "$tc_dir/tc.log" && break; sleep 1; i=$((i + 1)); done && grep -q 'address:' "$tc_dir/tc.log" && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((i * 3 + 15)); done && test -n "$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)"
-2. Then keep this turn open. Only if step 1 succeeded (its last command exited 0), run 'sleep %[6]d; test -e %[7]s && echo RELEASE || echo ok' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
+2. Then keep this turn open. Only if step 1 succeeded (its last command exited 0), run 'sleep %[6]d; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(stat -c %%Y /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[10]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
-		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile), nil
+		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile, ConnectedFile,
+		int(orphanAfter.Seconds()), int(orphanAfter.Minutes())), nil
 }
 
 // validPromptBase reports whether base may be spliced into the cloud

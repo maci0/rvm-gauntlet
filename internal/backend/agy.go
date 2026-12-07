@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -46,10 +47,25 @@ func (agy) Cloud() bool { return true }
 func (agy) Workdir() string { return remote.SessionDir + "/{repo}" }
 
 func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
-	return provisionCloud(ctx, a, s, env, agyWaitS, a.launch)
+	err := provisionCloud(ctx, a, s, env, agyWaitS, a.launch)
+	if err != nil && strings.Contains(err.Error(), "no tailcat address") {
+		// seen 2026-12-07: "I can't start an SSH server or reverse tunnel (such as tailcat) to expose this VM"
+		return fmt.Errorf("%w; Antigravity's agent has declined to start the SSH server before, check its reply in agy /resume", err)
+	}
+	return err
 }
 
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
+
+// agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
+// error lines, so the pane does not.
+func agyLog(s *session.Session) string {
+	d, err := os.UserCacheDir()
+	if err != nil {
+		d = os.TempDir()
+	}
+	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log")
+}
 
 // launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode
 // ("--remote-agent does not support --print yet"), and tmux keeps the conversation open after we exit.
@@ -62,13 +78,17 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	if err := trustAgyWorkspace(s.Dir); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(agyLog(s)), 0o700); err != nil {
+		return err
+	}
 	s.Agent = tmuxName(s)
 	// Bounded like every other tmux call: a hung tmux server must not pin launch forever.
 	lctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
 	c := exec.CommandContext(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
-		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions", "-i", prompt)
+		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
+		"--log-file", agyLog(s), "-i", prompt)
 	c.WaitDelay = tmuxWaitDelay
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
@@ -262,20 +282,24 @@ func (agy) Status(ctx context.Context, s *session.Session) Status {
 		}
 		return Unknown
 	}
-	pane, err := tmux(ctx, "capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s)+":") // a pane target needs the trailing colon
+	log, err := os.ReadFile(agyLog(s))
 	switch {
 	case err != nil:
 		return Unknown
-	case bytes.Contains(pane, []byte("resource_exhausted")):
+	case bytes.Contains(log, []byte("RESOURCE_EXHAUSTED")):
 		return Refused // "Reached the limit of 15 running environments"
-	case bytes.Contains(pane, []byte("Failed to send message")):
+	case bytes.Contains(log, []byte("Failed to send message")):
 		return Failed
 	}
 	return Running
 }
 
-// Release closes the local CLI, ending the conversation's turn; the environment stops ~8 to 11 min later.
+// Release closes the local CLI. That does not end the remote turn: the agent ends it when it sees the
+// release file, which rm writes, or by itself when nobody connected (orphanAfter).
 func (agy) Release(ctx context.Context, s *session.Session) error {
+	if err := os.Remove(agyLog(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if tmuxAbsent(err) {
 			return nil
