@@ -95,7 +95,7 @@ func TestCloudPrompt(t *testing.T) {
 	// without coreutils has shasum but no sha256sum (BSD/BusyBox-minimal),
 	// and a bare `sha256sum -c` would exit 127 before tailcat ever starts.
 	// Same probe setup.sh and vm.sha256Cmd already use.
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -"} {
+	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`, "sleep 540; test -e ~/.rvm-release", tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
@@ -106,7 +106,15 @@ func TestCloudPrompt(t *testing.T) {
 	// Step 1 must fail loudly when tailcat never started (a dead server +
 	// 8 failed posts must not exit 0 and keep the turn open for 10 minutes),
 	// and must not share fixed /tmp paths with a racing retry.
-	for _, want := range []string{"mktemp -d", `grep -q 'address:' "$tc_dir/tc.log" && for i in`, "Only if step 1 succeeded"} {
+	// No seq/RANDOM: the agent's shell may be dash (pre-POSIX, no RANDOM)
+	// and a musl-minimal VM may lack seq; a while counter + attempt-scaled
+	// sleep need neither.
+	for _, bad := range []string{"seq 30", "RANDOM"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("prompt uses non-portable %q:\n%s", bad, p)
+		}
+	}
+	for _, want := range []string{"mktemp -d", `while [ $i -lt 30 ]`, "Only if step 1 succeeded"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)
 		}

@@ -554,7 +554,7 @@ func cacheDir() (string, error) {
 		case "darwin":
 			return filepath.Join(home, "Library", "Caches", "rvm-gauntlet"), nil
 		case "windows":
-			if d := strings.Trim(os.Getenv("LocalAppData"), " \t\r\n"); d != "" {
+			if d := strings.Trim(os.Getenv("LocalAppData"), " \t\r\n"); d != "" && filepath.IsAbs(d) {
 				return filepath.Join(d, "rvm-gauntlet"), nil
 			}
 		}

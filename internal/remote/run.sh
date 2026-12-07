@@ -45,8 +45,14 @@ if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   touch "$RELEASE"
   echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
 fi
-# Keep the pane open on the shell that ran us ($0 is bash via the shebang/launch).
-# A bare exec re-resolves the shell on the (possibly $D/bin-prepended, musl-minimal)
-# PATH; on a remote with no shell on PATH after the prepend that fails and the tmux
-# pane dies, losing the exit-code message above. Prefer the login shell, else $0.
-exec "${SHELL:-$0}"
+# Keep the pane open on the shell that ran us. $0 is this script's path
+# (the shebang runs the interpreter with the script as its argument), so
+# exec'ing $0 would just re-run this script into its one-shot guard and
+# close the pane over the message above. $BASH is the running bash's own
+# absolute path, set by bash itself; prefer $SHELL (the login shell the
+# user expects) when it names an executable, else $BASH. A bare exec would
+# re-resolve on the (possibly $D/bin-prepended, musl-minimal) PATH.
+if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
+  exec "${SHELL}"
+fi
+exec "${BASH:-bash}"

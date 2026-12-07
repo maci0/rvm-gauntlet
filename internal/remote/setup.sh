@@ -145,7 +145,9 @@ if [ -n "$zig_v" ]; then
     # the trap), so reruns cannot accumulate unbounded files - at most
     # one per in-flight install.
     mkdir -p "$HOME/.rvm/zig"
-    zig_tar=$(mktemp "$D/zig-XXXXXX.tar.xz")
+    # XXXXXX last, with the suffix appended after: BSD mktemp rejects a
+    # template whose Xs are not at the end, GNU accepts both spellings.
+    zig_tar="$(mktemp "$D/zig-XXXXXX").tar.xz"
     zig_tmpdir=$(mktemp -d "$HOME/.rvm/zig/.install-XXXXXX")
     trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
     curl -fsSL -m 300 -o "$zig_tar" "$url"

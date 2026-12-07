@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -60,5 +61,25 @@ func TestRunScriptRerun(t *testing.T) {
 	run()
 	if b, _ := os.ReadFile(filepath.Join(home, "calls")); strings.Count(string(b), "ran") != 1 {
 		t.Errorf("run.sh re-ran gauntlet during a live run: calls=%q", b)
+	}
+}
+
+// TestRunScriptNoShellFallback pins the pane-keepalive exec: with SHELL
+// unset or stale, run.sh must exec the running bash ($BASH), never $0
+// (the script path: re-running it hits the one-shot guard and the pane
+// dies over the exit message).
+func TestRunScriptNoShellFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script test needs a POSIX shell")
+	}
+	src, err := os.ReadFile("run.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "${SHELL:-$0}") {
+		t.Error("run.sh falls back to $0 (the script path); exec must use $BASH")
+	}
+	if !strings.Contains(string(src), "${BASH") {
+		t.Error("run.sh lacks the $BASH pane-keepalive fallback")
 	}
 }
