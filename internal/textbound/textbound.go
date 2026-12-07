@@ -371,6 +371,44 @@ func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 // ErrOverflow reports that a BoundedWriter reached its cap.
 var ErrOverflow = errors.New("output exceeds size limit")
 
+// OnceWriter forwards writes to w and remembers the first write
+// error. Callers whose output must reach the operator (a streamed
+// remote run) check Err after the run: an ssh copy may surface the
+// failure as a short write on its own path, or a writer that swallows
+// errors would otherwise read as a clean run with silently truncated
+// output. Safe for concurrent use: ssh copies stdout and stderr from
+// separate goroutines.
+type OnceWriter struct {
+	mu  sync.Mutex
+	w   io.Writer
+	err error
+}
+
+// NewOnceWriter wraps w, recording the first error it returns.
+func NewOnceWriter(w io.Writer) *OnceWriter { return &OnceWriter{w: w} }
+
+// Err returns the first error a write hit, or nil.
+func (w *OnceWriter) Err() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err
+}
+
+func (w *OnceWriter) Write(p []byte) (int, error) {
+	n, err := w.w.Write(p)
+	w.mu.Lock()
+	if w.err == nil {
+		switch {
+		case err != nil:
+			w.err = err
+		case n < len(p):
+			w.err = io.ErrShortWrite
+		}
+	}
+	w.mu.Unlock()
+	return n, err
+}
+
 // ErrorSnippetBytes caps a stderr display snippet.
 const ErrorSnippetBytes = 64 << 10
 

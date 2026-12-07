@@ -32,6 +32,10 @@ import (
 // rollbackTimeout bounds the cleanup after a failed or interrupted launch.
 const rollbackTimeout = 2 * time.Minute
 
+// setupTimeout bounds setup.sh, which clones and fetches on the machine: a stalled
+// clone (silent peer, hung network) must not pin launch forever with no error.
+const setupTimeout = 15 * time.Minute
+
 // launch is everything a run needs that can be checked before any machine starts.
 type launch struct {
 	flags             runFlags
@@ -310,7 +314,10 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	if err := v.RunCtx(ctx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err); err != nil {
+	setupCtx, setupCancel := context.WithTimeout(ctx, setupTimeout)
+	err = v.RunCtx(setupCtx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err)
+	setupCancel()
+	if err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()

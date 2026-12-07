@@ -33,6 +33,9 @@ import (
 const (
 	// probeTimeout bounds one reachability or state check in ls, status, wait, rm and doctor.
 	probeTimeout = time.Minute
+	// pullTimeout bounds the bundle stream in pull: a stalled machine must not
+	// pin the fetch forever when the operator has not cancelled.
+	pullTimeout = 15 * time.Minute
 	// waitInterval is wait's default poll period; each poll is one short SSH command.
 	waitInterval = time.Minute
 	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
@@ -101,11 +104,17 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		return err
 	}
 	done := make(chan error, 1)
+	// A failed local write (broken stdout pipe, full disk) must fail the
+	// command instead of reading as a silent truncation of the stream. Wrap
+	// both sinks: OnceWriter keeps only the first error, so Run's own error
+	// joins it below when the ssh copy reports success anyway.
+	outW := textbound.NewOnceWriter(a.Out)
+	errW := textbound.NewOnceWriter(a.Err)
 	// Run the command on the caller's ctx: cancelling it closes the SSH
 	// connection (RunCtx's AfterFunc), so the stream ends promptly instead
 	// of pinning a goroutine on a Background run that only v.Close() below
 	// could end. The close+join on the cancel branch joins it either way.
-	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, a.Out, a.Err) }()
+	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, outW, errW) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
@@ -114,6 +123,12 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		<-done // Run errors once the connection closes; join before touching callers' writers again
 	}
 	v.Close()
+	if werr := outW.Err(); werr != nil {
+		err = errors.Join(err, fmt.Errorf("write streamed output: %w", werr))
+	}
+	if werr := errW.Err(); werr != nil {
+		err = errors.Join(err, fmt.Errorf("write streamed output: %w", werr))
+	}
 	return err
 }
 
@@ -348,7 +363,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// the shared bounded writer and cappedFile so a runaway machine cannot
 	// fill the local disk. ErrOverflow fails pull.
 	bundleW := textbound.NewBoundedWriter(&cappedFile{f: f, limit: maxBundleBytes}, maxBundleBytes)
-	err = v.RunCtx(ctx, cmd, nil, bundleW, errW)
+	pullCtx, pullCancel := context.WithTimeout(ctx, pullTimeout)
+	err = v.RunCtx(pullCtx, cmd, nil, bundleW, errW)
+	pullCancel()
 	if err == nil {
 		err = bundleW.Err()
 	}

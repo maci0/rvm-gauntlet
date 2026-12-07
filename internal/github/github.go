@@ -652,12 +652,15 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 	if err := os.Rename(tmp, path); err != nil {
 		return "", "", "", err
 	}
-	// Best-effort directory sync: the file bytes were fsynced in
-	// downloadTo; this makes the rename itself durable. The cache is
-	// disposable (re-verified on next fetch), so a sync failure here
-	// must not fail a verified download — unlike the session store,
-	// nothing is acked to a remote machine on this path.
-	_ = session.SyncDir(filepath.Dir(path))
+	// Directory sync: the file bytes were fsynced in downloadTo; this
+	// makes the rename itself durable. A sync failure leaves a verified
+	// file whose rename a power loss may roll back — callers ack this
+	// path as the cache copy (launch uploads it by checksum), so the
+	// failure must surface, not be discarded. Prune only after the sync
+	// succeeds: a failed sync keeps every cached tag for the retry.
+	if err := session.SyncDir(filepath.Dir(path)); err != nil {
+		return "", "", "", err
+	}
 	pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 	return path, rel.Tag, want, nil
 }
