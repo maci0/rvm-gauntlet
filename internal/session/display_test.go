@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // TestStoreErrorsCollapseHome pins that store failures never carry the raw
@@ -22,7 +24,7 @@ func TestStoreErrorsCollapseHome(t *testing.T) {
 	if _, err := st.List(); err == nil || strings.Contains(err.Error(), home) {
 		t.Errorf("List error leaks home: %v", err)
 	}
-	if got := displayDir(store.Dir); strings.Contains(got, home) || !strings.HasPrefix(got, "~") {
-		t.Errorf("displayDir = %q, want collapsed", got)
+	if got := textbound.DisplayPath(store.Dir); strings.Contains(got, home) || !strings.HasPrefix(got, "~") {
+		t.Errorf("DisplayPath = %q, want collapsed", got)
 	}
 }

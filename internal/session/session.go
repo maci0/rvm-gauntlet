@@ -24,7 +24,6 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
-// Session is one remote run.
 type Session struct {
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
@@ -47,7 +46,6 @@ type Session struct {
 	DialRetry *retry.Policy `json:"-"`
 }
 
-// Transports a session reaches its machine by.
 const (
 	TransportTailcat = "tailcat"
 	TransportSSH     = "ssh"
@@ -58,12 +56,6 @@ const (
 // User, Workdir and Base into remote shell commands, local paths and dial
 // calls; a crafted file must not reach those sinks unchecked.
 var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
-
-// ValidID reports whether id has the form NewID produces or the legacy
-// MMDD-HHMMSS form still found in stored sessions. This is the one ID shape
-// gate: validate, checkID and the store entry points all use it, so a file
-// that saves can always load back.
-func ValidID(id string) bool { return validID(id) }
 
 func hasControl(s string) bool {
 	for _, r := range s {
@@ -270,10 +262,13 @@ func canonicalSSHAddr(host string, port int) string {
 // indefinitely; no stored local offset can freeze a DST-dependent value.
 func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 
-// validID reports whether id is a NewID-shaped name (see ValidID). IDs become
-// file names and remote path fragments, so a traversal id (../evil, a/b) must
-// never reach the filesystem; Remove of a missing well-formed id stays fine.
-func validID(id string) bool {
+// ValidID reports whether id has the form NewID produces or the legacy
+// MMDD-HHMMSS form still found in stored sessions. IDs become file names
+// and remote path fragments, so a traversal id (../evil, a/b) must never
+// reach the filesystem; Remove of a missing well-formed id stays fine.
+// validate, checkID and the store entry points all use it, so a file that
+// saves can always load back.
+func ValidID(id string) bool {
 	var dash int
 	switch len(id) {
 	case 11: // legacy MMDD-HHMMSS, still found in stored sessions and tests
@@ -297,27 +292,6 @@ func validID(id string) bool {
 	return true
 }
 
-// ValidateID reports whether id is safe as a file name and inside shell commands. Session files
-// are local state: a crafted one must not turn a later attach/rm/pull into path traversal (Load,
-// bundle, log paths) or remote shell injection (sessionDir, tmux names), so IDs are a short
-// alphanumeric/dash/underscore token starting alphanumeric.
-func ValidateID(id string) error {
-	if len(id) == 0 || len(id) > 64 {
-		return fmt.Errorf("invalid session id")
-	}
-	for i, r := range id {
-		alnum := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
-		if !alnum && r != '-' && r != '_' {
-			return fmt.Errorf("invalid session id")
-		}
-		if i == 0 && !alnum {
-			return fmt.Errorf("invalid session id")
-		}
-	}
-	return nil
-}
-
-// Store is a directory of session files.
 type Store struct{ Dir string }
 
 // DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
@@ -401,7 +375,12 @@ func missingDirs(dir string) []string {
 
 // SyncDir fsyncs dir so a create/rename inside it survives power loss.
 // One home for the open+Sync+Close sequence every durable publish needs;
-// callers wrap the returned error with their own context.
+// callers wrap the returned error with their own context. Without it a
+// crash can leave the directory entry absent or stale even though the
+// file data was flushed: the session record (agent id, deploy key id,
+// addr) would be lost and its machine/key leaked with no handle left to
+// release them. Callers surface a failure instead of reporting durable
+// success: a rejected directory sync must not pass as saved.
 func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
@@ -415,15 +394,9 @@ func SyncDir(dir string) error {
 	return cerr
 }
 
-// syncDir fsyncs dir so a rename/link/create inside it survives power loss.
-// Without it a crash can leave the directory entry absent or stale even
-// though the file data was flushed: the session record (agent id, deploy
-// key id, addr) would be lost and its machine/key leaked with no handle
-// left to release them. Callers surface a failure instead of reporting
-// durable success: a rejected directory sync must not pass as saved.
 func syncDir(dir string) error {
 	if err := SyncDir(dir); err != nil {
-		return fmt.Errorf("session store %s: sync dir: %w", displayDir(dir), storeInner(err))
+		return fmt.Errorf("session store %s: sync dir: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}
 	return nil
 }
@@ -442,14 +415,10 @@ func validUTF8(field, v string) error {
 // ErrExists reports a session file already present; SaveNew fails rather than clobbering it.
 var ErrExists = errors.New("session already exists")
 
-// checkID is the one ID gate every store entry point applies: ValidateID (safe token shape)
-// plus validID (NewID-shaped), so Save/Load/Remove/Exists cannot drift apart on what counts
-// as a session ID.
+// checkID is the one ID gate every store entry point applies, so Save/Load/
+// Remove/Exists cannot drift apart on what counts as a session ID.
 func checkID(id string) error {
-	if err := ValidateID(id); err != nil {
-		return err
-	}
-	if !validID(id) {
+	if !ValidID(id) {
 		return fmt.Errorf("invalid session id")
 	}
 	return nil
@@ -467,7 +436,6 @@ func normalizeCreated(t time.Time) time.Time {
 	return t.UTC().Round(0)
 }
 
-// validUTF8Fields checks every string field (and each arg) is valid UTF-8.
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
@@ -518,7 +486,7 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	}
 	tmp, err := os.CreateTemp(st.Dir, s.ID+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("session %s temp in %s: %w", s.ID, displayDir(st.Dir), storeInner(err))
+		return fmt.Errorf("session %s temp in %s: %w", s.ID, textbound.DisplayPath(st.Dir), textbound.RedactFSErr(err))
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful publish
 	if _, err := tmp.Write(b); err != nil {
@@ -541,7 +509,7 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		return fmt.Errorf("session %s close: %w", s.ID, err)
 	}
 	if err := publish(tmp.Name()); err != nil {
-		return fmt.Errorf("session %s publish: %w", s.ID, storeInner(err))
+		return fmt.Errorf("session %s publish: %w", s.ID, textbound.RedactFSErr(err))
 	}
 	if err := syncDir(st.Dir); err != nil {
 		return fmt.Errorf("session %s: %w", s.ID, err)
@@ -590,7 +558,7 @@ func (st Store) Remove(id string) error {
 		return err
 	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("session %s remove: %w", id, storeInner(err))
+		return fmt.Errorf("session %s remove: %w", id, textbound.RedactFSErr(err))
 	}
 	if err := syncDir(st.Dir); err != nil {
 		return fmt.Errorf("session %s: %w", id, err)
@@ -629,7 +597,7 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("no session %s", id)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("session %s: %w", id, storeInner(err))
+		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(err))
 	}
 	// encoding/json silently replaces invalid UTF-8 bytes with U+FFFD on
 	// unmarshal: a file whose path bytes are not valid UTF-8 would load
@@ -731,7 +699,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	}
 	all, listErr := st.List()
 	if len(all) == 0 && listErr != nil {
-		return nil, fmt.Errorf("no usable session in %s: %w (fix or delete the named file, see docs/recovery.md)", displayDir(st.Dir), listErr)
+		return nil, fmt.Errorf("no usable session in %s: %w (fix or delete the named file, see docs/recovery.md)", textbound.DisplayPath(st.Dir), listErr)
 	}
 	if len(all) == 0 {
 		return nil, errors.New("no sessions; start one with: rvm-gauntlet [gauntlet flags]")
@@ -761,7 +729,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 			return s, nil
 		}
 	}
-	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", displayDir(repoDir))
+	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", textbound.DisplayPath(repoDir))
 }
 
 // samePath compares two directory paths for equality. When both exist,

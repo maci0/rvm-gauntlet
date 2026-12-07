@@ -517,7 +517,7 @@ func ensureLogDir(logDir string) error {
 		return err
 	}
 	for _, d := range created {
-		if err := textbound.SyncDir(filepath.Dir(d)); err != nil {
+		if err := session.SyncDir(filepath.Dir(d)); err != nil {
 			return fmt.Errorf("sync log parent dir %s: %w", textbound.DisplayPath(filepath.Dir(d)), textbound.RedactFSErr(err))
 		}
 	}

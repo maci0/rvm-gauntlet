@@ -13,13 +13,13 @@ func TestValidateID(t *testing.T) {
 		"../../evil", "..", ".", "a/b", `a\b`, "", "-dash",
 		"a;b", "a b", "a\nb", "a\x00b", strings.Repeat("a", 65), "é", "a'b",
 	} {
-		if err := ValidateID(id); err == nil {
-			t.Errorf("ValidateID(%q) succeeded", id)
+		if err := checkID(id); err == nil {
+			t.Errorf("checkID(%q) succeeded", id)
 		}
 	}
-	for _, id := range []string{"20261207-150405", "doctor", "t", "1207-120000"} {
-		if err := ValidateID(id); err != nil {
-			t.Errorf("ValidateID(%q) = %v", id, err)
+	for _, id := range []string{"20261207-150405", "1207-120000"} {
+		if err := checkID(id); err != nil {
+			t.Errorf("checkID(%q) = %v", id, err)
 		}
 	}
 	// ValidID is the one stored-ID shape gate: NewID and legacy MMDD forms pass,
