@@ -1,0 +1,130 @@
+package github
+
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// FuzzReleaseTag fuzzes validReleaseTag/parseReleaseTag/compareReleaseTag.
+// The tag comes from the GitHub API document (FetchLatest), not the
+// operator, and becomes one path component under the release cache via
+// filepath.Join(cacheDir, "releases", repo, tag, bin) and a prune victim
+// name under the per-repo dir, so anything validReleaseTag accepts must
+// stay a single plain component: no separators, no "..", no leading
+// dot/dash, no controls — otherwise a spoofed release writes an
+// executable outside the cache. Anything parseReleaseTag accepts must
+// re-encode as its canonical dot-joined decimal form and compare
+// consistently (antisymmetric, reflexive); a wrapped huge component
+// would flip cache pruning order.
+func FuzzReleaseTag(f *testing.F) {
+	for _, s := range []string{
+		"v1.2.3",
+		"1.2.3",
+		"v0.0.0",
+		"v10.20.30",
+		"v1.2",
+		"1",
+		"v1.2.3.4.5",
+		"v01.02.003",
+		"v9223372036854775807.0.0",
+		"v9223372036854775808.0.0",
+		"v99999999999999999999999999.0.0",
+		"../evil",
+		"v1..2",
+		"..",
+		".hidden",
+		"-dash",
+		"a/b",
+		`a\b`,
+		"v1.2.3-rc1",
+		"v1.2.3+build",
+		"",
+		"v",
+		"v1.2.3\nnext",
+		"release_2026-12-07",
+		strings.Repeat("a", 64),
+		strings.Repeat("a", 65),
+		strings.Repeat("9", 100) + ".0.0",
+	} {
+		f.Add(s, "v1.2.3")
+		f.Add("v1.2.3", s)
+	}
+	f.Fuzz(func(t *testing.T, tag, other string) {
+		if len(tag) > 512 || len(other) > 512 {
+			return
+		}
+		if validReleaseTag(tag) {
+			// Accepted => exactly one safe path component: joining and
+			// cleaning must land directly under the parent, never escape
+			// or collapse onto the parent itself.
+			joined := filepath.Join("cache", "releases", "o/r", tag, "bin")
+			wantParent := filepath.Join("cache", "releases", "o/r")
+			if filepath.Dir(joined) != filepath.Join(wantParent, tag) {
+				t.Fatalf("validReleaseTag(%q) accepted, but Join escapes: %q", tag, joined)
+			}
+			for _, r := range tag {
+				ok := 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '_' || r == '-'
+				if !ok {
+					t.Fatalf("validReleaseTag(%q) accepted char %q outside token charset", tag, r)
+				}
+			}
+			if tag == "" || len(tag) > 64 || tag[0] == '.' || tag[0] == '-' || strings.Contains(tag, "..") {
+				t.Fatalf("validReleaseTag(%q) accepted unsafe shape", tag)
+			}
+			if filepath.Base(tag) != tag {
+				t.Fatalf("validReleaseTag(%q) accepted multi-component tag", tag)
+			}
+		}
+		parts, ok := parseReleaseTag(tag)
+		if !ok {
+			if parts != nil {
+				t.Fatalf("parseReleaseTag(%q) = %v,false; want nil on reject", tag, parts)
+			}
+		} else {
+			// Accepted => canonical re-encode, non-negative, no overflow lie:
+			// the joined decimals are digit components only (leading
+			// zeros normalize away).
+			var sb strings.Builder
+			for i, n := range parts {
+				if n < 0 {
+					t.Fatalf("parseReleaseTag(%q) component %d = %d, want >= 0", tag, i, n)
+				}
+				if i > 0 {
+					sb.WriteByte('.')
+				}
+				sb.WriteString(strconv.FormatInt(n, 10))
+			}
+			parsed2, ok2 := parseReleaseTag(sb.String())
+			if !ok2 {
+				t.Fatalf("parseReleaseTag(%q) = %v, but canonical %q does not re-parse", tag, parts, sb.String())
+			}
+			if len(parsed2) != len(parts) {
+				t.Fatalf("parseReleaseTag(%q) canonical %q component count drift", tag, sb.String())
+			}
+			for i := range parts {
+				if parsed2[i] != parts[i] {
+					t.Fatalf("parseReleaseTag(%q) canonical %q component %d drift: %d != %d", tag, sb.String(), i, parsed2[i], parts[i])
+				}
+			}
+			// Within the length cap, a parseable tag's canonical form is
+			// also a valid release tag (digits/dots, no "..", not dot-led).
+			if len(sb.String()) <= 64 && !validReleaseTag(sb.String()) {
+				t.Fatalf("parseReleaseTag(%q) canonical %q rejected by validReleaseTag", tag, sb.String())
+			}
+		}
+		// Ordering must be antisymmetric and reflexive even on junk pairs:
+		// pruneReleaseCache feeds it raw directory names.
+		ab, ba := compareReleaseTag(tag, other), compareReleaseTag(other, tag)
+		if ab != -ba {
+			t.Fatalf("compareReleaseTag(%q,%q)=%d not antisymmetric (%d)", tag, other, ab, ba)
+		}
+		if c := compareReleaseTag(tag, tag); c != 0 {
+			t.Fatalf("compareReleaseTag(%q,%q)=%d, want 0", tag, tag, c)
+		}
+		if ab < -1 || ab > 1 {
+			t.Fatalf("compareReleaseTag(%q,%q)=%d, want -1/0/1", tag, other, ab)
+		}
+	})
+}
