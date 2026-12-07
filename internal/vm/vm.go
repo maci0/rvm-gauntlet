@@ -146,7 +146,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 		s, err := fileKeySigner()
 		if err != nil {
 			disp := textbound.DisplayPath(KeyPath())
-			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
+			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
 		}
 		return ssh.PublicKeys(s), func() {}, nil
 	case session.TransportSSH:
