@@ -177,6 +177,13 @@ race:
 # breaks tidiness. PYTHONWARNINGS=error promotes Python warnings (ResourceWarning
 # for unclosed files, SyntaxWarning, DeprecationWarning) in the SBOM scripts to
 # gate failures instead of ignorable stderr noise.
+# shellcheck runs at -S style (the strictest severity; the default is warning)
+# plus the optional checks the tree already passes: masked-return and
+# set-e-suppression detection catch real defects, the rest are hygiene the
+# scripts already satisfy. Not enabled, each verified to fail on this tree:
+# require-double-brackets / require-variable-braces (mass style rewrite),
+# add-default-case (intentional fall-through cases), check-unassigned-uppercase
+# (run.sh/setup.sh read vars rendered into the sourced vars file by rvm-gauntlet).
 # vet/shellcheck run in a subshell whose exit status is the check's, so a vet or
 # shellcheck failure stops the gate (each recipe line otherwise ends with the timing
 # echo, which would mask the failure and report success on a partial gate).
@@ -190,7 +197,7 @@ check:
 	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; \
+	( shellcheck -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
 	if [ $$ec -ne 0 ]; then exit $$ec; fi; \

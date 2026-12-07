@@ -24,7 +24,7 @@ def test_sbom_lf() -> None:
         assert b"\r\n" not in data, "SBOM contains CRLF; open(newline='\\n') required"
 
 
-def test_sbom_missing_go_sum_fails():
+def test_sbom_missing_go_sum_fails() -> None:
     # go.sum is the verified inventory the SBOM hashes; a missing go.sum
     # must fail the release, not silently emit a hashless SBOM.
     with tempfile.TemporaryDirectory() as d:

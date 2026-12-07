@@ -35,9 +35,10 @@ fi
 # Only linux/x86_64 is supported: gauntlet/microagent binaries are linux_amd64 and grok
 # provides /workspace on x86_64, so an arm64 ssh server must fail loudly before any
 # clone/fetch/configure side-effects, not after them.
-case "$(uname -sm)" in
+host_platform=$(uname -sm)
+case "$host_platform" in
   "Linux x86_64") ;;
-  *) echo "this machine is $(uname -sm); only Linux x86_64 is supported (gauntlet/microagent are linux_amd64)" >&2; exit 1 ;;
+  *) echo "this machine is $host_platform; only Linux x86_64 is supported (gauntlet/microagent are linux_amd64)" >&2; exit 1 ;;
 esac
 
 # The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
@@ -75,7 +76,8 @@ if [ ! -d "$WORKDIR/.git" ]; then
 fi
 cd "$WORKDIR"
 re=${REPO//./\\.}
-grep -qE "github\.com[:/]$re(\.git)?/?$|rvm-github:$re\.git$" <<<"$(git remote get-url origin)" ||
+remote_url=$(git remote get-url origin)
+grep -qE "github\.com[:/]$re(\.git)?/?$|rvm-github:$re\.git$" <<<"$remote_url" ||
   { echo "$WORKDIR is not a clone of $REPO" >&2; exit 1; }
 if [ -n "$HAVE_KEY" ]; then
   git remote set-url origin "git@rvm-github:$REPO.git"
@@ -109,9 +111,10 @@ if [ -n "$zig_v" ]; then
     # gated to Linux x86_64 above (gauntlet/microagent are linux_amd64), so only
     # x86_64-linux is reachable; the probe stays so a future loosening of that
     # gate fails here with a clear message instead of fetching a wrong tarball.
-    case $(uname -m) in
+    host_arch=$(uname -m)
+    case $host_arch in
       x86_64|amd64) zig_arch=x86_64 ;;
-      *) echo "unsupported machine architecture: $(uname -m)" >&2; exit 1 ;;
+      *) echo "unsupported machine architecture: $host_arch" >&2; exit 1 ;;
     esac
     zig_os=$(uname -s)
     case $zig_os in
