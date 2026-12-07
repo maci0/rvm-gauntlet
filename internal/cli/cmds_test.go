@@ -42,7 +42,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("HOME", client)
 	t.Setenv("RVM_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	srv := sshtest.Start(t, client, server)
 
 	origin := filepath.Join(work, "origin.git")

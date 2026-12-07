@@ -50,7 +50,7 @@ func launchRepo(t *testing.T) {
 	if err := os.Chdir(local); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GH_TOKEN", "unused") // prepare must fail on the key before any token/network use
 }
 
@@ -92,7 +92,9 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 		t.Errorf("prepare grok without key file = %v, want key-file refusal", err)
 	}
 
-	// Cloud backend with a valid private key but a garbage .pub: refused by name.
+	// Cloud backend with a valid private key but a garbage .pub: refused by name
+	// (collapsed ~/… form: prepare's error goes to stderr and must not leak the
+	// username-bearing home path, matching doctor's DisplayPath check names).
 	priv, _, err := newDeployKey("1207-150000")
 	if err != nil {
 		t.Fatal(err)
@@ -106,8 +108,9 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 	}
 	t.Setenv("RVM_SSH_KEY", keyPath)
 	if _, err := app.prepare(context.Background(), f); err == nil ||
-		!strings.Contains(err.Error(), "public key "+keyPath) || !strings.Contains(err.Error(), "ssh-keygen") {
-		t.Errorf("prepare grok with garbage .pub = %v, want named .pub refusal", err)
+		!strings.Contains(err.Error(), "public key ~/id_ed25519") || !strings.Contains(err.Error(), "ssh-keygen") ||
+		strings.Contains(err.Error(), "public key "+keyPath) {
+		t.Errorf("prepare grok with garbage .pub = %v, want collapsed named .pub refusal", err)
 	}
 }
 
@@ -141,8 +144,12 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 	t.Setenv("RVM_SSH_KEY", keyPath)
 	out.Reset()
 	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
-	if !strings.Contains(out.String(), "FAIL  public key "+vm.DisplayPath(keyPath+".pub")) {
-		t.Errorf("doctor grok garbage .pub not a FAIL:\n%s", out)
+	// Check name and error collapse the home path (~/id_ed25519…): doctor output
+	// is meant to be pasted into bug reports, so neither may carry the full path.
+	if !strings.Contains(out.String(), "FAIL  public key "+vm.DisplayPath(keyPath+".pub")) ||
+		!strings.Contains(out.String(), "FAIL  public key ~/id_ed25519.pub") ||
+		strings.Contains(out.String(), "public key "+keyPath) {
+		t.Errorf("doctor grok garbage .pub not a collapsed FAIL:\n%s", out)
 	}
 	if strings.Contains(out.String(), "FAIL  SSH key") {
 		t.Errorf("doctor grok valid private key reported FAIL:\n%s", out)

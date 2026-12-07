@@ -112,11 +112,13 @@ func TestValidatePubKey(t *testing.T) {
 		t.Errorf("ValidatePubKey = %q, want type+blob only", key)
 	}
 	// The launch-time failure must name the key path it came from (prepare rejects
-	// a garbage .pub before provisioning, with a regenerable hint).
+	// a garbage .pub before provisioning, with a regenerable hint), collapsed:
+	// doctor/launch errors are shareable text and must not leak the home path.
 	for _, bad := range []string{"not-a-key", "", "ssh-ed25519 AAAA\"; touch pwned"} {
 		if _, err := ValidatePubKey(bad, "/k/id_ed25519"); err == nil ||
-			!strings.Contains(err.Error(), "/k/id_ed25519") || !strings.Contains(err.Error(), "ssh-keygen") {
-			t.Errorf("ValidatePubKey(%q) err = %v, want path + ssh-keygen hint", bad, err)
+			!strings.Contains(err.Error(), "k/id_ed25519") || !strings.Contains(err.Error(), "ssh-keygen") ||
+			strings.Contains(err.Error(), "public key /k/") {
+			t.Errorf("ValidatePubKey(%q) err = %v, want collapsed path + ssh-keygen hint", bad, err)
 		}
 	}
 }

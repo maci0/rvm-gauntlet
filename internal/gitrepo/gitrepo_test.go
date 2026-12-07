@@ -104,8 +104,8 @@ func inRepo(t *testing.T, dir string) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 	t.Setenv("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oConnectTimeout=2 -oStrictHostKeyChecking=no")
 	t.Setenv("GIT_CONFIG_COUNT", "1")

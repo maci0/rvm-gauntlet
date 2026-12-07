@@ -67,7 +67,7 @@ func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	out := &bytes.Buffer{}
 	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.doctor(context.Background(), []string{"--rvm-backend=nosuch"})

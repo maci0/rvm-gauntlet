@@ -74,18 +74,18 @@ if [ -n "$zig_v" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
     command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
     idx=$(curl -fsS -m 60 https://ziglang.org/download/index.json)
-    # Capability probe, not hardcoded x86_64: `uname -m` is x86_64/aarch64 on Linux and macOS;
-    # map it onto ziglang.org's index keys and fail loudly on an unknown arch (e.g. an
-    # arm64 remote for which only linux/amd64 gauntlet/microagent assets exist anyway).
+    # Capability probe, not a hardcoded index key: map uname onto ziglang.org's
+    # index keys and fail loudly on an unknown arch/OS. This host is already
+    # gated to Linux x86_64 above (gauntlet/microagent are linux_amd64), so only
+    # x86_64-linux is reachable; the probe stays so a future loosening of that
+    # gate fails here with a clear message instead of fetching a wrong tarball.
     case $(uname -m) in
       x86_64|amd64) zig_arch=x86_64 ;;
-      aarch64|arm64) zig_arch=aarch64 ;;
       *) echo "unsupported machine architecture: $(uname -m)" >&2; exit 1 ;;
     esac
     zig_os=$(uname -s)
     case $zig_os in
       Linux) zig_os=linux ;;
-      Darwin) zig_os=macos ;;
       *) echo "unsupported machine OS: $zig_os" >&2; exit 1 ;;
     esac
     zig_key="$zig_arch-$zig_os"

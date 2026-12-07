@@ -609,10 +609,22 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", repoDir)
 }
 
-// samePath compares two directory paths for equality after NFC normalization. macOS
-// filesystems present names in NFD while git or config may carry NFC (or vice versa);
-// byte equality would miss "…/café" vs "…/cafe\u0301" and pick no session (or the wrong
-// one when repoDir is empty). Clean also collapses trailing slashes and "." segments.
+// samePath compares two directory paths for equality. When both exist,
+// os.SameFile decides: it is correct on case-insensitive filesystems (the
+// macOS default, a claimed platform — "/Users/x/Repo" and "/Users/x/repo"
+// are one directory there and byte equality would miss the session),
+// through symlinks, and on case-sensitive filesystems alike — a capability
+// probe, no GOOS branch. When either path is gone (a moved/deleted repo),
+// fall back to NFC byte equality: macOS filesystems present names in NFD
+// while git or config may carry NFC (or vice versa), so byte equality alone
+// would miss "…/café" vs "…/cafe\u0301". Clean collapses trailing slashes
+// and "." segments in both branches.
 func samePath(a, b string) bool {
-	return norm.NFC.String(filepath.Clean(a)) == norm.NFC.String(filepath.Clean(b))
+	ac, bc := filepath.Clean(a), filepath.Clean(b)
+	if ai, err := os.Stat(ac); err == nil {
+		if bi, err := os.Stat(bc); err == nil && os.SameFile(ai, bi) {
+			return true
+		}
+	}
+	return norm.NFC.String(ac) == norm.NFC.String(bc)
 }

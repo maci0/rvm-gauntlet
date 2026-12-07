@@ -64,11 +64,13 @@ func KeyPath() string {
 // DisplayPath renders p for messages meant to be shared (doctor output, bug
 // reports): a path under $HOME collapses to ~/..., anything else keeps only
 // its trailing components, so a username-bearing home directory never leaks.
-// The real path stays available via KeyPath for actual filesystem use.
+// The real path stays available via KeyPath for actual filesystem use. The
+// collapsed form joins with the platform separator, never hardcoded "/":
+// a Windows home is C:\Users\…, and CutPrefix(p, home+"/") would never match.
 func DisplayPath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
-			return "~/" + rest
+		if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
+			return "~" + string(filepath.Separator) + rest
 		}
 		if p == home {
 			return "~"
@@ -77,7 +79,7 @@ func DisplayPath(p string) string {
 	clean := filepath.Clean(p)
 	parts := strings.Split(clean, string(filepath.Separator))
 	if len(parts) >= 2 {
-		return strings.Join(parts[len(parts)-2:], "/")
+		return strings.Join(parts[len(parts)-2:], string(filepath.Separator))
 	}
 	return filepath.Base(clean)
 }

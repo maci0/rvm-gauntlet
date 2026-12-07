@@ -121,8 +121,10 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 }
 
 // sha256Tool accepts either GNU sha256sum (Linux, coreutils) or BSD shasum -a 256
-// (stock macOS, where `sha256sum` does not exist): the remote probe uses the
-// capability, not the command name, so a macOS ssh server is not falsely refused.
+// (where coreutils is absent): the remote probe uses the capability, not the
+// command name. The remote must still be Linux x86_64 (setup.sh refuses other
+// hosts: gauntlet/microagent are linux_amd64), so a passing probe here does not
+// make a macOS/arm64 ssh server runnable — it only means the hash tool exists.
 const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/null) || printf 'sha256sum/shasum '`
 
 // probeServer connects to an ssh backend's server and checks the tools the remote scripts need.
