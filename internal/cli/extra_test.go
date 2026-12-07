@@ -186,7 +186,7 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 func TestWipeCmdCloudVsLocal(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	local := wipeCmd(s, false)
-	if strings.Contains(local, ".rvm-release") || !strings.Contains(local, "~/.rvm/1207-150000") {
+	if strings.Contains(local, ".rvm-release") || !strings.Contains(local, "\"$HOME\"/'.rvm/1207-150000'") {
 		t.Errorf("local wipe = %q", local)
 	}
 	cloud := wipeCmd(s, true)

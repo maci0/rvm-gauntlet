@@ -392,11 +392,14 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
 	} else {
-		rerr := v.Run("cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null", nil, f, nil)
+		// A subcommand run gets no --log from run.sh, so a missing log is normal, not a save failure.
+		rerr := v.Run("cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, f, nil)
 		cerr := f.Close()
 		switch {
 		case rerr == nil && cerr == nil:
-			fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
+			if b, _ := os.Stat(logPath); b == nil || b.Size() > 0 {
+				fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
+			}
 		case !force:
 			return fmt.Errorf("save run log from the machine to %s: %v (rvm-gauntlet rm --force drops it)", logPath, errors.Join(rerr, cerr))
 		default:
