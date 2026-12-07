@@ -537,7 +537,11 @@ type rpcStatusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
+	// Err is a body read/drain failure, when the snippet was cut short.
+	Err error
 }
+
+func (e *rpcStatusError) Unwrap() error { return e.Err }
 
 func (e *rpcStatusError) Error() string {
 	if e.Body != "" {
@@ -578,8 +582,8 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			msg := textbound.ReadSnippet(resp.Body, 512)
-			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
+			msg, rerr := textbound.ReadSnippet(resp.Body, 512)
+			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}

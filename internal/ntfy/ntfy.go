@@ -46,7 +46,11 @@ type pollStatusError struct {
 	Status     string // e.g. "429 Too Many Requests"
 	Body       string // trimmed response body, already capped by the caller
 	RetryAfter time.Duration
+	// Err is a body read/drain failure, when the snippet was cut short.
+	Err error
 }
+
+func (e *pollStatusError) Unwrap() error { return e.Err }
 
 func (e *pollStatusError) Error() string {
 	if e.Body != "" {
@@ -196,8 +200,8 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		// 429/503 only) sets the next wait, like the sibling clients.
 		// ReadSnippet drains up to 1 MiB for connection reuse; an empty
 		// snippet leaves Body empty and renders the status alone.
-		msg := textbound.ReadSnippet(resp.Body, 512)
-		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
+		msg, rerr := textbound.ReadSnippet(resp.Body, 512)
+		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, time.Now())
 		}

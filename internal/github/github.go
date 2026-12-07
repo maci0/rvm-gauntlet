@@ -218,7 +218,11 @@ type statusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
+	// Err is a body read/drain failure, when the snippet was cut short.
+	Err error
 }
+
+func (e *statusError) Unwrap() error { return e.Err }
 
 func (e *statusError) Error() string {
 	if e.Body != "" {
@@ -274,8 +278,8 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
-			msg := textbound.ReadSnippet(resp.Body, 512)
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
+			msg, rerr := textbound.ReadSnippet(resp.Body, 512)
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
 			if transient(resp.StatusCode) {
 				// Honor the server's Retry-After (429 rate limits, 503):
 				// re-hitting at the fixed backoff ignores what it asked for.
@@ -316,8 +320,8 @@ func (c *Client) urlAllowed(raw string) bool {
 // bare "GET url: status" that drops whatever the server said (and the numeric
 // code callers match on). Path carries the full download URL.
 func downloadStatusError(resp *http.Response, url string) error {
-	msg := textbound.ReadSnippet(resp.Body, 512)
-	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
+	msg, rerr := textbound.ReadSnippet(resp.Body, 512)
+	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512), Err: rerr}
 }
 
 // assetClient is c.http with redirects held to the same trust rules as the
@@ -433,15 +437,11 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 			return retry.Permanent(err)
 		}
 		if fi, serr := f.Stat(); serr != nil || !fi.Mode().IsRegular() {
-			cerr := f.Close()
-			if serr != nil {
-				return retry.Permanent(errors.Join(serr, cerr))
-			}
-			return retry.Permanent(fmt.Errorf("download destination %s is not a regular file: %w", dst, cerr))
+			destErr := fmt.Errorf("download destination %s is not a regular file", dst)
+			return retry.Permanent(errors.Join(destErr, serr, f.Close()))
 		}
 		if cerr := f.Chmod(0o600); cerr != nil {
-			clerr := f.Close()
-			return retry.Permanent(errors.Join(cerr, clerr))
+			return retry.Permanent(errors.Join(cerr, f.Close()))
 		}
 		h := sha256.New()
 		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxAssetBytes+1))

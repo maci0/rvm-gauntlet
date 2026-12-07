@@ -98,7 +98,11 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		return err
 	}
 	done := make(chan error, 1)
-	go func() { done <- v.RunCtx(context.Background(), cmd, os.Stdin, a.Out, a.Err) }()
+	// Run the command on the caller's ctx: cancelling it closes the SSH
+	// connection (RunCtx's AfterFunc), so the stream ends promptly instead
+	// of pinning a goroutine on a Background run that only v.Close() below
+	// could end. The close+join on the cancel branch joins it either way.
+	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, a.Out, a.Err) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
@@ -317,9 +321,17 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if strings.Contains(errb.String(), "empty bundle") {
-		fmt.Fprintln(a.Err, "==> no new commits on the machine")
-		return nil
+	// "no new commits" is only safe when the failed bundle is the empty
+	// one git refuses: a partial bundle (disk full mid-stream, capped
+	// writer, kill) can carry the same fatal line yet hold a truncated
+	// pack whose fetch would be silently short. git writes the bundle
+	// header ("# v2 git bundle\n") before refusing, then nothing — so
+	// size, not stderr text alone, decides: header-only is empty.
+	if err != nil && strings.Contains(errb.String(), "empty bundle") {
+		if head, herr := os.ReadFile(path); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
+			fmt.Fprintln(a.Err, "==> no new commits on the machine")
+			return nil
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.SingleLine(errb.String()))
@@ -594,9 +606,14 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 // all: a previous rm already wiped it (and saved the log) but died before
 // forgetting the session, or the dir was deleted by hand. Absence is proof
 // the wipe already happened — nothing, saved or unsaved, remains to lose.
-func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) bool {
+// A probe error is not "gone": drain fails closed on it, so a transient
+// failure cannot skip the log save and work check and wipe the dir unseen.
+func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error) {
 	out, err := v.OutputCtx(ctx, "test -d "+remote.Path(sessionDirPath(s))+" && echo present || echo gone")
-	return err == nil && out == "gone"
+	if err != nil {
+		return false, fmt.Errorf("check the machine for the session directory: %w", err)
+	}
+	return out == "gone", nil
 }
 
 // drain keeps the log, checks for work only the machine has, then wipes the session there. Without
@@ -608,7 +625,11 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) bool {
 // the only copy to empty) and without failing the work check on a checkout
 // that no longer exists.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
-	if sessionGone(ctx, v, s) {
+	gone, err := sessionGone(ctx, v, s)
+	if err != nil {
+		return err
+	}
+	if gone {
 		return nil
 	}
 	logDir := filepath.Join(a.Store.Dir, "logs")

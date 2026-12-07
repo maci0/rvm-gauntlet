@@ -213,11 +213,18 @@ const DrainCapBytes = 1 << 20
 
 // ReadSnippet reads up to max bytes from r for display, then drains up
 // to DrainCapBytes more so r's connection can be reused. Returns the
-// display bytes (untrimmed; callers truncate/trim as before).
-func ReadSnippet(r io.Reader, max int64) []byte {
-	b, _ := io.ReadAll(io.LimitReader(r, max))
-	_, _ = io.Copy(io.Discard, io.LimitReader(r, DrainCapBytes))
-	return b
+// display bytes (untrimmed; callers truncate/trim as before) and the
+// first read/drain error, if any: a truncated body is why a status
+// error often carries no hint, so it joins the status rather than
+// vanishing. A drain error alone (the snippet already landed)
+// joins too — the body was incomplete even though its head was not.
+func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, max))
+	_, derr := io.Copy(io.Discard, io.LimitReader(r, DrainCapBytes))
+	if err != nil {
+		return b, err
+	}
+	return b, derr
 }
 
 // ErrOverflow reports that a BoundedWriter reached its cap.
