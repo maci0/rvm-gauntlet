@@ -37,6 +37,17 @@ func TestRegistry(t *testing.T) {
 	if got := strings.Join(Names(), ","); got != "agy,grok,ssh" {
 		t.Errorf("Names = %s", got)
 	}
+	// session.Load rejects files naming backends this build lacks; the two
+	// lists must agree (session cannot import backend, it is imported by it).
+	st := session.Store{Dir: t.TempDir()}
+	for _, n := range Names() {
+		if err := st.Save(&session.Session{ID: "0101-000000", Backend: n}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Load("0101-000000"); err != nil {
+			t.Errorf("session.Load rejects registered backend %q: %v", n, err)
+		}
+	}
 	if _, err := New("nope", nil); err == nil {
 		t.Error("New of an unknown backend succeeded")
 	}

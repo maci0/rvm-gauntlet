@@ -48,11 +48,15 @@ RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
 ENVIRONMENT
-  RVM_BACKEND          default backend
+  RVM_BACKEND          default backend (grok, agy or ssh; default grok)
   RVM_SSH_KEY          SSH private key (default ~/.ssh/id_ed25519); ssh-agent keys are offered too
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
+  XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/rvm-gauntlet (default
+                       ~/.local/state/rvm-gauntlet; a relative value is ignored)
+  XDG_CACHE_HOME       release downloads cache (default ~/.cache/rvm-gauntlet, via
+                       os.UserCacheDir)
 `
 
 // exitCode is an error that carries a process exit status and prints nothing.
@@ -163,7 +167,7 @@ type runFlags struct {
 // on the line, up to a "--" after which everything is gauntlet's. An unknown --rvm- flag is an error,
 // never forwarded.
 func parseRunFlags(args []string) (runFlags, error) {
-	f := runFlags{backend: os.Getenv("RVM_BACKEND")}
+	f := runFlags{backend: strings.TrimSpace(os.Getenv("RVM_BACKEND"))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
@@ -180,14 +184,21 @@ func parseRunFlags(args []string) (runFlags, error) {
 		}
 		name, val, hasVal := strings.Cut(name, "=")
 		value := func() (string, error) {
+			var v string
 			if hasVal {
-				return val, nil
+				v = val
+			} else {
+				if i+1 >= len(args) {
+					return "", fmt.Errorf("--rvm-%s needs a value", name)
+				}
+				i++
+				v = args[i]
 			}
-			if i+1 >= len(args) {
+			v = strings.TrimSpace(v)
+			if v == "" {
 				return "", fmt.Errorf("--rvm-%s needs a value", name)
 			}
-			i++
-			return args[i], nil
+			return v, nil
 		}
 		boolean := func(dst *bool) error {
 			if hasVal {

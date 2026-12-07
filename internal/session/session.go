@@ -47,13 +47,25 @@ func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 // Store is a directory of session files.
 type Store struct{ Dir string }
 
-// DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet.
+// DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
+// spec a relative XDG_STATE_HOME is ignored, so sessions never silently move with the cwd.
 func DefaultStore() Store {
-	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
+	if d := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); filepath.IsAbs(d) {
 		return Store{filepath.Join(d, "rvm-gauntlet")}
 	}
 	home, _ := os.UserHomeDir()
 	return Store{filepath.Join(home, ".local", "state", "rvm-gauntlet")}
+}
+
+// validBackend mirrors the backend registry in internal/backend (which imports this
+// package, so the list cannot live there). Adding a backend means adding its name here;
+// backend's registry test pins the two lists together.
+func validBackend(name string) bool {
+	switch name {
+	case "agy", "grok", "ssh":
+		return true
+	}
+	return false
 }
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
@@ -96,7 +108,9 @@ func (st Store) Exists(id string) bool {
 	return err == nil
 }
 
-// Load reads one session.
+// Load reads one session. Unknown keys, a filename/id mismatch, an unknown
+// backend or transport are corrupt: silently accepting them would act on a
+// run this build does not understand.
 func (st Store) Load(id string) (*Session, error) {
 	b, err := os.ReadFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {
@@ -106,8 +120,18 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, err
 	}
 	var s Session
-	if err := json.Unmarshal(b, &s); err != nil {
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
+	}
+	switch {
+	case s.ID != id:
+		return nil, fmt.Errorf("session %s is corrupt: file records id %q", id, s.ID)
+	case !validBackend(s.Backend):
+		return nil, fmt.Errorf("session %s is corrupt: unknown backend %q", id, s.Backend)
+	case s.Transport != "" && s.Transport != TransportTailcat && s.Transport != TransportSSH:
+		return nil, fmt.Errorf("session %s is corrupt: unknown transport %q", id, s.Transport)
 	}
 	return &s, nil
 }

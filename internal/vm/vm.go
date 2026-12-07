@@ -39,11 +39,20 @@ const (
 // KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
 // prompt. For TransportSSH, ssh-agent keys are offered too.
 func KeyPath() string {
-	if p := os.Getenv("RVM_SSH_KEY"); p != "" {
+	if p := strings.TrimSpace(os.Getenv("RVM_SSH_KEY")); p != "" {
 		return p
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".ssh", "id_ed25519")
+}
+
+// HasUsableKey reports whether auth() could offer at least one key: the key
+// file parses as an unencrypted private key, or an ssh-agent answers.
+func HasUsableKey() error {
+	if _, err := auth(); err == nil {
+		return nil
+	}
+	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", KeyPath())
 }
 
 // auth offers the unencrypted key file and every ssh-agent key. A passphrase-protected key file works
@@ -59,7 +68,7 @@ func auth() (ssh.AuthMethod, error) {
 		reasons = append(reasons, fmt.Sprintf("%s: %v", KeyPath(), err))
 	}
 	var ag agent.ExtendedAgent
-	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+	if sock := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK")); sock != "" {
 		if conn, err := net.Dial("unix", sock); err == nil {
 			ag = agent.NewClient(conn)
 		} else {

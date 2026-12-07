@@ -25,8 +25,14 @@ func TestParseRunFlags(t *testing.T) {
 	if f, _ := parseRunFlags(nil); f.backend != "agy" {
 		t.Errorf("RVM_BACKEND ignored: %q", f.backend)
 	}
+	t.Setenv("RVM_BACKEND", " agy ")
+	if f, _ := parseRunFlags(nil); f.backend != "agy" {
+		t.Errorf("padded RVM_BACKEND not trimmed: %q", f.backend)
+	}
+	// An explicit empty value is a mistake, not "use the default".
 	for _, bad := range [][]string{
 		{"--rvm-bogus"}, {"--rvm-backend"}, {"--rvm-detach=yes"}, {"--rvm-host=box"}, // host needs ssh
+		{"--rvm-backend="}, {"--rvm-backend", " "}, {"--rvm-host="},
 	} {
 		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%q) succeeded", bad)

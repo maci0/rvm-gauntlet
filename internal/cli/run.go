@@ -115,7 +115,7 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 }
 
 func microagentConfig() string {
-	if p := os.Getenv("MICROAGENT_CONFIG"); p != "" {
+	if p := strings.TrimSpace(os.Getenv("MICROAGENT_CONFIG")); p != "" {
 		return p
 	}
 	home, _ := os.UserHomeDir()

@@ -2,6 +2,20 @@ package github
 
 import "testing"
 
+func TestTokenEnvTrim(t *testing.T) {
+	t.Setenv("GH_TOKEN", "   ")
+	t.Setenv("GITHUB_TOKEN", "  padded-token  ")
+	got, err := Token()
+	if err != nil || got != "padded-token" {
+		t.Errorf("Token() = %q, %v; want trimmed GITHUB_TOKEN", got, err)
+	}
+	t.Setenv("GH_TOKEN", "  gh-token ")
+	t.Setenv("GITHUB_TOKEN", "fallback")
+	if got, _ := Token(); got != "gh-token" {
+		t.Errorf("Token() = %q, want trimmed GH_TOKEN", got)
+	}
+}
+
 func TestChecksumFor(t *testing.T) {
 	sum := "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	text := []byte("deadbeef  short\n" + sum + "  gauntlet_1.0.0_linux_amd64\n" +

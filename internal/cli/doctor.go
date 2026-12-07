@@ -36,7 +36,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	exists := func(p string) error { _, err := os.Stat(p); return err }
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
-		{name: "SSH key " + vm.KeyPath(), err: exists(vm.KeyPath())},
+		{name: "SSH key " + vm.KeyPath(), err: vm.HasUsableKey()},
 		{name: "microagent config " + microagentConfig(), err: exists(microagentConfig())},
 	}
 	_, terr := github.Token()

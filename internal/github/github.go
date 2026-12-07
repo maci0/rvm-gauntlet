@@ -35,7 +35,7 @@ const (
 // keyring where no API reaches it.
 func Token() (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
-		if v := os.Getenv(k); v != "" {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v, nil
 		}
 	}

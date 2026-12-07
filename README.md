@@ -53,7 +53,7 @@ rvm-gauntlet version                           print the version
 --rvm-help           show help
 ```
 
-Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset); `rm` saves the run log to `logs/ID.log` there.
+Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset or relative — a relative value is ignored); `rm` saves the run log to `logs/ID.log` there. Release downloads cache under `$XDG_CACHE_HOME/rvm-gauntlet/` (`~/.cache/rvm-gauntlet/` via `os.UserCacheDir` otherwise). Environment values are trimmed of surrounding whitespace; a blank value counts as unset except for `--rvm-backend=`/`--rvm-host=`, which is an error.
 
 ## Backends
 
