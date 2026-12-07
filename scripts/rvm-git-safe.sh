@@ -1,0 +1,95 @@
+#!/bin/sh
+# rvm-git-safe: run git with rvm-gauntlet's hardened -c prefix so a crafted
+# .git/config in an untrusted checkout cannot execute code while you merely
+# inspect it (core.fsmonitor off, pager cat, hooks /dev/null, sshCommand
+# batch-mode ssh, credential helper cleared, protocol.allow=user,
+# diff.external cleared, attributes file /dev/null), plus per-driver pins
+# for every filter/textconv/merge driver the repo config names (clean/
+# smudge/textconv to cat, process/external-command/merge drivers emptied) --
+# the same policy internal/gitrepo applies to the tool's own git calls.
+# This wrapper covers your own interactive git in the checkout.
+# Usage: rvm-git-safe <git args...>
+set -eu
+real_git=$(command -v git) || { echo "rvm-git-safe: git not found on PATH" >&2; exit 127; }
+
+# Strip caller GIT_CONFIG_* env config (same rule as
+# gitrepo.sanitizedGitEnv): an env-defined driver would otherwise escape
+# the listing below, and a caller GIT_CONFIG_COUNT would collide with the
+# pins set further down.
+for v in $(env | cut -d= -f1); do
+  case $v in
+    GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
+  esac
+done
+
+# The repo for the driver listing is the one the caller's args select: a
+# leading -C <dir> pair, else the working directory (git resolves GIT_DIR
+# itself, exactly as gitrepo.configListArgs does).
+repo_dir=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-C" ]; then
+    repo_dir=$a
+    break
+  fi
+  prev=$a
+done
+if [ -n "$repo_dir" ]; then
+  listing=$("$real_git" -C "$repo_dir" -c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=/dev/null -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c core.attributesFile=/dev/null config --list --show-scope 2>/dev/null || true)
+else
+  listing=$("$real_git" -c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=/dev/null -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c core.attributesFile=/dev/null config --list --show-scope 2>/dev/null || true)
+fi
+
+# Pin every local-scope driver the repo config names, mirroring
+# gitrepo.driverOverrides. Plain (non-z) listing: a value embedding a
+# newline can forge a fake local line, which only adds a spurious pin
+# (fail-safe: never enables a command). Names outside a bare token are
+# skipped; git cannot address such a driver by name. Pins ride the
+# GIT_CONFIG_COUNT env tier (command-tier precedence, above repo config),
+# so the caller's argv stays verbatim.
+tab=$(printf '\t')
+i=0
+printf '%s\n' "$listing" | while IFS= read -r line; do
+  case $line in
+    local"$tab"*) ;;
+    *) continue ;;
+  esac
+  kv=${line#local"$tab"}
+  key=${kv%%=*}
+  rest=${key#*.}
+  suffix=${rest##*.}
+  name=${rest%.*}
+  case $name in
+    ""|*[!A-Za-z0-9._-]*) continue ;;
+  esac
+  pin=""
+  case $key in
+    filter.*.clean|filter.*.smudge) pin="filter.$name.$suffix=cat" ;;
+    filter.*.process) pin="filter.$name.process=" ;;
+    diff.*.textconv) pin="diff.$name.textconv=cat" ;;
+    diff.*.command) pin="diff.$name.command=" ;;
+    merge.*.driver) pin="merge.$name.driver=" ;;
+  esac
+  [ -n "$pin" ] || continue
+  printf '%s\n' "$pin"
+done > "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins" || true
+trap 'rm -f "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins"' EXIT HUP INT TERM
+while IFS= read -r pin; do
+  [ -n "$pin" ] || continue
+  # shellcheck disable=SC2034 # k/v consumed by the eval assignments below
+  k=${pin%%=*}
+  v=${pin#*=}
+  # k/v hold only a validated driver name and a fixed cat/empty value.
+  eval "GIT_CONFIG_KEY_$i=\$k"
+  eval "GIT_CONFIG_VALUE_$i=\$v"
+  eval "export GIT_CONFIG_KEY_$i GIT_CONFIG_VALUE_$i"
+  i=$((i + 1))
+done < "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins"
+rm -f "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins"
+trap - EXIT HUP INT TERM
+if [ "$i" -gt 0 ]; then
+  GIT_CONFIG_COUNT=$i
+  export GIT_CONFIG_COUNT
+fi
+
+exec "$real_git" -c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=/dev/null -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c core.attributesFile=/dev/null "$@"

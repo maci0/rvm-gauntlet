@@ -87,7 +87,7 @@ A backend is one file in `internal/backend/` that registers itself; see [docs/ar
 
 If any step fails, or you press Ctrl-C during the launch, everything already done is undone (on an SSH server, including wiping `~/.rvm/ID/`): the agent is stopped, the deploy key deleted, the session forgotten. If cleanup itself fails, the session is kept so `rvm-gauntlet rm` can retry.
 
-Secrets travel only over SSH, never through an agent's prompt. Nothing outside `~/.rvm/ID/` is written on an SSH server, apart from the Zig cache in `~/.rvm/zig/` and `~/.cache/` (created for `--sandbox-write` and the Zig cache).
+Secrets travel only over SSH, never through an agent's prompt. Nothing outside `~/.rvm/ID/` is written on an SSH server, apart from the Zig cache in `~/.rvm/zig/` and `~/.cache/` (created for `--sandbox-write` and the Zig cache), so inspecting a crafted checkout through the tool is safe; your own interactive `git` in that checkout is not covered by the tool, so use `scripts/rvm-git-safe.sh` (the same prefix plus per-driver pins for drivers the repo config names) instead of plain `git` there.
 
 ## Status
 

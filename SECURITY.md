@@ -113,7 +113,12 @@ What the code actually does, so expectations match reality:
   (`internal/execctx`; a 5s `WaitDelay` also bounds any descendant that
   escaped the group and holds the pipes; the `agy` `tmux` launch is
   excepted from the process group because tmux daemonizes, but keeps
-  the pipe bound). Terminal-facing output
+  the pipe bound); the
+  same prefix ships as `scripts/rvm-git-safe.sh` for the operator's own
+  interactive git in a checkout, which plain `git` would otherwise run a
+  crafted `core.fsmonitor`/filter/textconv driver from the repo config
+  (the tool's hardened calls cover only the tool itself).
+  Terminal-facing output
   is single-line shaped, so a hostile tag or remote error cannot forge
   log lines (`internal/textbound/textbound.go` `SingleLine`).
 

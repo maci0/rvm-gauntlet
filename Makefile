@@ -292,6 +292,7 @@ check:
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) || { echo "workflow-shell: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "workflow-shell: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh scripts/rvm-git-safe.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) || { echo "sbom-lf: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
