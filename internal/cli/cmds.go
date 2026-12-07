@@ -144,22 +144,21 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		// (its output already went to the terminal), identically to the
 		// piped path below.
 		err = v.Interactive(cmd)
-		var exitErr *ssh.ExitError
-		if errors.As(err, &exitErr) {
-			if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
-				return exitCode(code)
-			}
-			return err
-		}
-		return err
+		return exitCodeForRemote(err)
 	}
 	err = a.streamCmd(ctx, s, cmd)
+	return exitCodeForRemote(err)
+}
+
+// exitCodeForRemote maps a remote command's *ssh.ExitError to this process's
+// exit status (silent: output already shown), or returns err unchanged when
+// it carries no in-range status.
+func exitCodeForRemote(err error) error {
 	var exitErr *ssh.ExitError
 	if errors.As(err, &exitErr) {
 		if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
 			return exitCode(code)
 		}
-		return err
 	}
 	return err
 }

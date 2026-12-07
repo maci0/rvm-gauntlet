@@ -58,9 +58,14 @@ func parseHost(spec string) (user, addr string, err error) {
 	if h, p, err := net.SplitHostPort(host); err == nil {
 		host, port, hadPort = h, p, true
 	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+	portNum, err := strconv.Atoi(port)
+	if err != nil || portNum < 1 || portNum > 65535 {
 		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, port)
 	}
+	// Canonical decimal form: "022"/"+22" must not survive JoinHostPort,
+	// or the stored addr differs byte-for-byte from what session
+	// validation (canonicalSSHAddr) derives and known_hosts records.
+	port = strconv.Itoa(portNum)
 	// Brackets in a non-bracketed host (e.g. "]0") would make the joined
 	// addr fail net.SplitHostPort, which session.validate requires.
 	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") {
