@@ -53,9 +53,23 @@ func (grok) Cloud() bool { return true }
 func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
-	if err := provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
+	restore := func() {}
+	err := provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
+		if env.BootTailcat {
+			r, err := bootTailcat(ctx, s, env)
+			if err != nil {
+				if env.Log != nil {
+					fmt.Fprintf(env.Log, "warning: tailcat will not start at boot, the agent starts it: %v\n", err)
+				}
+			} else {
+				restore = r
+			}
+		}
 		return g.launchAt(ctx, s, prompt, env.now())
-	}); err != nil {
+	})
+	// The VM has booted once the address is in, and a failed launch boots nothing more of ours.
+	restore()
+	if err != nil {
 		return err
 	}
 	// After the address, so the provider has already titled the agent from its prompt and does not
@@ -497,7 +511,8 @@ func grokToken() (string, error) {
 // the GitHub client's non-safe methods — a retry after a lost response could
 // re-issue a state change whose first outcome is unknown.
 var rpcReadOnly = map[string]bool{
-	"GetBackgroundComposerInfo": true,
+	"GetBackgroundComposerInfo":  true,
+	"GetPersonalEnvironmentJson": true,
 }
 
 func rpcAttempts(method string) int {

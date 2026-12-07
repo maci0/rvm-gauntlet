@@ -301,7 +301,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	perr := l.backend.Provision(ctx, s, backend.Env{
 		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.Err, Persist: a.Store.Save,
-		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message,
+		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, BootTailcat: a.soleLaunch(s),
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
 		return s, errors.Join(perr, err)
@@ -526,4 +526,24 @@ func marshalEd25519PrivateKey(sk ed25519.PrivateKey, pk ed25519.PublicKey, comme
 	put(pk)
 	put(body)
 	return &pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: raw}, nil
+}
+
+// bootWindow is how long a launch that has no address yet may still be waiting for one: longer than
+// the backend's 10-minute address wait. Older addressless sessions are crashed launches.
+const bootWindow = 15 * time.Minute
+
+// soleLaunch reports whether s is the only launch for its repo still waiting for an address. A Grok
+// environment is per repo, so only then may provisioning put s's tailcat start in it.
+func (a *App) soleLaunch(s *session.Session) bool {
+	all, err := a.Store.List()
+	if err != nil {
+		return false
+	}
+	now := a.now()
+	for _, o := range all {
+		if o.ID != s.ID && o.Repo == s.Repo && o.Backend == s.Backend && o.Addr == "" && now.Sub(o.Created) < bootWindow {
+			return false
+		}
+	}
+	return true
 }

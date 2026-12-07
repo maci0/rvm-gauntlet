@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.9.0
+
+### Added
+
+- Grok VMs start tailcat at boot, before the agent acts. rvm-gauntlet adds the tailcat script as a terminal to the repo's personal Grok environment for the launch (`SetPersonalEnvironmentJson`, read back to confirm), adds a no-op `start` when the environment has none (Grok runs terminals only then), base64-encodes the command (Grok expands it once before running it), and restores the environment once the address is in or the launch fails. The agent's step 1 is the fallback, and an flock keeps the two from starting two servers. A launch skips this while another launch for the same repo still waits for its address.
+
 ## 0.8.0
 
 No code changes since 0.7.0. Release cut after a repository cleanup that removed a stale remote-tracking ref and local scratch files.

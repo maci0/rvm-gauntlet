@@ -34,8 +34,12 @@ type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
 	// Message is extra instructions for a cloud agent (--rvm-message), checked by ValidateMessage; may be empty.
 	Message string
-	Notify  *ntfy.Client // address channel for cloud agents
-	Log     io.Writer    // progress output
+	// BootTailcat lets grok start tailcat from the repo's cloud environment at VM boot (bootTailcat).
+	// The caller sets it only when no other launch for the repo is still waiting for its address:
+	// the environment is per repo, and a VM boots with whatever it holds then.
+	BootTailcat bool
+	Notify      *ntfy.Client // address channel for cloud agents
+	Log         io.Writer    // progress output
 	// Persist, when set, records s (including a just-started cloud Agent) before
 	// provisionCloud's long address wait, so a kill there cannot orphan the VM.
 	Persist func(*session.Session) error

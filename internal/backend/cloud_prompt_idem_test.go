@@ -5,11 +5,14 @@ package backend
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -142,22 +145,43 @@ exit 0
 		}
 		_ = os.Remove(link)
 	})
-	run := func() {
-		t.Helper()
+	// runBlock is safe to call from several goroutines; run fails the test.
+	var groupsMu sync.Mutex
+	runBlock := func() error {
 		cmd := exec.Command("bash", blockPath)
 		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("step 1 block: %v\n%s", err, out)
-		}
+		out, err := cmd.CombinedOutput()
 		if pid := readPID(filepath.Join(tcDir(), "tc.pid")); pid > 1 {
+			groupsMu.Lock()
 			groups = append(groups, pid)
+			groupsMu.Unlock()
+		}
+		if err != nil {
+			return fmt.Errorf("step 1 block: %w\n%s", err, out)
+		}
+		return nil
+	}
+	run := func() {
+		t.Helper()
+		if err := runBlock(); err != nil {
+			t.Fatal(err)
 		}
 	}
 
-	run()
+	// The boot terminal and the agent's step 1 can run the block at once:
+	// flock makes the second wait and reuse the first one's server.
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Go(func() { errs[i] = runBlock() })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
 	run()
 	if n := count("starts", "started"); n != 1 {
-		t.Fatalf("tailcat started %d times over a live rerun, want 1", n)
+		t.Fatalf("tailcat started %d times over concurrent and live reruns, want 1", n)
 	}
 	// A live-server rerun must not re-post the same address: the first
 	// post already delivered it, and a duplicate ntfy notification is
