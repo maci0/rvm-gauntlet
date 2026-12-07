@@ -87,6 +87,10 @@ type Client struct {
 	// Production clients never set it, so a spoofed release cannot bounce downloads to
 	// a local/metadata endpoint.
 	allowLoopback bool
+	// now supplies the wall clock for HTTP-date Retry-After parsing; nil uses
+	// time.Now (production). A simulator fixes it (via cli.App.Now) so a
+	// date-form hint derives a reproducible wait instead of the host clock.
+	now func() time.Time
 }
 
 // trustedURL validates a download URL against c's allowlist: when trustedHosts is set the
@@ -130,6 +134,22 @@ func safeParsedDownloadURL(u *neturl.URL) error {
 // New returns a client for token; an empty token makes anonymous calls (rate-limited to 60 an hour).
 func New(token string) *Client {
 	return &Client{token: token, http: &http.Client{Timeout: httpTimeout}}
+}
+
+// WithNow sets the client clock for HTTP-date Retry-After parsing; nil
+// keeps time.Now. Production wiring passes cli.App.Now so a simulated run
+// derives every Retry-After wait from the one seeded instant. Returns c
+// for chaining at construction sites.
+func (c *Client) WithNow(now func() time.Time) *Client {
+	c.now = now
+	return c
+}
+
+func (c *Client) nowTime() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 // safeDownloadURL requires an https URL on a trusted host, so a hostile or
@@ -231,7 +251,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			if transient(resp.StatusCode) {
 				// Honor the server's Retry-After (429 rate limits, 503):
 				// re-hitting at the fixed backoff ignores what it asked for.
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
 			}
 			return retry.Permanent(err)
 		}
@@ -322,7 +342,7 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 		if resp.StatusCode != http.StatusOK {
 			err := downloadStatusError(resp, url)
 			if transient(resp.StatusCode) {
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
 			}
 			return retry.Permanent(err)
 		}
@@ -372,7 +392,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		if resp.StatusCode != http.StatusOK {
 			err := downloadStatusError(resp, url)
 			if transient(resp.StatusCode) {
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
 			}
 			return retry.Permanent(err)
 		}

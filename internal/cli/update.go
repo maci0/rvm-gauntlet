@@ -32,7 +32,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return usageErrf("update takes no arguments, got %q", fs.Args())
 	}
 	token, _ := github.TokenCtx(ctx) // optional: a public release downloads anonymously
-	gh := github.New(token)
+	gh := github.New(token).WithNow(a.Now)
 	tag, err := gh.LatestTag(ctx, github.Self.Repo)
 	if err != nil {
 		return err

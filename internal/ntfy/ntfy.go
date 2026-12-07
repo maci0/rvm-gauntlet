@@ -67,6 +67,14 @@ func Default() *Client {
 	return &Client{Base: defaultBase, HTTP: &http.Client{Timeout: pollTimeout}}
 }
 
+// WithSleep sets the poll wait; nil keeps the real timer. Production
+// wiring passes cli.App.Sleep so a simulated run polls on virtual time
+// instead of burning the real 5s intervals. Returns c for chaining.
+func (c *Client) WithSleep(sleep func(ctx context.Context, d time.Duration) error) *Client {
+	c.Sleep = sleep
+	return c
+}
+
 // sleep waits d through the injected Sleep seam, or a real timer when unset.
 func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 	if c.Sleep != nil {

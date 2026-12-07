@@ -34,7 +34,30 @@ type trustLock struct {
 var (
 	lockTimeout = 10 * time.Second
 	staleAfter  = 30 * time.Second
+	// lockNow supplies the monotonic clock for deadline/stale observation;
+	// production leaves it nil (time.Now). A simulator/test sets it so the
+	// acquire deadline advances on virtual time instead of the host clock.
+	// The injected clock must be monotonic-consistent (Sub/Before only).
+	lockNow func() time.Time
+	// lockSleep waits lockPoll between tries; production leaves it nil
+	// (time.Sleep). A simulator sets it to step virtual time per poll.
+	lockSleep func(time.Duration)
 )
+
+func lockNowTime() time.Time {
+	if lockNow != nil {
+		return lockNow()
+	}
+	return time.Now()
+}
+
+func lockSleepFor(d time.Duration) {
+	if lockSleep != nil {
+		lockSleep(d)
+		return
+	}
+	time.Sleep(d)
+}
 
 const lockPoll = 5 * time.Millisecond
 
@@ -43,7 +66,7 @@ func acquireTrustLock(target string) (*trustLock, error) {
 	// Monotonic deadline: a wall-clock step (NTP/manual) must not shorten
 	// or extend the wait. time.Now carries a monotonic reading, so
 	// Sub/Before against this deadline stay monotonic.
-	deadline := time.Now().Add(lockTimeout)
+	deadline := lockNowTime().Add(lockTimeout)
 	var firstSeen time.Time
 	var firstSeenDev, firstSeenIno uint64
 	for {
@@ -69,9 +92,9 @@ func acquireTrustLock(target string) (*trustLock, error) {
 			dev, ino := fileIdentity(fi)
 			if dev != 0 || ino != 0 {
 				if firstSeen.IsZero() || firstSeenDev != dev || firstSeenIno != ino {
-					firstSeen = time.Now()
+					firstSeen = lockNowTime()
 					firstSeenDev, firstSeenIno = dev, ino
-				} else if time.Since(firstSeen) > staleAfter {
+				} else if lockNowTime().Sub(firstSeen) > staleAfter {
 					// Break only the inode just observed: re-stat and
 					// remove only if it is still that same (dev,ino).
 					// Between stat and remove a successor can re-create
@@ -85,15 +108,15 @@ func acquireTrustLock(target string) (*trustLock, error) {
 					firstSeen = time.Time{}
 					continue
 				}
-			} else if time.Since(fi.ModTime()) > staleAfter {
+			} else if lockNowTime().Sub(fi.ModTime()) > staleAfter {
 				_ = os.Remove(lockPath) // no identity available; crashed holder; retry the create
 				continue
 			}
 		}
-		if time.Now().After(deadline) {
+		if lockNowTime().After(deadline) {
 			return nil, fmt.Errorf("trust lock %s: held by another launch for over %s", lockPath, lockTimeout)
 		}
-		time.Sleep(lockPoll)
+		lockSleepFor(lockPoll)
 	}
 }
 

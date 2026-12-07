@@ -377,7 +377,21 @@ var (
 	rpcEndpoint    = cursorRPC
 	rpcHTTPClient  = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
 	rpcBackoffBase = retry.Network.Base
+	// rpcNow supplies the wall clock for HTTP-date Retry-After parsing;
+	// production leaves it nil (time.Now in rpcNowTime). A simulator/test
+	// sets it so a date-form hint derives a reproducible wait, mirroring
+	// github.Client.now. Status/Release carry no Env, so — like rpcToken —
+	// this seam is package-level rather than threaded through Backend.
+	rpcNow func() time.Time
 )
+
+// rpcNowTime is the rpc clock: the injected rpcNow, else the real wall clock.
+func rpcNowTime() time.Time {
+	if rpcNow != nil {
+		return rpcNow()
+	}
+	return time.Now()
+}
 
 // rpc calls an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
@@ -410,7 +424,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 			msg := textbound.ReadSnippet(resp.Body, 512)
 			err := fmt.Errorf("%s: %s: %s", method, resp.Status, textbound.TruncateBytes(msg, 512))
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, time.Now()))
+				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}
 			return retry.Permanent(err)
 		}

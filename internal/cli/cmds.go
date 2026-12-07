@@ -454,7 +454,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 			var token string
 			token, ghErr = github.TokenCtx(ctx)
 			if ghErr == nil {
-				gh = github.New(token)
+				gh = github.New(token).WithNow(a.Now)
 			}
 		}
 		if s.DeployKeyID != 0 && gh == nil {
