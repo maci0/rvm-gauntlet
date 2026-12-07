@@ -2,8 +2,6 @@ package github
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +12,6 @@ import (
 	"strings"
 	"testing"
 )
-
-func sha256hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 func TestTokenEnvTrim(t *testing.T) {
 	t.Setenv("GH_TOKEN", "   ")

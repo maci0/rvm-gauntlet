@@ -301,17 +301,8 @@ func checkID(id string) error {
 	return nil
 }
 
-// save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
-func (st Store) save(s *Session, publish func(tmp string) error) error {
-	if err := checkID(s.ID); err != nil {
-		return err
-	}
-	if err := s.validate(); err != nil {
-		return err
-	}
-	if err := s.validate(); err != nil {
-		return err
-	}
+// validUTF8Fields checks every string field (and each arg) is valid UTF-8.
+func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
 		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
@@ -325,6 +316,20 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		if err := validUTF8("args", a); err != nil {
 			return fmt.Errorf("%w (args[%d])", err, i)
 		}
+	}
+	return nil
+}
+
+// save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
+func (st Store) save(s *Session, publish func(tmp string) error) error {
+	if err := checkID(s.ID); err != nil {
+		return err
+	}
+	if err := s.validate(); err != nil {
+		return err
+	}
+	if err := s.validUTF8Fields(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return err
@@ -399,19 +404,8 @@ func (st Store) Claim(s *Session) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	for _, f := range []struct{ name, v string }{
-		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
-		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
-	} {
-		if err := validUTF8(f.name, f.v); err != nil {
-			return err
-		}
-	}
-	for i, a := range s.Args {
-		if err := validUTF8("args", a); err != nil {
-			return fmt.Errorf("%w (args[%d])", err, i)
-		}
+	if err := s.validUTF8Fields(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
 		return err
@@ -500,9 +494,6 @@ func (st Store) Load(id string) (*Session, error) {
 		if err == nil {
 			err = errors.New("trailing data after session object")
 		}
-		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
-	}
-	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
 	if err := s.validate(); err != nil {
