@@ -106,7 +106,7 @@ func TestSaveRejectsNonUTF8Dir(t *testing.T) {
 	if st.Exists(s.ID) {
 		t.Error("Save wrote a corrupt session file")
 	}
-	ok := &Session{ID: NewID(time.Now()), Backend: "ssh", Dir: " /r/café", Branch: "café"}
+	ok := &Session{ID: NewID(time.Now()), Backend: "ssh", Dir: "/r café", Branch: "café"}
 	if err := st.Save(ok); err != nil {
 		t.Fatal(err)
 	}

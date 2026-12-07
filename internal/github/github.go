@@ -252,7 +252,7 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
 	if err := c.trustedURL(url); err != nil {
 		if u, perr := neturl.Parse(url); perr != nil || !c.trustedDownloadURL(u) {
-			return "", fmt.Errorf("refusing download from untrusted URL %q", url)
+			return "", retry.Permanent(err)
 		}
 	}
 	var blocked bool

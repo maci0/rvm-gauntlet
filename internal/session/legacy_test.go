@@ -18,7 +18,7 @@ func TestLoadLegacySessionFile(t *testing.T) {
 		"  \"addr\": \"box.example.com:22\",\n" +
 		"  \"user\": \"u\",\n" +
 		"  \"branch\": \"main\",\n" +
-		"  \"base\": \"abc123\",\n" +
+		"  \"base\": \"0123456789abcdef0123456789abcdef01234567\",\n" +
 		"  \"repo\": \"o/r\",\n" +
 		"  \"dir\": \"/repos/r\",\n" +
 		"  \"workdir\": \"~/.rvm/1207-155553/r\",\n" +

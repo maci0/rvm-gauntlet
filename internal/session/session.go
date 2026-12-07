@@ -289,6 +289,9 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := checkID(s.ID); err != nil {
 		return err
 	}
+	if err := s.validate(); err != nil {
+		return err
+	}
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
 		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
@@ -297,16 +300,10 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		if err := validUTF8(f.name, f.v); err != nil {
 			return err
 		}
-		if hasControl(f.v) {
-			return fmt.Errorf("%s contains control characters", f.name)
-		}
 	}
 	for i, a := range s.Args {
 		if err := validUTF8("args", a); err != nil {
 			return fmt.Errorf("%w (args[%d])", err, i)
-		}
-		if hasControl(a) {
-			return errors.New("args contain control characters")
 		}
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
@@ -366,6 +363,9 @@ func (st Store) SaveNew(s *Session) error {
 func (st Store) Claim(s *Session) error {
 	if !validID(s.ID) {
 		return fmt.Errorf("invalid session id %q", s.ID)
+	}
+	if err := s.validate(); err != nil {
+		return err
 	}
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
@@ -474,6 +474,9 @@ func (st Store) Load(id string) (*Session, error) {
 		if hasControl(a) {
 			return nil, fmt.Errorf("session %s is corrupt: args contain control characters", id)
 		}
+	}
+	if err := s.validate(); err != nil {
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
 	return &s, nil
 }
