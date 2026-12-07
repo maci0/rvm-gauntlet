@@ -151,7 +151,7 @@ func testHost(t *testing.T, serverURL string) string {
 }
 
 // rewriteTransport dials the local TLS test server for every host while leaving
-// the URL untouched, so production URL validation (safeDownloadURL: https on a
+// the URL untouched, so production URL validation (urlAllowed: https on a
 // trusted host) sees the real github.com URLs the API returns. The server is
 // TLS (NewTLSServer) and its cert is trusted via srv.Client().Transport.
 type rewriteTransport struct {
@@ -365,8 +365,8 @@ func TestDownloadRejectsUntrustedURL(t *testing.T) {
 		"https://objects.githubusercontent.com/x",
 		"https://foo.githubusercontent.com/x",
 	} {
-		if err := safeDownloadURL(u); err != nil {
-			t.Errorf("safeDownloadURL(%q) = %v, want nil", u, err)
+		if !c.urlAllowed(u) {
+			t.Errorf("urlAllowed(%q) = false, want true", u)
 		}
 	}
 }

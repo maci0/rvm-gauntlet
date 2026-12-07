@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// FuzzReleaseTag fuzzes validReleaseTag/parseReleaseTag/compareReleaseTag.
+// FuzzReleaseTag fuzzes validReleaseTag/parseReleaseTag/compareParsedReleaseTag.
 // The tag comes from the GitHub API document (FetchLatest), not the
 // operator, and becomes one path component under the release cache via
 // filepath.Join(cacheDir, "releases", repo, tag, bin) and a prune victim
@@ -115,16 +115,19 @@ func FuzzReleaseTag(f *testing.F) {
 			}
 		}
 		// Ordering must be antisymmetric and reflexive even on junk pairs:
-		// pruneReleaseCache feeds it raw directory names.
-		ab, ba := compareReleaseTag(tag, other), compareReleaseTag(other, tag)
+		// pruneReleaseCache feeds it raw directory names, parsed here the
+		// same way prune parses them.
+		pa, oka := parseReleaseTag(tag)
+		pb, okb := parseReleaseTag(other)
+		ab, ba := compareParsedReleaseTag(pa, oka, pb, okb), compareParsedReleaseTag(pb, okb, pa, oka)
 		if ab != -ba {
-			t.Fatalf("compareReleaseTag(%q,%q)=%d not antisymmetric (%d)", tag, other, ab, ba)
+			t.Fatalf("compareParsedReleaseTag(%q,%q)=%d not antisymmetric (%d)", tag, other, ab, ba)
 		}
-		if c := compareReleaseTag(tag, tag); c != 0 {
-			t.Fatalf("compareReleaseTag(%q,%q)=%d, want 0", tag, tag, c)
+		if c := compareParsedReleaseTag(pa, oka, pa, oka); c != 0 {
+			t.Fatalf("compareParsedReleaseTag(%q,%q)=%d, want 0", tag, tag, c)
 		}
 		if ab < -1 || ab > 1 {
-			t.Fatalf("compareReleaseTag(%q,%q)=%d, want -1/0/1", tag, other, ab)
+			t.Fatalf("compareParsedReleaseTag(%q,%q)=%d, want -1/0/1", tag, other, ab)
 		}
 	})
 }

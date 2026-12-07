@@ -99,19 +99,11 @@ type Client struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// trustedURL validates a download URL against c's allowlist: when trustedHosts is set the
-// scheme is not checked (test seams serve http://127.0.0.1), otherwise safeDownloadURL
-// requires https on a known GitHub host.
-func (c *Client) trustedURL(raw string) error {
-	u, err := neturl.Parse(raw)
-	if err != nil {
-		return err
-	}
-	return c.trustedParsedURL(u)
-}
-
-// trustedParsedURL is trustedURL over an already-parsed URL, so urlAllowed
-// parses each candidate once instead of once per policy branch.
+// trustedParsedURL validates an already-parsed URL against c's allowlist:
+// when trustedHosts is set the scheme is not checked (test seams serve
+// http://127.0.0.1), otherwise safeParsedDownloadURL requires https on a
+// known GitHub host. Parsing once here lets urlAllowed share one parse
+// across every policy branch.
 func (c *Client) trustedParsedURL(u *neturl.URL) error {
 	if c.trustedHosts != nil {
 		if !c.trustedHosts[u.Hostname()] {
@@ -122,7 +114,9 @@ func (c *Client) trustedParsedURL(u *neturl.URL) error {
 	return safeParsedDownloadURL(u)
 }
 
-// safeParsedDownloadURL is safeDownloadURL over an already-parsed URL.
+// safeParsedDownloadURL requires an https URL on a trusted host, so a
+// hostile or compromised API response cannot redirect the client at an
+// internal or http endpoint.
 func safeParsedDownloadURL(u *neturl.URL) error {
 	if u.Scheme != "https" {
 		return fmt.Errorf("refusing non-https download URL")
@@ -184,24 +178,6 @@ func (c *Client) policy() retry.Policy {
 	}
 	p.Sleep = c.sleep
 	return p
-}
-
-// safeDownloadURL requires an https URL on a trusted host, so a hostile or
-// compromised API response cannot redirect the client at an internal or
-// http endpoint, and the Authorization header is never forwarded off-host.
-func safeDownloadURL(raw string) error {
-	u, err := neturl.Parse(raw)
-	if err != nil {
-		return err
-	}
-	if err := safeParsedDownloadURL(u); err != nil {
-		if u.Scheme != "https" {
-			// Preserve the raw-URL wording callers/tests match on.
-			return fmt.Errorf("refusing non-https download URL %q", raw)
-		}
-		return err
-	}
-	return nil
 }
 
 // transient reports whether an HTTP status is worth retrying.
@@ -295,12 +271,12 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 }
 
 // urlAllowed is the one download-URL policy: the production allowlist
-// (safeDownloadURL), or — tests only — a trustedHosts/loopback seam. Every
-// entry point (initial URL, asset list, redirect hop) uses it, so the copies
-// cannot drift: a host one path accepts and another refuses.
+// (safeParsedDownloadURL), or — tests only — a trustedHosts/loopback
+// seam. Every entry point (initial URL, asset list, redirect hop) uses
+// it, so the copies cannot drift: a host one path accepts and another
+// refuses.
 func (c *Client) urlAllowed(raw string) bool {
-	// One parse per candidate, shared by safeDownloadURL, trustedURL and
-	// the loopback seam (up to three parses per redirect hop and per asset).
+	// One parse per candidate, shared by every policy branch below.
 	u, err := neturl.Parse(raw)
 	if err != nil {
 		return false
@@ -388,9 +364,9 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 }
 
 // trustedDownloadURL reports whether url may be followed despite failing
-// safeDownloadURL: (tests only) http to loopback. Production https hosts are
-// safeDownloadURL's job; this method must not keep a second, drifting copy
-// of that allowlist.
+// safeParsedDownloadURL: (tests only) http to loopback. Production https
+// hosts are safeParsedDownloadURL's job; this method must not keep a
+// second, drifting copy of that allowlist.
 func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 	return c.allowLoopback && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")
 }
@@ -398,7 +374,7 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 // downloadTo streams a release binary to dst (a .tmp sibling the caller renames), hashing as it goes
 // so the tens-of-MB payload never sits whole in memory. The byte cap is checked on what arrived:
 // LimitReader alone would silently truncate an oversized body. Like download, it refuses
-// non-HTTPS and untrusted-host URLs via safeDownloadURL before fetching.
+// non-HTTPS and untrusted-host URLs via urlAllowed before fetching.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
 	if !c.urlAllowed(url) {
 		return "", retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
@@ -689,8 +665,7 @@ func pruneReleaseCache(repoDir, keep string) {
 	// Newest version first; keep is always retained in addition to the newest
 	// keepCacheTags-1 others, so a reader of the previous release still
 	// finds its binary. Ties break by name for a stable order. Tags are
-	// parsed once here (compareReleaseTag re-parsed both sides per sort
-	// comparison, allocating a []int64 per side per comparison).
+	// parsed once here, so a sort comparison never re-parses both sides.
 	slices.SortFunc(vers, func(a, b versionDir) int {
 		if c := compareParsedReleaseTag(b.parts, b.ok, a.parts, a.ok); c != 0 {
 			return c
@@ -710,17 +685,10 @@ func pruneReleaseCache(repoDir, keep string) {
 	}
 }
 
-// compareReleaseTag orders release tags by numeric version, so
-// v1.10.0 sorts above v1.9.0 and both above any unparseable tag.
-// A leading "v" is optional; missing components count as zero.
-func compareReleaseTag(a, b string) int {
-	pa, oka := parseReleaseTag(a)
-	pb, okb := parseReleaseTag(b)
-	return compareParsedReleaseTag(pa, oka, pb, okb)
-}
-
-// compareParsedReleaseTag is compareReleaseTag over pre-parsed tags, so
-// a sort parses each tag once instead of twice per comparison.
+// compareParsedReleaseTag orders pre-parsed release tags by numeric
+// version, so v1.10.0 sorts above v1.9.0 and both above any unparseable
+// tag; missing components count as zero. Taking parsed tags lets a sort
+// parse each tag once instead of twice per comparison.
 func compareParsedReleaseTag(pa []int64, oka bool, pb []int64, okb bool) int {
 	if oka && okb {
 		for i := range max(len(pa), len(pb)) {

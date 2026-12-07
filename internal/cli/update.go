@@ -79,8 +79,6 @@ func (a *App) update(ctx context.Context, args []string) error {
 	return nil
 }
 
-func joinErr(err, cerr error) error { return errors.Join(err, cerr) }
-
 // sameFileBytes reports whether a and b hold identical bytes, comparing
 // SHA-256 hashes. Either error (missing, unreadable) reads as not-same:
 // the caller then takes the normal install path, which surfaces its own
@@ -131,11 +129,11 @@ func replaceFile(src, dst string) (bool, error) {
 	defer os.Remove(tmp.Name()) // no-op after the rename
 	if _, err := io.Copy(tmp, in); err != nil {
 		cerr := tmp.Close()
-		return false, joinErr(err, cerr)
+		return false, errors.Join(err, cerr)
 	}
 	if err := tmp.Chmod(0o755); err != nil {
 		cerr := tmp.Close()
-		return false, joinErr(err, cerr)
+		return false, errors.Join(err, cerr)
 	}
 	// Flush before the rename, and fsync the directory after it: without
 	// both a power loss can roll the rename back to a truncated or absent
@@ -143,7 +141,7 @@ func replaceFile(src, dst string) (bool, error) {
 	// expendable; dst only changes once the new bytes are durable.
 	if err := tmp.Sync(); err != nil {
 		cerr := tmp.Close()
-		return false, joinErr(err, cerr)
+		return false, errors.Join(err, cerr)
 	}
 	if err := tmp.Close(); err != nil {
 		return false, err

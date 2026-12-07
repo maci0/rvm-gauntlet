@@ -56,14 +56,11 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	})
 }
 
-// launch starts through the grok CLI: the public create API needs a dashboard API key, and the CLI's
-// create call also records the branch state it starts from.
-func (g grok) launch(ctx context.Context, s *session.Session, prompt string) error {
-	return g.launchAt(ctx, s, prompt, rpcNowTime())
-}
-
-// launchAt is launch with the trust instant injected, so a simulated run writes a
-// reproducible trusted_folders.toml instead of the host wall clock.
+// launchAt starts through the grok CLI (the public create API needs a
+// dashboard API key, and the CLI's create call also records the branch
+// state it starts from), with the trust instant injected so a simulated
+// run writes a reproducible trusted_folders.toml instead of the host
+// wall clock.
 func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now time.Time) error {
 	// Idempotent rerun: a launch retry after an ambiguous failure (the
 	// CLI created the agent but its reply was lost, or Provision is

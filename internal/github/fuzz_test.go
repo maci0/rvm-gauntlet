@@ -39,22 +39,22 @@ func FuzzSafeDownloadURL(f *testing.F) {
 		if len(raw) > 512 {
 			return
 		}
-		if err := safeDownloadURL(raw); err != nil {
+		if !New("").urlAllowed(raw) {
 			return
 		}
 		u, err := neturl.Parse(raw)
 		if err != nil {
-			t.Fatalf("safeDownloadURL(%q) accepted, but net/url Parse fails: %v", raw, err)
+			t.Fatalf("urlAllowed(%q) accepted, but net/url Parse fails: %v", raw, err)
 		}
 		if u.Scheme != "https" {
-			t.Fatalf("safeDownloadURL(%q) accepted scheme %q, want https", raw, u.Scheme)
+			t.Fatalf("urlAllowed(%q) accepted scheme %q, want https", raw, u.Scheme)
 		}
 		host := u.Hostname()
 		switch host {
 		case "github.com", "api.github.com", "objects.githubusercontent.com", "githubusercontent.com":
 		default:
 			if !strings.HasSuffix(host, ".githubusercontent.com") {
-				t.Fatalf("safeDownloadURL(%q) accepted host %q off allowlist", raw, host)
+				t.Fatalf("urlAllowed(%q) accepted host %q off allowlist", raw, host)
 			}
 		}
 	})
