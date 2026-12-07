@@ -29,7 +29,11 @@ What the code actually does, so expectations match reality:
 - Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
   are fetched only from HTTPS URLs on GitHub hosts and SHA-256-checked
   against the checksum file from the same GitHub release (binaries stream
-  to disk under a 512 MiB cap; the checksum file is capped at 16 MiB).
+  to disk under a 512 MiB cap; the checksum file is capped at 16 MiB
+  and its leading UTF-8 BOM is stripped before parsing;
+  the release tag is confined to a single safe path component before
+  use in cache paths — `internal/github/github.go` `validReleaseTag`,
+  `checksumFor`).
   That detects corruption and mismatched assets; it is not a signature,
   and it does not protect against a compromised release itself (threat
   T1 in the threat model).
@@ -47,8 +51,9 @@ What the code actually does, so expectations match reality:
   send` 1 MiB under 2 minutes, `tmux` 1 MiB — `internal/textbound/textbound.go`
   `NewBoundedWriter`), and the `pull` bundle streamed from the machine is
   capped at 2 GiB (`internal/cli/cmds.go` `pull`, `maxBundleBytes`).
-  Interactive `attach` and `logs` (`tail -F`) are streamed, not byte-capped,
-  as is the `rm` log transfer to disk (threat T11 in the threat model).
+  Interactive `attach` and `logs` (`tail -F`) are streamed, not byte-capped
+  (threat T11 in the threat model); the `rm` log salvage is capped at
+  256 MiB (`internal/cli/cmds.go` `saveRunLog`, `maxLogBytes`).
 
 ## Reporting a vulnerability
 
