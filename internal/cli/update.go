@@ -11,6 +11,7 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // update replaces the running binary with the latest release, verified against its checksums.txt.
@@ -63,9 +64,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := replaceFile(path, self); err != nil {
-		return fmt.Errorf("replace %s: %w", self, err)
+		return fmt.Errorf("replace %s: %w", vm.DisplayPath(self), err)
 	}
-	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.SingleLine(self))
+	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), vm.DisplayPath(self))
 	return nil
 }
 

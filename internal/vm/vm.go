@@ -124,13 +124,50 @@ func HasUsableKey() error {
 	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", DisplayPath(KeyPath()))
 }
 
+// RedactFSErr strips the path-carrying layer from a filesystem error for
+// shareable messages, keeping the errno text; ErrNotExist reads as
+// "no such file". Exported for cli sinks that wrap os errors directly.
+func RedactFSErr(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("no such file")
+	}
+	return unwrapPathErr(err)
+}
+
+// redactedFS wraps a filesystem error without its username-bearing path:
+// os errors embed the full path ("open /home/<user>/…: no such file"), and
+// these errors reach shareable doctor/launch output on stderr.
+func redactedFS(err error, disp string) error {
+	return fmt.Errorf("%s: %w", disp, RedactFSErr(err))
+}
+
+// unwrapPathErr drops the *PathError layer (which carries the raw path) from
+// err when one is present, keeping the inner errno text for diagnostics;
+// otherwise err itself. errors.As unwraps only the outermost such layer;
+// deeper wraps keep their types and Err().
+func unwrapPathErr(err error) error {
+	var pe *os.PathError
+	var le *os.LinkError
+	var se *os.SyscallError
+	switch {
+	case errors.As(err, &pe):
+		return pe.Err
+	case errors.As(err, &le):
+		return le.Err
+	case errors.As(err, &se):
+		return se.Err
+	default:
+		return err
+	}
+}
+
 // HasFileKey reports whether the key file alone parses as an unencrypted private key —
 // the only credential a cloud (tailcat) VM accepts, since its server authorizes exactly
 // this key's public half (see authFor). doctor uses it for cloud backends, where
 // HasUsableKey would pass on an answering ssh-agent and fail only at dial time.
 func HasFileKey() error {
 	if _, err := fileKeySigner(); err != nil {
-		return fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), err)
+		return fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), redactedFS(err, DisplayPath(KeyPath())))
 	}
 	return nil
 }
@@ -169,7 +206,8 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 	case session.TransportTailcat, "":
 		s, err := fileKeySigner()
 		if err != nil {
-			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), err)
+			disp := DisplayPath(KeyPath())
+			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
 		}
 		return ssh.PublicKeys(s), func() {}, nil
 	case session.TransportSSH:
@@ -190,7 +228,7 @@ func auth() (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
 	if b, err := os.ReadFile(KeyPath()); err != nil {
-		reasons = append(reasons, err.Error())
+		reasons = append(reasons, redactedFS(err, DisplayPath(KeyPath())).Error())
 	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
 		signers = append(signers, s)
 	} else {
@@ -252,9 +290,10 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 		return nil, nil, fmt.Errorf("home directory: %w (set HOME so ~/.ssh/known_hosts can be found)", herr)
 	}
 	path := filepath.Join(home, ".ssh", "known_hosts")
+	dispPath := DisplayPath(path)
 	cb, err := knownhosts.New(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w (connect once with ssh to record the host key)", path, err)
+		return nil, nil, fmt.Errorf("%s: %w (connect once with ssh to record the host key)", dispPath, redactedFS(err, dispPath))
 	}
 	var algos []string
 	probe, _ := ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
@@ -271,7 +310,7 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 		err := cb(host, remote, key)
 		var ke *knownhosts.KeyError
 		if errors.As(err, &ke) && len(ke.Want) == 0 {
-			return fmt.Errorf("%w: %s is not in %s; connect once with ssh to check and record it", errHostKey, host, path)
+			return fmt.Errorf("%w: %s is not in %s; connect once with ssh to check and record it", errHostKey, host, dispPath)
 		}
 		if errors.As(err, &ke) {
 			return fmt.Errorf("%w: MISMATCH for %s in %s: %v", errHostKey, host, path, err)

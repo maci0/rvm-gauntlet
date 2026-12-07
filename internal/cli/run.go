@@ -110,7 +110,7 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	}
 	l.microagentConfig = microagentConfig()
 	if _, err := os.Stat(l.microagentConfig); err != nil {
-		return nil, fmt.Errorf("microagent config: %w (run microagent setup, or set MICROAGENT_CONFIG)", err)
+		return nil, fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", vm.DisplayPath(l.microagentConfig), vm.RedactFSErr(err))
 	}
 	if l.gitName, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); err != nil {
 		return nil, fmt.Errorf("git user.name is not set; commits on the machine need it: %w", err)

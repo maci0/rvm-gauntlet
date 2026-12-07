@@ -395,7 +395,7 @@ func syncDir(dir string) error {
 // non-UTF-8 bytes (legal on POSIX). Reject such values instead of saving them lossily.
 func validUTF8(field, v string) error {
 	if !utf8.ValidString(v) {
-		return fmt.Errorf("session %s is not valid UTF-8 (%q): JSON cannot store non-UTF-8 bytes without corruption; rename the path to valid UTF-8", field, v)
+		return fmt.Errorf("session %s is not valid UTF-8: JSON cannot store non-UTF-8 bytes without corruption; rename the path to valid UTF-8", field)
 	}
 	return nil
 }
@@ -460,11 +460,11 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		return err
 	}
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
-		return fmt.Errorf("session store %s: %w", st.Dir, err)
+		return storeErr(st.Dir, err)
 	}
 	// MkdirAll does not tighten a pre-existing wider state dir; do.
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
-		return fmt.Errorf("session store %s: %w", st.Dir, err)
+		return storeErr(st.Dir, err)
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -472,7 +472,7 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	}
 	tmp, err := os.CreateTemp(st.Dir, s.ID+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("session %s temp in %s: %w", s.ID, st.Dir, err)
+		return fmt.Errorf("session %s temp in %s: %w", s.ID, displayDir(st.Dir), storeInner(err))
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful publish
 	if _, err := tmp.Write(b); err != nil {
@@ -495,7 +495,7 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		return fmt.Errorf("session %s close: %w", s.ID, err)
 	}
 	if err := publish(tmp.Name()); err != nil {
-		return fmt.Errorf("session %s publish: %w", s.ID, err)
+		return fmt.Errorf("session %s publish: %w", s.ID, storeInner(err))
 	}
 	if err := syncDir(st.Dir); err != nil {
 		return fmt.Errorf("session %s: %w", s.ID, err)
@@ -540,7 +540,7 @@ func (st Store) Remove(id string) error {
 		return err
 	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("session %s remove: %w", id, err)
+		return fmt.Errorf("session %s remove: %w", id, storeInner(err))
 	}
 	if err := syncDir(st.Dir); err != nil {
 		return fmt.Errorf("session %s: %w", id, err)
@@ -579,7 +579,7 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("no session %s", id)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("session %s: %w", id, err)
+		return nil, fmt.Errorf("session %s: %w", id, storeInner(err))
 	}
 	// encoding/json silently replaces invalid UTF-8 bytes with U+FFFD on
 	// unmarshal: a file whose path bytes are not valid UTF-8 would load
@@ -626,7 +626,7 @@ func (st Store) List() ([]*Session, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("session store %s: %w", st.Dir, err)
+		return nil, storeErr(st.Dir, err)
 	}
 	var out []*Session
 	for _, e := range ents {

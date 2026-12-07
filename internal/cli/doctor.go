@@ -48,7 +48,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
 	}
 	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
-	exists := func(p string) error { _, err := os.Stat(p); return err }
+	exists := func(p string) error {
+		_, err := os.Stat(p)
+		if err != nil {
+			return vm.RedactFSErr(err)
+		}
+		return nil
+	}
 	// Built first so the SSH-key check can match the backend: a cloud VM accepts only
 	// the key file (HasFileKey), an ssh server also takes ssh-agent keys (HasUsableKey).
 	// prepare enforces the same split, so the SSH-key check fails exactly when a launch would.

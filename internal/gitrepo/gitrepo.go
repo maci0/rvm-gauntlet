@@ -147,7 +147,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	}
 	repo, ok := ParseGitHubRemote(origin)
 	if !ok {
-		return r, fmt.Errorf("origin is not a GitHub repo: %s", origin)
+		return r, errors.New("origin is not a GitHub repo")
 	}
 	r.Repo = repo
 	return r, nil
