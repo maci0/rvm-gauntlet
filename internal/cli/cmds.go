@@ -40,6 +40,8 @@ const (
 	waitInterval = time.Minute
 	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
 	waitMisses = 5
+	// resumeEvery is how often attach checks that a cloud agent still holds its VM.
+	resumeEvery = 2 * time.Minute
 	// listProbes caps concurrent Status probes (and probe workers) in ls.
 	listProbes = 8
 	// maxBundleBytes caps one pull bundle streamed to a temp file: a compromised
@@ -93,6 +95,17 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 		"exec tmux -u attach -t " + tmuxTarget(s)
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
+	if canResume(s) {
+		actx, stop := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for a.sleep(actx, resumeEvery) == nil {
+				a.resumeAgent(actx, s, true)
+			}
+		})
+		defer wg.Wait()
+		defer stop()
+	}
 	return vm.Attach(ctx, s, cmd, func(err error) {
 		fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	})
@@ -241,10 +254,14 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 		run = r
 	})
 	wg.Wait()
+	shown := string(machine)
+	if run == "running" && machine == backend.Finished && a.resumeAgent(ctx, s, false) {
+		shown += " (agent resumed)"
+	}
 	// run is remote stdout (exit-code file contents): sanitize at this
 	// sole free-form display sink, like pull/doctor do for remote text.
 	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s@%s\nmachine  %s\nrun      %s\n",
-		s.ID, s.Backend, s.Repo, s.Branch, machine, textbound.SingleLine(textbound.RedactHome(run)))
+		s.ID, s.Backend, s.Repo, s.Branch, shown, textbound.SingleLine(textbound.RedactHome(run)))
 	return nil
 }
 
@@ -298,6 +315,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 			return exitCode(code)
 		case st == "running":
 			misses = 0
+			a.resumeAgent(ctx, s, false)
 		default:
 			// Fail closed like every sibling string protocol: remote
 			// stdout is "running", "exited N", or "gone" by construction
@@ -982,4 +1000,47 @@ func orNA(v string) string {
 		return "n/a"
 	}
 	return v
+}
+
+// resumer is a backend whose agent can end its turn early and be asked to hold its VM again (grok).
+type resumer interface {
+	Resume(context.Context, *session.Session) (bool, error)
+}
+
+// canResume reports whether s's backend has agents resumeAgent can re-open.
+func canResume(s *session.Session) bool {
+	b, err := backendFor(s)
+	if err != nil {
+		return false
+	}
+	_, ok := b.(resumer)
+	return ok
+}
+
+// resumeAgent re-opens a cloud agent's turn when it ended early while the run still goes, so the
+// provider does not recycle the VM under it. A failure is a warning: the caller's own work does not
+// depend on it. raw marks a terminal in raw mode (attach), which needs "\r\n" line ends.
+func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) bool {
+	b, err := backendFor(s)
+	if err != nil {
+		return false
+	}
+	r, ok := b.(resumer)
+	if !ok {
+		return false
+	}
+	lead, nl := "", "\n"
+	if raw {
+		lead, nl = "\r\n", "\r\n"
+	}
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	resumed, err := r.Resume(pctx, s)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		fmt.Fprintf(a.Err, "%s==> warning: %s%s", lead, textbound.SingleLine(textbound.RedactHome(err.Error())), nl)
+	case resumed:
+		fmt.Fprintf(a.Err, "%s==> agent %s had ended its turn while the run goes on; asked it to hold the VM again%s", lead, s.Agent, nl)
+	}
+	return resumed
 }

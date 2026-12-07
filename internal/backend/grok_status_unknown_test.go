@@ -2,10 +2,12 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -70,5 +72,77 @@ func TestGrokReleaseArchivesFinishedAgent(t *testing.T) {
 	}
 	if !archived.Load() {
 		t.Error("Release did not archive a finished agent")
+	}
+}
+
+// Resume sends the hold follow-up only to a finished agent, naming it and step 3.
+func TestGrokResumeOnlyFinished(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		want   bool
+	}{
+		{"BACKGROUND_COMPOSER_STATUS_FINISHED", true},
+		{"BACKGROUND_COMPOSER_STATUS_RUNNING", false},
+		{"BACKGROUND_COMPOSER_STATUS_COMPLETED", false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			var mu sync.Mutex
+			var followups []map[string]string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
+					var body map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+					mu.Lock()
+					followups = append(followups, body)
+					mu.Unlock()
+					fmt.Fprint(w, `{"runId":"run-1","followupId":"f-1"}`)
+					return
+				}
+				fmt.Fprintf(w, `{"composer":{"composer":{"status":%q}}}`, tc.status)
+			}))
+			defer srv.Close()
+			oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
+			rpcToken = func() (string, error) { return "tok", nil }
+			rpcEndpoint = srv.URL + "/"
+			rpcHTTPClient = srv.Client()
+			t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+			got, err := (grok{}).Resume(context.Background(), &session.Session{Agent: "bc-1"})
+			if err != nil || got != tc.want {
+				t.Fatalf("Resume = %v, %v; want %v, nil", got, err, tc.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !tc.want {
+				if len(followups) != 0 {
+					t.Errorf("sent %d follow-ups to a %s agent", len(followups), tc.status)
+				}
+				return
+			}
+			if len(followups) != 1 || followups[0]["bcId"] != "bc-1" || !strings.Contains(followups[0]["followup"], "step 3") {
+				t.Errorf("follow-ups = %v, want one to bc-1 naming step 3", followups)
+			}
+		})
+	}
+}
+
+// A failed follow-up is an error, not a claimed resume.
+func TestGrokResumeFollowupFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
+			http.Error(w, `{"code":"internal"}`, http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
+	}))
+	defer srv.Close()
+	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
+	rpcToken = func() (string, error) { return "tok", nil }
+	rpcEndpoint = srv.URL + "/"
+	rpcHTTPClient = srv.Client()
+	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	if got, err := (grok{}).Resume(context.Background(), &session.Session{Agent: "bc-1"}); err == nil || got {
+		t.Fatalf("Resume = %v, %v; want false and an error", got, err)
 	}
 }

@@ -98,8 +98,9 @@ Limits:
 
 - Only microagent is installed on the machine; `-a claude` and other agents fail there.
 - Without admin rights on the repo there is no deploy key. Grok pushes then stop an hour after boot, and other machines can clone only public repos.
-- `status`, `ls` and `rm` for Grok use the Connect RPC the grok CLI itself ships (`ArchiveBackgroundComposer`, `GetBackgroundComposerInfo`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
+- Grok sessions use the Connect RPC the grok CLI itself ships (`GetBackgroundComposerInfo`, `RenameBackgroundComposer`, `AddAsyncFollowupBackgroundComposer`, `ArchiveBackgroundComposer`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
 - A deploy key stays on GitHub until `rm`; `ls` marks sessions that still have one.
+- A Grok agent can end its turn early (`ls` shows `finished`); Grok then recycles the VM and the run with it. While the run goes on, `status`, `wait` and `attach` ask the agent to resume holding the VM. Nothing does that for a detached run nobody checks on.
 - Closing the local agy CLI does not end a remote agy turn. A cloud agent ends its turn when `rm` writes its release file, or by itself 20 minutes after start if rvm-gauntlet never connected. A conversation held otherwise needs deleting in agy: `/resume`, select it, F4.
 
 ## Developing

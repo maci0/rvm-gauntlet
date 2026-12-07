@@ -689,6 +689,22 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 	return Unknown
 }
 
+// holdFollowup is the message Resume sends; the agent still has the launch prompt, so it knows step 3.
+const holdFollowup = "My run on this VM is still going. Go back to step 3 now: run its command again and keep this turn open until it prints RELEASE."
+
+// Resume re-opens the turn of an agent that ended it early (Finished), so it holds the VM again;
+// Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
+// Callers use it only while the run still goes: after the run, step 3 prints RELEASE at once.
+func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
+	if s.Agent == "" || (grok{}).Status(ctx, s) != Finished {
+		return false, nil
+	}
+	if err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": holdFollowup}, nil); err != nil {
+		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
+	}
+	return true, nil
+}
+
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
 //
 // Idempotent: rm/rollback retry Release after any failure, and Archive

@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.7.0
+
+### Added
+
+- `status`, `wait` and `attach` resume a Grok agent that ended its turn while the run is still going: they send it a follow-up (`AddAsyncFollowupBackgroundComposer`) to go back to the hold loop, so Grok does not recycle the VM under the run. `attach` checks every two minutes; `status` shows `finished (agent resumed)`.
+
 ## 0.6.0
 
 ### Added
