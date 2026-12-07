@@ -16,6 +16,7 @@ fails rather than publishing a tag with no section here.
 
 ### Fixed
 
+- The edit loop no longer reports a pass that ran nothing: `make test-one` with a `RUN` pattern matching no test now fails (it printed `PASS`/`[no tests to run]` and exited 0, so a renamed or mistyped test name looked green). The `make check` gofmt step likewise now fails on a gofmt error (exit status, not just unformatted-file output), so a syntax error in a build-tagged file the plain `go vet` cannot see (e.g. `internal/tools`, `//go:build tools`) fails at the gofmt step instead of passing silently there.
 - A cloud launch retried after a crash between agent launch and address arrival no longer mints a second ntfy topic (which no agent posts to, so the address wait timed out) or a second agent. The topic is persisted in the session file (`topic`, additive with `omitempty`) before launch, reused on the rerun, and cleared once the address lands. Sessions written by 0.2.0 still load unchanged; a 0.2.0 binary rejects a file carrying `topic` as corrupt (`DisallowUnknownFields`), so finish or `rm` such a session before downgrading.
 
 ### Changed

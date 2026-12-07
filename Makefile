@@ -156,7 +156,12 @@ test-one:
 	@test -n "$(PKG)" || { echo "make test-one: PKG is required (e.g. make test-one PKG=./internal/ntfy RUN=TestWaitAddress); without it go test would run the whole suite — use 'make test' for that" >&2; exit 1; }
 	@test -n "$(RUN)" || { echo "make test-one: RUN is empty; running all tests in $(PKG) (set RUN=TestName to run one test)"; }
 	mkdir -p $(TEST_TMP)
-	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1
+	@out=$$(TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1 2>&1); ec=$$?; \
+	printf '%s\n' "$$out"; \
+	if [ $$ec -eq 0 ] && [ -n "$(RUN)" ] && ! printf '%s\n' "$$out" | grep -qE -- '^(=== RUN|--- (PASS|FAIL|SKIP):) '; then \
+		echo "make test-one: no test matched RUN='$(RUN)' in $(PKG) (go test passed with nothing run); check the test name" >&2; ec=1; \
+	fi; \
+	exit $$ec
 
 # race runs the suite under the race detector (requires CGO; the shipped
 # binary stays CGO_ENABLED=0). Not part of the per-push `check` gate: it
@@ -254,7 +259,7 @@ check:
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@check_start=$$(date +%s); start=$$check_start; \
 	echo "--- gate timing ---"; \
-	test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
+	fmtout=$$(gofmt -s -l cmd internal 2>&1); fmt_ec=$$?; if [ $$fmt_ec -ne 0 ] || [ -n "$$fmtout" ]; then printf '%s\n' "$$fmtout"; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; fi; \
 	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
