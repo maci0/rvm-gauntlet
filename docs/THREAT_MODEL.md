@@ -282,7 +282,7 @@ binaries, c0f9af2, `Makefile` `release`) and a CycloneDX SBOM
 (`rvm-gauntlet_X.Y.Z.cdx.json`, `scripts/make-sbom.py` from
 `go list -deps` + `go.sum`, no network/timestamp) with `contents: write`.
 Binaries build as PIE (`-buildmode=pie`); module fetching is pinned
-(`GOPROXY=https://proxy.golang.org,direct`, `GOSUMDB=sum.golang.org`,
+(`GOPROXY=https://proxy.golang.org` with no `direct` fallback, `GOSUMDB=sum.golang.org`,
 empty `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`/`GOEXPERIMENT`/`GOINSECURE`,
 `GOFLAGS=-mod=readonly`, `GOOS`/`GOARCH` pinned to host, `GOAMD64`/
 `GOARM64`/`GODEBUG`/`GOFIPS140` emptied (toolchain defaults), `GOWORK=off`

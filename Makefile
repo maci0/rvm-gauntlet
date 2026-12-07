@@ -36,7 +36,10 @@ export GOFLAGS := -mod=readonly -tags=$(TAILCAT_TAGS)
 # otherwise redirect fetches to a mirror, fetch direct VCS, or skip sum-DB
 # verification, so two machines build against different module sources from
 # the same go.sum. Empty GOPRIVATE/GONOPROXY/GONOSUMDB leave no bypass path.
-export GOPROXY := https://proxy.golang.org,direct
+# No `direct` fallback: a proxy miss must fail (and -mod=readonly then
+# refuses the build), never silently fetch by VCS from the origin host,
+# which is mutable content for the same version string.
+export GOPROXY := https://proxy.golang.org
 export GOSUMDB := sum.golang.org
 export GOPRIVATE :=
 export GONOPROXY :=
@@ -231,7 +234,8 @@ cross:
 # Checksums must be reproducible on macOS too: sha256sum is GNU coreutils, absent on stock
 # macOS/BSD, where shasum -a 256 is the equivalent. Either way the file is "<hex>  <name>"
 # lines, which `update` parses by name.
-# The glob is sorted explicitly (LC_ALL=C above makes it bytewise on every libc): checksum
+# The glob is sorted explicitly with LC_ALL=C on the sort itself (not just the
+# recipe's exported LC_ALL, which a command-line override could redo): checksum
 # order must not depend on shell locale or filesystem enumeration order.
 # release runs the race suite explicitly (`release` recipe below, first line):
 # `check` no longer runs it per-push, but a release must still fail on a race.
@@ -246,8 +250,10 @@ release: check
 	{ echo "Third-party licenses for modules compiled into rvm-gauntlet."; \
 	  echo "Each module is under its own license below; this project is under"; \
 	  echo "the license in the accompanying asset LICENSE (GNU AGPL v3)."; echo; } > dist/THIRD-PARTY-LICENSES.txt; \
-	go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/rvm-gauntlet > dist/.gomodules.txt || exit 1; \
-	sort -u dist/.gomodules.txt > dist/.gomodules.sorted.txt || exit 1; \
+	{ for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
+	  GOOS=$${p%/*} GOARCH=$${p#*/} go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/rvm-gauntlet || exit 1; \
+	done; } > dist/.gomodules.txt || exit 1; \
+	LC_ALL=C sort -u dist/.gomodules.txt > dist/.gomodules.sorted.txt || exit 1; \
 	while IFS='|' read -r mod ver dir; do \
 	  [ "$$mod" = "github.com/maci0/rvm-gauntlet" ] && continue; \
 	  [ -n "$$mod" ] || continue; \
@@ -265,4 +271,4 @@ release: check
 	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
 	python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
-	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | sort) > checksums.txt; fi
+	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; fi

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Emit a CycloneDX SBOM (JSON) for the modules compiled into rvm-gauntlet.
 
-Stdlib only: module list from `go list -deps`, SHA-256 hashes decoded from
-the h1: entries in go.sum (so the inventory is exactly what the build
-verified), license per module from its LICENSE/COPYING file. No network,
-no timestamp field: identical go.mod/go.sum yield identical bytes.
+Stdlib only: module list from `go list -deps` unioned over every release
+target (PLATFORMS below: a host-only listing omits darwin-only modules
+and claims linux-only ones for every shipped binary), SHA-256 hashes
+decoded from the h1: entries in go.sum (so the inventory is exactly
+what the build verified), license per module from its LICENSE/COPYING
+file. No network, no timestamp field: identical go.mod/go.sum yield
+identical bytes.
 Usage: make-sbom.py <output.json> <version>
 """
 
@@ -17,6 +20,15 @@ import sys
 import uuid
 
 MAIN = "github.com/maci0/rvm-gauntlet"
+
+# Release targets (`make release`): the SBOM covers every shipped binary,
+# so the module set is the union over all of them, not the build host's.
+PLATFORMS = (
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("darwin", "amd64"),
+    ("darwin", "arm64"),
+)
 
 # (pattern, SPDX id), checked in order; AGPL before GPL, LGPL before GPL.
 LICENSE_RULES = [
@@ -85,18 +97,24 @@ def go_sum_hashes() -> "dict[tuple[str, str], str]":
 
 
 def compiled_modules() -> "dict[str, tuple[str, str]]":
-    out = subprocess.run(
-        ["go", "list", "-deps", "-f",
-         "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
-         "./cmd/rvm-gauntlet"],
-        capture_output=True, text=True, encoding="utf-8", check=True,
-    ).stdout
+    # Union over PLATFORMS with GOOS/GOARCH pinned per invocation: the
+    # ambient (or Makefile-exported host) target must not narrow the
+    # inventory to one OS, and `go list` for a foreign target still
+    # resolves Module.Dir from the shared module cache.
     mods = {}
-    for line in out.splitlines():
-        parts = line.split("|", 2)
-        if len(parts) != 3 or parts[0] == MAIN:
-            continue
-        mods[parts[0]] = (parts[1], parts[2])
+    for goos, goarch in PLATFORMS:
+        env = dict(os.environ, GOOS=goos, GOARCH=goarch)
+        out = subprocess.run(
+            ["go", "list", "-deps", "-f",
+             "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
+             "./cmd/rvm-gauntlet"],
+            capture_output=True, text=True, encoding="utf-8", check=True, env=env,
+        ).stdout
+        for line in out.splitlines():
+            parts = line.split("|", 2)
+            if len(parts) != 3 or parts[0] == MAIN:
+                continue
+            mods.setdefault(parts[0], (parts[1], parts[2]))
     return mods
 
 
