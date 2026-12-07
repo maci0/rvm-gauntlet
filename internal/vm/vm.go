@@ -633,9 +633,9 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		cleanupCancel()
 		if cerr != nil {
-			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, textbound.Snippet(errb.String()), rawTmp, cerr)
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", DisplayPath(path), err, textbound.Snippet(errb.String()), DisplayPath(rawTmp), cerr)
 		}
-		return fmt.Errorf("upload %s: %w: %s", path, err, textbound.Snippet(errb.String()))
+		return fmt.Errorf("upload %s: %w: %s", DisplayPath(path), err, textbound.Snippet(errb.String()))
 	}
 	return nil
 }
@@ -647,7 +647,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 func uploadTempPath(path string) (string, error) {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("upload temp for %s: %w", path, err)
+		return "", fmt.Errorf("upload temp for %s: %w", DisplayPath(path), err)
 	}
 	return path + ".rvm-upload-" + hex.EncodeToString(b[:]), nil
 }
@@ -674,7 +674,7 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 		return err
 	}
 	if fields := strings.Fields(got); len(fields) == 0 || fields[0] != sum {
-		return fmt.Errorf("upload %s: checksum mismatch on the machine", dst)
+		return fmt.Errorf("upload %s: checksum mismatch on the machine", DisplayPath(dst))
 	}
 	return nil
 }

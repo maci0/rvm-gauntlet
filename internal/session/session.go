@@ -137,18 +137,18 @@ func isHex(s string) bool {
 // be well-formed.
 func (s *Session) validate() error {
 	if !ValidID(s.ID) {
-		return fmt.Errorf("bad session id %q", s.ID)
+		return fmt.Errorf("bad session id")
 	}
 	if !validBackend(s.Backend) {
-		return fmt.Errorf("unknown backend %q", s.Backend)
+		return fmt.Errorf("unknown backend")
 	}
 	switch s.Transport {
 	case "", TransportTailcat, TransportSSH:
 	default:
-		return fmt.Errorf("unknown transport %q", s.Transport)
+		return fmt.Errorf("unknown transport")
 	}
 	if !validTransportForBackend(s.Backend, s.Transport, s.Addr) {
-		return fmt.Errorf("transport %q does not match backend %q for addr %q", s.Transport, s.Backend, s.Addr)
+		return fmt.Errorf("transport does not match backend for addr")
 	}
 	for _, f := range []struct{ name, val string }{
 		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
@@ -164,42 +164,42 @@ func (s *Session) validate() error {
 		}
 	}
 	if s.Base != "" && !isHex(s.Base) {
-		return fmt.Errorf("bad base commit %q", s.Base)
+		return fmt.Errorf("bad base commit")
 	}
 	if s.Repo != "" {
 		owner, name, ok := strings.Cut(s.Repo, "/")
 		if !ok || owner == "" || name == "" || strings.Contains(name, "/") ||
 			owner == "." || owner == ".." || name == "." || name == ".." {
-			return fmt.Errorf("bad repo %q", s.Repo)
+			return fmt.Errorf("bad repo")
 		}
 		for _, r := range s.Repo {
 			if r != '/' && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '_' || r == '-') {
-				return fmt.Errorf("bad repo %q", s.Repo)
+				return fmt.Errorf("bad repo")
 			}
 		}
 	}
 	if s.Branch != "" && (strings.HasPrefix(s.Branch, "-") || strings.Contains(s.Branch, "..") ||
 		strings.ContainsAny(s.Branch, " ~^:?*[") || strings.Contains(s.Branch, "\\")) {
-		return fmt.Errorf("bad branch %q", s.Branch)
+		return fmt.Errorf("bad branch")
 	}
 	// A repo path may legally start with a space (see gitrepo.Git), which IsAbs
 	// would call relative; judge absoluteness past any leading spaces.
 	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeft(s.Dir, " ")) {
-		return fmt.Errorf("dir %q is not absolute", s.Dir)
+		return fmt.Errorf("dir is not absolute")
 	}
 	if s.Workdir != "" {
 		if s.Workdir != "~" && !strings.HasPrefix(s.Workdir, "~/") && !strings.HasPrefix(s.Workdir, "/") {
-			return fmt.Errorf("bad workdir %q", s.Workdir)
+			return fmt.Errorf("bad workdir")
 		}
 		for _, seg := range strings.Split(s.Workdir, "/") {
 			if seg == ".." {
-				return fmt.Errorf("workdir %q contains ..", s.Workdir)
+				return fmt.Errorf("workdir contains ..")
 			}
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
 		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 {
-			return fmt.Errorf("bad %s %q", f.name, f.val)
+			return fmt.Errorf("bad %s", f.name)
 		}
 	}
 	switch s.Transport {
@@ -208,19 +208,19 @@ func (s *Session) validate() error {
 			host, port, err := net.SplitHostPort(s.Addr)
 			n, perr := strconv.Atoi(port)
 			if err != nil || host == "" || perr != nil || n < 1 || n > 65535 {
-				return fmt.Errorf("bad addr %q", s.Addr)
+				return fmt.Errorf("bad addr")
 			}
 			// Addr must be in the canonical form parseHost stores —
 			// lowercase/punycode host, canonical port — or the file
 			// loads but dials/validates a different host than
 			// known_hosts recorded. Re-joining must round-trip.
 			if canon := canonicalSSHAddr(host, n); canon == "" || canon != s.Addr {
-				return fmt.Errorf("bad addr %q", s.Addr)
+				return fmt.Errorf("bad addr")
 			}
 		}
 	case TransportTailcat:
 		if s.Addr != "" && !tailcatAddrPattern.MatchString(s.Addr) {
-			return fmt.Errorf("bad addr %q", s.Addr)
+			return fmt.Errorf("bad addr")
 		}
 	}
 	return nil
@@ -285,15 +285,15 @@ func validID(id string) bool {
 // alphanumeric/dash/underscore token starting alphanumeric.
 func ValidateID(id string) error {
 	if len(id) == 0 || len(id) > 64 {
-		return fmt.Errorf("invalid session id %q", id)
+		return fmt.Errorf("invalid session id")
 	}
 	for i, r := range id {
 		alnum := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
 		if !alnum && r != '-' && r != '_' {
-			return fmt.Errorf("invalid session id %q", id)
+			return fmt.Errorf("invalid session id")
 		}
 		if i == 0 && !alnum {
-			return fmt.Errorf("invalid session id %q", id)
+			return fmt.Errorf("invalid session id")
 		}
 	}
 	return nil
@@ -381,11 +381,11 @@ func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json"
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
-		return fmt.Errorf("session store %s: sync dir: %w", dir, err)
+		return fmt.Errorf("session store %s: sync dir: %w", displayDir(dir), storeInner(err))
 	}
 	defer d.Close()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("session store %s: sync dir: %w", dir, err)
+		return fmt.Errorf("session store %s: sync dir: %w", displayDir(dir), storeInner(err))
 	}
 	return nil
 }
@@ -412,7 +412,7 @@ func checkID(id string) error {
 		return err
 	}
 	if !validID(id) {
-		return fmt.Errorf("invalid session id %q", id)
+		return fmt.Errorf("invalid session id")
 	}
 	return nil
 }
@@ -705,7 +705,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 			return s, nil
 		}
 	}
-	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", repoDir)
+	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", displayDir(repoDir))
 }
 
 // samePath compares two directory paths for equality. When both exist,

@@ -215,10 +215,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		if id := first(rest); strings.HasPrefix(id, "-") && id != "-" {
-			return usageErrf("%s: unknown flag %q (see rvm-gauntlet %s --help)", cmd, id, cmd)
+			return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
 		}
 		if len(rest) > 1 {
-			return usageErrf("%s: expected at most one session ID, got %q", cmd, rest)
+			return usageErrf("%s: expected at most one session ID", cmd)
 		}
 		switch cmd {
 		case "attach":
@@ -245,9 +245,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		if len(rest) > 0 {
 			if strings.HasPrefix(rest[0], "-") {
-				return usageErrf("%s: unknown flag %q (see rvm-gauntlet %s --help)", cmd, rest[0], cmd)
+				return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
 			}
-			return usageErrf("%s takes no arguments, got %q", cmd, rest)
+			return usageErrf("%s takes no arguments", cmd)
 		}
 		return a.list(ctx)
 	case "rm":
@@ -263,9 +263,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		if len(rest) > 0 {
 			if strings.HasPrefix(rest[0], "-") {
-				return usageErrf("%s: unknown flag %q (see rvm-gauntlet version --help)", cmd, rest[0])
+				return usageErrf("%s: unknown flag (see rvm-gauntlet version --help)", cmd)
 			}
-			return usageErrf("%s takes no arguments, got %q", cmd, rest)
+			return usageErrf("%s takes no arguments", cmd)
 		}
 		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
 		return nil
@@ -275,11 +275,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		if len(rest) > 1 {
-			return usageErrf("%s expects at most one command, got %q", cmd, rest)
+			return usageErrf("%s expects at most one command", cmd)
 		}
 		if len(rest) == 1 {
 			if strings.HasPrefix(rest[0], "-") {
-				return usageErrf("%s: unknown flag %q (see rvm-gauntlet --help)", cmd, rest[0])
+				return usageErrf("%s: unknown flag (see rvm-gauntlet --help)", cmd)
 			}
 			if rest[0] == "help" {
 				a.help()
@@ -295,7 +295,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				// `help CMD` matches `CMD --help` exactly.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:
-				return usageErrf("unknown command %q (see rvm-gauntlet --help)", rest[0])
+				return usageErrf("unknown command (see rvm-gauntlet --help)")
 			}
 		}
 		a.help()
@@ -349,10 +349,10 @@ func (a *App) help() {
 // withSession resolves the one optional ID argument a command takes.
 func (a *App) withSession(args []string, fn func(*session.Session) error) error {
 	if len(args) > 1 {
-		return usageErrf("expected at most one session ID, got %q", args)
+		return usageErrf("expected at most one session ID")
 	}
 	if id := first(args); id != "" && !session.ValidID(id) {
-		return usageErrf("invalid session id %q", id)
+		return usageErrf("invalid session id")
 	}
 	s, err := a.resolve(first(args))
 	if err != nil {

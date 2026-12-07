@@ -144,22 +144,23 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return fmt.Errorf("grok trusted folders: home directory: %w", herr)
 	}
 	path := filepath.Join(home, ".grok", "trusted_folders.toml")
+	disp := textbound.DisplayPath(path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Serialize the read-check-append: concurrent launches racing here
 	// both saw "absent" and appended duplicate sections (see trustlock.go).
 	lock, lerr := acquireTrustLock(path)
 	if lerr != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", path, lerr)
+		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("grok trusted folders %s: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Dedup on the NFC-normalized, cleaned key: the same directory can be
 	// reported NFD (macOS) by git and NFC by config, and byte equality
@@ -175,30 +176,30 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
 	if _, err := fmt.Fprintf(f, "\n[folders.%s]\ntrusted = true\ndecided_at = %d\n", tomlQuote(cleanDir), now.UTC().Unix()); err != nil {
 		f.Close()
-		return fmt.Errorf("grok trusted folders %s: write: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: write: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Flush before success is reported: otherwise a crash right after a
 	// "trusted" launch can lose the entry and the next launch re-trusts
 	// (or fails) inconsistently. Directory sync confirms the create landed.
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return fmt.Errorf("grok trusted folders %s: sync: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: sync: %w", disp, textbound.RedactFSErr(err))
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("grok trusted folders %s: close: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))
 	}
 	if d, err := os.Open(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("grok trusted folders %s: sync dir: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	} else if err := d.Sync(); err != nil {
 		d.Close()
-		return fmt.Errorf("grok trusted folders %s: sync dir: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	} else if err := d.Close(); err != nil {
-		return fmt.Errorf("grok trusted folders %s: sync dir: %w", path, err)
+		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
 }

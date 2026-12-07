@@ -41,6 +41,24 @@ func DisplayPath(p string) string {
 	return SingleLine(joined)
 }
 
+// RedactHome replaces a literal $HOME prefix inside free text (a git/tool
+// snippet naming a -C path) with ~/…, so a username-bearing home never
+// reaches a shareable error through a quoted snippet. Paths outside $HOME
+// are left as-is: DisplayPath's trailing-component collapse would lose the
+// diagnostic, and a non-home absolute path names no user.
+func RedactHome(s string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return s
+	}
+	nh := norm.NFC.String(home)
+	if !strings.Contains(norm.NFC.String(s), nh) {
+		return s
+	}
+	// Replace the raw spelling too: $HOME may itself be NFD while nh is NFC.
+	return strings.ReplaceAll(strings.ReplaceAll(s, home, "~"), nh, "~")
+}
+
 // RedactFSErr strips the path-carrying layer from a filesystem error for
 // shareable messages, keeping the errno text; ErrNotExist reads as
 // "no such file". It is the one home for the wrapped-error rendering the

@@ -116,7 +116,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		id, args = args[0], args[1:]
 	}
 	if id == "" && len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
-		return usageErrf("ssh: unknown flag %q", args[0])
+		return usageErrf("ssh: unknown flag")
 	}
 	s, err := a.resolve(id)
 	if err != nil {
@@ -223,10 +223,10 @@ func (a *App) wait(ctx context.Context, args []string) error {
 		return usageErrf("--interval must be positive")
 	}
 	if fs.NArg() > 1 {
-		return usageErrf("wait: expected at most one session ID, got %q", fs.Args())
+		return usageErrf("wait: expected at most one session ID")
 	}
 	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
-		return usageErrf("invalid session id %q", id)
+		return usageErrf("invalid session id")
 	}
 	s, err := a.resolve(fs.Arg(0))
 	if err != nil {
@@ -426,10 +426,10 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		return err
 	}
 	if fs.NArg() > 1 {
-		return usageErrf("rm: expected at most one session ID, got %q", fs.Args())
+		return usageErrf("rm: expected at most one session ID")
 	}
 	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
-		return usageErrf("invalid session id %q", id)
+		return usageErrf("invalid session id")
 	}
 	var targets []*session.Session
 	switch {
@@ -651,12 +651,12 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		return fmt.Errorf("%w: rename: %v", errLogUnchanged, err)
 	}
 	if d, err := os.Open(logDir); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
 	} else if err := d.Sync(); err != nil {
 		d.Close()
-		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
 	} else if err := d.Close(); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
 	fmt.Fprintf(a.Err, "==> log saved to %s\n", vm.DisplayPath(logPath))
 	return nil
@@ -695,12 +695,12 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 		return err
 	}
 	if d, err := os.Open(logDir); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
 	} else if err := d.Sync(); err != nil {
 		d.Close()
-		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
 	} else if err := d.Close(); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", logDir, err)
+		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
 	return nil
 }

@@ -60,16 +60,39 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	c := execctx.Command(ctx, "git", append(append([]string{}, safeGitConfig...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
+	// Never echo argv: callers pass "-C <repo>" and refspecs, and the repo
+	// path names the user (same rule as ls/doctor: no free-form values in
+	// shareable errors). The git subcommand alone keeps the error readable;
+	// the stderr snippet has $HOME collapsed for the same reason.
+	label := gitLabel(args)
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
-			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), oerr, textbound.Snippet(errb.String()))
+			return "", fmt.Errorf("git %s: %w: %s", label, oerr, textbound.RedactHome(textbound.Snippet(errb.String())))
 		}
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, textbound.Snippet(errb.String()))
+		return "", fmt.Errorf("git %s: %w: %s", label, err, textbound.RedactHome(textbound.Snippet(errb.String())))
 	}
 	if oerr := outW.Err(); oerr != nil {
-		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), oerr)
+		return "", fmt.Errorf("git %s: %w", label, oerr)
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
+}
+
+// gitLabel is the shareable name for a git invocation: the subcommand
+// only, skipping global "-C <dir>" / "-c <k=v>" pairs whose values are
+// paths or config. "" when no subcommand is present.
+func gitLabel(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "-C" || a == "-c" {
+			i++ // skip its value too
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return textbound.SingleLine(a)
+	}
+	return ""
 }
 
 // Top returns the root of the repo containing the working directory.

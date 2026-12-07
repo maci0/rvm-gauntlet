@@ -29,7 +29,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return usageErrf("update takes no arguments, got %q", fs.Args())
+		return usageErrf("update takes no arguments")
 	}
 	token, _ := github.TokenCtx(ctx) // optional: a public release downloads anonymously
 	gh := github.New(token).WithNow(a.Now)
@@ -114,11 +114,11 @@ func replaceFile(src, dst string) error {
 	}
 	d, err := os.Open(filepath.Dir(dst))
 	if err != nil {
-		return fmt.Errorf("sync dir %s: %w", filepath.Dir(dst), err)
+		return fmt.Errorf("sync dir %s: %w", vm.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	defer d.Close()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", filepath.Dir(dst), err)
+		return fmt.Errorf("sync dir %s: %w", vm.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	return nil
 }

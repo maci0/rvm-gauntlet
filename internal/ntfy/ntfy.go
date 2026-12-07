@@ -192,7 +192,10 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 				// Drain (bounded) before returning so the connection can be
 				// reused instead of discarded unread; poll=1 ends server-side.
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-				return "", fmt.Errorf("%w %q and %q on topic %s; refusing", ErrConflict, addr, s[1], topic)
+				// Neither address nor topic is echoed: the topic is the
+				// capability secret for this channel, and both addresses
+				// are peer-supplied.
+				return "", fmt.Errorf("%w two different addresses on the polling topic; refusing", ErrConflict)
 			}
 		}
 	}

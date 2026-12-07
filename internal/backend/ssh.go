@@ -49,7 +49,7 @@ func parseHost(spec string) (user, addr string, err error) {
 			// session (saved by Claim, unloadable). Reject at parse time;
 			// a user that truly contains '@' cannot round-trip through
 			// "[user@]host" anyway.
-			return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
+			return "", "", fmt.Errorf("--rvm-host: bad user name")
 		}
 	}
 	bracketed := strings.HasPrefix(host, "[")
@@ -60,7 +60,7 @@ func parseHost(spec string) (user, addr string, err error) {
 	}
 	portNum, err := strconv.Atoi(port)
 	if err != nil || portNum < 1 || portNum > 65535 {
-		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, port)
+		return "", "", fmt.Errorf("--rvm-host: bad port")
 	}
 	// Canonical decimal form: "022"/"+22" must not survive JoinHostPort,
 	// or the stored addr differs byte-for-byte from what session
@@ -69,18 +69,18 @@ func parseHost(spec string) (user, addr string, err error) {
 	// Brackets in a non-bracketed host (e.g. "]0") would make the joined
 	// addr fail net.SplitHostPort, which session.validate requires.
 	if host == "" || strings.ContainsAny(host, " /\t\r\n\v\f[]") || strings.HasPrefix(host, "-") || strings.ContainsFunc(host, hasHostControl) {
-		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	}
 	if strings.ContainsAny(user, " /@;\t\r\n\v\f") || strings.HasPrefix(user, "-") || !utf8.ValidString(user) || hasUnicodeSpace(user) || strings.ContainsFunc(user, hasHostControl) {
-		return "", "", fmt.Errorf("--rvm-host %q: bad user name", spec)
+		return "", "", fmt.Errorf("--rvm-host: bad user name")
 	}
 	if bracketed {
 		if net.ParseIP(host) == nil {
-			return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+			return "", "", fmt.Errorf("--rvm-host: bad host name")
 		}
 	} else if !hadPort && strings.Contains(host, ":") {
 		// Bare IPv6 and box:22:extra land here; box:ssh is caught by the port check above.
-		return "", "", fmt.Errorf("--rvm-host %q: bad port %q", spec, host)
+		return "", "", fmt.Errorf("--rvm-host: bad port")
 	}
 	// Hostnames are case-insensitive (RFC 1035 §2.3.3); known_hosts records the case the
 	// user first used, and x/crypto/knownhosts compares the dialled host byte-for-byte,
@@ -94,7 +94,7 @@ func parseHost(spec string) (user, addr string, err error) {
 	// session validation rejects them, so accepting here would persist a
 	// session that can never load back (see TestParseHostRoundTrip).
 	if host == "" || !utf8.ValidString(host) || strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
-		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	}
 	// Normalize before validation/folding: macOS/IDNA inputs may arrive NFD,
 	// while known_hosts/DNS compare the NFC (A-label) form byte-for-byte.
@@ -108,12 +108,12 @@ func parseHost(spec string) (user, addr string, err error) {
 	} else if isASCIIHost(host) {
 		host = strings.ToLower(host)
 	} else if p, err := idna.Lookup.ToASCII(host); err != nil {
-		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	} else {
 		host = p
 	}
 	if host == "" || !utf8.ValidString(host) || strings.ContainsAny(host, " /\t\r\n\v") {
-		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	}
 	return user, net.JoinHostPort(host, port), nil
 }

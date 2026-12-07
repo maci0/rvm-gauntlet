@@ -238,3 +238,36 @@ func TestCheck(t *testing.T) {
 		}
 	})
 }
+
+// TestGitCtxErrorOmitsRepoPath pins that GitCtx errors name only the git
+// subcommand, never the "-C <repo>" argv (the repo path names the user),
+// and that the stderr snippet has $HOME collapsed.
+func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := filepath.Join(home, "janeq-private-repo")
+	if _, err := GitCtx(context.Background(), "-C", repo, "config", "user.email"); err == nil {
+		t.Skip("git succeeded unexpectedly")
+	} else {
+		if strings.Contains(err.Error(), home) || strings.Contains(err.Error(), repo) {
+			t.Errorf("git error echoes repo path: %v", err)
+		}
+		if !strings.Contains(err.Error(), "git config") {
+			t.Errorf("git error lost subcommand label: %v", err)
+		}
+	}
+}
+
+func TestGitLabel(t *testing.T) {
+	cases := map[string][]string{
+		"status":    {"status", "--porcelain"},
+		"rev-parse": {"-C", "/home/janeq/r", "rev-parse", "HEAD"},
+		"config":    {"-c", "core.pager=cat", "-C", "/home/janeq/r", "config", "user.email"},
+		"":          {"-C", "/home/janeq/r"},
+	}
+	for want, args := range cases {
+		if got := gitLabel(args); got != want {
+			t.Errorf("gitLabel(%v) = %q, want %q", args, got, want)
+		}
+	}
+}

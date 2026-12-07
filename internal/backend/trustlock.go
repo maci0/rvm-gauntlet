@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // trustLock serializes trust-file read-modify-write across concurrent
@@ -69,6 +71,7 @@ const lockPoll = 5 * time.Millisecond
 
 func acquireTrustLock(target string) (*trustLock, error) {
 	lockPath := target + ".lock"
+	disp := textbound.DisplayPath(lockPath)
 	// Monotonic deadline: a wall-clock step (NTP/manual) must not shorten
 	// or extend the wait. time.Now carries a monotonic reading, so
 	// Sub/Before against this deadline stay monotonic.
@@ -85,7 +88,7 @@ func acquireTrustLock(target string) (*trustLock, error) {
 			return l, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("trust lock %s: %w", lockPath, err)
+			return nil, fmt.Errorf("trust lock %s: %w", disp, textbound.RedactFSErr(err))
 		}
 		// Stale-break by mtime age is wall-clock: a backward step makes a
 		// crashed holder's lock look fresh for the step size, a forward
@@ -120,7 +123,7 @@ func acquireTrustLock(target string) (*trustLock, error) {
 			}
 		}
 		if lockNowTime().After(deadline) {
-			return nil, fmt.Errorf("trust lock %s: held by another launch for over %s", lockPath, lockTimeout)
+			return nil, fmt.Errorf("trust lock %s: held by another launch for over %s", disp, lockTimeout)
 		}
 		lockSleepFor(lockPoll)
 	}

@@ -62,3 +62,65 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 		t.Errorf("doctor error lost its guidance: %v", err)
 	}
 }
+
+// TestUsageErrorsOmitArgv pins that no usage error echoes free-form argv:
+// the same rule as doctor, applied to every dispatch/FlagSet rejection.
+func TestUsageErrorsOmitArgv(t *testing.T) {
+	const secret = "Jane Q Public jane.qpublic@example.com"
+	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	cases := [][]string{
+		{"ls", secret, secret},
+		{"ls", "--note", secret},
+		{"version", secret},
+		{"version", "--note", secret},
+		{"attach", secret, secret},
+		{"attach", "--note", secret},
+		{"help", secret, secret},
+		{"help", "--note", secret},
+		{"help", secret},
+		{"wait", secret, secret},
+		{"wait", "not-an-id!"},
+		{"rm", secret, secret},
+		{"rm", "not-an-id!"},
+		{"update", secret},
+		{"ssh", "--note", secret},
+	}
+	for _, args := range cases {
+		err := app.dispatch(context.Background(), args)
+		if err == nil {
+			t.Errorf("dispatch %v succeeded, want usage error", args)
+			continue
+		}
+		if strings.Contains(err.Error(), "Jane") || strings.Contains(err.Error(), "jane.qpublic@example.com") || strings.Contains(err.Error(), "not-an-id") {
+			t.Errorf("dispatch %v error echoes argv: %v", args, err)
+		}
+	}
+}
+
+// TestSessionValidateOmitsStoredFields pins that a corrupt/manipulated
+// session file's rejection names the field problem without echoing the
+// stored values (Dir names the user; User/Addr are peer-supplied).
+func TestSessionValidateOmitsStoredFields(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	s := &session.Session{
+		ID: "1207-155553", Backend: "ssh", Transport: session.TransportSSH,
+		Addr: "jane.qpublic@weird host:22", Repo: "o/r", Branch: "main",
+		Dir: "relative/janeq/private", Workdir: "~/.rvm/x",
+	}
+	err := st.Save(s)
+	if err == nil {
+		t.Fatal("Save accepted invalid session")
+	}
+	for _, leak := range []string{"janeq", "jane.qpublic", "relative/janeq/private", "weird host"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("validate error echoes stored field %q: %v", leak, err)
+		}
+	}
+	good := &session.Session{
+		ID: "1207-155554", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:22",
+		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.rvm/x",
+	}
+	if err := st.Save(good); err != nil {
+		t.Errorf("Save rejected valid session: %v", err)
+	}
+}

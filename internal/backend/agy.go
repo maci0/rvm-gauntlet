@@ -96,16 +96,17 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings: home directory: %w", herr)
 	}
 	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	disp := textbound.DisplayPath(path) // shareable errors: never the raw $HOME path
 	// Serialize the read-modify-write (see trustlock.go): concurrent
 	// launches otherwise lose each other's entry, last rename wins.
 	lock, lerr := acquireTrustLock(path)
 	if lerr != nil {
-		return fmt.Errorf("agy settings %s: %w", path, lerr)
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("agy settings %s: %w", path, err)
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	// encoding/json replaces invalid UTF-8 bytes in strings with U+FFFD,
 	// so re-marshalling an existing settings file would silently corrupt
@@ -114,13 +115,13 @@ func trustAgyWorkspace(dir string) error {
 	// the trusted-workspace entry; a file that is not valid UTF-8 is
 	// refused rather than rewritten lossily.
 	if !utf8.Valid(b) {
-		return fmt.Errorf("agy settings %s: not valid UTF-8", path)
+		return fmt.Errorf("agy settings %s: not valid UTF-8", disp)
 	}
 	var settings map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	if err := dec.Decode(&settings); err != nil {
-		return fmt.Errorf("agy settings %s: %w", path, err)
+		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
 	if settings == nil { // file holds JSON `null`: assignment below would panic
 		settings = map[string]json.RawMessage{}
@@ -133,7 +134,7 @@ func trustAgyWorkspace(dir string) error {
 	var rawList []any
 	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
 		if err := json.Unmarshal(raw, &rawList); err != nil {
-			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
+			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", disp)
 		}
 	}
 	// JSON cannot store non-UTF-8 bytes: Marshal would turn a legal POSIX
@@ -156,59 +157,59 @@ func trustAgyWorkspace(dir string) error {
 	var elems []json.RawMessage
 	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
 		if err := json.Unmarshal(raw, &elems); err != nil {
-			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
+			return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", disp)
 		}
 	}
 	enc, err := json.Marshal(cleanDir)
 	if err != nil {
-		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
+		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
 	elems = append(elems, enc)
 	joined, err := json.Marshal(elems)
 	if err != nil {
-		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
+		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Compact per-item raw values, whitespace-normalized at the array level
 	// only; item bytes themselves are verbatim.
 	settings["trustedWorkspaces"] = joined
 	out, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
-		return fmt.Errorf("agy settings %s: marshal: %w", path, err)
+		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Unique temp: a fixed suffix collides when two launches run concurrently (double-launch).
 	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
 	if err != nil {
-		return fmt.Errorf("agy settings %s: temp: %w", path, err)
+		return fmt.Errorf("agy settings %s: temp: %w", disp, textbound.RedactFSErr(err))
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp) // no-op after the rename succeeds
 	if _, err := f.Write(out); err != nil {
 		f.Close()
-		return fmt.Errorf("agy settings %s: write: %w", path, err)
+		return fmt.Errorf("agy settings %s: write: %w", disp, textbound.RedactFSErr(err))
 	}
 	if err := f.Chmod(0o600); err != nil {
 		f.Close()
-		return fmt.Errorf("agy settings %s: chmod: %w", path, err)
+		return fmt.Errorf("agy settings %s: chmod: %w", disp, textbound.RedactFSErr(err))
 	}
 	// Flush before the rename (plus the directory entry after) so a power
 	// loss cannot roll the rename back to a truncated settings file.
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return fmt.Errorf("agy settings %s: sync: %w", path, err)
+		return fmt.Errorf("agy settings %s: sync: %w", disp, textbound.RedactFSErr(err))
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("agy settings %s: close: %w", path, err)
+		return fmt.Errorf("agy settings %s: close: %w", disp, textbound.RedactFSErr(err))
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("agy settings %s: rename: %w", path, err)
+		return fmt.Errorf("agy settings %s: rename: %w", disp, textbound.RedactFSErr(err))
 	}
 	if d, err := os.Open(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("agy settings %s: sync dir: %w", path, err)
+		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	} else if err := d.Sync(); err != nil {
 		d.Close()
-		return fmt.Errorf("agy settings %s: sync dir: %w", path, err)
+		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	} else if err := d.Close(); err != nil {
-		return fmt.Errorf("agy settings %s: sync dir: %w", path, err)
+		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
 }
