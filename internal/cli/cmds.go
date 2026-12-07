@@ -121,7 +121,7 @@ func runState(ctx context.Context, s *session.Session) (string, error) {
 	}
 	defer v.Close()
 	ec := remote.Path(sessionDirPath(s) + "/exit-code")
-	return v.Output(fmt.Sprintf(`if [ -f %[1]s ]; then echo "exited $(cat %[1]s)"; `+
+	return v.OutputCtx(ctx, fmt.Sprintf(`if [ -f %[1]s ]; then echo "exited $(cat %[1]s)"; `+
 		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else echo gone; fi`,
 		ec, tmuxTarget(s)))
 }
@@ -199,7 +199,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 // pull copies the commits made on the machine since the run started into the local repo as
 // refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub push needed.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
-	gitDir, err := gitrepo.Git("-C", s.Dir, "rev-parse", "--absolute-git-dir")
+	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return fmt.Errorf("local repo %s: %w", s.Dir, err)
 	}
@@ -218,7 +218,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
 		`git update-ref refs/rvm/wip "$(git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
-	err = v.Run(cmd, nil, f, &errb)
+	err = v.RunCtx(ctx, cmd, nil, f, &errb)
 	v.Close()
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -231,10 +231,10 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, strings.TrimSpace(errb.String()))
 	}
 	ns := "refs/remotes/rvm-" + s.ID
-	if _, err := gitrepo.Git("-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
+	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
 		return err
 	}
-	refs, err := gitrepo.Git("-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
+	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
 	if err != nil {
 		return err
 	}
@@ -341,7 +341,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	for _, s := range targets {
 		if s.DeployKeyID != 0 && gh == nil && ghErr == nil {
 			var token string
-			token, ghErr = github.Token()
+			token, ghErr = github.TokenCtx(ctx)
 			if ghErr == nil {
 				gh = github.New(token)
 			}
@@ -375,7 +375,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		case err != nil:
 			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log\n", s.ID)
 		default:
-			err := a.drain(v, s, b.Cloud(), force)
+			err := a.drain(ctx, v, s, b.Cloud(), force)
 			v.Close()
 			if err != nil {
 				return err
@@ -400,7 +400,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 // drain keeps the log, checks for work only the machine has, then wipes the session there. Without
 // force a failed log save or worktree check aborts the removal before anything is wiped: the check
 // must fail closed, or a transient SSH error would silently delete the only copy of the work.
-func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
+func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
 	logDir := filepath.Join(a.Store.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err
@@ -424,7 +424,7 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 		fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
 	} else {
 		// A subcommand run gets no --log from run.sh, so a missing log is normal, not a save failure.
-		rerr := v.Run("cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, f, nil)
+		rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, f, nil)
 		// Flush the local copy before it is the only copy: drain wipes the
 		// machine right after this, so an unflushed log a power loss
 		// reverts to empty would lose the run's whole record. A sync
@@ -445,14 +445,14 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 			fmt.Fprintf(a.Err, "==> %s: log not saved (%v); removing anyway (--force)\n", s.ID, errors.Join(rerr, cerr))
 		}
 	}
-	out, checkErr := v.Output(worktreeCmd(s) + ` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` +
+	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
 		"git log --format='%H %s' --branches --not --remotes; }")
 	if checkErr != nil {
 		if !force {
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force)\n", s.ID, checkErr)
-	} else if unsaved := notLocal(s.Dir, out); unsaved != "" {
+	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
 		}
@@ -466,7 +466,7 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 		}
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); shas recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), unsaved)
 	}
-	return v.Run(wipeCmd(s, cloud), nil, nil, nil)
+	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
 }
 
 // writeDroppedWork fsyncs the list of machine-only commits a --force rm is
@@ -500,7 +500,7 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 // `git cat-file --batch-check` process (stdin in, "<sha> missing" out), not one process per line;
 // on any lookup failure every line is kept, so `rm` still refuses to drop unsaved work rather than
 // guessing it is safe.
-func notLocal(repoDir, lines string) string {
+func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 	var keep []string
 	var shas []string
 	for line := range strings.Lines(lines) {
@@ -514,7 +514,7 @@ func notLocal(repoDir, lines string) string {
 			shas = append(shas, sha)
 		}
 	}
-	have := localObjects(repoDir, shas)
+	have := localObjectsCtx(ctx, repoDir, shas)
 	if len(have) == 0 {
 		return strings.Join(keep, "\n")
 	}
@@ -543,11 +543,11 @@ func isHex40(s string) bool {
 
 // localObjects reports which of shas exist in repoDir; a run failure or a short reply returns nil,
 // which the caller reads as "unknown, keep all".
-func localObjects(repoDir string, shas []string) map[string]bool {
+func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[string]bool {
 	if len(shas) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "git", "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")

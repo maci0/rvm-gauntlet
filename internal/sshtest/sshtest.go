@@ -127,8 +127,23 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		cmd.Dir = s.Home
 		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
+		// A client that disconnects mid-command must not leave the child running:
+		// kill it when the channel closes, like a real sshd would on hangup.
 		status := uint32(0)
-		if err := cmd.Run(); err != nil {
+		err := cmd.Start()
+		if err == nil {
+			done := make(chan struct{})
+			go func() {
+				select {
+				case <-reqs:
+					_ = cmd.Process.Kill()
+				case <-done:
+				}
+			}()
+			err = cmd.Wait()
+			close(done)
+		}
+		if err != nil {
 			status = 255
 			var ee *exec.ExitError
 			if errors.As(err, &ee) {

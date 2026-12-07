@@ -47,13 +47,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		{name: "SSH key " + vm.KeyPath(), err: vm.HasUsableKey()},
 		{name: "microagent config " + microagentConfig(), err: exists(microagentConfig())},
 	}
-	_, terr := github.Token()
+	_, terr := github.TokenCtx(ctx)
 	checks = append(checks, check{name: "GitHub token", err: terr})
-	_, rerr := gitrepo.Check()
+	_, rerr := gitrepo.CheckCtx(ctx)
 	checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr, warn: true})
 	if rerr == nil {
 		for _, kv := range []string{"user.name", "user.email"} {
-			_, gerr := gitrepo.Git("config", kv)
+			_, gerr := gitrepo.GitCtx(ctx, "config", kv)
 			checks = append(checks, check{name: "git " + kv, err: gerr})
 		}
 	}
@@ -118,7 +118,7 @@ func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
 		return c
 	}
 	defer v.Close()
-	missing, err := v.Output(`for t in bash git tmux curl; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; ` + sha256Tool)
+	missing, err := v.OutputCtx(ctx, `for t in bash git tmux curl; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; `+sha256Tool)
 	switch {
 	case err != nil:
 		c.err = err

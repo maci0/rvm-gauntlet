@@ -21,7 +21,12 @@ const gitTimeout = time.Minute
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
 func Git(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	return GitCtx(context.Background(), args...)
+}
+
+// GitCtx is Git bounded by ctx (and gitTimeout when ctx has no deadline sooner).
+func GitCtx(ctx context.Context, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	var out, errb bytes.Buffer
 	c := exec.CommandContext(ctx, "git", args...)
@@ -33,7 +38,10 @@ func Git(args ...string) (string, error) {
 }
 
 // Top returns the root of the repo containing the working directory.
-func Top() (string, error) { return Git("rev-parse", "--show-toplevel") }
+func Top() (string, error) { return TopCtx(context.Background()) }
+
+// TopCtx is Top bounded by ctx.
+func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
 var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
@@ -56,36 +64,43 @@ type Info struct {
 // Check enforces what a remote run needs: a clean tree (grok pushes local changes to a cursor/* branch),
 // a pushed branch (the VM clones the remote) and a GitHub origin.
 func Check() (Info, error) {
+	return CheckCtx(context.Background())
+}
+
+// CheckCtx is Check bounded by ctx.
+func CheckCtx(ctx context.Context) (Info, error) {
 	var r Info
-	top, err := Top()
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	top, err := TopCtx(ctx)
 	if err != nil {
 		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top
-	st, err := Git("-C", top, "status", "--porcelain")
+	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain")
 	if err != nil {
 		return r, err
 	}
 	if st != "" {
 		return r, errors.New("uncommitted changes: commit or stash them first (grok cloud send would push them to a cursor/* branch, and the VM clones the remote)")
 	}
-	if r.Branch, err = Git("-C", top, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
+	if r.Branch, err = GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
 		return r, err
 	}
 	if r.Branch == "HEAD" {
 		return r, errors.New("detached HEAD: check out a branch first")
 	}
-	if _, err := Git("-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
+	if _, err := GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
 		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
 	}
-	ahead, err := Git("-C", top, "rev-list", "@{u}..HEAD")
+	ahead, err := GitCtx(ctx, "-C", top, "rev-list", "@{u}..HEAD")
 	if err != nil {
 		return r, err
 	}
 	if ahead != "" {
 		return r, fmt.Errorf("branch %s has unpushed commits; the VM clones the remote, push first", r.Branch)
 	}
-	origin, err := Git("-C", top, "remote", "get-url", "origin")
+	origin, err := GitCtx(ctx, "-C", top, "remote", "get-url", "origin")
 	if err != nil {
 		return r, fmt.Errorf("no origin remote: %w", err)
 	}

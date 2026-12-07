@@ -329,6 +329,8 @@ func (v *VM) keepalive() {
 			reply <- err
 		}()
 		select {
+		case <-v.done: // Close while a keepalive is in flight: exit with the SSH conn, do not linger
+			return
 		case err := <-reply:
 			if err == nil {
 				misses = 0
@@ -354,23 +356,80 @@ func (v *VM) Close() {
 	})
 }
 
-// Run runs cmd through the remote login shell.
-func (v *VM) Run(cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+// runCtxTimeout bounds ctx-less remote work (Output/Upload) so a silent peer cannot pin the session forever.
+const runCtxTimeout = 2 * time.Minute
+
+// boundedRunBytes caps one captured remote run (stdout+stderr share the budget, like a pipe would).
+const boundedRunBytes = 32 << 20
+
+type cappedWriter struct {
+	w   io.Writer
+	rem *int64
+}
+
+func (c cappedWriter) Write(p []byte) (int, error) {
+	allowed := p
+	if int64(len(allowed)) > *c.rem {
+		allowed = allowed[:*c.rem]
+	}
+	n, err := c.w.Write(allowed)
+	*c.rem -= int64(n)
+	if *c.rem < 0 {
+		*c.rem = 0
+	}
+	if err == nil && len(allowed) > n {
+		err = io.ErrShortWrite
+	}
+	return len(allowed), err
+}
+
+// runCtx runs cmd through the remote login shell. SSH sessions have no context: cancelling ctx
+// closes the whole connection (v.Close), the only teardown that unblocks a Run whose peer ignores
+// a channel close. ctx callers therefore own a connection per bounded run — every such caller here
+// Dial/Probes per operation already — and must not reuse v after a cancelled run.
+func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s, err := v.ssh.NewSession()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
+	stop := context.AfterFunc(ctx, func() { v.Close() })
+	defer stop()
 	s.Stdin, s.Stdout, s.Stderr = stdin, stdout, stderr
-	return s.Run(cmd)
+	err = s.Run(cmd)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+// Run runs cmd through the remote login shell.
+func (v *VM) Run(cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return v.runCtx(context.Background(), cmd, stdin, stdout, stderr)
+}
+
+// RunCtx is Run bounded by ctx: cancelling ctx closes the session and unblocks the run.
+func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return v.runCtx(ctx, cmd, stdin, stdout, stderr)
 }
 
 // Output runs cmd and returns its stdout with the trailing newline removed. TrimSpace would
 // strip a legitimate leading or trailing space (or Unicode space) from values such as a
 // git tree-ish line, and would hide a leading-space path.
 func (v *VM) Output(cmd string) (string, error) {
+	return v.OutputCtx(context.Background(), cmd)
+}
+
+// OutputCtx is Output bounded by ctx and by boundedRunBytes of captured output.
+func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
+	defer cancel()
+	rem := int64(boundedRunBytes)
 	var out, errb bytes.Buffer
-	if err := v.Run(cmd, nil, &out, &errb); err != nil {
+	if err := v.runCtx(ctx, cmd, nil, cappedWriter{&out, &rem}, cappedWriter{&errb, &rem}); err != nil {
 		return "", fmt.Errorf("%s: %w: %s", cmd, err, strings.TrimSpace(errb.String()))
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
@@ -381,14 +440,22 @@ func (v *VM) Output(cmd string) (string, error) {
 // never a quoted one.
 
 func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
+	return v.UploadCtx(context.Background(), path, mode, r)
+}
+
+// UploadCtx is Upload bounded by ctx.
+func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.Reader) error {
+	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
+	defer cancel()
 	q := remote.Path(path)
 	tmp := q + ".rvm-tmp"
 	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
+	rem := int64(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := v.Run(cmd, r, io.Discard, &errb); err != nil {
+	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{&errb, &rem}); err != nil {
 		// A failed upload (broken pipe mid-cat, chmod/mv failure) otherwise leaves the
 		// .rvm-tmp sibling behind on the machine, accumulating in the session dir.
-		_ = v.Run("rm -f "+tmp, nil, io.Discard, io.Discard)
+		_ = v.RunCtx(ctx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
 	}
 	return nil
@@ -403,15 +470,20 @@ func sha256Cmd(path string) string {
 
 // UploadVerified uploads a local file and checks its SHA-256 on the machine.
 func (v *VM) UploadVerified(local, dst string, mode os.FileMode, sum string) error {
+	return v.UploadVerifiedCtx(context.Background(), local, dst, mode, sum)
+}
+
+// UploadVerifiedCtx is UploadVerified bounded by ctx.
+func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.FileMode, sum string) error {
 	f, err := os.Open(local)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := v.Upload(dst, mode, f); err != nil {
+	if err := v.UploadCtx(ctx, dst, mode, f); err != nil {
 		return err
 	}
-	got, err := v.Output(sha256Cmd(dst))
+	got, err := v.OutputCtx(ctx, sha256Cmd(dst))
 	if err != nil {
 		return err
 	}

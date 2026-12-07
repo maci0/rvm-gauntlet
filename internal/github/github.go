@@ -41,12 +41,17 @@ const (
 // Token reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI, which keeps its token in the system
 // keyring where no API reaches it.
 func Token() (string, error) {
+	return TokenCtx(context.Background())
+}
+
+// TokenCtx is Token bounded by ctx.
+func TokenCtx(ctx context.Context) (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v, nil
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), tokenTimeout)
+	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
 	if err != nil {

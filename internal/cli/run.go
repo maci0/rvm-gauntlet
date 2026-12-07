@@ -79,10 +79,10 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
 		return nil, err
 	}
-	if l.info, err = gitrepo.Check(); err != nil {
+	if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
 		return nil, err
 	}
-	if l.base, err = gitrepo.Git("-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
+	if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
 		return nil, err
 	}
 	if l.backend.Cloud() {
@@ -94,13 +94,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if _, err := os.Stat(l.microagentConfig); err != nil {
 		return nil, fmt.Errorf("microagent config: %w (run microagent setup, or set MICROAGENT_CONFIG)", err)
 	}
-	if l.gitName, err = gitrepo.Git("-C", l.info.Top, "config", "user.name"); err != nil {
+	if l.gitName, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); err != nil {
 		return nil, errors.New("git user.name is not set; commits on the machine need it")
 	}
-	if l.gitEmail, err = gitrepo.Git("-C", l.info.Top, "config", "user.email"); err != nil {
+	if l.gitEmail, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.email"); err != nil {
 		return nil, errors.New("git user.email is not set; commits on the machine need it")
 	}
-	token, err := github.Token()
+	token, err := github.TokenCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -195,18 +195,18 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	defer v.Close()
-	if err := a.install(v, s, l, keyPEM); err != nil {
+	if err := a.install(ctx, v, s, l, keyPEM); err != nil {
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	if err := v.Run("bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err); err != nil {
+	if err := v.RunCtx(ctx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err); err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()
 }
 
 // install uploads the session's files into its directory on the machine.
-func (a *App) install(v *vm.VM, s *session.Session, l *launch, keyPEM []byte) error {
+func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *launch, keyPEM []byte) error {
 	d := sessionDirPath(s)
 	vars := remote.Vars{
 		ID: s.ID, Dir: d, Repo: s.Repo, Branch: s.Branch, Workdir: s.Workdir,
@@ -229,19 +229,21 @@ func (a *App) install(v *vm.VM, s *session.Session, l *launch, keyPEM []byte) er
 	}
 	// Every upload here is independent (distinct paths, one shared SSH connection): run them
 	// concurrently instead of paying each transfer's round trips in series.
-	cfg, err := os.Open(l.microagentConfig)
+	// Read the config once: concurrent jobs sharing one *os.File would split its bytes
+	// between sessions (a file offset is shared), truncating the config on the machine.
+	cfgBytes, err := os.ReadFile(l.microagentConfig)
 	if err != nil {
 		return err
 	}
-	defer cfg.Close()
 	jobs := make([]func() error, 0, len(files)+3)
 	for _, f := range files {
-		jobs = append(jobs, func() error { return v.Upload(f.path, f.mode, bytes.NewReader(f.data)) })
+		f := f
+		jobs = append(jobs, func() error { return v.UploadCtx(ctx, f.path, f.mode, bytes.NewReader(f.data)) })
 	}
 	jobs = append(jobs,
-		func() error { return v.UploadVerified(l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) },
-		func() error { return v.UploadVerified(l.micro, d+"/bin/microagent", 0o755, l.mSum) },
-		func() error { return v.Upload(d+"/microagent.toml", 0o600, cfg) },
+		func() error { return v.UploadVerifiedCtx(ctx, l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) },
+		func() error { return v.UploadVerifiedCtx(ctx, l.micro, d+"/bin/microagent", 0o755, l.mSum) },
+		func() error { return v.UploadCtx(ctx, d+"/microagent.toml", 0o600, bytes.NewReader(cfgBytes)) },
 	)
 	var wg sync.WaitGroup
 	errs := make([]error, len(jobs))
