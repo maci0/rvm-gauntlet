@@ -316,7 +316,7 @@ func (c *Client) urlAllowed(raw string) bool {
 // bare "GET url: status" that drops whatever the server said (and the numeric
 // code callers match on). Path carries the full download URL.
 func downloadStatusError(resp *http.Response, url string) error {
-	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	msg := textbound.ReadSnippet(resp.Body, 512)
 	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
 }
 
@@ -514,19 +514,62 @@ var (
 	}
 )
 
+// Release is the subset of a GitHub release document FetchLatest and
+// LatestTag need: the tag and the download URL of every asset.
+type Release struct {
+	Tag    string `json:"tag_name"`
+	Assets []struct {
+		Name string `json:"name"`
+		URL  string `json:"browser_download_url"`
+	} `json:"assets"`
+}
+
+// latestRelease fetches and validates the latest release document for
+// repo. The tag contract (present, plain release tag) is FetchLatest's:
+// a traversal tag must be rejected on every path that joins it into a
+// cache path or logs/compares it (update).
+func (c *Client) latestRelease(ctx context.Context, repo string) (Release, error) {
+	var rel Release
+	if err := c.api(ctx, http.MethodGet, "/repos/"+repo+"/releases/latest", nil, &rel); err != nil {
+		return Release{}, err
+	}
+	if rel.Tag == "" {
+		return Release{}, fmt.Errorf("%s: release response has no tag_name", repo)
+	}
+	if !validReleaseTag(rel.Tag) {
+		return Release{}, fmt.Errorf("%s: bad release tag %q", repo, rel.Tag)
+	}
+	return rel, nil
+}
+
+// LatestRelease returns the latest release document for repo. Callers
+// that both check the tag and then download (update) share this one
+// fetch via FetchRelease, instead of paying releases/latest twice and
+// racing two documents.
+func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, error) {
+	return c.latestRelease(ctx, repo)
+}
+
 // FetchLatest downloads a's binary from the repo's latest release into cacheDir, verified against the
 // release's checksum file, and returns its path, tag and SHA-256. A cached copy is re-verified.
 func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (path, tag, sum string, err error) {
-	var rel struct {
-		Tag    string `json:"tag_name"`
-		Assets []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
-	if err := c.api(ctx, http.MethodGet, "/repos/"+a.Repo+"/releases/latest", nil, &rel); err != nil {
+	rel, err := c.latestRelease(ctx, a.Repo)
+	if err != nil {
 		return "", "", "", err
 	}
+	return c.fetchRelease(ctx, a, cacheDir, rel)
+}
+
+// FetchRelease is FetchLatest over an already-fetched release document:
+// the asset URLs and tag come from rel, not a second releases/latest
+// fetch. rel must come from LatestRelease for a.Repo (its tag is
+// re-validated here, so a stale or mismatched document still fails the
+// same tag checks).
+func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel Release) (path, tag, sum string, err error) {
+	return c.fetchRelease(ctx, a, cacheDir, rel)
+}
+
+func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel Release) (path, tag, sum string, err error) {
 	if rel.Tag == "" {
 		return "", "", "", fmt.Errorf("%s: release response has no tag_name", a.Repo)
 	}
@@ -750,20 +793,9 @@ func validReleaseTag(tag string) bool {
 
 // LatestTag returns the tag of repo's latest release.
 func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
-	var rel struct {
-		Tag string `json:"tag_name"`
-	}
-	if err := c.api(ctx, http.MethodGet, "/repos/"+repo+"/releases/latest", nil, &rel); err != nil {
+	rel, err := c.latestRelease(ctx, repo)
+	if err != nil {
 		return "", err
-	}
-	if rel.Tag == "" {
-		return "", fmt.Errorf("%s: release response has no tag_name", repo)
-	}
-	// Same contract check as FetchLatest: the tag names a release (and
-	// reaches logs and version comparison in update); a tag that is not
-	// a plain token is rejected here, not only on the download path.
-	if !validReleaseTag(rel.Tag) {
-		return "", fmt.Errorf("%s: bad release tag %q", repo, rel.Tag)
 	}
 	return rel.Tag, nil
 }

@@ -33,10 +33,11 @@ func (a *App) update(ctx context.Context, args []string) error {
 	}
 	token, _ := github.TokenCtx(ctx) // optional: a public release downloads anonymously
 	gh := github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
-	tag, err := gh.LatestTag(ctx, github.Self.Repo)
+	rel, err := gh.LatestRelease(ctx, github.Self.Repo)
 	if err != nil {
 		return err
 	}
+	tag := rel.Tag
 	current := "v" + strings.TrimPrefix(a.Version, "v")
 	if tag == current || isOlder(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
@@ -60,7 +61,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	path, tag, _, err := gh.FetchLatest(ctx, github.Self, cache)
+	path, tag, _, err := gh.FetchRelease(ctx, github.Self, cache, rel)
 	if err != nil {
 		return err
 	}

@@ -718,8 +718,8 @@ server authenticity for the ssh backend (`knownHosts`).
   except tab and bidi/format runes via shared `isFormat`, 2eac05c/48e765f)
   and non-200 bodies on all three clients (GitHub API, grok RPC, ntfy) are
   read via `textbound.ReadSnippet` (drain up to 1 MiB for connection reuse;
-  the GitHub asset-download error path still raw-`LimitReader`s then
-  `TruncateBytes`, `downloadStatusError`). Display snippets
+  the GitHub asset-download error path now does the same,
+  `downloadStatusError`). Display snippets
   (`textbound.Snippet`) replace controls/CR/bidi with U+FFFD; parsers must
   not consume them — grok launch parses raw output via `textbound.LastLine`
   (48e765f). Subprocess captures are bounded via

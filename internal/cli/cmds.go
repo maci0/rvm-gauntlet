@@ -48,6 +48,15 @@ const (
 	// unbounded via `cat gauntlet.log`. Deliberate ceiling, same upgrade
 	// path as maxBundleBytes.
 	maxLogBytes = 256 << 20
+	// maxDrainCheckLines bounds the remote git-log listing rm's work check
+	// buffers before asking which commits are local: OutputCtx already
+	// caps total bytes (32 MiB), but each line spawns a local batch-check
+	// entry and rides in the .dropped evidence. A runaway branch history
+	// must not turn one rm into unbounded transfer + a giant evidence
+	// file. Over the cap the check fails closed as "unchecked" (the
+	// existing --force evidence path), never as a truncated list passed
+	// off as complete.
+	maxDrainCheckLines = 4096
 )
 
 // cappedFile counts bytes written and fails once limit is exceeded, so a
@@ -599,6 +608,12 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	}
 	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
 		"git log --format='%H %s' --branches --not --remotes; }")
+	// Bound the listing before the local batch-check: over the cap is a
+	// failed check (fail-closed, .dropped records "unchecked:"), not a
+	// silently truncated evidence list.
+	if checkErr == nil && strings.Count(out, "\n")+1 > maxDrainCheckLines && out != "" {
+		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
+	}
 	if checkErr != nil {
 		if !force {
 			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
