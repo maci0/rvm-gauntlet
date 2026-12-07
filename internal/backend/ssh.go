@@ -95,9 +95,6 @@ func parseHost(spec string) (user, addr string, err error) {
 	// (idna.Lookup) handles case folding and punycode correctly, and for
 	// pure-ASCII hosts reduces to the previous lowercase behaviour.
 	host = norm.NFC.String(host)
-	if !utf8.ValidString(host) {
-		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
-	}
 	if ip := net.ParseIP(host); ip != nil {
 		host = ip.String()
 	} else if isASCIIHost(host) {

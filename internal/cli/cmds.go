@@ -383,7 +383,7 @@ feed:
 	return w.Flush()
 }
 
-// sessionAge is the wall-clock age of a persisted instant for display only. Created carries no
+// sessionAgeAt is the wall-clock age of a persisted instant for display only. Created carries no
 // monotonic reading (it was marshalled to JSON), so a backward clock step between runs would
 // otherwise show a huge negative age; clamp at zero. Within one run, timeouts and retries use
 // monotonic timers (context deadlines, time.After), never this value.
@@ -398,8 +398,6 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 	return max(now.Sub(created), 0).Round(time.Minute)
 }
 
-// sessionAge is the App-clock age used by `ls`; tests that need the real clock
-// go through sessionAgeAt(time.Now(), ...) instead of a second wrapper.
 func (a *App) sessionAge(created time.Time) time.Duration { return sessionAgeAt(a.now(), created) }
 
 func (a *App) remove(ctx context.Context, args []string) error {

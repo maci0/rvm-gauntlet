@@ -67,13 +67,10 @@ func hasControl(s string) bool {
 	for _, r := range s {
 		// C0/C1 controls (incl. NEL U+0085) plus invisible format chars that
 		// have no business in ids, paths, branches or shell-bound fields:
-		// bidi controls (U+202A-202E, U+2066-2069), zero-width/format
-		// (U+200B-200F, U+202A-202E, U+2060-2064, U+FEFF), and soft hyphen.
-		// Also U+061C (ALM), U+180E (MVS, formerly a space), and the
-		// interlinear annotation controls U+FFF9-FFFB (already listed) —
-		// same invisible-format class, missed by the earlier ranges.
-		// Without this a crafted session file smuggles look-alike text past
-		// display and log review into remote shell commands.
+		// bidi controls, zero-width/format chars, soft hyphen, and the
+		// interlinear annotation controls. Without this a crafted session
+		// file smuggles look-alike text past display and log review into
+		// remote shell commands.
 		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad || r == 0x061c || r == 0x180e ||
 			(r >= 0x200b && r <= 0x200f) || (r >= 0x202a && r <= 0x202e) ||
 			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff || r == 0xfff9 ||

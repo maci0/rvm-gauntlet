@@ -286,11 +286,9 @@ func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 
 // Probe connects to the session's machine with a single attempt, for one-off reachability and state
 // checks. The caller owns any repeated polling (wait already polls), so a dead machine is reported
-// after one failed dial instead of after the full retry backoff. A session's DialRetry override
-// does not apply here: the single-attempt intent is explicit at this call site, not inferred
-// from Attempts==1. The single-attempt policy is explicit (retry.Policy{Attempts: 1} below),
-// not a sentinel a test override could accidentally match: a real Dial
-// policy with Attempts=1 still applies a session override's Base/Max on its own retries.
+// after one failed dial instead of after the full retry backoff. The explicit
+// retry.Policy{Attempts: 1} (not a DialRetry override) keeps a test override's Base/Max
+// from silently applying here.
 func Probe(ctx context.Context, s *session.Session) (*VM, error) {
 	return dial(ctx, s, retry.Policy{Attempts: 1}, false)
 }

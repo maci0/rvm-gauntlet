@@ -153,10 +153,6 @@ func (a *App) now() time.Time {
 	return time.Now()
 }
 
-// envNow returns the App clock for backend.Env; nil stays nil so Env falls
-// back to time.Now identically.
-func (a *App) envNow() func() time.Time { return a.Now }
-
 // sleep waits d through App.Sleep, or a real timer when unset.
 func (a *App) sleep(ctx context.Context, d time.Duration) error {
 	if a.Sleep != nil {
