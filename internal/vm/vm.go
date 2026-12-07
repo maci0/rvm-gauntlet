@@ -92,8 +92,9 @@ func HasUsableKey() error {
 	if _, done, err := authFor(session.TransportSSH); err == nil {
 		done()
 		return nil
+	} else {
+		return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key): %w", textbound.DisplayPath(KeyPath()), err)
 	}
-	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", textbound.DisplayPath(KeyPath()))
 }
 
 // HasFileKey reports whether the key file alone parses as an unencrypted private key —
@@ -343,7 +344,7 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectS
 	})
 	if err != nil {
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
-			return nil, fmt.Errorf("%w: %v", errHostKey, err)
+			return nil, fmt.Errorf("%w: %w", errHostKey, err)
 		}
 		return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
 	}
@@ -697,7 +698,7 @@ func (v *VM) Interactive(cmd string) error {
 	}
 	s, err := v.ssh.NewSession()
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrLost, err)
+		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 	defer s.Close()
 	w, h, err := term.GetSize(fd)
@@ -749,7 +750,7 @@ func (v *VM) Interactive(cmd string) error {
 	case errors.As(err, &exit):
 		return exit // remote command ended nonzero; preserve its status for the caller
 	default:
-		return fmt.Errorf("%w: %v", ErrLost, err)
+		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
 }
 

@@ -180,23 +180,26 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if fixed, torn := dropTornTrustSection(b, cleanDir); torn {
 		tmp, terr := os.CreateTemp(filepath.Dir(path), ".trusted-*.tmp")
 		if terr != nil {
-			return fmt.Errorf("grok trusted folders %s: %w", path, terr)
+			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(terr))
 		}
 		tmpPath := tmp.Name()
 		defer os.Remove(tmpPath)
 		if _, werr := tmp.Write(fixed); werr != nil {
-			tmp.Close()
-			return fmt.Errorf("grok trusted folders %s: %w", path, werr)
+			cerr := tmp.Close()
+			return fmt.Errorf("grok trusted folders %s: %w", disp, errors.Join(textbound.RedactFSErr(werr), textbound.RedactFSErr(cerr)))
 		}
 		if serr := tmp.Sync(); serr != nil {
-			tmp.Close()
-			return fmt.Errorf("grok trusted folders %s: %w", path, serr)
+			cerr := tmp.Close()
+			return fmt.Errorf("grok trusted folders %s: %w", disp, errors.Join(textbound.RedactFSErr(serr), textbound.RedactFSErr(cerr)))
 		}
 		if cerr := tmp.Close(); cerr != nil {
-			return fmt.Errorf("grok trusted folders %s: %w", path, cerr)
+			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(cerr))
 		}
 		if rerr := os.Rename(tmpPath, path); rerr != nil {
-			return fmt.Errorf("grok trusted folders %s: %w", path, rerr)
+			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(rerr))
+		}
+		if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
+			return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 		}
 		b = fixed
 	}
@@ -206,15 +209,15 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	}
 	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
 	if _, err := fmt.Fprintf(f, "\n[folders.%s]\ntrusted = true\ndecided_at = %d\n", tomlQuote(cleanDir), now.UTC().Unix()); err != nil {
-		f.Close()
-		return fmt.Errorf("grok trusted folders %s: write: %w", disp, textbound.RedactFSErr(err))
+		cerr := f.Close()
+		return fmt.Errorf("grok trusted folders %s: write: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
 	}
 	// Flush before success is reported: otherwise a crash right after a
 	// "trusted" launch can lose the entry and the next launch re-trusts
 	// (or fails) inconsistently. Directory sync confirms the create landed.
 	if err := f.Sync(); err != nil {
-		f.Close()
-		return fmt.Errorf("grok trusted folders %s: sync: %w", disp, textbound.RedactFSErr(err))
+		cerr := f.Close()
+		return fmt.Errorf("grok trusted folders %s: sync: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))

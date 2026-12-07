@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -70,6 +71,8 @@ func (a *App) update(ctx context.Context, args []string) error {
 	return nil
 }
 
+func joinErr(err, cerr error) error { return errors.Join(err, cerr) }
+
 // replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
 // Windows cannot rename over a running executable (the file is locked) and
 // has no directory Sync, so the rename+fsync contract cannot hold there;
@@ -90,20 +93,20 @@ func replaceFile(src, dst string) error {
 	}
 	defer os.Remove(tmp.Name()) // no-op after the rename
 	if _, err := io.Copy(tmp, in); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return joinErr(err, cerr)
 	}
 	if err := tmp.Chmod(0o755); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return joinErr(err, cerr)
 	}
 	// Flush before the rename, and fsync the directory after it: without
 	// both a power loss can roll the rename back to a truncated or absent
 	// binary ("text file busy"-free but unbootable). The temp copy is
 	// expendable; dst only changes once the new bytes are durable.
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return joinErr(err, cerr)
 	}
 	if err := tmp.Close(); err != nil {
 		return err

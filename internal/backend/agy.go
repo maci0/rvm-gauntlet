@@ -84,12 +84,15 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 			return nil
 		}
 		if oerr := outW.Err(); oerr != nil {
-			err = oerr
+			err = errors.Join(err, oerr)
 		}
 		if out.Len() > 0 {
 			return fmt.Errorf("tmux: %w: %s", err, bytes.TrimSpace(out.Bytes()))
 		}
 		return fmt.Errorf("tmux: %w", err)
+	}
+	if oerr := outW.Err(); oerr != nil {
+		return fmt.Errorf("tmux: %w", oerr)
 	}
 	return nil
 }
@@ -188,18 +191,18 @@ func trustAgyWorkspace(dir string) error {
 	tmp := f.Name()
 	defer os.Remove(tmp) // no-op after the rename succeeds
 	if _, err := f.Write(out); err != nil {
-		f.Close()
-		return fmt.Errorf("agy settings %s: write: %w", disp, textbound.RedactFSErr(err))
+		cerr := f.Close()
+		return fmt.Errorf("agy settings %s: write: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
 	}
 	if err := f.Chmod(0o600); err != nil {
-		f.Close()
-		return fmt.Errorf("agy settings %s: chmod: %w", disp, textbound.RedactFSErr(err))
+		cerr := f.Close()
+		return fmt.Errorf("agy settings %s: chmod: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
 	}
 	// Flush before the rename (plus the directory entry after) so a power
 	// loss cannot roll the rename back to a truncated settings file.
 	if err := f.Sync(); err != nil {
-		f.Close()
-		return fmt.Errorf("agy settings %s: sync: %w", disp, textbound.RedactFSErr(err))
+		cerr := f.Close()
+		return fmt.Errorf("agy settings %s: sync: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("agy settings %s: close: %w", disp, textbound.RedactFSErr(err))
@@ -225,6 +228,9 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	c.WaitDelay = tmuxWaitDelay
 	c.Stdout = textbound.NewBoundedWriter(&out, maxTmuxOutputBytes)
 	if err := c.Run(); err != nil {
+		if werr := c.Stdout.(*textbound.Writer).Err(); werr != nil {
+			err = errors.Join(err, werr)
+		}
 		return nil, err
 	}
 	if w := c.Stdout.(*textbound.Writer); w.Err() != nil {

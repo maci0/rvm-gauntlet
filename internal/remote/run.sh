@@ -53,6 +53,6 @@ fi
 # user expects) when it names an executable, else $BASH. A bare exec would
 # re-resolve on the (possibly $D/bin-prepended, musl-minimal) PATH.
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
-  exec "${SHELL}"
+  exec "${SHELL}" || { echo "rvm-gauntlet: failed to exec shell ${SHELL}" >&2; exit 1; }
 fi
-exec "${BASH:-bash}"
+exec "${BASH:-bash}" || exit 1

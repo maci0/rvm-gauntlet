@@ -162,7 +162,7 @@ if [ -n "$zig_v" ]; then
     # Publish by renaming into place only if still absent; a racer that
     # lost keeps the winner's install (same checksum-verified content).
     if [ ! -x "$z/zig" ]; then
-      mv "$zig_tmpdir" "$z" 2>/dev/null || true
+      mv "$zig_tmpdir" "$z" 2>/dev/null || [ -x "$z/zig" ] || { echo "failed to install Zig $zig_v into $z" >&2; exit 1; }
     fi
     rm -rf "$zig_tmpdir" "$zig_tar"
     trap - EXIT

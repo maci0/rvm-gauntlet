@@ -513,20 +513,20 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful publish
 	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return fmt.Errorf("session %s write: %w", s.ID, err)
+		cerr := tmp.Close()
+		return fmt.Errorf("session %s write: %w", s.ID, errors.Join(err, cerr))
 	}
 	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return fmt.Errorf("session %s chmod: %w", s.ID, err)
+		cerr := tmp.Close()
+		return fmt.Errorf("session %s chmod: %w", s.ID, errors.Join(err, cerr))
 	}
 	// Flush before publishing: an acknowledged session that a power loss
 	// rolls back to empty would be "corrupt", stranding its machine and
 	// deploy key (see syncDir). The temp name is unique, so a failed sync
 	// leaves the previous session file untouched.
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("session %s sync: %w", s.ID, err)
+		cerr := tmp.Close()
+		return fmt.Errorf("session %s sync: %w", s.ID, errors.Join(err, cerr))
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("session %s close: %w", s.ID, err)

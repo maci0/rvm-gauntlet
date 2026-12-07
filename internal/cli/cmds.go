@@ -643,8 +643,8 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return fmt.Errorf("%w: chmod: %w", errLogUnchanged, errors.Join(err, cerr))
 	}
 	logW := textbound.NewBoundedWriter(tmp, maxLogBytes)
 	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, logW, nil)
@@ -657,7 +657,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	}
 	cerr := errors.Join(serr, tmp.Close())
 	if rerr != nil || cerr != nil {
-		return fmt.Errorf("%w: %v", errLogUnchanged, errors.Join(rerr, cerr))
+		return fmt.Errorf("%w: %w", errLogUnchanged, errors.Join(rerr, cerr))
 	}
 	st, err := os.Stat(tmpPath)
 	if err != nil {
@@ -694,16 +694,16 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath) // no-op after the rename
 	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return fmt.Errorf("chmod temp dropped-work evidence for %s: %w", id, errors.Join(err, cerr))
 	}
 	if _, err := tmp.WriteString(unsaved + "\n"); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return fmt.Errorf("write dropped-work evidence for %s: %w", id, errors.Join(err, cerr))
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+		cerr := tmp.Close()
+		return fmt.Errorf("sync dropped-work evidence for %s: %w", id, errors.Join(err, cerr))
 	}
 	if err := tmp.Close(); err != nil {
 		return err
