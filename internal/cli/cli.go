@@ -146,6 +146,12 @@ type App struct {
 	// since an explicitly injected Store (tests, simulators) is the
 	// operator's chosen location regardless of env.
 	storeFromEnv bool
+	// realOut marks Out as the process stdout (production Main, which
+	// wraps it in a OnceWriter): the launch terminal check keys on this
+	// instead of comparing Out to os.Stdout, which the wrapper breaks.
+	// Injected writers (tests, simulators) leave it false and skip the
+	// check, as they did when Out was a buffer.
+	realOut bool
 	// Now is the wall clock for session timestamps and ages; nil uses time.Now.
 	// A simulator fixes it so every persisted instant in a run derives from one
 	// instant; the monotonic timers (retry, poll, keepalive) still use real time
@@ -190,12 +196,21 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 func Main(version string, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	a := &App{Version: version, Out: os.Stdout, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true}
+	outW := textbound.NewOnceWriter(os.Stdout)
+	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
 	err := a.dispatch(ctx, args)
 	var code exitCode
 	var uerr usageError
 	switch {
 	case err == nil:
+		// Data that never reached stdout (closed fd, full disk) must not
+		// read as success: help, version, ls and friends ignore their
+		// Fprint errors, so the recorder is the only witness. A command
+		// that already failed keeps its own code/message above this.
+		if werr := outW.Err(); werr != nil {
+			fmt.Fprintln(a.Err, "rvm-gauntlet: write stdout:", textbound.SingleLine(textbound.RedactFSErr(werr).Error()))
+			return 1
+		}
 		return 0
 	case errors.As(err, &code):
 		return int(code)
@@ -434,7 +449,9 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
-		fmt.Fprint(a.Err, textbound.RedactHome(buf.String()))
+		// Same "rvm-gauntlet: " prefix as every other error line; the
+		// usage that follows keeps its own lines bare.
+		fmt.Fprintf(a.Err, "rvm-gauntlet: %s", textbound.RedactHome(buf.String()))
 		return false, usageError{""}
 	}
 	return false, nil

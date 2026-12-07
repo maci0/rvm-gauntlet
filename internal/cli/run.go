@@ -68,7 +68,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 	if _, err := backend.New(f.backend, f.options()); err != nil {
 		return usageErrf("%s", err.Error())
 	}
-	if !f.detach && a.Out == os.Stdout && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
 	}
 	l, err := a.prepare(ctx, f)
