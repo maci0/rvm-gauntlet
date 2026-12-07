@@ -108,6 +108,13 @@ else
 $(error go not found on PATH; this repo pins Go $(GO_VERSION) in go.mod — install it (https://go.dev/dl/) and re-run; CONTRIBUTING.md lists all prerequisites)
 endif
 endif
+# `make release` without VERSION would otherwise run the full check+race gate
+# and then silently name every asset rvm-gauntlet_dev_*; fail at parse time.
+ifeq ($(MAKECMDGOALS),release)
+ifeq ($(VERSION),dev)
+$(error make release: VERSION is required (e.g. make release VERSION=0.1.0); the default 'dev' would silently name every asset rvm-gauntlet_dev_* and stamp the binary dev — CI passes the tag-stripped version)
+endif
+endif
 SCRATCH := $(CURDIR)/.scratch
 # Test tempdirs must live outside the tree: with TMPDIR under .scratch/ inside this repo, a test
 # that chdirs to its tempdir is still inside the checkout, so git discovery finds this repo instead
@@ -129,7 +136,7 @@ help:
 	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, py-compile, tests, SBOM LF, changelog self-check"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
-	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
+	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag): make release VERSION=0.1.0"
 
 build:
 	mkdir -p $(SCRATCH)

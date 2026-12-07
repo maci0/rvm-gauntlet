@@ -103,7 +103,7 @@ Limits:
 
 ## Developing
 
-Go (version in `go.mod`) plus `shellcheck` on PATH. `make help` lists targets; `make check` is the full CI gate and `make test-one PKG=./internal/ntfy RUN=TestWaitAddress` runs one test. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Go (version in `go.mod`), `shellcheck`, `git` and `python3` on PATH (`make check` names any missing one). `make help` lists targets; `make check` is the full CI gate and `make test-one PKG=./internal/ntfy RUN=TestWaitAddress` runs one test. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

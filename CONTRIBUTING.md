@@ -29,11 +29,11 @@ Single package or single test (the fast edit-test loop):
 ```sh
 make test-one PKG=./internal/ntfy RUN=TestWaitAddress
 make test-one PKG=./internal/cli
-go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without make
+go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # bare form — no hermetic flags, no TMPDIR pin
 TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
-The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.
+The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`: it builds without the tailcat `ts_omit_*` tags, without `-mod=readonly` and the pinned proxy/sumdb, and with cached results (`-count=1` omitted) — a bare pass can fail in CI and vice versa. `make test-one` pins `TMPDIR` and the hermetic flags, so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.
 
 `PKG` is required (`make test-one` without it fails with guidance instead of silently running the whole suite — that is `make test`). `RUN` is a Go test regexp; omit it to run one whole package. A `RUN` matching no test fails the target instead of passing with nothing run — check the name when it does.
 
