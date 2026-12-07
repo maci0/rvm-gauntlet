@@ -92,7 +92,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	return vm.Attach(ctx, s, cmd, func(err error) {
-		fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(err.Error()))
+		fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	})
 }
 
@@ -166,7 +166,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
 		}
 		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, func(err error) {
-			fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(err.Error()))
+			fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 		})
 	}
 	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
@@ -242,7 +242,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	// run is remote stdout (exit-code file contents): sanitize at this
 	// sole free-form display sink, like pull/doctor do for remote text.
 	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s@%s\nmachine  %s\nrun      %s\n",
-		s.ID, s.Backend, s.Repo, s.Branch, machine, textbound.SingleLine(run))
+		s.ID, s.Backend, s.Repo, s.Branch, machine, textbound.SingleLine(textbound.RedactHome(run)))
 	return nil
 }
 
@@ -284,7 +284,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 		case strings.HasPrefix(st, "exited "):
 			code, err := strconv.Atoi(strings.TrimPrefix(st, "exited "))
 			if err != nil {
-				return fmt.Errorf("bad exit status from the machine: %q", st)
+				return fmt.Errorf("bad exit status from the machine")
 			}
 			fmt.Fprintf(a.Err, "==> gauntlet in session %s exited with %d\n", s.ID, code)
 			if code < 0 || code > 255 {
@@ -304,7 +304,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 			// file, a future run.sh change); treating it as running
 			// would reset the miss counter and wait forever on a run
 			// that already ended. Surface it instead.
-			return fmt.Errorf("bad run state from the machine: %q", st)
+			return fmt.Errorf("bad run state from the machine")
 		}
 		if err := a.sleep(ctx, *every); err != nil {
 			if ctx.Err() != nil {
@@ -415,7 +415,7 @@ func (a *App) list(ctx context.Context) error {
 	if err != nil {
 		// Corrupt files are skipped by List (named here); the good
 		// sessions still list so recovery of the rest is not blocked.
-		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(err.Error()))
+		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 	if len(all) == 0 {
 		fmt.Fprintln(a.Out, "no sessions")
@@ -707,9 +707,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
 		}
 		if errors.Is(err, errLogUnchanged) {
-			fmt.Fprintf(a.Err, "==> %s: %s (--force)\n", s.ID, textbound.SingleLine(err.Error()))
+			fmt.Fprintf(a.Err, "==> %s: %s (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		} else {
-			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(err.Error()))
+			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		}
 	}
 	// -n maxDrainCheckLines+1 bounds the transfer itself: one extra line
@@ -732,7 +732,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := writeDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(checkErr.Error()), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
 			// Count only: subjects are free-form personal text and need

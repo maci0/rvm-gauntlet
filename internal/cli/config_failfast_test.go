@@ -19,7 +19,7 @@ func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	t.Setenv("RVM_BACKEND", "bogus")
 	app := &App{Out: os.Stdout, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.run(context.Background(), nil)
-	if err == nil || !strings.Contains(err.Error(), `unknown backend "bogus"`) {
+	if err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "bogus") {
 		t.Errorf("run with bogus RVM_BACKEND = %v, want unknown-backend naming", err)
 	}
 	if _, ok := errors.AsType[usageError](err); !ok {

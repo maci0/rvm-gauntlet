@@ -134,7 +134,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	}
 
-	checks = append(checks, check{name: "backend " + f.backend, err: berr})
+	checks = append(checks, check{name: "backend", err: berr})
 	if berr == nil && b.Cloud() {
 		// Derive the public half from the private key, exactly as prepare
 		// does: a missing/stale/mismatched sibling .pub is then a doctor
@@ -189,9 +189,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// One shareable line: c.err may wrap os errors carrying the raw
 		// key/config paths, and terminal escapes must not survive into the
 		// pasted output either.
-		fmt.Fprintf(a.Out, "%s  %s", mark, textbound.SingleLine(c.name))
+		fmt.Fprintf(a.Out, "%s  %s", mark, textbound.SingleLine(textbound.RedactHome(c.name)))
 		if c.err != nil {
-			fmt.Fprintf(a.Out, ": %s", textbound.SingleLine(c.err.Error()))
+			fmt.Fprintf(a.Out, ": %s", textbound.SingleLine(textbound.RedactHome(c.err.Error())))
 		}
 		fmt.Fprintln(a.Out)
 	}

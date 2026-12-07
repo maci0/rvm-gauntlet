@@ -283,7 +283,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 	}
 	if kerr != nil {
-		fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(kerr.Error()))
+		fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(textbound.RedactHome(kerr.Error())))
 		keyPEM = nil
 	} else {
 		s.DeployKeyID = kid
@@ -408,11 +408,11 @@ func (a *App) rollback(s *session.Session, l *launch) {
 		errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
 	}
 	if err := errors.Join(errs...); err != nil {
-		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(err.Error()))
+		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		return
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
-		fmt.Fprintln(a.Err, "warning:", textbound.SingleLine(err.Error()))
+		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 }
 

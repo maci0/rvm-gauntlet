@@ -201,14 +201,14 @@ func Main(version string, args []string) int {
 		return int(code)
 	case errors.As(err, &uerr):
 		if uerr.msg != "" {
-			fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(uerr.msg))
+			fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(textbound.RedactHome(uerr.msg)))
 		}
 		return 2
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
 		return 130
 	}
-	fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(err.Error()))
+	fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	return 1
 }
 
@@ -434,7 +434,7 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
-		fmt.Fprint(a.Err, buf.String())
+		fmt.Fprint(a.Err, textbound.RedactHome(buf.String()))
 		return false, usageError{""}
 	}
 	return false, nil
@@ -518,7 +518,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				v = val
 			} else {
 				if i+1 >= len(args) {
-					return "", usageErrf("--rvm-%s needs a value", name)
+					return "", usageErrf("--rvm- flag needs a value")
 				}
 				i++
 				v = args[i]
@@ -528,7 +528,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			// A host never legitimately starts with a Unicode space.
 			v = textbound.TrimEnvToken(v)
 			if v == "" {
-				return "", usageErrf("--rvm-%s needs a value", name)
+				return "", usageErrf("--rvm- flag needs a value")
 			}
 			if name == "backend" {
 				v = strings.ToLower(v)
@@ -537,7 +537,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		}
 		boolean := func(dst *bool) error {
 			if hasVal {
-				return usageErrf("--rvm-%s takes no value", name)
+				return usageErrf("--rvm- flag takes no value")
 			}
 			*dst = true
 			return nil
@@ -555,7 +555,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "help":
 			err = boolean(&f.help)
 		default:
-			err = usageErrf("unknown flag --rvm-%s (see rvm-gauntlet --rvm-help)", name)
+			err = usageErrf("unknown --rvm- flag (see rvm-gauntlet --rvm-help)")
 		}
 		if err != nil {
 			return f, err
@@ -565,7 +565,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		return f, nil // help wins over the host/backend cross-check below: nothing runs
 	}
 	if f.host != "" && f.backend != "ssh" {
-		return f, usageErrf("--rvm-host is for the ssh backend, not %s", f.backend)
+		return f, usageErrf("--rvm-host is for the ssh backend only")
 	}
 	return f, nil
 }
@@ -639,5 +639,5 @@ func cacheDir() (string, error) {
 func (a *App) step(format string, args ...any) {
 	// args include operator/network text (tags, workdirs); a raw embedded
 	// newline/escape must not forge a second log line or repaint the terminal.
-	fmt.Fprintf(a.Err, "%s\n", "==> "+textbound.SingleLine(fmt.Sprintf(format, args...)))
+	fmt.Fprintf(a.Err, "%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...))))
 }

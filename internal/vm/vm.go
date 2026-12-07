@@ -168,7 +168,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 	case session.TransportSSH:
 		return auth()
 	default:
-		return nil, nil, fmt.Errorf("unknown transport %q", transport)
+		return nil, nil, fmt.Errorf("unknown transport")
 	}
 }
 
@@ -392,7 +392,7 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectS
 		case session.TransportTailcat, "":
 			v, err = dialTailcat(ctx, s.Addr, am)
 		default:
-			err = retry.Permanent(fmt.Errorf("session %s: unknown transport %q", s.ID, s.Transport))
+			err = retry.Permanent(fmt.Errorf("session %s: unknown transport", s.ID))
 		}
 		return err
 	})

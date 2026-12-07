@@ -701,7 +701,7 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
 	if s.ID != id {
-		return nil, fmt.Errorf("session %s is corrupt: stored id %q does not match", id, s.ID)
+		return nil, fmt.Errorf("session %s is corrupt: stored id does not match", id)
 	}
 	// Exactly one JSON value per file: trailing data after the object is corrupt, not ignored.
 	var extra any
