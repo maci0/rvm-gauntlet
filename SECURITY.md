@@ -116,8 +116,9 @@ Maintainers: publishing a contact, then linking it here, remains an open
 item (see §9 of the threat model).
 
 Supported versions: only the latest tagged release line is maintained
-(`CHANGELOG.md` currently heads at `## 0.2.0`, the latest tagged
-release). Security fixes land in a new tagged
+(`CHANGELOG.md` currently heads at `## 0.2.0`, carries `## 0.2.0` as its
+newest section, and is the latest tagged release; the next tag ships a
+new section above it). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
 are picked up by `rvm-gauntlet update`, which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,
