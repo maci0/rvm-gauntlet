@@ -39,7 +39,7 @@ func TestRPCSleepAndTrustClockSeams(t *testing.T) {
 	}()
 	rpcToken = func() (string, error) { return "tok", nil }
 	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = func() *http.Client { return srv.Client() }
+	rpcHTTPClient = srv.Client()
 	rpcBackoffBase = time.Hour // real timer would burn the hour; ctx bounds it
 	var waits []time.Duration
 	SetRPCSleep(func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil })

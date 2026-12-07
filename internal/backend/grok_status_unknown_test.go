@@ -35,7 +35,7 @@ func TestGrokStatusUnknownProviderStatus(t *testing.T) {
 			oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
 			rpcToken = func() (string, error) { return "tok", nil }
 			rpcEndpoint = srv.URL + "/"
-			rpcHTTPClient = func() *http.Client { return srv.Client() }
+			rpcHTTPClient = srv.Client()
 			t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
 			if got := (grok{}).Status(context.Background(), &session.Session{Agent: "a"}); got != tc.want {
 				t.Errorf("Status(%q) = %v, want %v", tc.status, got, tc.want)

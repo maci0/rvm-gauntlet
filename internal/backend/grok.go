@@ -491,9 +491,17 @@ func rpcAttempts(method string) int {
 // shrinks it to milliseconds instead of burning Network's real 2s+ waits
 // (attempt counts stay rpcAttempts-driven either way).
 var (
-	rpcToken       = grokToken
-	rpcEndpoint    = cursorRPC
-	rpcHTTPClient  = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
+	rpcToken    = grokToken
+	rpcEndpoint = cursorRPC
+	// rpcHTTPClient returns the process-wide Connect client: one Transport
+	// for every rpc call, so keep-alive connections pool and retry attempts
+	// reuse them. A fresh &http.Client{Timeout: rpcTimeout} per call (the
+	// old default) builds a new Transport each time — its idle connections
+	// linger unreachable until the idle timeout, one fresh TCP+TLS+HTTP/2
+	// handshake per Status poll in ls, and the bodies that were read to EOF
+	// cannot hand their connection to the next call. Tests replace the
+	// whole pointer (srv.Client()).
+	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout}
 	rpcBackoffBase = retry.Network.Base
 	// rpcSleep waits between Connect retries; production leaves it nil
 	// (retry's real timer). A simulator sets it — mirrored from
@@ -566,7 +574,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	if err != nil {
 		return err
 	}
-	hc := rpcHTTPClient()
+	hc := rpcHTTPClient
 	policy := retry.Network
 	policy.Base = rpcBackoffBase
 	policy.Attempts = rpcAttempts(method)
