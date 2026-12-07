@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -171,7 +172,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return fmt.Errorf("grok trusted folders %s: %w", path, err)
 	}
 	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
-	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", cleanDir, now.UTC().Unix()); err != nil {
+	if _, err := fmt.Fprintf(f, "\n[folders.%s]\ntrusted = true\ndecided_at = %d\n", tomlQuote(cleanDir), now.UTC().Unix()); err != nil {
 		f.Close()
 		return fmt.Errorf("grok trusted folders %s: write: %w", path, err)
 	}
@@ -192,11 +193,48 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	return nil
 }
 
+// tomlQuote renders s as a TOML basic string. Go's %q is close but not
+// TOML: it emits \xHH and \v for controls TOML has no such escape for
+// (a repo path with U+0001 or U+000B is legal on POSIX), and a TOML
+// parser then rejects the whole trusted_folders.toml. Controls with a
+// TOML escape (\t \n \f \r \" \\) keep it; everything else below U+0020
+// and U+007F becomes \u00XX, the form TOML requires.
+func tomlQuote(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\u%04X`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
 // trustedFolderPresent reports whether b already trusts cleanDir, comparing
 // after NFC normalization so an NFD entry written by another tool matches
 // an NFC query (and vice versa).
 func trustedFolderPresent(b []byte, cleanDir string) bool {
-	want := fmt.Sprintf("[folders.%q]", cleanDir)
+	want := "[folders." + tomlQuote(cleanDir) + "]"
 	if bytes.Contains(b, []byte(want)) {
 		return true
 	}
@@ -215,12 +253,73 @@ func trustedFolderPresent(b []byte, cleanDir string) bool {
 			continue
 		}
 		quoted := line[len("[folders.") : len(line)-1]
-		var p string
-		if _, err := fmt.Sscanf(quoted, "%q", &p); err == nil && norm.NFC.String(filepath.Clean(p)) == cleanDir {
+		if p, err := tomlUnquote(quoted); err == nil && norm.NFC.String(filepath.Clean(p)) == cleanDir {
 			return true
 		}
 	}
 	return false
+}
+
+// tomlUnquote decodes a quoted TOML basic string (strconv.Quote output is
+// a subset: Go additionally accepts \xHH and \a \v, which an older file
+// written with %q may carry — accepting them here keeps dedup working on
+// those files; writing never emits them). TOML \uXXXX/\UXXXXXXXX escapes
+// need translation first: Go's %q scanner reads \u literally stopping at
+// the hex digits only by accident for some inputs ("/r/a<0x85>b" scanned
+// fine above, but a trailing \u escape before the closing quote is
+// truncated by Sscanf's %q verb rules), so expand them explicitly.
+func tomlUnquote(quoted string) (string, error) {
+	// Fast path: a plain Go double-quoted string with no \u escape.
+	if !strings.Contains(quoted, `\u`) && !strings.Contains(quoted, `\U`) {
+		return strconv.Unquote(quoted)
+	}
+	// Expand TOML \uXXXX / \UXXXXXXXX to the runes, then let strconv
+	// handle the remaining Go escapes. Escaped backslashes are copied
+	// through untouched so "\\u0041" stays literal backslash-u0041.
+	var b strings.Builder
+	b.Grow(len(quoted))
+	for i := 0; i < len(quoted); {
+		if quoted[i] == '\\' && i+1 < len(quoted) {
+			switch quoted[i+1] {
+			case '\\':
+				b.WriteString(`\\`)
+				i += 2
+				continue
+			case 'u', 'U':
+				// Runes that cannot sit raw inside a Go quoted literal
+				// (quote, backslash, newline) keep their escape form.
+				emit := func(v uint64) {
+					switch rune(v) {
+					case '"':
+						b.WriteString(`\"`)
+					case '\\':
+						b.WriteString(`\\`)
+					case '\n':
+						b.WriteString(`\n`)
+					default:
+						b.WriteRune(rune(v))
+					}
+				}
+				if quoted[i+1] == 'u' && i+5 < len(quoted) {
+					if v, err := strconv.ParseUint(quoted[i+2:i+6], 16, 32); err == nil && v <= 0x10ffff {
+						emit(v)
+						i += 6
+						continue
+					}
+				}
+				if quoted[i+1] == 'U' && i+9 < len(quoted) {
+					if v, err := strconv.ParseUint(quoted[i+2:i+10], 16, 32); err == nil && v <= 0x10ffff {
+						emit(v)
+						i += 10
+						continue
+					}
+				}
+			}
+		}
+		b.WriteByte(quoted[i])
+		i++
+	}
+	return strconv.Unquote(b.String())
 }
 
 func grokToken() (string, error) {

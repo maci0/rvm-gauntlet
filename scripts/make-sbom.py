@@ -90,7 +90,7 @@ def compiled_modules():
         ["go", "list", "-deps", "-f",
          "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
          "./cmd/rvm-gauntlet"],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True, encoding="utf-8", check=True,
     ).stdout
     mods = {}
     for line in out.splitlines():

@@ -108,7 +108,12 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
 	var settings map[string]any
-	if err := json.Unmarshal(b, &settings); err != nil {
+	// UseNumber keeps settings values this tool does not own byte-exact:
+	// a plain float64 round-trip silently rewrites an unrelated integer
+	// beyond 2^53 (9007199254740993 -> ...992) in the user's settings.
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&settings); err != nil {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
 	if settings == nil { // file holds JSON `null`: assignment below would panic
