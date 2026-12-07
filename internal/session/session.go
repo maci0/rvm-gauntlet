@@ -205,7 +205,19 @@ func (s *Session) validate() error {
 			}
 		}
 	}
-	if s.Branch != "" && (strings.HasPrefix(s.Branch, "-") || strings.Contains(s.Branch, "..") ||
+	// Mirror gitrepo.ValidBranch's shapes (session cannot import gitrepo
+	// without pulling exec into this low layer): a crafted session file
+	// must not smuggle a branch git refuses — leading '-', '/', trailing
+	// '/', '.', ".lock", "//", "@{" or lone "@" — past this gate into the
+	// remote clone/checkout argv (remote.Vars Branch -> setup.sh). Valid
+	// Unicode branches (NBSP-led, combining marks) stay accepted, as
+	// ValidBranch accepts them. The ASCII space in ContainsAny is the
+	// one git bans; NBSP-led names pass both gates alike.
+	if s.Branch != "" && (strings.HasPrefix(s.Branch, "-") || strings.HasPrefix(s.Branch, "/") ||
+		strings.HasSuffix(s.Branch, "/") || strings.HasSuffix(s.Branch, ".") ||
+		strings.HasSuffix(s.Branch, ".lock") ||
+		strings.Contains(s.Branch, "..") || strings.Contains(s.Branch, "//") ||
+		strings.Contains(s.Branch, "@{") || s.Branch == "@" ||
 		strings.ContainsAny(s.Branch, " ~^:?*[") || strings.Contains(s.Branch, "\\")) {
 		return fmt.Errorf("bad branch")
 	}

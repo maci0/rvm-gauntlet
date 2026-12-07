@@ -47,6 +47,9 @@ func FuzzTruncateBytes(f *testing.F) {
 		if max <= 0 && got != "" {
 			t.Fatalf("TruncateBytes(_, %d) = %q, want empty", max, got)
 		}
+		if !utf8.ValidString(got) {
+			t.Fatalf("TruncateBytes(%q, %d) = %q, want valid UTF-8", in, max, got)
+		}
 		for _, r := range got {
 			if r == utf8.RuneError {
 				// Only a genuine invalid byte in the input may survive as
@@ -68,8 +71,9 @@ func FuzzTruncateBytes(f *testing.F) {
 				t.Fatalf("TruncateBytes(%q, %d) kept unicode control %U in %q", in, max, r, got)
 			}
 		}
-		// Interior invalid bytes are kept by design (stripControls), but
-		// no ESC may survive regardless of validity.
+		// Interior invalid bytes become U+FFFD (stripControls), and no
+		// ESC may survive regardless of validity: the result is always
+		// valid UTF-8.
 		if strings.ContainsRune(got, 0x1b) {
 			t.Fatalf("TruncateBytes(%q, %d) kept ESC: %q", in, max, got)
 		}
@@ -142,13 +146,13 @@ func FuzzBoundedWriterAndSnippet(f *testing.F) {
 		if buf.String() != string(in[:min(int64(len(in)), capv)]) {
 			t.Fatalf("BoundedWriter prefix mismatch: got %q want prefix of %q", buf.String(), in)
 		}
-		// Snippet: replaces controls with U+FFFD; never ESC/CR, and a
-		// valid input stays valid.
+		// Snippet: replaces controls and invalid bytes with U+FFFD;
+		// never ESC/CR, and always valid UTF-8 (valid input included).
 		sn := Snippet(string(in))
 		if strings.ContainsRune(sn, 0x1b) || strings.ContainsRune(sn, '\r') {
 			t.Fatalf("Snippet(%q) kept ESC/CR: %q", in, sn)
 		}
-		if utf8.Valid(in) && !utf8.ValidString(sn) {
+		if !utf8.ValidString(sn) {
 			t.Fatalf("Snippet(%q) invalid UTF-8: %q", in, sn)
 		}
 		for _, r := range sn {

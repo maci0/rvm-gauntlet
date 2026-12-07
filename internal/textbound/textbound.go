@@ -24,7 +24,13 @@ import (
 // printed to the operator terminal and into logs, so ESC/CSI/OSC sequences
 // (clear screen, hyperlinks, title spoofing, OSC 52 clipboard writes) and
 // embedded CR/LF log-line breaks must not survive into that output. The
-// result is trimmed of surrounding space.
+// result is trimmed of surrounding space. Interior invalid bytes become
+// U+FFFD (one per invalid byte) before the cut, so the result is always
+// valid UTF-8: the same lossy-visible rule DisplayPath applies to shareable
+// paths, and the error strings built from this text are pasted into bug
+// reports. Without it a peer body of raw 0xFF bytes reached the terminal
+// verbatim (mojibake), and whether it was replaced depended on whether any
+// control happened to be present to trigger the remapping path.
 func TruncateBytes(b []byte, maxBytes int) string {
 	if maxBytes < 0 {
 		maxBytes = 0
@@ -41,26 +47,45 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // stripControls/dropRune (TruncateBytes): a "gnop" wrapped in U+202E must not
 // reach the terminal through this path either. Callers that parse the result
 // (grok launch) must parse the raw output instead — a U+FFFD for CR would
-// glue onto the last JSON line and fail the parse.
+// glue onto the last JSON line and fail the parse. Invalid UTF-8 bytes are
+// replaced with U+FFFD as well (one per invalid byte): without it the fast
+// path returned raw peer bytes verbatim whenever no control was present,
+// while the remapping path (strings.Map) silently converted them — same
+// input class, two different encodings depending on an unrelated byte.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
 // stripControlsString is the string counterpart of stripControls ([]byte,
-// below): it replaces C0/C1 controls except tab/newline, CR, and bidi/format
-// runes with U+FFFD rather than dropping them, because Snippet callers
-// split/parse the result by line. Go has no overloading, hence the name.
+// below): it replaces C0/C1 controls except tab/newline, CR, bidi/format
+// runes, and invalid UTF-8 bytes with U+FFFD rather than dropping them,
+// because Snippet callers split/parse the result by line. Go has no
+// overloading, hence the name.
 func stripControlsString(s string) string {
 	if strings.IndexFunc(s, isControl) < 0 && utf8.ValidString(s) {
 		return s
 	}
-	// Invalid bytes fall through to Map, which replaces each with U+FFFD:
+	// Invalid bytes become U+FFFD here, one per invalid byte:
 	// Snippet("\xffok") must not pass invalid UTF-8 through verbatim while
 	// Snippet("ok\xff\x1b[31m") is valid — same sink, one encoding.
-	return strings.Map(func(r rune) rune {
-		if isControl(r) {
-			return utf8.RuneError
+	var b strings.Builder
+	b.Grow(len(s))
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && size == 1 {
+			// Invalid byte (or a genuine U+FFFD, which decodes as
+			// size 3, so it is not rewritten here): replace with
+			// U+FFFD, matching Map's behaviour on the old path.
+			b.WriteRune(utf8.RuneError)
+			s = s[1:]
+			continue
 		}
-		return r
-	}, s)
+		if isControl(r) {
+			b.WriteRune(utf8.RuneError)
+		} else {
+			b.WriteString(s[:size])
+		}
+		s = s[size:]
+	}
+	return b.String()
 }
 
 func isControl(r rune) bool {
@@ -389,11 +414,16 @@ func (w *Writer) Write(p []byte) (int, error) {
 }
 
 // stripControls drops C0/C1 controls except tab, and bidi/format runes that
-// can spoof displayed text. Interior invalid UTF-8 bytes are kept.
+// can spoof displayed text. Interior invalid UTF-8 bytes become U+FFFD (one
+// per byte, matching Snippet's remapping path and DisplayPath): kept raw,
+// they reached the terminal verbatim and could also combine across a
+// dropped rune into a valid control/format rune (e.g. C2, a dropped \x18,
+// then 85 forming U+0085) — replacing them on sight removes that synthesis
+// hazard too.
 func stripControls(b []byte) []byte {
 	has := false
 	for _, c := range b {
-		if (c < 0x20 && c != '\t') || c == 0x7f || c >= 0xc2 {
+		if (c < 0x20 && c != '\t') || c == 0x7f || c >= 0x80 {
 			has = true
 			break
 		}
@@ -405,15 +435,8 @@ func stripControls(b []byte) []byte {
 	for len(b) > 0 {
 		r, size := utf8.DecodeRune(b)
 		if r == utf8.RuneError && size == 1 {
-			out = append(out, b[0])
+			out = utf8.AppendRune(out, utf8.RuneError)
 			b = b[1:]
-			// Kept invalid bytes can combine across a dropped rune
-			// into a valid control/format rune (e.g. C2, a dropped
-			// \x18, then 85 forms U+0085): drop a synthesized tail
-			// rune that decoding would have dropped.
-			if r, sz := utf8.DecodeLastRune(out); r != utf8.RuneError && sz <= len(out) && dropRune(r) {
-				out = out[:len(out)-sz]
-			}
 			continue
 		}
 		if dropRune(r) {
