@@ -93,18 +93,36 @@ type Client struct {
 // scheme is not checked (test seams serve http://127.0.0.1), otherwise safeDownloadURL
 // requires https on a known GitHub host.
 func (c *Client) trustedURL(raw string) error {
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return err
+	}
+	return c.trustedParsedURL(u)
+}
+
+// trustedParsedURL is trustedURL over an already-parsed URL, so urlAllowed
+// parses each candidate once instead of once per policy branch.
+func (c *Client) trustedParsedURL(u *neturl.URL) error {
 	if c.trustedHosts != nil {
-		u, err := neturl.Parse(raw)
-		if err != nil {
-			return err
-		}
 		if !c.trustedHosts[u.Hostname()] {
 			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
 		}
 		return nil
 	}
-	if err := safeDownloadURL(raw); err != nil {
-		return fmt.Errorf("refusing download from untrusted URL %q: %w", raw, err)
+	return safeParsedDownloadURL(u)
+}
+
+// safeParsedDownloadURL is safeDownloadURL over an already-parsed URL.
+func safeParsedDownloadURL(u *neturl.URL) error {
+	if u.Scheme != "https" {
+		return fmt.Errorf("refusing non-https download URL")
+	}
+	switch u.Hostname() {
+	case "github.com", "api.github.com", "objects.githubusercontent.com", "githubusercontent.com":
+	default:
+		if !strings.HasSuffix(u.Hostname(), ".githubusercontent.com") {
+			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
+		}
 	}
 	return nil
 }
@@ -122,15 +140,12 @@ func safeDownloadURL(raw string) error {
 	if err != nil {
 		return err
 	}
-	if u.Scheme != "https" {
-		return fmt.Errorf("refusing non-https download URL %q", raw)
-	}
-	switch u.Hostname() {
-	case "github.com", "api.github.com", "objects.githubusercontent.com", "githubusercontent.com":
-	default:
-		if !strings.HasSuffix(u.Hostname(), ".githubusercontent.com") {
-			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
+	if err := safeParsedDownloadURL(u); err != nil {
+		if u.Scheme != "https" {
+			// Preserve the raw-URL wording callers/tests match on.
+			return fmt.Errorf("refusing non-https download URL %q", raw)
 		}
+		return err
 	}
 	return nil
 }
@@ -232,14 +247,20 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 // entry point (initial URL, asset list, redirect hop) uses it, so the copies
 // cannot drift: a host one path accepts and another refuses.
 func (c *Client) urlAllowed(raw string) bool {
-	if safeDownloadURL(raw) == nil {
-		return true
-	}
-	if c.trustedURL(raw) == nil {
-		return true
-	}
+	// One parse per candidate: safeDownloadURL, trustedURL and the
+	// loopback seam each parsed previously (up to three parses per
+	// redirect hop and per asset).
 	u, err := neturl.Parse(raw)
-	return err == nil && c.trustedDownloadURL(u)
+	if err != nil {
+		return false
+	}
+	if safeParsedDownloadURL(u) == nil {
+		return true
+	}
+	if c.trustedParsedURL(u) == nil {
+		return true
+	}
+	return c.trustedDownloadURL(u)
 }
 
 // downloadStatusError mirrors api()'s statusError for an asset download: a
@@ -537,10 +558,16 @@ func pruneReleaseCache(repoDir, keep string) {
 	if err != nil {
 		return
 	}
-	var vers []string
+	type versionDir struct {
+		name  string
+		parts []int64
+		ok    bool
+	}
+	var vers []versionDir
 	for _, e := range ents {
 		if e.IsDir() {
-			vers = append(vers, e.Name())
+			p, ok := parseReleaseTag(e.Name())
+			vers = append(vers, versionDir{name: e.Name(), parts: p, ok: ok})
 		}
 	}
 	if len(vers) <= keepCacheTags {
@@ -548,23 +575,25 @@ func pruneReleaseCache(repoDir, keep string) {
 	}
 	// Newest version first; keep is always retained in addition to the newest
 	// keepCacheTags-1 others, so a reader of the previous release still
-	// finds its binary. Ties break by name for a stable order.
-	slices.SortFunc(vers, func(a, b string) int {
-		if c := compareReleaseTag(b, a); c != 0 {
+	// finds its binary. Ties break by name for a stable order. Tags are
+	// parsed once here (compareReleaseTag re-parsed both sides per sort
+	// comparison, allocating a []int64 per side per comparison).
+	slices.SortFunc(vers, func(a, b versionDir) int {
+		if c := compareParsedReleaseTag(b.parts, b.ok, a.parts, a.ok); c != 0 {
 			return c
 		}
-		return strings.Compare(a, b)
+		return strings.Compare(a.name, b.name)
 	})
 	othersKept := 0
 	for _, v := range vers {
-		if v == keep {
+		if v.name == keep {
 			continue
 		}
 		if othersKept < keepCacheTags-1 {
 			othersKept++
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(repoDir, v))
+		_ = os.RemoveAll(filepath.Join(repoDir, v.name))
 	}
 }
 
@@ -574,6 +603,12 @@ func pruneReleaseCache(repoDir, keep string) {
 func compareReleaseTag(a, b string) int {
 	pa, oka := parseReleaseTag(a)
 	pb, okb := parseReleaseTag(b)
+	return compareParsedReleaseTag(pa, oka, pb, okb)
+}
+
+// compareParsedReleaseTag is compareReleaseTag over pre-parsed tags, so
+// a sort parses each tag once instead of twice per comparison.
+func compareParsedReleaseTag(pa []int64, oka bool, pb []int64, okb bool) int {
 	if oka && okb {
 		for i := range max(len(pa), len(pb)) {
 			var x, y int64

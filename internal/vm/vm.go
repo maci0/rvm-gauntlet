@@ -172,6 +172,17 @@ func HasFileKey() error {
 	return nil
 }
 
+// FileKeyPubAndErr derives the public half and the file-key usability in
+// one signer load, for callers (doctor) that need both: previously each
+// helper re-read and re-parsed the key file independently.
+func FileKeyPubAndErr() (pub string, err error) {
+	s, serr := fileKeySigner()
+	if serr != nil {
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), serr)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
+}
+
 // FilePubKey returns the authorized_keys line derived from the key file's
 // signer — the public half the cloud VM must authorize. Deriving it (never
 // reading the sibling .pub) makes a mismatched/unparseable .pub impossible

@@ -375,6 +375,11 @@ feed:
 	wg.Wait()
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY")
+	// One clock read for the whole listing: ages in one table are
+	// comparable, and a long probe above does not skew later rows
+	// (sessionAge re-read a.now() per row; behaviour identical at
+	// minute rounding except across a minute boundary mid-print).
+	now := a.now()
 	for i, s := range all {
 		key := "-"
 		if s.DeployKeyID != 0 {
@@ -385,7 +390,7 @@ feed:
 		// sessions apart, which ID/REPO/AGE already give. The full args stay in
 		// the 0600/0700 session file the operator owns.
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			a.sessionAge(s.Created), key)
+			sessionAgeAt(now, s.Created), key)
 	}
 	return w.Flush()
 }

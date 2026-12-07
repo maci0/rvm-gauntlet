@@ -107,14 +107,25 @@ func truncateBytes(b []byte, maxBytes int) string {
 // output) and ANSI escapes removed, for parsing a provider CLI final JSON
 // line. Snippet is wrong here: CR/ESC become U+FFFD glued to the JSON.
 func LastLine(s string) string {
-	var last string
-	for _, line := range strings.Split(s, "\n") {
+	// Scan backwards for the last non-blank line and strip ANSI only
+	// there: splitting and stripping every line walked the whole
+	// (up to 1 MiB) launch output for a value only the tail decides.
+	// "Blank" stays TrimSpace-after-strip, as the forward scan
+	// decided: an ANSI-only line strips to empty and does not win.
+	for rest := s; rest != ""; {
+		i := strings.LastIndexByte(rest, '\n')
+		line := rest[i+1:]
+		if i < 0 {
+			rest = ""
+		} else {
+			rest = rest[:i]
+		}
 		line = stripANSI(strings.TrimSuffix(line, "\r"))
 		if strings.TrimSpace(line) != "" {
-			last = line
+			return line
 		}
 	}
-	return last
+	return ""
 }
 
 func stripANSI(s string) string {

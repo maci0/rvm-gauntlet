@@ -2,6 +2,7 @@
 package session
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -594,7 +595,9 @@ func (st Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("session %s is corrupt: lone surrogate escape", id)
 	}
 	var s Session
-	dec := json.NewDecoder(strings.NewReader(string(b)))
+	// Decode the []byte directly: string(b) copied the whole file per
+	// Load, and List Loads every session in the store.
+	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
