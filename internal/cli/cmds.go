@@ -750,7 +750,9 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, "git", "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
+	// Same hardened -c prefix as gitrepo.GitCtx: cat-file reads repo
+	// config too, and a crafted .git/config must not execute on this path.
+	c := exec.CommandContext(ctx, "git", append(append([]string{}, gitrepo.SafeConfigArgs...), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
 	// Replies are one line per query: 41 bytes each bounds the output.

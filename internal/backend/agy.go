@@ -63,7 +63,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	lctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
-	c := exec.CommandContext(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir,
+	c := exec.CommandContext(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions", "-i", prompt)
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)

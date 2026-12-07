@@ -23,6 +23,27 @@ const gitTimeout = time.Minute
 // must not grow this process without limit while it waits out the timeout.
 const maxGitOutputBytes = 32 << 20
 
+// safeGitConfig overrides repo-local config keys that name a command git
+// would execute while merely reading the repo (status, rev-parse, log):
+// core.fsmonitor runs on status in a cloned repo, core.pager/credential
+// helpers and core.sshCommand and hooks run on fetch/log paths. Command-line
+// -c wins over local config and over GIT_CONFIG_* env, so pinning them
+// here keeps a crafted .git/config from executing code when the operator
+// only inspects a checkout. protocol.allow=user keeps local transports
+// (fetch from a path) while blocking ext:: transport command execution.
+// SafeConfigArgs exports the prefix for the one caller that runs git
+// directly (cli.localObjectsCtx needs a stdin pipe GitCtx cannot thread).
+var SafeConfigArgs = safeGitConfig
+
+var safeGitConfig = []string{
+	"-c", "core.fsmonitor=false",
+	"-c", "core.pager=cat",
+	"-c", "core.hooksPath=/dev/null",
+	"-c", "core.sshCommand=ssh -oBatchMode=yes",
+	"-c", "credential.helper=",
+	"-c", "protocol.allow=user",
+}
+
 // GitCtx runs the git CLI; there is no git API to call instead without vendoring a git implementation.
 // Only the trailing newline git appends is removed: a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
@@ -37,7 +58,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// cannot spend the budget twice.
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	c := exec.CommandContext(ctx, "git", args...)
+	c := exec.CommandContext(ctx, "git", append(append([]string{}, safeGitConfig...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
