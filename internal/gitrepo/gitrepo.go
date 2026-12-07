@@ -110,11 +110,27 @@ func driverOverrides(ctx context.Context, args []string) []string {
 		// letters, via EqualFold on the family) and keep the name's
 		// exact spelling in the override key; family/suffix folding is
 		// ASCII-only so Turkish İ in a name/family never matches.
+		// The subsection (driver name) may itself contain dots: git lists
+		// filter.a.b.clean for driver "a.b", and attributes select it as
+		// `filter=a.b`. Requiring exactly 3 parts skipped every dotted
+		// driver, leaving its command live. Everything between the first
+		// and last dot is the name (each component must be a bare token);
+		// `-c filter.a.b.clean=cat` is the concrete override git honors.
 		parts := strings.Split(key, ".")
-		if len(parts) != 3 || !validDriverName(parts[1]) {
+		if len(parts) < 3 {
 			continue
 		}
-		family, name, suffix := parts[0], parts[1], strings.ToLower(parts[2])
+		nameOK := true
+		for _, comp := range parts[1 : len(parts)-1] {
+			if !validDriverName(comp) {
+				nameOK = false
+				break
+			}
+		}
+		if !nameOK {
+			continue
+		}
+		family, name, suffix := parts[0], strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
 		// Suffix arrives already-lowercased by `git config --list` for
 		// the variable part; ToLower here only fires on crafted
 		// listings and cannot invent a match for a non-ASCII suffix.

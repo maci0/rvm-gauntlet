@@ -1,0 +1,182 @@
+package gitrepo
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// FuzzDriverOverrides fuzzes the git config-listing parser behind
+// driverOverrides. The listing comes from a crafted repo's local config
+// (filter.<name>.clean, diff.<name>.textconv, merge.<name>.driver name shell
+// commands git runs on status/diff/add), so every dangerous local entry must
+// yield a concrete `-c family.name.suffix=<neutral>` override with the
+// subsection's exact spelling (git subsection names are case-sensitive and
+// may contain dots: filter.a.b.clean is driver "a.b"), and no override may
+// be invented for a non-local scope, an unknown family/suffix, or a name
+// that cannot ride in a -c key. Overrides are argv pairs, never shell text:
+// none may carry whitespace/control or a leading dash in the key.
+func FuzzDriverOverrides(f *testing.F) {
+	for _, c := range [][]string{
+		{"filter.EvilDrv.clean", "evil-cmd"},
+		{"filter.evil.smudge", "evil-cmd"},
+		{"diff.MyDiff.textconv", "evil-cmd"},
+		{"merge.mymerge.driver", "evil-cmd"},
+		{"filter.a.b.clean", "evil-cmd"},
+		{"diff.a.b.c.textconv", "evil-cmd"},
+		{"filter.lfs.process", "evil-cmd"},
+		{"filter.evil.required", "true"},
+		{"filter.evil.clean", ""},
+		{"core.fsmonitor", "evil-cmd"},
+		{"FILTER.Upper.CLEAN", "evil-cmd"},
+		{"filter.-evil.clean", "evil-cmd"},
+		{"filter..clean", "evil-cmd"},
+		{"filter.a..clean", "evil-cmd"},
+		{"filter.evil", "evil-cmd"},
+		{"filter.evil.clean.extra", "evil-cmd"},
+	} {
+		f.Add(c[0], c[1])
+	}
+	f.Fuzz(func(t *testing.T, key, val string) {
+		if len(key) > 256 || len(val) > 256 {
+			return
+		}
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("git not on PATH")
+		}
+		dir := t.TempDir()
+		git := func(args ...string) {
+			t.Helper()
+			c := exec.Command("git", args...)
+			c.Dir = dir
+			if out, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		git("init", "-q")
+		key = strings.TrimRight(key, " \t")
+		// git config itself rejects some spellings; those cannot be planted,
+		// so they cannot reach driverOverrides either.
+		if err := exec.Command("git", "-C", dir, "config", key, val).Run(); err != nil {
+			return
+		}
+		listing, err := exec.Command("git", "-C", dir, "config", "--list", "--show-scope").Output()
+		if err != nil {
+			return
+		}
+		// The planted key must read back as local scope. -c overrides from
+		// this process's own env are stripped by sanitizedGitEnv, but the
+		// test runner's environment is not hermetic: require the entry.
+		if !strings.Contains(string(listing), "local\t") {
+			return
+		}
+		overrides := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+		if len(overrides)%2 != 0 {
+			t.Fatalf("driverOverrides(%q=%q) = %v, want -c pairs", key, val, overrides)
+		}
+		// Oracle: restate the neutralization contract over the listing.
+		want := map[string]string{}
+		for line := range strings.Lines(string(listing)) {
+			scope, line, ok := strings.Cut(line, "\t")
+			if !ok || scope != "local" {
+				continue
+			}
+			k, _, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			parts := strings.Split(k, ".")
+			if len(parts) < 3 {
+				continue
+			}
+			name := strings.Join(parts[1:len(parts)-1], ".")
+			namesOK := true
+			for _, comp := range parts[1 : len(parts)-1] {
+				if !validDriverName(comp) {
+					namesOK = false
+				}
+			}
+			if !namesOK {
+				continue
+			}
+			family, suffix := parts[0], strings.ToLower(parts[len(parts)-1])
+			isFamily := func(w string) bool { return asciiEqualFold(family, w) }
+			var neutral string
+			switch {
+			case isFamily("filter") && (suffix == "clean" || suffix == "smudge"):
+				neutral = "cat"
+			case isFamily("filter") && suffix == "process":
+				neutral = ""
+			case isFamily("diff") && suffix == "textconv":
+				neutral = "cat"
+			case isFamily("diff") && suffix == "command":
+				neutral = ""
+			case isFamily("merge") && suffix == "driver":
+				neutral = ""
+			default:
+				continue
+			}
+			want[strings.ToLower(family)+"."+name+"."+suffix+"="+neutral] = neutral
+		}
+		got := map[string]string{}
+		for i := 0; i < len(overrides); i += 2 {
+			if overrides[i] != "-c" {
+				t.Fatalf("driverOverrides(%q=%q) = %v, want -c pairs", key, val, overrides)
+			}
+			kv := overrides[i+1]
+			if strings.HasPrefix(kv, "-") || strings.ContainsAny(kv, " \t\r\n") {
+				t.Fatalf("driverOverrides(%q=%q) emitted unsafe override %q", key, val, kv)
+			}
+			got[kv] = kv
+			// Every emitted override must parse as family.name.suffix=value
+			// with a valid (possibly dotted) driver name.
+			k, _, ok := strings.Cut(kv, "=")
+			if !ok {
+				t.Fatalf("driverOverrides(%q=%q) emitted %q without =", key, val, kv)
+			}
+			parts := strings.Split(k, ".")
+			if len(parts) < 3 {
+				t.Fatalf("driverOverrides(%q=%q) emitted malformed key %q", key, val, kv)
+			}
+			for _, comp := range parts[1 : len(parts)-1] {
+				if !validDriverName(comp) {
+					t.Fatalf("driverOverrides(%q=%q) emitted invalid driver name part %q in %q", key, val, comp, kv)
+				}
+			}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("driverOverrides(%q=%q) = %v, want overrides for %v", key, val, overrides, want)
+		}
+		for kv := range want {
+			if _, ok := got[kv]; !ok {
+				t.Fatalf("driverOverrides(%q=%q) = %v, missing %q", key, val, overrides, kv)
+			}
+		}
+		// Functional bite for the dangerous families: with the emitted
+		// overrides applied, status must not run the planted command.
+		sentinel := filepath.Join(dir, "pwned")
+		script := filepath.Join(dir, "evil.sh")
+		if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+sentinel+"\ncat\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec.Command("git", "-C", dir, "config", key, script).Run(); err != nil {
+			return
+		}
+		git("config", "user.email", "t@e.c")
+		git("config", "user.name", "t")
+		overrides = driverOverrides(context.Background(), []string{"-C", dir, "status"})
+		gitArgs := append([]string{"-C", dir}, append(append([]string{}, overrides...), "status", "--porcelain")...)
+		if _, err := GitCtx(context.Background(), gitArgs...); err != nil {
+			// GitCtx re-derives overrides itself; a failure here is the
+			// harness's, not the oracle's. The override-set assertion
+			// above already pinned the contract.
+			_ = err
+		}
+		if _, err := os.Stat(sentinel); err == nil {
+			t.Fatalf("planted driver %q executed despite overrides %v", key, overrides)
+		}
+	})
+}
