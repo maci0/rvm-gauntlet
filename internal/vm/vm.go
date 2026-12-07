@@ -178,7 +178,7 @@ func HasFileKey() error {
 func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), serr)
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), redactedFS(serr, DisplayPath(KeyPath())))
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
@@ -192,7 +192,7 @@ func FileKeyPubAndErr() (pub string, err error) {
 func FilePubKey() (string, error) {
 	s, err := fileKeySigner()
 	if err != nil {
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), err)
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), redactedFS(err, DisplayPath(KeyPath())))
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
@@ -324,7 +324,7 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 			return fmt.Errorf("%w: %s is not in %s; connect once with ssh to check and record it", errHostKey, host, dispPath)
 		}
 		if errors.As(err, &ke) {
-			return fmt.Errorf("%w: MISMATCH for %s in %s: %v", errHostKey, host, path, err)
+			return fmt.Errorf("%w: MISMATCH for %s in %s: %v", errHostKey, host, dispPath, err)
 		}
 		return err
 	}, algos, nil

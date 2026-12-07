@@ -90,7 +90,10 @@ func parseHost(spec string) (user, addr string, err error) {
 	// IP literals contain no letters to fold except IPv6 hex,
 	// which is also case-insensitive.
 	host = strings.TrimRight(host, ".")
-	if host == "" || !utf8.ValidString(host) {
+	// Empty DNS labels (leading dot or "..") have no valid canonical form:
+	// session validation rejects them, so accepting here would persist a
+	// session that can never load back (see TestParseHostRoundTrip).
+	if host == "" || !utf8.ValidString(host) || strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
 		return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
 	}
 	// Normalize before validation/folding: macOS/IDNA inputs may arrive NFD,

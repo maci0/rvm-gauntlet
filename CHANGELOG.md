@@ -40,6 +40,8 @@ fails rather than publishing a tag with no section here.
 - Grok status/release calls now apply one retry rule: the read-only status call retries transient failures, the mutating archive call gets a single attempt.
 - Portability on the claimed platforms (Linux/macOS local, Linux x86_64 remote): session resolution now matches through symlinked prefixes and case-only spellings on case-insensitive filesystems; DisplayPath collapses $HOME via the platform separator; a missing home no longer yields cwd-relative key/config/state paths; setup.sh drops GNU --quiet from its BSD shasum fallback and runs its rerun guard before tool probes; the release SBOM uses LF endings on every platform and make release names python3 when missing.
 - Reproducible, hermetic release builds: release binaries are built as PIE (`-buildmode=pie`); `checksums.txt` now covers every release asset (`LICENSE`, `THIRD-PARTY-LICENSES.txt`, the SBOM, and the binaries) instead of only the binaries; a failed `go list` while generating `THIRD-PARTY-LICENSES.txt` now fails the release instead of shipping an empty license list; module fetching is pinned to `proxy.golang.org` + `sum.golang.org` with no `GOPRIVATE` bypass (`-mod=readonly` was already enforced); `make check` now also runs the race detector and the SBOM LF test, and CI's cross job runs the same `make cross` target developers run locally.
+- `--rvm-host` now rejects empty DNS labels (`a..b`, `.box`) at launch instead of persisting a session that session validation would refuse to load back.
+- SSH key-file and known_hosts errors now collapse `$HOME` to `~/` like other shareable errors, instead of leaking the raw home path (doctor output).
 
 ## 0.1.1
 
