@@ -146,6 +146,7 @@ test:
 	echo "test: $$(( $$(date +%s) - start ))s (go test -v -count=1 ./...)"; \
 	echo "--- slowest tests ---"; \
 	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
+	grep -qE -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt || echo "(no per-test result lines; suite produced no test times)"; \
 	echo "--- skips (--- SKIP lines; [no test files] packages listed separately) ---"; \
 	grep -E -- '--- SKIP' $(SCRATCH)/test-output.txt || echo "(no --- SKIP lines)"; \
 	grep -E -- 'no test files' $(SCRATCH)/test-output.txt || echo "(every package has tests)"; \
@@ -166,7 +167,9 @@ test-one:
 # never suppressed. -count=1 keeps it uncached (like `test`) so a cached
 # pass cannot hide a race. Like `test` it runs -v into
 # $(SCRATCH)/race-output.txt (CI keeps it as an artifact) and prints its
-# wall time plus any skips: without -v the race run records no per-test
+# wall time, slowest tests (same empty-note guard as `test`, so a crash
+# before any test reports no times instead of a blank section) and any
+# skips: without -v the race run records no per-test
 # times and hides every skip behind one package line.
 race:
 	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
@@ -176,6 +179,9 @@ race:
 	cat $(SCRATCH)/race-output.txt; \
 	echo "--- gate timing ---"; \
 	echo "race: $$(( $$(date +%s) - start ))s (go test -v -race -count=1 ./...)"; \
+	echo "--- slowest tests (race) ---"; \
+	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/race-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
+	grep -qE -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/race-output.txt || echo "(no per-test result lines; suite produced no test times)"; \
 	echo "--- skips (race; --- SKIP lines; [no test files] packages separately) ---"; \
 	grep -E -- '--- SKIP' $(SCRATCH)/race-output.txt || echo "(no --- SKIP lines)"; \
 	grep -E -- 'no test files' $(SCRATCH)/race-output.txt || echo "(every package has tests)"; \
@@ -235,23 +241,26 @@ vuln:
 # vet/shellcheck run in a subshell whose exit status is the check's, so a vet or
 # shellcheck failure stops the gate (each recipe line otherwise ends with the timing
 # echo, which would mask the failure and report success on a partial gate).
+# Every step prints its wall time (and (FAILED) on failure), py-compile and
+# changelog included, so the kept log shows where the gate spent its time
+# and which step failed without reconstructing it from other steps' deltas.
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@check_start=$$(date +%s); start=$$check_start; \
 	echo "--- gate timing ---"; \
-	test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; echo "gofmt: $$(( $$(date +%s) - start ))s"; exit 1; }; \
+	test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
 	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; \
-	( PYTHONWARNINGS=error python3 -m py_compile scripts/make-sbom.py scripts/check_changelog.py scripts/make_sbom_lf_test.py ) || { echo "py-compile (FAILED)"; exit 1; }; \
+	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 -m py_compile scripts/make-sbom.py scripts/check_changelog.py scripts/make_sbom_lf_test.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
-	if [ $$ec -ne 0 ]; then exit $$ec; fi; \
-	PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1 || exit 1; \
+	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1 ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
 # cross reproduces the ci.yml cross job locally: vet, fix-diff and build every release
