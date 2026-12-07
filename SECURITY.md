@@ -67,16 +67,24 @@ What the code actually does, so expectations match reality:
   capped at 2 GiB (`internal/cli/cmds.go` `pull`, `maxBundleBytes`).
   Interactive `attach` and `logs` (`tail -F`) are streamed, not byte-capped
   (threat T11 in the threat model); the `rm` log salvage is capped at
-  256 MiB (`internal/cli/cmds.go` `saveRunLog`, `maxLogBytes`).
+  256 MiB (`internal/cli/cmds.go` `saveRunLog`, `maxLogBytes`), and the
+  `rm` work check's machine commit listing is capped at 4096 lines,
+  failing closed as `unchecked:` over the cap (`maxDrainCheckLines` in
+  `drain`).
 - Local tool calls are hardened against a hostile checkout or hung helper:
   `git` runs with `-c` overrides pinning the config keys that name a
   command (`core.fsmonitor` off, pager `cat`, hooks `/dev/null`,
   `core.sshCommand` batch-mode, credential helper empty,
   `protocol.allow=user`, `diff.external=` cleared,
   `core.attributesFile=/dev/null`, plus per-driver concrete pins for
-  any `filter.*`/`diff.*`/`merge.*` driver the repo config names, with
+  any `filter.*`/`diff.*`/`merge.*` driver the repo config names
+  (pin keys keep the driver name's exact case — git folds section and
+  variable names but not subsections — with ASCII-only name folding,
+  and enumeration skipped only for driver-free `rev-parse`/`rev-list`/
+  `config`/`remote`/`for-each-ref`/`cat-file` calls), with
   `GIT_CONFIG_*` environment stripped — `internal/gitrepo/gitrepo.go`
-  `safeGitConfig`, `driverOverrides`, `sanitizedGitEnv`), and cancelling
+  `safeGitConfig`, `driverOverrides`, `driverFreeSubcommand`,
+  `sanitizedGitEnv`), and cancelling
   a local `git`/`gh`/`grok` call kills its whole process group on Unix
   (`internal/execctx`; a 5s `WaitDelay` also bounds any descendant that
   escaped the group and holds the pipes; the `agy` `tmux` launch is
