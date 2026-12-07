@@ -68,7 +68,9 @@ What the code actually does, so expectations match reality:
   Interactive `attach` and `logs` (`tail -F`) are streamed, not byte-capped
   (threat T11 in the threat model); the `rm` log salvage is capped at
   256 MiB (`internal/cli/cmds.go` `saveRunLog`, `maxLogBytes`), and the
-  `rm` work check's machine commit listing is capped at 4096 lines,
+  `rm` work check's machine commit listing is capped at 4096 lines
+  (the remote command itself is bounded with `git log -n`, so a hostile
+  machine history cannot stream unboundedly over SSH first),
   failing closed as `unchecked:` over the cap (`maxDrainCheckLines` in
   `drain`).
 - Local tool calls are hardened against a hostile checkout or hung helper:
@@ -109,7 +111,10 @@ next tag ships that section). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
 are picked up by `rvm-gauntlet update`, which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,
-`internal/cli/version_compare.go` `isOlder`); older releases are not
+`internal/cli/version_compare.go` `isOlder`) and keeps the replaced
+binary beside the executable as `<binary>.prev` (one generation) so a
+bad release rolls back locally without a re-download
+(`internal/cli/update.go` `replaceFile`); older releases are not
 patched after a successor ships, so staying on the latest release is
 the support policy. While the project
 is 0.x, SemVer permits breaking changes in a minor release; any such
