@@ -59,7 +59,10 @@ What the code actually does, so expectations match reality:
   (`repoEscaped`), and API JSON bodies are capped at 4 MiB (`api`).
   That detects corruption and mismatched assets; it is not a signature,
   and it does not protect against a compromised release itself (threat
-  T1 in the threat model).
+  T1 in the threat model). The release workflow publishes SLSA
+  provenance for every asset (including `checksums.txt`), but no
+  client code here verifies it, so `update` remains same-origin
+  checksum-only.
 - On the machine, gauntlet and microagent run as your SSH user with the
   uploaded secrets on the same filesystem. rvm-gauntlet provides no
   isolation between the workload (the repo being worked on) and those
