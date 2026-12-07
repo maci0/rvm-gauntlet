@@ -81,6 +81,32 @@ func TestSamePathCaseFoldOnlyOnCaseInsensitiveFS(t *testing.T) {
 	}
 }
 
+// TestSamePathGonePathsNeverCaseFold pins that two gone paths differing
+// only by case are never equated on a case-sensitive filesystem, even when
+// their lowercase form exists as a third directory: the removed fold branch
+// probed ToLower(na) and matched PROJ/Proj gone pairs whenever proj existed.
+func TestSamePathGonePathsNeverCaseFold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("case semantics differ on Windows; claimed platforms are Linux/macOS")
+	}
+	base, err := os.MkdirTemp("", "aaaaaaaa*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	if err := os.MkdirAll(filepath.Join(base, "proj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goneUpper := filepath.Join(base, "PROJ")
+	goneNamed := filepath.Join(base, "Proj")
+	if _, err := os.Stat(goneNamed); err == nil {
+		t.Skip("case-insensitive filesystem: gone spellings resolve")
+	}
+	if samePath(goneUpper, goneNamed) {
+		t.Errorf("samePath equated two gone case-distinct paths on case-sensitive FS: %q vs %q", goneUpper, goneNamed)
+	}
+}
+
 // TestDefaultStoreNoHomeNotCwdRelative pins that with no home directory the
 // store falls back under the temp dir, never to a cwd-relative ".local".
 func TestDefaultStoreNoHomeNotCwdRelative(t *testing.T) {

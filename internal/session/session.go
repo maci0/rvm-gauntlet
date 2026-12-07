@@ -757,10 +757,12 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 // while git or config may carry NFC (or vice versa), so byte equality alone
 // would miss "…/café" vs "…/cafe\u0301". Clean collapses trailing slashes
 // and "." segments in both branches. A case-only difference between two
-// gone paths also matches when the lowercase form exists: on a
-// case-insensitive filesystem that is the spelling a lookup would have
-// found the directory under, and on a case-sensitive one the folded path
-// existing proves it is not a distinct directory.
+// gone paths never matches here: on a case-insensitive filesystem both
+// spellings stat to the same entry (or both fail), so the SameFile branch
+// above already decided; on a case-sensitive one two gone spellings that
+// differ only by case are distinct directories, and probing the lowercase
+// form (which may exist as a third, unrelated directory) would equate
+// repos that never shared a directory.
 func samePath(a, b string) bool {
 	ac, bc := filepath.Clean(a), filepath.Clean(b)
 	if ai, err := os.Stat(ac); err == nil {
@@ -768,18 +770,5 @@ func samePath(a, b string) bool {
 			return true
 		}
 	}
-	na, nb := norm.NFC.String(ac), norm.NFC.String(bc)
-	if na == nb {
-		return true
-	}
-	if strings.EqualFold(na, nb) {
-		if _, errA := os.Stat(na); errA != nil {
-			if _, errB := os.Stat(nb); errB != nil {
-				if _, err := os.Stat(strings.ToLower(na)); err == nil {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return norm.NFC.String(ac) == norm.NFC.String(bc)
 }
