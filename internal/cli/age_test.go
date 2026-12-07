@@ -15,7 +15,12 @@ func TestSessionAgeClampsFuture(t *testing.T) {
 	if got := sessionAge(time.Now().Add(-2 * time.Hour)); got < 119*time.Minute || got > 2*time.Hour {
 		t.Errorf("sessionAge(-2h) = %s, want ~2h", got)
 	}
-	if got := sessionAge(time.Time{}); got <= 0 {
-		t.Errorf("sessionAge(zero) = %s, want positive (corrupt value stays visible)", got)
+	if got := sessionAge(time.Time{}); got != 0 {
+		t.Errorf("sessionAge(zero) = %s, want 0 (unknown instant, not the saturated ~292y Sub(zero))", got)
+	}
+	// A genuinely old instant still shows a large age, not clamped to zero.
+	old := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if got := sessionAgeAt(time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC), old); got < 25*365*24*time.Hour {
+		t.Errorf("sessionAgeAt(old) = %s, want >25y", got)
 	}
 }

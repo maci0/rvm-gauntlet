@@ -293,7 +293,14 @@ func (a *App) list(ctx context.Context) error {
 // monotonic reading (it was marshalled to JSON), so a backward clock step between runs would
 // otherwise show a huge negative age; clamp at zero. Within one run, timeouts and retries use
 // monotonic timers (context deadlines, time.After), never this value.
+//
+// A zero Created (legacy/minimal file with no instant) is unknown, not year 1:
+// now.Sub(zero) saturates at the maximum Duration (~292 years), so report 0
+// rather than a fabricated age. Genuinely old instants still saturate honestly.
 func sessionAgeAt(now, created time.Time) time.Duration {
+	if created.IsZero() {
+		return 0
+	}
 	return max(now.Sub(created), 0).Round(time.Minute)
 }
 

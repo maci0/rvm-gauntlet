@@ -301,6 +301,18 @@ func checkID(id string) error {
 	return nil
 }
 
+// normalizeCreated folds a persisted instant to UTC wall time with no monotonic
+// reading, so the file content and later comparisons do not depend on the host
+// zone, a DST offset frozen at write time, or the writing process's monotonic
+// clock. Zero stays zero: legacy/minimal files may carry no instant, and
+// callers (ls age) treat it as unknown rather than year 1.
+func normalizeCreated(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	return t.UTC().Round(0)
+}
+
 // validUTF8Fields checks every string field (and each arg) is valid UTF-8.
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
@@ -322,6 +334,7 @@ func (s *Session) validUTF8Fields() error {
 
 // save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
 func (st Store) save(s *Session, publish func(tmp string) error) error {
+	s.Created = normalizeCreated(s.Created)
 	if err := checkID(s.ID); err != nil {
 		return err
 	}
@@ -398,6 +411,7 @@ func (st Store) SaveNew(s *Session) error {
 // let both proceed and overwrite each other's session file, leaking one machine.
 // Later saves for a claimed session use Save (overwrite).
 func (st Store) Claim(s *Session) error {
+	s.Created = normalizeCreated(s.Created)
 	if !validID(s.ID) {
 		return fmt.Errorf("invalid session id %q", s.ID)
 	}
@@ -499,6 +513,9 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
+	// Fold any offset a legacy local-time file carries to the same UTC instant
+	// new runs write, so List/Age never depend on a frozen DST offset.
+	s.Created = normalizeCreated(s.Created)
 	return &s, nil
 }
 
