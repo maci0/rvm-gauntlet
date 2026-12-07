@@ -370,16 +370,23 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 
 // Release closes the local CLI. That does not end the remote turn: the agent ends it when it sees the
 // release file, which rm writes, or by itself when nobody connected (orphanAfter).
+//
+// The agy log is removed only after the tmux session is gone: it is the
+// evidence Status classifies an agent as Refused/Failed from, so deleting
+// it first would turn a failed release (broken tmux) into Status=Unknown
+// with the refusal record gone, while the caller keeps the session for a
+// retry that can no longer tell why the agent never started. A stale log
+// left by a failed release is harmless: Status checks has-session first.
 func (agy) Release(ctx context.Context, s *session.Session) error {
+	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
+		if !tmuxAbsent(err) {
+			return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
+		}
+	} else if _, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
+		return err
+	}
 	if err := os.Remove(agyLog(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
-		if tmuxAbsent(err) {
-			return nil
-		}
-		return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
-	}
-	_, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s))
-	return err
+	return nil
 }
