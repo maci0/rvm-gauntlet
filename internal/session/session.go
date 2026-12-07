@@ -122,6 +122,25 @@ func hasLoneSurrogateEscape(b []byte) bool {
 	return false
 }
 
+// hasDotDotComponent reports whether path contains a ".." component between '/'s
+// (or at either end), without allocating strings.Split's slice on every validate()
+// call (List validates every session file): a streaming scan for "/../", a leading
+// "../" or trailing "/..", plus the whole-string "..".
+func hasDotDotComponent(path string) bool {
+	if path == ".." {
+		return true
+	}
+	if strings.HasPrefix(path, "../") || strings.HasSuffix(path, "/..") {
+		return true
+	}
+	for i := 0; i+3 < len(path); i++ {
+		if path[i] == '/' && path[i+1] == '.' && path[i+2] == '.' && path[i+3] == '/' {
+			return true
+		}
+	}
+	return false
+}
+
 func isHex(s string) bool {
 	// 7..64: short forms (7+) are what git itself prints for abbreviated ids;
 	// legacy files in the wild carry them, so they must stay loadable.
@@ -199,7 +218,7 @@ func (s *Session) validate() error {
 		if s.Workdir != "~" && !strings.HasPrefix(s.Workdir, "~/") && !strings.HasPrefix(s.Workdir, "/") {
 			return fmt.Errorf("bad workdir")
 		}
-		if slices.Contains(strings.Split(s.Workdir, "/"), "..") {
+		if hasDotDotComponent(s.Workdir) {
 			return fmt.Errorf("workdir contains ..")
 		}
 	}

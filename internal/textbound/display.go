@@ -44,10 +44,16 @@ func DisplayPath(p string) string {
 	// (env paths, config dirs) and doctor output is pasted into bug
 	// reports, so home components and embedded controls must not survive.
 	clean := filepath.Clean(p)
-	parts := strings.Split(clean, string(filepath.Separator))
-	joined := filepath.Base(clean)
-	if len(parts) >= 2 {
-		joined = strings.Join(parts[len(parts)-2:], string(filepath.Separator))
+	// Trailing two components via separator scans: the old
+	// Split+Join allocated the whole component slice (and its strings)
+	// to keep only the last two. With fewer than two separators the
+	// whole cleaned path is the joined form (root "/" included).
+	sep := string(filepath.Separator)
+	joined := clean
+	if idx := strings.LastIndex(clean, sep); idx > 0 {
+		if j := strings.LastIndex(clean[:idx], sep); j >= 0 {
+			joined = clean[j+1:]
+		}
 	}
 	return SingleLine(joined)
 }

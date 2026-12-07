@@ -121,11 +121,37 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
 		return nil, err
 	}
-	if l.gitName, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); err != nil {
-		return nil, fmt.Errorf("git user.name is not set; commits on the machine need it: %w", err)
+	// One config read for both identity values: two GitCtx calls would
+	// spawn two git processes (plus two sanitizedGitEnv copies) for what
+	// `git config --get-regexp` answers in one. Missing keys are named
+	// individually below, preserving the per-key error each caller had.
+	if cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", `^user\.(name|email)$`); cerr == nil {
+		for line := range strings.Lines(cfg) {
+			key, val, ok := strings.Cut(line, " ")
+			if !ok {
+				continue
+			}
+			switch key {
+			case "user.name":
+				l.gitName = val
+			case "user.email":
+				l.gitEmail = val
+			}
+		}
 	}
-	if l.gitEmail, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.email"); err != nil {
-		return nil, fmt.Errorf("git user.email is not set; commits on the machine need it: %w", err)
+	if l.gitName == "" {
+		if _, gerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); gerr != nil {
+			return nil, fmt.Errorf("git user.name is not set; commits on the machine need it: %w", gerr)
+		} else {
+			return nil, fmt.Errorf("git user.name is not set; commits on the machine need it")
+		}
+	}
+	if l.gitEmail == "" {
+		if _, gerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.email"); gerr != nil {
+			return nil, fmt.Errorf("git user.email is not set; commits on the machine need it: %w", gerr)
+		} else {
+			return nil, fmt.Errorf("git user.email is not set; commits on the machine need it")
+		}
 	}
 	token, err := github.TokenCtx(ctx)
 	if err != nil {

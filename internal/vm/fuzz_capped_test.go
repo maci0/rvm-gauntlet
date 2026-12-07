@@ -59,10 +59,7 @@ func FuzzCappedWriterBudget(f *testing.F) {
 		if budget > 1<<20 {
 			budget = 1 << 20
 		}
-		capv := budget
-		if capv < 0 {
-			capv = 0
-		}
+		capv := max(budget, 0)
 		sinkErr := errors.New("fuzz sink error")
 		var sink io.Writer
 		accept := -1 // unlimited
