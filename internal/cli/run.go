@@ -212,12 +212,12 @@ func microagentConfig() string {
 	return filepath.Join(home, ".microagent", "config.toml")
 }
 
-// checkMicroagentConfig requires p to name a regular file: the launch reads
-// the config only at install time, after a cloud VM has been provisioned and
-// an agent started, so a directory (or other non-file) at the configured
-// path must fail here — before anything starts — not after the machine is
-// up. doctor runs the same check, so its "microagent config" line predicts
-// prepare() exactly.
+// checkMicroagentConfig requires p to name a readable regular file: the
+// launch reads the config only at install time, after a cloud VM has been
+// provisioned and an agent started, so a directory (or other non-file, or
+// an unreadable file) at the configured path must fail here — before
+// anything starts — not after the machine is up. doctor runs the same
+// check, so its "microagent config" line predicts prepare() exactly.
 func checkMicroagentConfig(p string) error {
 	if !filepath.IsAbs(p) {
 		return fmt.Errorf("microagent config at %s is relative (set an absolute path in MICROAGENT_CONFIG or unset it)", textbound.DisplayPath(p))
@@ -229,6 +229,11 @@ func checkMicroagentConfig(p string) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("microagent config at %s is not a regular file (run microagent setup, or set MICROAGENT_CONFIG to a file)", textbound.DisplayPath(p))
 	}
+	f, err := os.Open(p)
+	if err != nil {
+		return fmt.Errorf("microagent config at %s: %w (make it readable, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
+	}
+	_ = f.Close()
 	return nil
 }
 

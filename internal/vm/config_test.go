@@ -80,3 +80,18 @@ func TestAuthRefusesRelativeAgentSock(t *testing.T) {
 		t.Errorf("auth(relative sock) err = %v, want relative refusal naming SSH_AUTH_SOCK", err)
 	}
 }
+
+func TestKeyReadsRefuseRelativeKeyPath(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RVM_SSH_KEY", "relkey")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	if _, err := FilePubKey(); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
+		t.Errorf("FilePubKey(relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	}
+	if _, _, err := auth(); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
+		t.Errorf("auth(relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	}
+	if _, _, err := authFor(""); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
+		t.Errorf("authFor(cloud, relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	}
+}

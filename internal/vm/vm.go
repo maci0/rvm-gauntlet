@@ -84,7 +84,8 @@ func KeyPath() string {
 // resolves against the launch cwd, so the same command from another
 // directory would authorize a different (or planted) key. Blank counts
 // as unset (the ~/.ssh/id_ed25519 default). KeyPath itself stays total
-// for display paths; callers that read the key must check this first.
+// for display paths; the key-read sites (fileKeySigner, auth) enforce
+// it themselves, and prepare/doctor check it up front.
 func KeyPathErr() error {
 	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" && !filepath.IsAbs(p) {
 		return fmt.Errorf("path in $RVM_SSH_KEY is relative (set an absolute path or unset it)")
@@ -146,6 +147,9 @@ func FilePubKey() (string, error) { return FileKeyPubAndErr() }
 // agent keys there would leak unrelated key material to a disposable VM
 // whose address arrived over an unauthenticated channel.
 func fileKeySigner() (ssh.Signer, error) {
+	if err := KeyPathErr(); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(KeyPath())
 	if err != nil {
 		return nil, err
@@ -191,7 +195,13 @@ func auth() (ssh.AuthMethod, func(), error) {
 		}
 		return disp
 	}
-	if b, err := os.ReadFile(keyPath); err != nil {
+	// A cwd-relative key would be read from wherever the operator launched
+	// from (a planted key in that dir, or a different key per cwd): skip
+	// the file half like a relative SSH_AUTH_SOCK below — agent keys may
+	// still answer, but the file half must never silently come from cwd.
+	if err := KeyPathErr(); err != nil {
+		reasons = append(reasons, err.Error())
+	} else if b, err := os.ReadFile(keyPath); err != nil {
 		reasons = append(reasons, redactedFS(err, dispPath()).Error())
 	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
 		signers = append(signers, s)

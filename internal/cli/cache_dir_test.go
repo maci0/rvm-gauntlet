@@ -72,6 +72,14 @@ func TestCacheDirXDGEdges(t *testing.T) {
 			t.Errorf("cacheDir(blank XDG, empty HOME) = %q, want an error or an absolute fallback, never cwd-relative", d)
 		}
 	}
+	// XDG_CACHE_HOME is a path env: a leading Unicode space stays part of
+	// the path (unlike token envs), so NBSP-padded is relative, not trimmed.
+	if runtime.GOOS != "windows" {
+		t.Setenv("XDG_CACHE_HOME", "\u00a0relative/cache")
+		if _, err := cacheDir(); err == nil {
+			t.Error("cacheDir(NBSP-padded relative XDG) succeeded, want refusal")
+		}
+	}
 }
 
 func getenvForTest(k string) string {

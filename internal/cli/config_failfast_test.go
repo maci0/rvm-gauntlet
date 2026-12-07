@@ -48,6 +48,20 @@ func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	if err := checkMicroagentConfig("relative/config.toml"); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("checkMicroagentConfig(relative) = %v, want relative refusal", err)
 	}
+	// An unreadable regular file passed Stat and failed only at install
+	// (after provisioning): it must fail here too. Root ignores mode bits,
+	// so only pin this where the open actually refuses.
+	if err := os.Chmod(cfg, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if f, oerr := os.Open(cfg); oerr == nil {
+		_ = f.Close()
+	} else if err := checkMicroagentConfig(cfg); err == nil || !strings.Contains(err.Error(), "microagent config at") {
+		t.Errorf("checkMicroagentConfig(unreadable) = %v, want unreadable refusal", err)
+	}
+	if err := os.Chmod(cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // doctor's promise is "check local prerequisites ... without starting
@@ -91,6 +105,14 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	}
 	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
+	}
+	// update reads no session state (only the cache dir, checked inside
+	// update itself), so a relative XDG_STATE_HOME must not block it:
+	// dispatch reaching update's own error (no token/network here) rather
+	// than the state refusal is the pin — any error naming XDG_STATE_HOME
+	// is the refusal above leaking through.
+	if err := app.dispatch(context.Background(), []string{"update", "--check"}); err != nil && strings.Contains(err.Error(), "XDG_STATE_HOME") {
+		t.Errorf("dispatch update with relative XDG_STATE_HOME = %v, want no state refusal", err)
 	}
 	out.Reset()
 	_ = app.doctor(context.Background(), nil)

@@ -75,7 +75,7 @@ ENVIRONMENT
   XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /rvm-gauntlet,
                        i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS;
                        on Windows, $LocalAppData/rvm-gauntlet when XDG_CACHE_HOME is blank;
-                       a relative LocalAppData/XDG_CACHE_HOME is ignored/error)
+                       a relative XDG_CACHE_HOME is an error, a relative LocalAppData is ignored)
   TERM                 terminal type sent to the machine (default xterm-256color when unset
                        or containing whitespace/controls)
 
@@ -244,9 +244,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// A relative XDG_STATE_HOME names no state dir: fail every
 	// store-backed command at startup (mirroring cacheDir's relative
 	// rule) instead of silently using the home fallback store the
-	// operator did not configure. Help/version need no store, and
+	// operator did not configure. Help/version/update need no store
+	// (update reads only the cache dir, which fails on its own), and
 	// doctor must stay runnable so it can report this line.
-	if a.storeFromEnv && cmd != "doctor" && cmd != "version" && cmd != "--version" && cmd != "-version" && cmd != "help" && cmd != "-h" && cmd != "--help" && cmd != "-help" && !isHelpArg(rest) && !anyHelpArg(rest) {
+	if a.storeFromEnv && cmd != "doctor" && cmd != "update" && cmd != "upgrade" && cmd != "version" && cmd != "--version" && cmd != "-version" && cmd != "help" && cmd != "-h" && cmd != "--help" && cmd != "-help" && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
 		}
@@ -616,12 +617,15 @@ func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(
 // remote login shell may be zsh.
 func tmuxTarget(s *session.Session) string { return remote.Quote("=rvm-" + s.ID) }
 
-// cacheDir holds verified release downloads. XDG_CACHE_HOME is handled
-// here rather than by os.UserCacheDir: environment values are trimmed and
-// a blank one counts as unset (see DefaultStore for the same rule), while
-// UserCacheDir treats a padded or blank value as a relative path and errors.
+// cacheDir holds verified release downloads. XDG_CACHE_HOME is a path
+// env (ASCII trim only, like XDG_STATE_HOME/RVM_SSH_KEY: a leading
+// Unicode space is a real path character, never packet-trimmed away)
+// and is handled here rather than by os.UserCacheDir: a blank one
+// counts as unset (see DefaultStore for the same rule), while
+// UserCacheDir treats a padded or blank value as a relative path and
+// errors.
 func cacheDir() (string, error) {
-	if d := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); d != "" {
+	if d := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); d != "" {
 		if !filepath.IsAbs(d) {
 			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
 		}

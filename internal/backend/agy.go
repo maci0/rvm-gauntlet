@@ -93,14 +93,14 @@ func userCacheDir() (string, error) {
 
 // agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
 // error lines, so the pane does not. The cache root mirrors cli.cacheDir's
-// trimmed XDG_CACHE_HOME rule (blank counts as unset); os.UserCacheDir alone
-// errors on a blank/padded value and would silently route the log to the
-// temp dir, splitting it from every other cache file.
+// XDG_CACHE_HOME rule (path env: ASCII-trimmed, blank counts as unset);
+// os.UserCacheDir alone errors on a blank/padded value and would silently
+// route the log to the temp dir, splitting it from every other cache file.
 func agyLog(s *session.Session) string {
 	d := ""
-	if v := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); v != "" && filepath.IsAbs(v) {
+	if v := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); v != "" && filepath.IsAbs(v) {
 		d = v
-	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")) == "" {
+	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n") == "" {
 		// Blank counts as unset: use the platform cache dir (like
 		// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
 		// that would split this log from every other cache file.
