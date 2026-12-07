@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -412,22 +413,80 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 }
 
 // notLocal drops the lines ("<sha> <what>") whose object the local repo already has: commits, and the
-// tree of uncommitted work, both fetched by pull.
+// tree of uncommitted work, both fetched by pull. Existence for every shas is asked in one
+// `git cat-file --batch-check` process (stdin in, "<sha> missing" out), not one process per line;
+// on any lookup failure every line is kept, so `rm` still refuses to drop unsaved work rather than
+// guessing it is safe.
 func notLocal(repoDir, lines string) string {
 	var keep []string
+	var shas []string
 	for line := range strings.Lines(lines) {
 		line = strings.TrimRight(line, "\n")
-		sha, _, _ := strings.Cut(line, " ")
-		if len(sha) == 40 && strings.Trim(sha, "0123456789abcdef") == "" {
-			if _, err := gitrepo.Git("-C", repoDir, "cat-file", "-e", sha); err == nil {
-				continue
-			}
+		if line == "" {
+			continue
 		}
-		if line != "" {
-			keep = append(keep, line)
+		keep = append(keep, line)
+		sha, _, _ := strings.Cut(line, " ")
+		if isHex40(sha) {
+			shas = append(shas, sha)
 		}
 	}
-	return strings.Join(keep, "\n")
+	have := localObjects(repoDir, shas)
+	if len(have) == 0 {
+		return strings.Join(keep, "\n")
+	}
+	kept := keep[:0]
+	for _, line := range keep {
+		sha, _, _ := strings.Cut(line, " ")
+		if have[sha] {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+func isHex40(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// localObjects reports which of shas exist in repoDir; a run failure or a short reply returns nil,
+// which the caller reads as "unknown, keep all".
+func localObjects(repoDir string, shas []string) map[string]bool {
+	if len(shas) == 0 {
+		return nil
+	}
+	c := exec.Command("git", "-C", repoDir, "cat-file", "--batch-check=%(objectname)")
+	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
+	var out bytes.Buffer
+	c.Stdout = &out
+	if err := c.Run(); err != nil {
+		return nil
+	}
+	// One reply line per query, in query order: "<sha>" when present, "<sha> missing" when not.
+	// Any other trailing word is still a miss-safe "not present" (only a bare hex40 line counts).
+	var replies []string
+	for line := range strings.Lines(out.String()) {
+		replies = append(replies, strings.TrimRight(line, "\n"))
+	}
+	if len(replies) != len(shas) {
+		return nil // a short or long reply would guess existence for the rest; keep every line
+	}
+	have := make(map[string]bool, len(shas))
+	for i, sha := range shas {
+		if replies[i] == sha {
+			have[sha] = true
+		}
+	}
+	return have
 }
 
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included

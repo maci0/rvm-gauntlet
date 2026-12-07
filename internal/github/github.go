@@ -28,7 +28,9 @@ const (
 	HostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 	// maxAssetBytes caps one release download; the binaries are tens of MB.
 	maxAssetBytes = 512 << 20
-	httpTimeout   = 5 * time.Minute
+	// maxSumsBytes caps a checksums file: one short line per asset, so this is generous.
+	maxSumsBytes = 16 << 20
+	httpTimeout  = 5 * time.Minute
 )
 
 // Token reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI, which keeps its token in the system
@@ -118,10 +120,75 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 			}
 			return retry.Permanent(err)
 		}
-		b, err = io.ReadAll(io.LimitReader(resp.Body, maxAssetBytes))
+		b, err = io.ReadAll(io.LimitReader(resp.Body, maxSumsBytes))
 		return err
 	})
 	return b, err
+}
+
+// downloadTo streams a release binary to dst (a .tmp sibling the caller renames), hashing as it goes
+// so the tens-of-MB payload never sits whole in memory. The byte cap is checked on what arrived:
+// LimitReader alone would silently truncate an oversized body.
+func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
+	var sum string
+	err := retry.Do(ctx, retry.Network, func() error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return retry.Permanent(err)
+		}
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			err := fmt.Errorf("GET %s: %s", url, resp.Status)
+			if transient(resp.StatusCode) {
+				return err
+			}
+			return retry.Permanent(err)
+		}
+		f, err := os.Create(dst)
+		if err != nil {
+			return retry.Permanent(err)
+		}
+		h := sha256.New()
+		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxAssetBytes+1))
+		if err == nil && n > maxAssetBytes {
+			err = fmt.Errorf("download exceeds %d bytes", maxAssetBytes)
+		}
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		sum = hex.EncodeToString(h.Sum(nil))
+		return nil
+	})
+	if err != nil {
+		os.Remove(dst)
+		return "", err
+	}
+	return sum, nil
+}
+
+// fileSHA256 hashes a cached binary by streaming it, not by loading it whole.
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return hashReader(f)
+}
+
+func hashReader(r io.Reader) (string, error) {
+	h := sha256.New()
+	if _, err := io.Copy(h, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // Asset names one release binary (linux x86_64 for Gauntlet and Microagent, the local OS/arch for
@@ -184,21 +251,23 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 		return "", "", "", fmt.Errorf("%s %s: %w", a.Repo, rel.Tag, err)
 	}
 	path = filepath.Join(cacheDir, "releases", a.Repo, rel.Tag, bin)
-	if b, err := os.ReadFile(path); err == nil && SHA256(b) == want {
+	if got, err := fileSHA256(path); err == nil && got == want {
 		return path, rel.Tag, want, nil
-	}
-	b, err := c.download(ctx, urls[bin])
-	if err != nil {
-		return "", "", "", err
-	}
-	if got := SHA256(b); got != want {
-		return "", "", "", fmt.Errorf("%s: checksum mismatch: got %s, want %s", bin, got, want)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", "", "", err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o755); err != nil {
+	got, err := c.downloadTo(ctx, urls[bin], tmp)
+	if err != nil {
+		return "", "", "", err
+	}
+	if got != want {
+		os.Remove(tmp)
+		return "", "", "", fmt.Errorf("%s: checksum mismatch: got %s, want %s", bin, got, want)
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		os.Remove(tmp)
 		return "", "", "", err
 	}
 	defer func() { _ = os.Remove(tmp) }() // no-op after the rename succeeds; no partial binary left on failure

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -109,10 +110,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	a.step("fetching latest gauntlet and microagent releases")
-	if l.gauntlet, l.gauntletTag, l.gauntletSum, err = l.gh.FetchLatest(ctx, github.Gauntlet, cache); err != nil {
-		return nil, err
-	}
-	if l.micro, l.mTag, l.mSum, err = l.gh.FetchLatest(ctx, github.Microagent, cache); err != nil {
+	// Independent downloads: run both at once instead of paying each round trip in series.
+	var wg sync.WaitGroup
+	var gErr, mErr error
+	wg.Go(func() { l.gauntlet, l.gauntletTag, l.gauntletSum, gErr = l.gh.FetchLatest(ctx, github.Gauntlet, cache) })
+	wg.Go(func() { l.micro, l.mTag, l.mSum, mErr = l.gh.FetchLatest(ctx, github.Microagent, cache) })
+	wg.Wait()
+	if err := errors.Join(gErr, mErr); err != nil {
 		return nil, err
 	}
 	return l, nil
@@ -222,23 +226,30 @@ func (a *App) install(v *vm.VM, s *session.Session, l *launch, keyPEM []byte) er
 	if keyPEM != nil {
 		files = append(files, file{d + "/deploy_key", 0o600, keyPEM})
 	}
-	for _, f := range files {
-		if err := v.Upload(f.path, f.mode, bytes.NewReader(f.data)); err != nil {
-			return err
-		}
-	}
-	if err := v.UploadVerified(l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum); err != nil {
-		return err
-	}
-	if err := v.UploadVerified(l.micro, d+"/bin/microagent", 0o755, l.mSum); err != nil {
-		return err
-	}
+	// Every upload here is independent (distinct paths, one shared SSH connection): run them
+	// concurrently instead of paying each transfer's round trips in series.
 	cfg, err := os.Open(l.microagentConfig)
 	if err != nil {
 		return err
 	}
 	defer cfg.Close()
-	return v.Upload(d+"/microagent.toml", 0o600, cfg)
+	jobs := make([]func() error, 0, len(files)+3)
+	for _, f := range files {
+		f := f
+		jobs = append(jobs, func() error { return v.Upload(f.path, f.mode, bytes.NewReader(f.data)) })
+	}
+	jobs = append(jobs,
+		func() error { return v.UploadVerified(l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) },
+		func() error { return v.UploadVerified(l.micro, d+"/bin/microagent", 0o755, l.mSum) },
+		func() error { return v.Upload(d+"/microagent.toml", 0o600, cfg) },
+	)
+	var wg sync.WaitGroup
+	errs := make([]error, len(jobs))
+	for i, job := range jobs {
+		wg.Go(func() { errs[i] = job() })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
