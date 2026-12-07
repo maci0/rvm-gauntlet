@@ -242,10 +242,8 @@ func (a *App) wait(ctx context.Context, args []string) error {
 		default:
 			misses = 0
 		}
-		select {
-		case <-ctx.Done():
+		if err := a.sleep(ctx, *every); err != nil {
 			return ctx.Err()
-		case <-time.After(*every):
 		}
 	}
 }

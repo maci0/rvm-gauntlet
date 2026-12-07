@@ -93,6 +93,18 @@ type App struct {
 	// A simulator fixes it so a whole run replays from one instant; the monotonic
 	// timers (retry, poll, keepalive) still use real time unless their own seam is set.
 	Now func() time.Time
+	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (production,
+	// via backend.Env). A simulator passes a seeded reader so one seed replays
+	// the cloud prompt byte-for-byte; never wire a seeded reader in production.
+	TopicReader io.Reader
+	// KeyReader supplies deploy-key entropy; nil uses crypto/rand (production).
+	// Same simulation-only contract as TopicReader: a seeded reader replays the
+	// keypair, a predictable one in production would hand the repo to anyone
+	// who guesses the seed, so production wiring never sets it.
+	KeyReader io.Reader
+	// Sleep waits between `wait` polls; nil uses a real timer. A simulator sets
+	// it to advance virtual time; ctx cancellation still wins in both paths.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // now returns the App clock, defaulting to the real wall clock.
@@ -101,6 +113,25 @@ func (a *App) now() time.Time {
 		return a.Now()
 	}
 	return time.Now()
+}
+
+// envNow returns the App clock for backend.Env; nil stays nil so Env falls
+// back to time.Now identically.
+func (a *App) envNow() func() time.Time { return a.Now }
+
+// sleep waits d through App.Sleep, or a real timer when unset.
+func (a *App) sleep(ctx context.Context, d time.Duration) error {
+	if a.Sleep != nil {
+		return a.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // Main runs one command line and returns the process exit status.

@@ -49,16 +49,24 @@ func (grok) Cloud() bool { return true }
 func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
-	return provisionCloud(ctx, g, s, env, grokWaitS, g.launch)
+	return provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
+		return g.launchAt(ctx, s, prompt, env.now())
+	})
 }
 
 // launch starts through the grok CLI: the public create API needs a dashboard API key, and the CLI's
 // create call also records the branch state it starts from.
-func (grok) launch(ctx context.Context, s *session.Session, prompt string) error {
+func (g grok) launch(ctx context.Context, s *session.Session, prompt string) error {
+	return g.launchAt(ctx, s, prompt, time.Now())
+}
+
+// launchAt is launch with the trust instant injected, so a simulated run writes a
+// reproducible trusted_folders.toml instead of the host wall clock.
+func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now time.Time) error {
 	if _, err := exec.LookPath("grok"); err != nil {
 		return fmt.Errorf("grok CLI not found: %w", err)
 	}
-	if err := trustGrokFolderAt(s.Dir, time.Now()); err != nil {
+	if err := trustGrokFolderAt(s.Dir, now); err != nil {
 		return err
 	}
 	lctx, cancel := context.WithTimeout(ctx, grokLaunchTimeout)

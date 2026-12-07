@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
 	"github.com/maci0/rvm-gauntlet/internal/session"
@@ -38,6 +39,17 @@ type Env struct {
 	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (production).
 	// A simulator passes a seeded reader here instead of weakening NewTopic globally.
 	TopicReader io.Reader
+	// Now supplies the wall clock for persisted instants (grok trust decided_at);
+	// nil uses time.Now (production). A simulator fixes it to replay byte-for-byte.
+	Now func() time.Time
+}
+
+// now returns the Env clock, defaulting to the real wall clock.
+func (e Env) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
 }
 
 // Backend is one kind of machine.

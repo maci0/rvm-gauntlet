@@ -62,11 +62,38 @@ type Client struct {
 	// PollEvery overrides the poll interval between retries; zero uses pollEvery (5s). Tests set it small so one
 	// failed poll need not cost five seconds.
 	PollEvery time.Duration
+	// Sleep waits between polls; nil uses a real timer. A simulator sets it to
+	// advance virtual time instead of burning wall-clock poll intervals. It
+	// returns ctx.Err() when ctx ends, like the real timer path.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Default is a client for ntfy.sh.
 func Default() *Client {
 	return &Client{Base: defaultBase, HTTP: &http.Client{Timeout: pollTimeout}}
+}
+
+// sleep waits d through the injected Sleep seam, or a real timer when unset.
+func (c *Client) sleep(ctx context.Context, d time.Duration) error {
+	if c.Sleep != nil {
+		return c.Sleep(ctx, d)
+	}
+	if d <= 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+			return nil
+		}
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
@@ -95,13 +122,11 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if err := alive(); err != nil {
 			return "", err
 		}
-		select {
-		case <-ctx.Done():
+		if err := c.sleep(ctx, every); err != nil {
 			if lastErr != nil {
 				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
 			}
 			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
-		case <-time.After(every):
 		}
 	}
 }
