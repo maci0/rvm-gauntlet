@@ -19,7 +19,14 @@ func parseVersion(s string) ([3]int, bool) {
 			if r < '0' || r > '9' {
 				return [3]int{}, false
 			}
-			n = n*10 + int(r-'0')
+			// A component that overflows int would wrap and flip the comparison (a huge
+			// tag reading as older than the running build); treat it as unparseable,
+			// like any other non-version. Tags are a.b.c with small components in practice.
+			d := int(r - '0')
+			if n > (1<<63-1-d)/10 {
+				return [3]int{}, false
+			}
+			n = n*10 + d
 		}
 		out[i] = n
 	}

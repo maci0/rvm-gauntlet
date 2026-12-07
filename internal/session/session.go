@@ -204,11 +204,11 @@ func validID(id string) bool {
 	return true
 }
 
-// validateID reports whether id is safe as a file name and inside shell commands. Session files
+// ValidateID reports whether id is safe as a file name and inside shell commands. Session files
 // are local state: a crafted one must not turn a later attach/rm/pull into path traversal (Load,
 // bundle, log paths) or remote shell injection (sessionDir, tmux names), so IDs are a short
 // alphanumeric/dash/underscore token starting alphanumeric.
-func validateID(id string) error {
+func ValidateID(id string) error {
 	if len(id) == 0 || len(id) > 64 {
 		return fmt.Errorf("invalid session id %q", id)
 	}
@@ -223,6 +223,9 @@ func validateID(id string) error {
 	}
 	return nil
 }
+
+// validateID is retained for existing internal callers; ValidateID is the exported form.
+func validateID(id string) error { return ValidateID(id) }
 
 // Store is a directory of session files.
 type Store struct{ Dir string }
@@ -436,7 +439,7 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, err)
 	}
-	if err := validateID(s.ID); err != nil || s.ID != id {
+	if err := ValidateID(s.ID); err != nil || s.ID != id {
 		return nil, fmt.Errorf("session %s is corrupt: stored id %q does not match", id, s.ID)
 	}
 	// Exactly one JSON value per file: trailing data after the object is corrupt, not ignored.
