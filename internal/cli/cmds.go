@@ -397,10 +397,27 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	return nil
 }
 
+// sessionGone reports whether the machine no longer has the session dir at
+// all: a previous rm already wiped it (and saved the log) but died before
+// forgetting the session, or the dir was deleted by hand. Absence is proof
+// the wipe already happened — nothing, saved or unsaved, remains to lose.
+func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) bool {
+	out, err := v.OutputCtx(ctx, "test -d "+remote.Path(sessionDirPath(s))+" && echo present || echo gone")
+	return err == nil && out == "gone"
+}
+
 // drain keeps the log, checks for work only the machine has, then wipes the session there. Without
 // force a failed log save or worktree check aborts the removal before anything is wiped: the check
 // must fail closed, or a transient SSH error would silently delete the only copy of the work.
+//
+// Reruns converge: when the session dir is already gone the wipe is done, so
+// drain succeeds without touching the saved log (re-saving would truncate
+// the only copy to empty) and without failing the work check on a checkout
+// that no longer exists.
 func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, force bool) error {
+	if sessionGone(ctx, v, s) {
+		return nil
+	}
 	logDir := filepath.Join(a.Store.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err

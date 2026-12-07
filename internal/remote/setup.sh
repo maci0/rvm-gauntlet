@@ -101,4 +101,10 @@ if [ -n "$zig_v" ]; then
   mkdir -p "$HOME/.cache/zig"
 fi
 
-tmux new-session -d -s "rvm-$ID" -x 200 -y 50 "$D/run.sh"
+# A racing rerun may have started the session between the guard above and
+# here; tmux then refuses the duplicate name. That session is the launch
+# this rerun wanted, so convergence is success, not failure (run.sh's own
+# one-shot guard is the second line of defence).
+if ! tmux new-session -d -s "rvm-$ID" -x 200 -y 50 "$D/run.sh" 2>/dev/null; then
+  tmux has-session -t "=rvm-$ID" 2>/dev/null || exit 1
+fi

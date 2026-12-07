@@ -4,6 +4,16 @@
 # shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
 . "$(dirname "$0")/vars"
 export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
+# One-shot guard: run.sh is normally launched once by setup.sh in tmux, but a
+# replay (direct invocation, tmux died and the launcher retries setup.sh)
+# must not run gauntlet twice — duplicate commits, pushes and review passes.
+# The marker is claimed atomically (noclobber create) before gauntlet starts
+# and exit-code is recorded as before; a second execution, live or finished,
+# is a no-op. A stale marker from a killed run blocks only a manual relaunch,
+# never an automatic one: nothing re-runs run.sh on its own after a kill.
+if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
+  exit 0
+fi
 cd "$WORKDIR" || exit 1
 mkdir -p "$HOME/.cache"
 extra=(--sandbox-write "$HOME/.cache")
