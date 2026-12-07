@@ -14,6 +14,12 @@ import (
 // monotonic observation, far beyond the acquire timeout, so the
 // waiter must time out with the live holder's file untouched.
 func TestTrustLockFutureMtimeDoesNotStaleBreakLiveLock(t *testing.T) {
+	// Shrink the production 10s acquire timeout: the waiter must still time
+	// out (staleAfter is 30s, far above this), but the test must not burn
+	// the full timeout of wall clock on every `make test`.
+	old := lockTimeout
+	lockTimeout = 200 * time.Millisecond
+	defer func() { lockTimeout = old }()
 	target := filepath.Join(t.TempDir(), "settings.json")
 	holder, err := acquireTrustLock(target)
 	if err != nil {

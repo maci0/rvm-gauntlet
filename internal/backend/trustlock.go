@@ -27,11 +27,16 @@ type trustLock struct {
 	dev, ino uint64
 }
 
-const (
+// Test seams (like addressTimeout): production keeps these bounds; a test
+// that must wait out lockTimeout shrinks it instead of burning real seconds
+// (staleAfter stays far above the shrunk timeout, so the stale-break this
+// package guards against still cannot fire first).
+var (
 	lockTimeout = 10 * time.Second
 	staleAfter  = 30 * time.Second
-	lockPoll    = 5 * time.Millisecond
 )
+
+const lockPoll = 5 * time.Millisecond
 
 func acquireTrustLock(target string) (*trustLock, error) {
 	lockPath := target + ".lock"

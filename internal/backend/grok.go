@@ -368,11 +368,15 @@ func rpcAttempts(method string) int {
 }
 
 // Test seams (mirroring github.apiBase): tests point the client at a local
-// server and a fake login instead of ~/.grok/auth.json.
+// server and a fake login instead of ~/.grok/auth.json. rpcBackoffBase is
+// the retry wait before the second attempt; a test proving the retry count
+// shrinks it to milliseconds instead of burning Network's real 2s+ waits
+// (attempt counts stay rpcAttempts-driven either way).
 var (
-	rpcToken      = grokToken
-	rpcEndpoint   = cursorRPC
-	rpcHTTPClient = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
+	rpcToken       = grokToken
+	rpcEndpoint    = cursorRPC
+	rpcHTTPClient  = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
+	rpcBackoffBase = retry.Network.Base
 )
 
 // rpc calls an undocumented but CLI-shipped Connect method with the CLI's own login.
@@ -387,6 +391,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	}
 	hc := rpcHTTPClient()
 	policy := retry.Network
+	policy.Base = rpcBackoffBase
 	policy.Attempts = rpcAttempts(method)
 	return retry.Do(ctx, policy, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint+method, bytes.NewReader(payload))

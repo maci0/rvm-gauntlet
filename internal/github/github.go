@@ -77,6 +77,10 @@ type Client struct {
 	http  *http.Client
 	// attempts overrides the retry count for safe methods in tests; 0 uses retry.Network.
 	attempts int
+	// retryPolicy overrides the whole backoff policy in tests; nil uses
+	// retry.Network. A test proving N attempts sets a millisecond Base
+	// instead of burning Network's 2s+4s/... real waits.
+	retryPolicy *retry.Policy
 	// trustedHosts overrides the download allowlist; tests only, never set in production.
 	trustedHosts map[string]bool
 	// allowLoopback permits http loopback download URLs; tests only (httptest servers).
@@ -172,6 +176,11 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	policy := retry.Network
 	if c.attempts > 0 {
 		policy.Attempts = c.attempts
+	}
+	if c.retryPolicy != nil {
+		// A test-set policy wins wholesale (attempts included) over the
+		// attempts shorthand above.
+		policy = *c.retryPolicy
 	}
 	if method != http.MethodGet && method != http.MethodHead && !retrySafeDelete(method, path) {
 		policy.Attempts = 1

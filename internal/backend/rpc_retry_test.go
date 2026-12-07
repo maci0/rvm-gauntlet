@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
@@ -41,11 +42,14 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 		fmt.Fprint(w, `{"composer":{"composer":{"status":"COMPOSER_STATUS_RUNNING","isArchived":false}}}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
+	oldTok, oldEP, oldHC, oldBase := rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase
 	rpcToken = func() (string, error) { return "tok", nil }
 	rpcEndpoint = srv.URL + "/"
 	rpcHTTPClient = func() *http.Client { return srv.Client() }
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	// Millisecond backoff: this proves attempt counts, not wall-clock waits
+	// (retry timing is internal/retry's, on a virtual clock).
+	rpcBackoffBase = time.Millisecond
+	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase = oldTok, oldEP, oldHC, oldBase })
 
 	ctx := context.Background()
 	if got := (grok{}).Status(ctx, &session.Session{Agent: "a"}); got != Running {

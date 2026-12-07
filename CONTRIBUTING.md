@@ -30,13 +30,16 @@ Single package or single test (the fast edit-test loop):
 make test-one PKG=./internal/ntfy RUN=TestWaitAddress
 make test-one PKG=./internal/cli
 go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without make
+TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
+
+The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one` uses the test cache while `make test`/`make race` pass `-count=1`.
 
 `RUN` is a Go test regexp; omit it to run one whole package.
 
 ## Before a pull request
 
-Run `make check` (this host) plus `make cross` if you touched GOOS-specific code — together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), so a green local run means green CI. The nightly schedule job additionally runs `go test -race -count=1 ./...` on main; run it locally after changing concurrent code (`TMPDIR=/tmp/rvm-gauntlet-test-tmp CGO_ENABLED=1 go test -race -count=1 ./...`). Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
+Run `make check` (this host) plus `make cross` if you touched GOOS-specific code — together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), so a green local run means green CI. The nightly schedule job additionally runs `make race` on main; run it locally after changing concurrent code. Use the make target, not a bare `go test -race …`: the Makefile pins the tailcat build tags, `-mod=readonly`, proxy/sumdb and `TMPDIR` that CI uses, so a bare invocation can pass locally yet fail in CI (or the reverse). Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
 
 ## Layout
 

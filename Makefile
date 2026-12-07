@@ -50,6 +50,7 @@ help:
 	@echo "make fmt        gofmt -s -w cmd internal"
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
+	@echo "make race       tests under -race (needs a C compiler; part of check)"
 	@echo "make check      full CI gate (timed): gofmt -s, go vet, go mod tidy, shellcheck, tests, race, SBOM LF"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
@@ -95,6 +96,7 @@ test-one:
 # (like `test`) so a cached pass cannot hide a race that only the nightly
 # CI job would otherwise rerun.
 race:
+	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
 	mkdir -p $(TEST_TMP)
 	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -race -count=1 ./...
 
@@ -118,6 +120,8 @@ race:
 # gate failures instead of ignorable stderr noise.
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
+	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
+	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@echo "--- gate timing ---"
 	@start=$$(date +%s); test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; exit 1; }; echo "gofmt: $$(( $$(date +%s) - start ))s"
 	@start=$$(date +%s); go vet ./...; echo "vet: $$(( $$(date +%s) - start ))s"

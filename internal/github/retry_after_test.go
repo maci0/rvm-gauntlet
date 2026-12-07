@@ -8,13 +8,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/retry"
 )
 
-// A 429 carrying Retry-After must space the retry by at least that hint
-// (capped by the Network policy), not by the fixed 2s backoff: the server
-// said when it will accept the next call, and re-hitting early just earns
-// another 429. attempts pins the count so the test stays fast; the policy
-// Max (30s) caps the 1s hint wait either way.
+// A 429 carrying Retry-After must space the retry by at least that hint,
+// not by the smaller fixed backoff: the server said when it will accept the
+// next call, and re-hitting early just earns another 429. The hint here is
+// 1s but the policy Base is 1ms, so only the hint can explain a >=1s wait —
+// the real second is the assertion, not burned backoff.
 func TestAPIHonorsRetryAfter(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +30,7 @@ func TestAPIHonorsRetryAfter(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := testClient(t, srv.Config.Handler)
-	c.attempts = 2
+	c.retryPolicy = &retry.Policy{Attempts: 2, Base: time.Millisecond, Max: 30 * time.Second}
 	start := time.Now()
 	tag, err := c.LatestTag(context.Background(), "o/r")
 	if err != nil || tag != "v1" {

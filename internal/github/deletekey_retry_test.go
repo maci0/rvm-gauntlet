@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/retry"
 )
 
 // TestDeleteDeployKeyRetriesTransient: DeleteDeployKey is a naturally
@@ -55,7 +57,11 @@ func TestDeleteDeployKeyRetriesTransient(t *testing.T) {
 	apiBase = srv.URL
 	t.Cleanup(func() { apiBase = old })
 
-	c := &Client{token: "tok", http: srv.Client()}
+	// Millisecond backoff: this proves the attempt count converges, it must
+	// not burn Network's real 2s+4s waits (the retry-after timing itself is
+	// retry's job, pinned in internal/retry with a virtual clock).
+	fast := retry.Policy{Attempts: 5, Base: time.Millisecond, Max: time.Millisecond}
+	c := &Client{token: "tok", http: srv.Client(), retryPolicy: &fast}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := c.DeleteDeployKey(ctx, "o/r", 7); err != nil {
