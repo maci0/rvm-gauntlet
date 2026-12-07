@@ -14,7 +14,8 @@ No other services, code generation, or network access needed for the unit tests.
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
-make check         # full gate CI runs: gofmt, go vet, shellcheck, tests
+make check         # full gate CI runs on this host: gofmt, go vet, shellcheck, tests
+make cross         # vet+build the CI cross matrix (release targets + windows/amd64); `make check` alone vets only the host GOOS
 make fmt           # gofmt -w cmd internal
 ```
 
@@ -30,7 +31,7 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without m
 
 ## Before a pull request
 
-Run `make check` — it is exactly what `.github/workflows/ci.yml` runs, so a green local run means green CI. Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
+Run `make check` (this host) plus `make cross` if you touched GOOS-specific code — together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), so a green local run means green CI. Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
 
 ## Layout
 

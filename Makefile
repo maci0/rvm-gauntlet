@@ -24,7 +24,7 @@ TEST_TMP := $(if $(TMPDIR),$(TMPDIR),/tmp)/rvm-gauntlet-test-tmp
 PKG ?= ./...
 RUN ?=
 
-.PHONY: build check fmt help test test-one release
+.PHONY: build check cross fmt help test test-one release
 
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
@@ -32,6 +32,7 @@ help:
 	@echo "make test       run all tests (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make check      full CI gate: gofmt, go vet, shellcheck, tests"
+	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
 
 build:
@@ -70,11 +71,22 @@ test-one:
 # covers them. The cross job in ci.yml runs the same plain `go vet ./...` per GOOS, so
 # local `make check` and CI vet identical analyzer sets on every shipped host.
 check:
+	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
 	go vet ./...
-	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	shellcheck internal/remote/*.sh
 	$(MAKE) test
+
+# cross reproduces the ci.yml cross job locally: vet and build every release
+# target plus windows/amd64 compilation, without running foreign binaries.
+# `make check` alone vets only the host GOOS, so a darwin-only break would
+# otherwise surface only after push (or at release time).
+cross:
+	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
+	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
+	done
 
 # dist/: one binary per platform plus checksums.txt, named as update expects.
 # Checksums must be reproducible on macOS too: sha256sum is GNU coreutils, absent on stock

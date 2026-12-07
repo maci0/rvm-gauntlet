@@ -56,6 +56,8 @@ var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 // errConflict marks a poll that saw two different tailcat addresses. It is
 // permanent: retrying until the address timeout cannot resolve which VM to
 // trust, so WaitAddress returns it at once instead of burning the whole wait.
+// Retrying cannot un-post the second report, and waiting out the timeout only
+// hides the security refusal the caller must act on.
 var errConflict = errors.New("conflicting tailcat addresses")
 
 // Client reads messages from an ntfy server.
@@ -74,7 +76,8 @@ func Default() *Client {
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
 // returns an error. alive runs every poll so a refused or failed agent ends the wait at once. Failed
-// polls (network errors, 429s) are retried until the timeout.
+// polls (network errors, 429s) are retried until the timeout, except a conflicting-address poll
+// (errConflict), which refuses at once rather than after the full timeout.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
