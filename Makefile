@@ -97,11 +97,11 @@ ifneq ($(MAKECMDGOALS),help)
 ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
 LOCAL_GO := $(shell GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
 ifneq ($(LOCAL_GO),)
-LOWER := $(shell printf '%s\n%s\n' '$(LOCAL_GO)' '$(GO_VERSION)' | sort -V | head -n 1)
-ifeq ($(LOWER),$(LOCAL_GO))
-ifneq ($(LOCAL_GO),$(GO_VERSION))
+# Version compare in awk, not `sort -V`: BSD sort (stock macOS, a claimed
+# platform) has no -V, so the warning silently never fired there.
+LOCAL_OLDER := $(shell awk -v a='$(LOCAL_GO)' -v b='$(GO_VERSION)' 'BEGIN{n=split(a,x,"."); m=split(b,y,"."); if(m>n)n=m; for(i=1;i<=n;i++){u=(i in x)?x[i]+0:0; v=(i in y)?y[i]+0:0; if(u<v){print 1; exit} if(u>v){print 0; exit}} print 0}')
+ifeq ($(LOCAL_OLDER),1)
 $(warning local Go $(LOCAL_GO) is older than the go.mod pin $(GO_VERSION); if GOTOOLCHAIN=local blocks the auto-download, install Go $(GO_VERSION) (see CONTRIBUTING.md Prerequisites) or unset GOTOOLCHAIN)
-endif
 endif
 endif
 else

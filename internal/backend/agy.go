@@ -67,10 +67,22 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
 
 // agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
-// error lines, so the pane does not.
+// error lines, so the pane does not. The cache root mirrors cli.cacheDir's
+// trimmed XDG_CACHE_HOME rule (blank counts as unset); os.UserCacheDir alone
+// errors on a blank/padded value and would silently route the log to the
+// temp dir, splitting it from every other cache file.
 func agyLog(s *session.Session) string {
-	d, err := os.UserCacheDir()
-	if err != nil {
+	d := ""
+	if v := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); v != "" && filepath.IsAbs(v) {
+		d = v
+	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")) == "" {
+		if home, err := textbound.HomeDir(); err == nil {
+			d = filepath.Join(home, ".cache")
+		}
+	} else if v, err := os.UserCacheDir(); err == nil {
+		d = v
+	}
+	if d == "" {
 		d = os.TempDir()
 	}
 	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log")
