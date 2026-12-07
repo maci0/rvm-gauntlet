@@ -202,8 +202,10 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 		run = r
 	})
 	wg.Wait()
+	// run is remote stdout (exit-code file contents): sanitize at this
+	// sole free-form display sink, like pull/doctor do for remote text.
 	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s@%s\nmachine  %s\nrun      %s\n",
-		s.ID, s.Backend, s.Repo, s.Branch, machine, run)
+		s.ID, s.Backend, s.Repo, s.Branch, machine, textbound.SingleLine(run))
 	return nil
 }
 
