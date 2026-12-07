@@ -52,10 +52,10 @@ func TestAppClockInjection(t *testing.T) {
 	}
 }
 
-// TestAppDeterministicSeams pins the single-seed replay contract: with App.Now
-// fixed and App.KeyReader seeded, two keys are byte-identical; a different seed
-// differs; nil KeyReader (production) still yields distinct crypto keys. The
-// Env.Now/TopicReader wiring is covered in backend (topic_env/trust tests).
+// TestAppDeterministicSeams pins the seeded-key contract: with App.KeyReader
+// seeded, two keys are byte-identical; a different seed differs; nil KeyReader
+// (production) still yields distinct crypto keys. The Env.Now/TopicReader
+// wiring is covered in backend (topic_env/trust tests).
 func TestAppDeterministicSeams(t *testing.T) {
 	t.Parallel()
 	seed := bytes.Repeat([]byte{0x07}, 64)

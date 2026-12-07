@@ -7,8 +7,8 @@ import (
 )
 
 // TestNewTopicFromSeededReader: the same entropy bytes always yield the same topic,
-// which is what lets a simulation replay a cloud launch from one seed. Production
-// NewTopic stays on crypto/rand (see TestNewTopic); this seam must never replace it.
+// which is what lets a simulation reproduce the topic URL in a cloud launch.
+// Production NewTopic stays on crypto/rand (see TestNewTopic); this seam must never replace it.
 func TestNewTopicFromSeededReader(t *testing.T) {
 	t.Parallel()
 	seed := bytes.Repeat([]byte{0xab}, 16)

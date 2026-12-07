@@ -569,8 +569,9 @@ func (st Store) Exists(id string) bool {
 // Load reads one session. Unknown keys, a filename/id mismatch, an unknown
 // backend or transport, and any field Session.validate rejects are corrupt:
 // silently accepting them would act on a run this build does not understand.
-// The JSON schema is the compatibility contract across versions: keys are
-// only ever added with omitempty, never renamed or removed, so a file
+// The JSON schema is the compatibility contract across versions: new keys
+// are additive (added with omitempty), existing keys are never renamed or
+// removed, so a file
 // written by an older release still loads (covered by the legacy-file test
 // in legacy_test.go); the reverse is false — an older binary rejects a
 // newer file's unknown keys as corrupt, so rollback must not strand

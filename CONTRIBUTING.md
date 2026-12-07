@@ -10,7 +10,7 @@
 
 No other services, code generation, or network access needed for the unit tests.
 
-Supported platforms (the claim CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README "Requirements"); remote machines (`~/.rvm/<id>/`, `setup.sh`) on Linux x86_64 only — the gauntlet/microagent/Zig assets fetched there are linux/amd64, and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
+Supported platforms (the claim CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README Install); remote machines (`~/.rvm/<id>/`, `setup.sh`) on Linux x86_64 only — the gauntlet/microagent/Zig assets fetched there are linux/amd64, and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
 
 ## Build and test
 

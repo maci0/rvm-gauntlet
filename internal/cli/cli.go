@@ -127,12 +127,13 @@ type App struct {
 	Err     io.Writer
 	Store   session.Store
 	// Now is the wall clock for session timestamps and ages; nil uses time.Now.
-	// A simulator fixes it so a whole run replays from one instant; the monotonic
-	// timers (retry, poll, keepalive) still use real time unless their own seam is set.
+	// A simulator fixes it so every persisted instant in a run derives from one
+	// instant; the monotonic timers (retry, poll, keepalive) still use real time
+	// unless their own seam is set, so this alone does not replay a whole run.
 	Now func() time.Time
 	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (production,
-	// via backend.Env). A simulator passes a seeded reader so one seed replays
-	// the cloud prompt byte-for-byte; never wire a seeded reader in production.
+	// via backend.Env). A simulator passes a seeded reader so the topic (and thus
+	// the cloud prompt's topic URL) reproduces; never wire a seeded reader in production.
 	TopicReader io.Reader
 	// KeyReader supplies deploy-key entropy; nil uses crypto/rand (production).
 	// Same simulation-only contract as TopicReader: a seeded reader replays the

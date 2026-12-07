@@ -45,7 +45,8 @@ Disasters:
   release it in the provider dashboard and delete its deploy key
   (`gh api repos/OWNER/REPO/keys`) yourself.
 - **Rollback of the binary must not strand state.** Session JSON is
-  additive (`omitempty` only, never renamed/removed), so a *newer*
+  additive (new keys added with `omitempty`, existing keys never
+  renamed/removed), so a *newer*
   binary loads files an older release wrote. The reverse is false:
   `Load` disallows unknown fields, so a file a newer release wrote with
   a new key is rejected as corrupt by an older binary — downgrading the
