@@ -613,6 +613,14 @@ func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) 
 	return 0, fmt.Errorf("deploy key list for %s exceeds 100 pages", repo)
 }
 
+// FindDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
+// matching title+key, or 0 when none does. Exported for callers reconciling a
+// lost-response create (see AddDeployKey): a second execution adopts the key the
+// first created instead of leaking it unrecorded.
+func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+	return c.findDeployKey(ctx, repo, title, pubkey)
+}
+
 // AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
 //
 // Idempotent for one logical operation: the caller generates pubkey once per session and

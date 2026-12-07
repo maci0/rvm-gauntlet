@@ -86,6 +86,13 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings: home directory: %w", herr)
 	}
 	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	// Serialize the read-modify-write (see trustlock.go): concurrent
+	// launches otherwise lose each other's entry, last rename wins.
+	lock, lerr := acquireTrustLock(path)
+	if lerr != nil {
+		return fmt.Errorf("agy settings %s: %w", path, lerr)
+	}
+	defer lock.release()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("agy settings %s: %w", path, err)

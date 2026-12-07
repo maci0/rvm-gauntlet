@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -517,13 +519,24 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
 	defer cancel()
 	q := remote.Path(path)
-	tmp := q + ".rvm-tmp"
+	// Unique temp per call: a fixed .rvm-tmp sibling lets two uploads to the
+	// same destination (a retried install, a double-launched rvm-gauntlet)
+	// share one file offset — interleaved writes corrupt both, and one
+	// upload's mv/cleanup steals the other's bytes. With a unique temp each
+	// upload is whole and the final mv wins atomically, so a rerun converges
+	// on one complete file. The random suffix is generated here, not on the
+	// machine, so the shell command stays a single quoted path.
+	rawTmp, err := uploadTempPath(path)
+	if err != nil {
+		return err
+	}
+	tmp := remote.Path(rawTmp)
 	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
 	rem := int64(boundedRunBytes)
 	var errb bytes.Buffer
 	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{&errb, &rem}); err != nil {
 		// A failed upload (broken pipe mid-cat, chmod/mv failure) otherwise leaves the
-		// .rvm-tmp sibling behind on the machine, accumulating in the session dir.
+		// temp sibling behind on the machine, accumulating in the session dir.
 		// Surface a failed cleanup too: destroying the evidence of it would
 		// claim only the upload failed while the temp silently remains.
 		// Use a fresh background context: ctx may already be expired, which
@@ -534,11 +547,23 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		cleanupCancel()
 		if cerr != nil {
-			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, strings.TrimSpace(errb.String()), path+".rvm-tmp", cerr)
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, strings.TrimSpace(errb.String()), rawTmp, cerr)
 		}
 		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
 	}
 	return nil
+}
+
+// uploadTempPath returns a per-call unique sibling of path for UploadCtx's
+// temp file. Retention is per-call: the file exists only during the upload
+// (renamed on success, removed on failure), so duplicates cannot accumulate
+// unbounded — at most one temp per in-flight upload.
+func uploadTempPath(path string) (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("upload temp for %s: %w", path, err)
+	}
+	return path + ".rvm-upload-" + hex.EncodeToString(b[:]), nil
 }
 
 // sha256Cmd verifies a remote file with whichever tool the machine has: GNU sha256sum

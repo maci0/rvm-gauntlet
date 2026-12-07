@@ -110,6 +110,19 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return fmt.Errorf("grok trusted folders: home directory: %w", herr)
 	}
 	path := filepath.Join(home, ".grok", "trusted_folders.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("grok trusted folders %s: %w", path, err)
+	}
+	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("grok trusted folders %s: %w", path, err)
+	}
+	// Serialize the read-check-append: concurrent launches racing here
+	// both saw "absent" and appended duplicate sections (see trustlock.go).
+	lock, lerr := acquireTrustLock(path)
+	if lerr != nil {
+		return fmt.Errorf("grok trusted folders %s: %w", path, lerr)
+	}
+	defer lock.release()
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("grok trusted folders %s: %w", path, err)
@@ -120,9 +133,6 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
 	if trustedFolderPresent(b, cleanDir) {
 		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", path, err)
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

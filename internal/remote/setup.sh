@@ -92,19 +92,28 @@ if [ -n "$zig_v" ]; then
     url=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
     sha=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
     [ "$url" != null ] && [ "$url" != "" ] || { echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; }
-    curl -fsSL -m 300 -o "$D/zig.tar.xz" "$url"
+    # Per-process temp names: a racing rerun (retry after an ambiguous
+    # failure) shares $D and $HOME/.rvm/zig with this run. Fixed
+    # zig.tar.xz names interleaved the two downloads - one run's rm -rf
+    # deleted the other's tree mid-install. Unique temps make each
+    # install whole; temps are removed below (and on any failure via
+    # the trap), so reruns cannot accumulate unbounded files - at most
+    # one per in-flight install.
+    mkdir -p "$HOME/.rvm/zig"
+    zig_tar=$(mktemp "$D/zig-XXXXXX.tar.xz")
+    zig_tmpdir=$(mktemp -d "$HOME/.rvm/zig/.install-XXXXXX")
+    trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
+    curl -fsSL -m 300 -o "$zig_tar" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
-    echo "$sha  $D/zig.tar.xz" | sha256 -c --quiet -
-    # Per-session staging dir: two sessions installing the same Zig version on one machine
-    # must not share (and rm -rf) each other's extraction dir. Publish by renaming into
-    # place only if still absent; a racer that lost keeps the winner's install.
-    zt=$HOME/.rvm/zig/$zig_v.tmp.$ID
-    rm -rf "$zt" && mkdir -p "$zt"
-    tar -xJf "$D/zig.tar.xz" -C "$zt" --strip-components=1
+    echo "$sha  $zig_tar" | sha256 -c --quiet -
+    tar -xJf "$zig_tar" -C "$zig_tmpdir" --strip-components=1
+    # Publish by renaming into place only if still absent; a racer that
+    # lost keeps the winner's install (same checksum-verified content).
     if [ ! -x "$z/zig" ]; then
-      mv "$zt" "$z" 2>/dev/null || true
+      mv "$zig_tmpdir" "$z" 2>/dev/null || true
     fi
-    rm -rf "$zt" "$D/zig.tar.xz"
+    rm -rf "$zig_tmpdir" "$zig_tar"
+    trap - EXIT
   fi
   ln -sf "$z/zig" "$D/bin/zig"
   mkdir -p "$HOME/.cache/zig"

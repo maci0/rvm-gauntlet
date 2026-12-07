@@ -183,8 +183,20 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if err != nil {
 		return s, err
 	}
-	if kid, err := l.gh.AddDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub); err != nil {
-		fmt.Fprintf(a.Err, "warning: no deploy key (%v); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", err)
+	kid, kerr := l.gh.AddDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub)
+	if kerr != nil {
+		// Lost-response reconcile: the POST may have created the key
+		// server-side while its reply (or AddDeployKey's own reconcile
+		// list) failed. Proceeding without the id would leak a write key
+		// no rm/rollback can ever delete, since the session never records
+		// it. One list by title+pubkey adopts it if it exists; only a key
+		// that truly was not created degrades to keyless.
+		if found, ferr := l.gh.FindDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub); ferr == nil && found != 0 {
+			kid, kerr = found, nil
+		}
+	}
+	if kerr != nil {
+		fmt.Fprintf(a.Err, "warning: no deploy key (%v); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", kerr)
 		keyPEM = nil
 	} else {
 		s.DeployKeyID = kid

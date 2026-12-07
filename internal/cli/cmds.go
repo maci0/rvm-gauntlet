@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -701,7 +703,29 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
 // and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
 func worktreeCmd(s *session.Session) string {
-	idx := remote.Path(sessionDirPath(s) + "/wip-index")
+	idx, err := wipIndexPath(s)
+	if err != nil {
+		// rand failure is a broken invariant; fall back to the fixed name
+		// rather than failing the pull/rm check outright. Concurrent
+		// callers then share the scratch index again (the pre-fix race),
+		// but a working pull beats none.
+		idx = sessionDirPath(s) + "/wip-index"
+	}
+	q := remote.Path(idx)
 	return fmt.Sprintf(`cd %s && rm -f %[2]s && { cp "$(git rev-parse --git-dir)/index" %[2]s 2>/dev/null; true; } && `+
-		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s`, remote.Path(s.Workdir), idx)
+		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s`, remote.Path(s.Workdir), q)
+}
+
+// wipIndexPath returns a per-call unique scratch-index path in the session
+// dir. The fixed wip-index name made concurrent pulls (and pull racing rm's
+// work check) collide on wip-index.lock and interleave rm/cp/add, so one
+// failed spuriously or read a half-built index. Per-call uniqueness makes
+// each run whole; the file is removed by the command itself, so reruns
+// cannot accumulate unbounded scratch files (one per in-flight call).
+func wipIndexPath(s *session.Session) (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return sessionDirPath(s) + "/wip-index-" + hex.EncodeToString(b[:]), nil
 }
