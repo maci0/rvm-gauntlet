@@ -31,6 +31,8 @@ jobs:
       # `make race` sets CGO_ENABLED=1 and -count=1 itself (the Makefile pins
       # CGO_ENABLED=0 for hermetic release builds, so the race target overrides
       # it there); running the same target keeps local and nightly identical.
+      # Via `make race` so GOFLAGS carries the tailcat ts_omit_* tags exactly
+      # as the shipped binary is built; -race needs CGO, which that target sets.
       - name: Race tests
         run: make race
   check:
