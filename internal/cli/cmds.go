@@ -146,7 +146,10 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		err = v.Interactive(cmd)
 		var exitErr *ssh.ExitError
 		if errors.As(err, &exitErr) {
-			return exitCode(exitErr.ExitStatus())
+			if code := exitErr.ExitStatus(); code >= 0 && code <= 255 {
+				return exitCode(code)
+			}
+			return err
 		}
 		return err
 	}
@@ -327,7 +330,7 @@ func (a *App) list(ctx context.Context) error {
 		return err
 	}
 	if len(all) == 0 {
-		fmt.Fprintln(a.Err, "no sessions")
+		fmt.Fprintln(a.Out, "no sessions")
 		return nil
 	}
 	states := make([]backend.Status, len(all))

@@ -38,11 +38,12 @@ USAGE
   rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
   rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
   rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-  rvm-gauntlet ls|list                        list sessions and their machine state
+  rvm-gauntlet ls|list                         list sessions and their machine state
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
   rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
   rvm-gauntlet version                           print the version
+  rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
 
 RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
   --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)
@@ -66,11 +67,11 @@ ENVIRONMENT
                        i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS)
 
 EXIT STATUS
-  0    success; wait also exits 0 when gauntlet exits 0
+  0    success; wait and ssh also exit 0 when the remote command exits 0
   1    an error (see the message on stderr); doctor uses it for a failed check
   2    a usage error: a bad flag or argument, before anything ran
   130  interrupted (Ctrl-C or SIGTERM)
-  Any other code comes only from wait, mirroring gauntlet's exit status.
+  Any other code comes only from wait or ssh, mirroring the remote exit status.
 `
 
 // cmdUsage holds per-command help for commands without their own flag.FlagSet:
@@ -205,6 +206,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			a.cmdHelp(cmd)
 			return nil
 		}
+		if id := first(rest); strings.HasPrefix(id, "-") && id != "-" {
+			return usageErrf("%s: unknown flag %q (see rvm-gauntlet %s --help)", cmd, id, cmd)
+		}
 		if len(rest) > 1 {
 			return usageErrf("%s: expected at most one session ID, got %q", cmd, rest)
 		}
@@ -227,10 +231,13 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	case "wait":
 		return a.wait(ctx, rest)
 	case "ls", "list":
+		if isHelpArg(rest) {
+			a.cmdHelp(cmd)
+			return nil
+		}
 		if len(rest) > 0 {
-			if isHelpArg(rest) {
-				a.cmdHelp(cmd)
-				return nil
+			if strings.HasPrefix(rest[0], "-") {
+				return usageErrf("%s: unknown flag %q (see rvm-gauntlet %s --help)", cmd, rest[0], cmd)
 			}
 			return usageErrf("%s takes no arguments, got %q", cmd, rest)
 		}
@@ -242,17 +249,34 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	case "update", "upgrade":
 		return a.update(ctx, rest)
 	case "version", "--version":
+		if isHelpArg(rest) {
+			a.cmdHelp("version")
+			return nil
+		}
 		if len(rest) > 0 {
-			if isHelpArg(rest) {
-				a.cmdHelp("version")
-				return nil
+			if strings.HasPrefix(rest[0], "-") {
+				return usageErrf("%s: unknown flag %q (see rvm-gauntlet version --help)", cmd, rest[0])
 			}
 			return usageErrf("%s takes no arguments, got %q", cmd, rest)
 		}
 		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
 		return nil
 	case "help", "-h", "--help":
-		if len(rest) > 0 && rest[0] != "" && !strings.HasPrefix(rest[0], "-") {
+		if isHelpArg(rest) {
+			a.help()
+			return nil
+		}
+		if len(rest) > 1 {
+			return usageErrf("%s expects at most one command, got %q", cmd, rest)
+		}
+		if len(rest) == 1 {
+			if strings.HasPrefix(rest[0], "-") {
+				return usageErrf("%s: unknown flag %q (see rvm-gauntlet --help)", cmd, rest[0])
+			}
+			if rest[0] == "help" {
+				a.help()
+				return nil
+			}
 			if _, ok := cmdUsage[rest[0]]; ok {
 				a.cmdHelp(rest[0])
 				return nil
@@ -265,9 +289,6 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			default:
 				return usageErrf("unknown command %q (see rvm-gauntlet --help)", rest[0])
 			}
-		}
-		if len(rest) > 0 {
-			return usageErrf("%s takes no arguments, got %q", cmd, rest)
 		}
 		a.help()
 		return nil
@@ -420,6 +441,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 		if err != nil {
 			return f, err
 		}
+	}
+	if f.help {
+		return f, nil // help wins over the host/backend cross-check below: nothing runs
 	}
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--rvm-host is for the ssh backend, not %s", f.backend)

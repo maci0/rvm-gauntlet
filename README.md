@@ -44,11 +44,12 @@ rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the che
 rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
 rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
 rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-rvm-gauntlet ls|list                        list sessions and their machine state
+rvm-gauntlet ls|list                         list sessions and their machine state
 rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
 rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
 rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
 rvm-gauntlet version                           print the version
+rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
 
 --rvm-backend=NAME   grok, agy or ssh, case-insensitive (default: $RVM_BACKEND, else grok)
 --rvm-host=[USER@]HOST[:PORT]   server for the ssh backend
@@ -59,7 +60,7 @@ rvm-gauntlet version                           print the version
 
 Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset or relative — a relative value is ignored); `rm` saves the run log to `logs/ID.log` there (fsynced before the machine is wiped). Release downloads cache under `$XDG_CACHE_HOME/rvm-gauntlet/` (via `os.UserCacheDir` otherwise: `~/.cache/rvm-gauntlet/` on Linux, `~/Library/Caches/rvm-gauntlet/` on macOS; a relative `XDG_CACHE_HOME` is an error). Path env values (`RVM_SSH_KEY`, `SSH_AUTH_SOCK`, `MICROAGENT_CONFIG`, `XDG_STATE_HOME`) are trimmed of surrounding ASCII whitespace only — a leading Unicode space stays part of the path; backend, token envs and `--rvm-*` values likewise trim ASCII whitespace only. A blank value counts as unset except for `--rvm-backend=`/`--rvm-host=`, which is an error. Backend names are case-insensitive (`SSH`, `Grok` work). Before a launch downloads or starts anything, it validates the SSH credential the chosen backend will actually use — for a cloud backend an unencrypted key file whose `.pub` parses as one authorized_keys line, for `ssh` that key or an answering ssh-agent — the same checks `doctor` reports.
 
-Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a failed check), 2 a usage error (a bad flag or argument, before anything ran), 130 interrupted (Ctrl-C or SIGTERM). Any other code comes only from `wait`, mirroring gauntlet's exit status. Data goes to stdout, progress and errors to stderr; `attach`, an interactive `ssh` shell, and a launch without `--rvm-detach` need a terminal and refuse without one.
+Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a failed check), 2 a usage error (a bad flag or argument, before anything ran), 130 interrupted (Ctrl-C or SIGTERM). Any other code comes only from `wait` or `ssh`, mirroring the remote exit status. Data goes to stdout, progress and errors to stderr (an empty `ls` prints "no sessions" on stdout); `attach`, an interactive `ssh` shell, and a launch without `--rvm-detach` need a terminal and refuse without one.
 
 ## Backends
 

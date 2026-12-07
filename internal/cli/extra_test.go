@@ -155,7 +155,7 @@ func TestDispatchVersionHelpAndListEmpty(t *testing.T) {
 	}
 	out.Reset()
 	errb.Reset()
-	if err := app.dispatch(context.Background(), []string{"ls"}); err != nil || !strings.Contains(errb.String(), "no sessions") {
+	if err := app.dispatch(context.Background(), []string{"ls"}); err != nil || !strings.Contains(out.String(), "no sessions") || errb.Len() != 0 {
 		t.Errorf("ls empty = %v err=%q out=%q", err, errb.String(), out.String())
 	}
 	// withSession rejects two IDs
