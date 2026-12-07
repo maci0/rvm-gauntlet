@@ -21,6 +21,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/backend"
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
 	"github.com/maci0/rvm-gauntlet/internal/remote"
+	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 	"github.com/maci0/rvm-gauntlet/internal/vm"
@@ -173,14 +174,7 @@ func (a *App) sleep(ctx context.Context, d time.Duration) error {
 	if a.Sleep != nil {
 		return a.Sleep(ctx, d)
 	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return retry.Sleep(ctx, d)
 }
 
 // Main runs one command line and returns the process exit status.

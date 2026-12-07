@@ -59,6 +59,22 @@ func RedactHome(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, home, "~"), nh, "~")
 }
 
+// SyncDir fsyncs dir so a create/rename inside it survives power loss.
+// One home for the open+Sync+Close sequence every durable publish needs;
+// callers wrap the returned error with their own context.
+func SyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	serr := d.Sync()
+	cerr := d.Close()
+	if serr != nil {
+		return serr
+	}
+	return cerr
+}
+
 // RedactFSErr strips the path-carrying layer from a filesystem error for
 // shareable messages, keeping the errno text; ErrNotExist reads as
 // "no such file". It is the one home for the wrapped-error rendering the

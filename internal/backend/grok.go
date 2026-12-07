@@ -119,13 +119,9 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
 		}
-		if runErr != nil && res.BcID != "" {
-			// Agent was created (id recorded for rollback) but the CLI
-			// exited nonzero: still failed, and the cause must name the
-			// exit, not "no agent id" (the original branch fell through).
-			return fmt.Errorf("grok cloud send failed: %w: %s", runErr, msg)
-		}
-		if runErr != nil && res.BcID == "" {
+		if runErr != nil {
+			// BcID presence only decides whether rollback can archive
+			// the agent (recorded above); the failure text is the same.
 			return fmt.Errorf("grok cloud send failed: %w: %s", runErr, msg)
 		}
 		return fmt.Errorf("grok cloud send failed: no agent id in output: %s", msg)
@@ -193,12 +189,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))
 	}
-	if d, err := os.Open(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
-	} else if err := d.Sync(); err != nil {
-		d.Close()
-		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
-	} else if err := d.Close(); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil

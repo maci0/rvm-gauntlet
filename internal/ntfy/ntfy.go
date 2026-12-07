@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -80,22 +81,7 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 	if c.Sleep != nil {
 		return c.Sleep(ctx, d)
 	}
-	if d <= 0 {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-			return nil
-		}
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return retry.Sleep(ctx, d)
 }
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
@@ -135,6 +121,20 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
 			}
 			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+		}
+		// A Sleep seam that returns nil past ctx's deadline (virtual time
+		// stepping past `timeout`) must not spin polls forever: ctx is
+		// the bound even when the wait itself reports success.
+		select {
+		case <-ctx.Done():
+			if perr := parent.Err(); perr != nil {
+				return "", perr
+			}
+			if lastErr != nil {
+				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
+			}
+			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+		default:
 		}
 	}
 }

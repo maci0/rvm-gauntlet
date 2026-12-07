@@ -21,6 +21,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // Session is one remote run.
@@ -390,12 +391,7 @@ func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json"
 // left to release them. Callers surface a failure instead of reporting
 // durable success: a rejected directory sync must not pass as saved.
 func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("session store %s: sync dir: %w", displayDir(dir), storeInner(err))
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
+	if err := textbound.SyncDir(dir); err != nil {
 		return fmt.Errorf("session store %s: sync dir: %w", displayDir(dir), storeInner(err))
 	}
 	return nil

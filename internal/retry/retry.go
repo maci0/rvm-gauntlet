@@ -42,12 +42,20 @@ func Permanent(err error) error {
 	return permanent{err}
 }
 
-// sleep waits d or until ctx ends. Policy.Sleep, when set, wins; the var
-// remains the process-wide test seam (tests swap it) and its default is the
-// real timer, which production wiring leaves in place.
-var sleep = func(ctx context.Context, d time.Duration) error {
+// Sleep waits d or until ctx ends. A non-positive d still reports an
+// already-ended ctx instead of racing an immediate timer against it, so
+// callers keying their exit on ctx.Err() after a nil wait stay bounded
+// even when their injected wait returns nil past the deadline.
+// Policy.Sleep, when set, wins over the sleep var below; the var remains
+// the process-wide test seam (tests swap it) and defaults to Sleep.
+func Sleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
-		return nil
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+			return nil
+		}
 	}
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -58,6 +66,15 @@ var sleep = func(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// sleep is Sleep behind a var so tests and a simulator can advance virtual
+// time instead of burning real backoff; production wiring always leaves it
+// as the real timer.
+var sleep = Sleep
+
+// maxDuration is the largest representable wait; doubling past it would
+// wrap negative and turn a backoff into an immediate retry.
+const maxDuration = time.Duration(1<<63 - 1)
 
 // Do calls fn until it succeeds, returns a Permanent error, the attempts run out, or ctx ends.
 func Do(ctx context.Context, p Policy, fn func() error) error {
@@ -89,7 +106,11 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if serr := waitFn(ctx, w); serr != nil {
 			return errors.Join(err, serr)
 		}
-		wait *= 2
+		if wait > maxDuration/2 {
+			wait = maxDuration
+		} else {
+			wait *= 2
+		}
 		if p.Max > 0 && wait > p.Max {
 			wait = p.Max
 		}

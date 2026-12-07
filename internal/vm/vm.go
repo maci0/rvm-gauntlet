@@ -107,10 +107,8 @@ func HasUsableKey() error {
 // this key's public half (see authFor). doctor uses it for cloud backends, where
 // HasUsableKey would pass on an answering ssh-agent and fail only at dial time.
 func HasFileKey() error {
-	if _, err := fileKeySigner(); err != nil {
-		return fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), redactedFS(err, DisplayPath(KeyPath())))
-	}
-	return nil
+	_, err := FileKeyPubAndErr()
+	return err
 }
 
 // FileKeyPubAndErr derives the public half and the file-key usability in

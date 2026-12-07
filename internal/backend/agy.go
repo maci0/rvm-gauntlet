@@ -203,12 +203,7 @@ func trustAgyWorkspace(dir string) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("agy settings %s: rename: %w", disp, textbound.RedactFSErr(err))
 	}
-	if d, err := os.Open(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
-	} else if err := d.Sync(); err != nil {
-		d.Close()
-		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
-	} else if err := d.Close(); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
