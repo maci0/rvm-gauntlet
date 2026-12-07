@@ -561,8 +561,16 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 		return Failed
 	case c.Status == "":
 		return Unknown
+	case strings.HasSuffix(c.Status, "_COMPLETED"), strings.HasSuffix(c.Status, "_CANCELLED"),
+		strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_SUCCEEDED"):
+		return Stopped
 	}
-	return Stopped
+	// Unrecognized provider status (new enum value, renamed field): fail
+	// closed as Unknown, never Stopped. Release treats Stopped as
+	// already-released and skips Archive, so mapping an unknown live
+	// state to Stopped would strand a running VM with no handle; ls
+	// showing unknown for a new terminal state is the safe direction.
+	return Unknown
 }
 
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
