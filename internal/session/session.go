@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -544,11 +544,14 @@ func (st Store) List() ([]*Session, error) {
 	// regardless of the zone inside each value, so old local-offset values still order correctly.
 	// Equal Created (same-second launches, legacy files) tie-break on ID: ReadDir order is
 	// filesystem-dependent, so without it Resolve/ls could pick different sessions per run.
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Created.Equal(out[j].Created) {
-			return out[i].ID < out[j].ID
+	slices.SortFunc(out, func(a, b *Session) int {
+		if a.Created.Equal(b.Created) {
+			return strings.Compare(a.ID, b.ID)
 		}
-		return out[i].Created.After(out[j].Created)
+		if a.Created.After(b.Created) {
+			return -1
+		}
+		return 1
 	})
 	return out, nil
 }

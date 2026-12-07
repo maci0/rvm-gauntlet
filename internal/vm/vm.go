@@ -239,12 +239,24 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, er
 			policy = p
 		}
 	}
+	// Resolve host-key material once, before the retry loop: knownhosts.New
+	// re-reads and re-parses the whole ~/.ssh/known_hosts file, so paying it
+	// per attempt (up to retry.Network's 5 tries) is pure repeated I/O.
+	var hk ssh.HostKeyCallback
+	var algos []string
+	if s.Transport == session.TransportSSH {
+		var herr error
+		hk, algos, herr = knownHosts(s.Addr)
+		if herr != nil {
+			return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", herr)
+		}
+	}
 	var v *VM
 	err = retry.Do(ctx, policy, func() error {
 		var err error
 		switch s.Transport {
 		case session.TransportSSH:
-			v, err = dialSSH(ctx, s, am)
+			v, err = dialSSH(ctx, s, am, hk, algos)
 		case session.TransportTailcat, "":
 			v, err = dialTailcat(ctx, s.Addr, am)
 		default:
@@ -258,11 +270,7 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, er
 	return v, nil
 }
 
-func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod) (*VM, error) {
-	hk, algos, err := knownHosts(s.Addr)
-	if err != nil {
-		return nil, retry.Permanent(err)
-	}
+func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod, hk ssh.HostKeyCallback, algos []string) (*VM, error) {
 	name := s.User
 	if name == "" {
 		u, err := user.Current()

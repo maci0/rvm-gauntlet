@@ -131,13 +131,25 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return err
 	}
-	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	machine := b.Status(pctx, s)
-	cancel()
-	run, err := runState(ctx, s)
-	if err != nil {
-		run = "unknown (" + err.Error() + ")"
-	}
+	// Machine status and run state are independent probes; for the ssh
+	// backend both dial the same server, so run them concurrently instead
+	// of paying two sequential dial+handshake round trips.
+	var wg sync.WaitGroup
+	var machine backend.Status
+	var run string
+	wg.Go(func() {
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		machine = b.Status(pctx, s)
+	})
+	wg.Go(func() {
+		r, err := runState(ctx, s)
+		if err != nil {
+			r = "unknown (" + err.Error() + ")"
+		}
+		run = r
+	})
+	wg.Wait()
 	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s@%s\nmachine  %s\nrun      %s\n",
 		s.ID, s.Backend, s.Repo, s.Branch, machine, run)
 	return nil
