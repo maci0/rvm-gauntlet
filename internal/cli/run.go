@@ -128,19 +128,12 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	// spawn two git processes (plus two sanitizedGitEnv copies) for what
 	// `git config --get-regexp` answers in one. Missing keys are named
 	// individually below, preserving the per-key error each caller had.
-	if cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", `^user\.(name|email)$`); cerr == nil {
-		for line := range strings.Lines(cfg) {
-			key, val, ok := strings.Cut(line, " ")
-			if !ok {
-				continue
-			}
-			switch key {
-			case "user.name":
-				l.gitName = val
-			case "user.email":
-				l.gitEmail = val
-			}
-		}
+	// -z frames entries as key\nvalue\0: without it a value containing a
+	// newline (legal git config, e.g. user.name "a\nb") is truncated at
+	// the first line break and the rest silently dropped, so the machine
+	// commits under a different identity than the local repo resolves.
+	if cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`); cerr == nil {
+		l.gitName, l.gitEmail = parseGitIdentity(cfg)
 	}
 	if l.gitName == "" {
 		if _, gerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); gerr != nil {
@@ -176,6 +169,27 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// parseGitIdentity parses NUL-framed `git config --get-regexp -z` output
+// (key\nvalue\0 per entry, last matching scope wins as git lists in
+// system→global→local order). A valueless key arrives as a bare key with
+// no newline: skip it, leaving the "" missing-key path below to report.
+// Malformed trailing fragments likewise leave earlier values intact.
+func parseGitIdentity(cfg string) (name, email string) {
+	for entry := range strings.SplitSeq(cfg, "\x00") {
+		key, val, ok := strings.Cut(entry, "\n")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "user.name":
+			name = val
+		case "user.email":
+			email = val
+		}
+	}
+	return name, email
 }
 
 func microagentConfig() string {

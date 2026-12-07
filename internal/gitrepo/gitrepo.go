@@ -73,7 +73,11 @@ func driverOverrides(ctx context.Context, args []string) []string {
 	// Scope-tagged listing: only local-scope drivers (this repo's config,
 	// including files it includes) are neutralized, so a global/system LFS
 	// filter (filter.lfs.*) keeps working on machines that installed it.
-	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope")
+	// -z frames entries as scope\0key\nvalue\0: the plain tab/line format
+	// lets a value containing "\nlocal\tfilter.x.clean=..." forge a fake
+	// local driver line (spurious neutralization of an innocent driver),
+	// and truncates a key at its first "=" (a subsection may contain "=").
+	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope", "-z")
 	out, err := runGit(ctx, scopedArgs)
 	if err != nil {
 		return nil
@@ -92,14 +96,25 @@ func driverOverrides(ctx context.Context, args []string) []string {
 		seen[key] = true
 		overrides = append(overrides, "-c", key+"="+val)
 	}
-	for line := range strings.Lines(out) {
-		scope, line, ok := strings.Cut(line, "\t")
-		if !ok || scope != "local" {
+	// -z reader over the same split: fields alternate scope, key\nvalue.
+	// A valueless key field has no "\n" (value absent); an empty value
+	// keeps the separator. Index-stepping like asciiEqualFold's callers,
+	// a malformed tail (odd trailing scope with no key field) ends the
+	// walk instead of inventing an entry.
+	fields := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		scope, keyField := fields[i], fields[i+1]
+		if scope != "local" {
 			continue
 		}
-		key, _, ok := strings.Cut(line, "=")
+		// Key is everything before the first newline; the value (which
+		// may itself contain newlines, tabs and "=") is never parsed.
+		key, _, ok := strings.Cut(keyField, "\n")
 		if !ok {
-			continue
+			// Valueless key: the whole field is the key. It still
+			// names a driver the repo configured, so neutralize it
+			// like any other local entry.
+			key = keyField
 		}
 		// Git lowercases section and variable names but NOT the
 		// subsection (driver name): `filter.EvilDrv.clean` and

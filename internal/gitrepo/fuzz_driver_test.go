@@ -63,14 +63,21 @@ func FuzzDriverOverrides(f *testing.F) {
 		if err := exec.Command("git", "-C", dir, "config", key, val).Run(); err != nil {
 			return
 		}
-		listing, err := exec.Command("git", "-C", dir, "config", "--list", "--show-scope").Output()
+		listing, err := exec.Command("git", "-C", dir, "config", "--list", "--show-scope", "-z").Output()
 		if err != nil {
 			return
 		}
 		// The planted key must read back as local scope. -c overrides from
 		// this process's own env are stripped by sanitizedGitEnv, but the
 		// test runner's environment is not hermetic: require the entry.
-		if !strings.Contains(string(listing), "local\t") {
+		fields := strings.Split(string(listing), "\x00")
+		foundLocal := false
+		for i := 0; i+1 < len(fields); i += 2 {
+			if fields[i] == "local" {
+				foundLocal = true
+			}
+		}
+		if !foundLocal {
 			return
 		}
 		overrides := driverOverrides(context.Background(), []string{"-C", dir, "status"})
@@ -79,14 +86,13 @@ func FuzzDriverOverrides(f *testing.F) {
 		}
 		// Oracle: restate the neutralization contract over the listing.
 		want := map[string]string{}
-		for line := range strings.Lines(string(listing)) {
-			scope, line, ok := strings.Cut(line, "\t")
-			if !ok || scope != "local" {
+		for i := 0; i+1 < len(fields); i += 2 {
+			if fields[i] != "local" {
 				continue
 			}
-			k, _, ok := strings.Cut(line, "=")
+			k, _, ok := strings.Cut(fields[i+1], "\n")
 			if !ok {
-				continue
+				k = fields[i+1]
 			}
 			parts := strings.Split(k, ".")
 			if len(parts) < 3 {
