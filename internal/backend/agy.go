@@ -28,6 +28,10 @@ const (
 	// maxTmuxOutputBytes caps one tmux call's stdout (capture-pane -S -200
 	// is the largest; this leaves generous headroom over 200 lines).
 	maxTmuxOutputBytes = 1 << 20
+	// tmuxWaitDelay bounds Run's wait for the output pipes after the tmux
+	// client exits or ctx cancels: a helper inheriting the pipes must not
+	// hold the call (status/ls) past tmuxTimeout. Same bound as execctx.
+	tmuxWaitDelay = 5 * time.Second
 )
 
 type agy struct{}
@@ -65,6 +69,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
 	c := exec.CommandContext(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions", "-i", prompt)
+	c.WaitDelay = tmuxWaitDelay
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
 	c.Stdout, c.Stderr = outW, outW
@@ -218,6 +223,7 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	// cap the rest at the same snippet bound so a runaway tmux cannot OOM.
 	var out bytes.Buffer
 	c := exec.CommandContext(ctx, "tmux", args...)
+	c.WaitDelay = tmuxWaitDelay
 	c.Stdout = textbound.NewBoundedWriter(&out, maxTmuxOutputBytes)
 	if err := c.Run(); err != nil {
 		return nil, err

@@ -16,15 +16,26 @@ import (
 	"context"
 	"os/exec"
 	"syscall"
+	"time"
 )
+
+// waitBound caps how long Run waits for captured-output pipes to reach
+// EOF after the child exits or ctx cancels. Without it, a descendant
+// that escaped the process group (setsid, a daemonizing helper) keeps
+// the inherited pipes open and Run blocks until that descendant exits
+// on its own — past the caller's ctx deadline, which was supposed to
+// bound the call. A var so tests can shrink it.
+var waitBound = 5 * time.Second
 
 // Command is exec.CommandContext with process-group cancellation: the child
 // starts in a new process group, and cancelling ctx (or the deadline)
 // SIGKILLs the group, not just the child. A grandchild that creates its own
 // session (a deliberate daemon, e.g. a tmux server) leaves the group and is
-// not killed — callers must not use this for commands that daemonize.
+// not killed — callers must not use this for commands that daemonize —
+// but waitBound still bounds Run's wait on the pipes it inherited.
 func Command(ctx context.Context, name string, arg ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, name, arg...)
+	c.WaitDelay = waitBound
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error {
 		if c.Process == nil {
