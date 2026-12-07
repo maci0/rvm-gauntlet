@@ -54,9 +54,9 @@ func ValidatePubKey(pubkey, keyPath string) (string, error) {
 // validPubkey parses pubkey as exactly one authorized_keys line (type + base64
 // blob + optional comment) and returns only type+blob to embed: the comment
 // (usually user@host) is personal data the cloud agent does not need.
-// The cloud prompt embeds the result inside a double-quoted shell argument
+// The cloud prompt embeds the result inside a double-quoted shell argument within a single-quoted sh -c script
 // the agent is told to run as written, so anything that could break out of
-// that quoting (", $, backtick, newline, ;) must be rejected here.
+// that quoting (", ', $, backtick, newline, ;) must be rejected here.
 func validPubkey(pubkey string) (string, error) {
 	// A .pub saved by a Windows editor may carry a UTF-8 BOM; TrimSpace does
 	// not remove U+FEFF, so the key type would read as "\ufeffssh-ed25519".
@@ -68,7 +68,7 @@ func validPubkey(pubkey string) (string, error) {
 		return "", errors.New("invalid SSH public key")
 	}
 	line := strings.TrimSpace(pubkey)
-	if line == "" || strings.ContainsAny(line, "\r\n\"$`\\;|&<>(){}[]!#*?~") {
+	if line == "" || strings.ContainsAny(line, "\r\n\"$`\\;|&<>(){}[]!#*?~'") {
 		return "", errors.New("invalid SSH public key")
 	}
 	fields := strings.Fields(line)
@@ -103,6 +103,15 @@ func validPubkey(pubkey string) (string, error) {
 // one (shape-guarded: the link name is in shared /tmp, so only a
 // mktemp-shaped target is ever deleted), or every ambiguous-failure rerun
 // would accumulate another stale tailcat tree (binary, tarball, log).
+// A rerun first stops the dead supervisor's process group, so an orphaned
+// tailcat cannot hold the key.
+//
+// The server outlives a crash: it runs from a key saved with a fixed DERP
+// region (tailcat genkey --fixed-region), under a loop that restarts it, so
+// the restarted server answers on the address rvm-gauntlet recorded. An
+// ephemeral key gave every start a new address, so a tailcat that died
+// mid-run left the VM unreachable for good. tc.pid names the loop, which
+// setsid makes its process group leader.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -125,8 +134,8 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) (string, error) {
 	}
 	ntfyBase = strings.TrimSuffix(ntfyBase, "/") + "/"
 	return fmt.Sprintf(`I own this cloud workspace and want to run my code-review tool, gauntlet, on this VM from my own machine over SSH, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these two steps with no commentary between them:
-1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[1]s, checks its SHA-256, starts the server, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
-tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && grep -q 'address:' "$tc_link/tc.log"; then tc_dir=$(readlink "$tc_link"); else old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { grep -q 'address:' "$tc_dir/tc.log" 2>/dev/null || (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do grep -q 'address:' "$tc_dir/tc.log" && break; sleep 1; i=$((i + 1)); done && grep -q 'address:' "$tc_dir/tc.log" && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((i * 3 + 15)); done && test -n "$(grep -o 'address: tc[A-Za-z0-9_-]*' "$tc_dir/tc.log" | cut -d' ' -f2)"
+1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[1]s, checks its SHA-256, saves a server key so the address stays the same, starts the server under a loop that restarts it if it exits, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
+tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && break; sleep $((i * 3 + 15)); done && [ -n "$(tc_addr "$tc_dir")" ]
 2. Then keep this turn open. Only if step 1 succeeded (its last command exited 0), run 'sleep %[6]d; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(stat -c %%Y /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[10]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
 		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile, ConnectedFile,

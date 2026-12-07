@@ -10,26 +10,24 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
-// TestCloudPromptRerunDoesNotRestartTailcat: the block in cloudPrompt's
-// step 1 is the code an agent re-runs when its first attempt fails
-// ambiguously (interrupted after the server started, retried by the
-// agent or a second turn). Run twice it must converge: the second run
-// reuses the live server's log instead of starting tailcat again — a
-// second start fails to bind the listening address and truncates
-// tc.log to the bind error, so the address harvest then posts
-// empty, and the topic gains an empty report alongside the real one.
+// TestCloudPromptTailcatSurvives drives cloudPrompt's step 1 block with a
+// stub tailcat. Run twice it must converge: the second run reuses the live
+// server instead of starting a second one, which would fail to bind and post
+// an empty address. A server that crashes is restarted by the block's loop
+// on the same saved key, so the address rvm-gauntlet recorded stays valid.
+// A rerun after the loop itself died stops the orphaned server, takes a
+// fresh dir and removes the stale one.
 //
 // Isolation: the block derives its workdir from the topic
-// (/tmp/rvm-tailcat-<topic>.current -> /tmp/rvm-tailcat-XXXXXX), so a
-// fresh random topic per run keeps this test off every other run's
-// files (the previous fixed /tmp/tc.* paths raced across runs and
-// cleanup killed any "sleep 60" on the machine via pkill -f). The
-// stub server pid is read from tc_dir/tc.pid and only that pid is
-// killed, only in cleanup.
-func TestCloudPromptRerunDoesNotRestartTailcat(t *testing.T) {
+// (/tmp/rvm-tailcat-<topic>.current -> /tmp/rvm-tailcat-XXXXXX), so a fresh
+// random topic keeps this test off every other run's files. Only the
+// recorded process groups are killed.
+func TestCloudPromptTailcatSurvives(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
 	}
@@ -38,6 +36,7 @@ func TestCloudPromptRerunDoesNotRestartTailcat(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	addr := "tc" + strings.Repeat("A", 50)
 	curl := `#!/bin/bash
 out=""; d=""
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) d="$2"; shift 2;; *) shift;; esac; done
@@ -45,13 +44,17 @@ while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) d="$2"; shift 2;
 [ -n "$d" ] && echo "$d" >> "$HOME/posts"
 exit 0
 `
+	// The stub server models its bound port by its own live pid, and
+	// prints the line tailcat prints when serving a saved key.
 	tar := `#!/bin/bash
 cat > tailcat <<'EOS'
 #!/bin/bash
+if [ "$1" = genkey ]; then echo key > "${2#--key=}"; echo "# wrote file"; exit 0; fi
+case "$*" in *--key=*/tc.private.json*) ;; *) echo "no saved key: $*" >&2; exit 3;; esac
 echo started >> "$HOME/starts"
-if [ -e "$HOME/running" ]; then echo "listen tcp: bind: address already in use" >&2; exit 1; fi
-touch "$HOME/running"
-echo "address: tcAAAAAAAAAAAAAAAAAAAA"
+if [ -s "$HOME/server.pid" ] && kill -0 "$(cat "$HOME/server.pid")" 2>/dev/null; then echo "bind: address already in use" >&2; exit 1; fi
+echo $$ > "$HOME/server.pid"
+echo "# Server listening with saved key \"$PWD/tc.private.json\": ` + addr + `"
 exec sleep 60
 EOS
 chmod +x tailcat
@@ -68,60 +71,61 @@ exit 0
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatal(err)
 	}
-	topic := "rvm-test-" + hex.EncodeToString(raw) // topic names the block's /tmp workdir link
+	topic := "rvm-test-" + hex.EncodeToString(raw)
 	prompt, err := cloudPrompt("https://ntfy.invalid/", topic, key, 540)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Extract step 1's shell block: the line between "Run this shell block
-	// as written:" and the "2. Then keep this turn open" line.
 	start := strings.Index(prompt, "as written:\n")
 	end := strings.Index(prompt, "\n2. Then")
 	if start < 0 || end < 0 || end <= start {
 		t.Fatalf("prompt shape changed; cannot extract step 1:\n%s", prompt)
 	}
-	block := prompt[start+len("as written:\n") : end]
 	blockPath := filepath.Join(home, "block.sh")
-	if err := os.WriteFile(blockPath, []byte(block+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(blockPath, []byte(prompt[start+len("as written:\n"):end]+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tcLink := "/tmp/rvm-tailcat-" + topic + ".current"
+	link := "/tmp/rvm-tailcat-" + topic + ".current"
 	tcDir := func() string {
-		dir, err := os.Readlink(tcLink)
-		if err != nil {
-			return ""
-		}
+		dir, _ := os.Readlink(link)
 		return dir
 	}
-	link := tcLink
-	killStub := func(dir string) {
-		if b, err := os.ReadFile(filepath.Join(dir, "tc.pid")); err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
-				killPID(pid)
+	readPID := func(path string) int {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return 0
+		}
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		return pid
+	}
+	alive := func(pid int) bool { return pid > 1 && syscall.Kill(pid, 0) == nil }
+	count := func(name, sub string) int {
+		b, _ := os.ReadFile(filepath.Join(home, name))
+		return strings.Count(string(b), sub)
+	}
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
 			}
 		}
 	}
-	linkTarget := func() string {
-		target, _ := os.Readlink(link)
-		return target
-	}
-	// Registered before running the block so a fatal mid-test still
-	// kills the stub server (by its recorded pid only) and removes
-	// this run's /tmp dir and link; a leaked `sleep 60` would outlive
-	// the test. /tmp/tc.log is removed only while it still names this
-	// run's dir.
+	var groups []int
 	t.Cleanup(func() {
-		dir := tcDir()
-		if dir != "" {
-			killStub(dir)
+		for _, g := range groups {
+			_ = syscall.Kill(-g, syscall.SIGKILL)
+		}
+		if dir := tcDir(); dir != "" {
+			if pid := readPID(filepath.Join(dir, "tc.pid")); pid > 1 {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			}
+			if target, err := os.Readlink("/tmp/tc.log"); err == nil && target == filepath.Join(dir, "tc.log") {
+				_ = os.Remove("/tmp/tc.log")
+			}
 			_ = os.RemoveAll(dir)
 		}
 		_ = os.Remove(link)
-		if target, err := os.Readlink("/tmp/tc.log"); err == nil && target == filepath.Join(dir, "tc.log") {
-			_ = os.Remove("/tmp/tc.log")
-		}
-		_ = os.Remove("/tmp/tc.tgz")
-		_ = os.Remove("/tmp/tailcat")
 	})
 	run := func() {
 		t.Helper()
@@ -130,48 +134,47 @@ exit 0
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("step 1 block: %v\n%s", err, out)
 		}
+		if pid := readPID(filepath.Join(tcDir(), "tc.pid")); pid > 1 {
+			groups = append(groups, pid)
+		}
 	}
+
 	run()
-	if tcDir() == "" {
-		t.Fatalf("block did not create %s", tcLink)
+	run()
+	if n := count("starts", "started"); n != 1 {
+		t.Fatalf("tailcat started %d times over a live rerun, want 1", n)
 	}
-	run()
-	// Server-death rerun: the stub dies, the next run must take a fresh
-	// dir and remove the stale one, not accumulate /tmp trees.
-	stale := linkTarget()
-	if stale == "" {
-		t.Fatal("no current dir after two runs")
+
+	// Crash: the loop restarts the server on the same key and address.
+	first := readPID(filepath.Join(home, "server.pid"))
+	_ = syscall.Kill(first, syscall.SIGKILL)
+	waitFor("the loop to restart tailcat", func() bool {
+		pid := readPID(filepath.Join(home, "server.pid"))
+		return pid != first && alive(pid)
+	})
+	log, err := os.ReadFile(filepath.Join(tcDir(), "tc.log"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	killStub(stale)
-	// The stub models the bound port with a marker file; a dead server
-	// frees it, so the restart below can bind again.
-	_ = os.Remove(filepath.Join(home, "running"))
+	if n := strings.Count(string(log), addr); n != 2 {
+		t.Errorf("tc.log has the address %d times after a restart, want 2 (one per start):\n%s", n, log)
+	}
+
+	// The loop dies and leaves its server orphaned: a rerun stops the
+	// orphan and starts afresh in a new dir.
+	stale := tcDir()
+	orphan := readPID(filepath.Join(home, "server.pid"))
+	_ = syscall.Kill(readPID(filepath.Join(stale, "tc.pid")), syscall.SIGKILL)
 	run()
-	if target := linkTarget(); target == stale {
-		t.Errorf("rerun after server death kept stale dir %s", stale)
+	waitFor("the orphaned server to stop", func() bool { return !alive(orphan) })
+	if tcDir() == stale {
+		t.Errorf("rerun after the loop died kept stale dir %s", stale)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale dir %s not removed (err=%v)", stale, err)
 	}
-	// The fresh server is a second start overall (the first died), and
-	// the third run posts the address again.
-	defer killStub(linkTarget())
-	starts, _ := os.ReadFile(filepath.Join(home, "starts"))
-	if n := strings.Count(string(starts), "started"); n != 2 {
-		t.Errorf("tailcat started %d times (live rerun reuses, dead rerun restarts), want 2:\n%s", n, starts)
-	}
-	posts, _ := os.ReadFile(filepath.Join(home, "posts"))
-	if n := strings.Count(string(posts), "tailcat=tc"); n != 3 {
-		t.Errorf("address posts = %q, want the real address posted by all runs", posts)
-	}
-	if strings.Contains(string(posts), "tailcat=\n") || strings.HasSuffix(string(posts), "tailcat=") {
-		t.Errorf("rerun posted an empty address (log truncated by a second start): %q", posts)
-	}
-	log, err := os.ReadFile(filepath.Join(tcDir(), "tc.log"))
-	if err != nil {
-		t.Fatalf("read rerun tc.log: %v", err)
-	}
-	if !strings.Contains(string(log), "address: tc") {
-		t.Errorf("tc.log lost the address after rerun: %q", log)
+	if n := count("posts", "tailcat="+addr); n != 3 {
+		b, _ := os.ReadFile(filepath.Join(home, "posts"))
+		t.Errorf("address posts = %q, want the address posted by all 3 runs", b)
 	}
 }
