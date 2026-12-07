@@ -155,8 +155,13 @@ func TestCheck(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check = %v", err)
 		}
-		if info.Repo != "maci0/zos" || info.Branch != "main" || info.Top != local {
-			t.Errorf("Check info = %+v, want main maci0/zos %s", info, local)
+		// git reports the resolved path; macOS temp dirs sit behind /var -> /private/var.
+		wantTop, err := filepath.EvalSymlinks(local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Repo != "maci0/zos" || info.Branch != "main" || info.Top != wantTop {
+			t.Errorf("Check info = %+v, want main maci0/zos %s", info, wantTop)
 		}
 	})
 	t.Run("dirty tree refused", func(t *testing.T) {
