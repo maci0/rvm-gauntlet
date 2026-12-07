@@ -1,5 +1,26 @@
 # Changelog
 
+All notable changes to rvm-gauntlet are documented here. This project
+follows [Semantic Versioning](https://semver.org/); while it is still
+0.x, breaking changes may land in minor releases, and any change that
+breaks a released interface is called out under a "Breaking" heading
+below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
+string, and the section here are kept in sync: `.github/workflows/release.yml`
+fails rather than publishing a tag with no section here.
+
+## Unreleased
+
+### Breaking
+
+- Session IDs are now `YYYYMMDD-HHMMSS` in UTC (`NewID` in `internal/session/session.go`); the 0.1.1 format was `MMDD-HHMMSS` in local time. Old session files still load, and existing sessions keep being addressed by the ID they were created with — but scripts matching an ID by pattern, and remote dirs `~/.rvm/ID/` and tmux names `rvm-ID` derived from one, see the new form for sessions started after this change.
+- A relative `XDG_STATE_HOME` is now ignored (per the XDG spec) and sessions fall back to `~/.local/state/rvm-gauntlet/`; 0.1.1 resolved a relative value against the working directory. Move anything already stored under a relative path, or set an absolute `XDG_STATE_HOME`.
+- Session files are now validated strictly: unknown keys, a file-name/id mismatch, and an unknown `backend` or `transport` are reported as corrupt instead of being silently acted on. Files written by released versions contain none of these and still load unchanged; hand-edited or future-version files may now be refused.
+- Environment values are trimmed of surrounding whitespace, and a blank `--rvm-backend=`/`--rvm-host=` value is now an error instead of silently falling back to the default. `doctor` also now fails its SSH-key check when the key file is unparseable or no ssh-agent answers, where it previously only checked that the file exists.
+
+### Fixed
+
+- `ls` ages can no longer go hugely negative when the clock steps back between runs.
+
 ## 0.1.1
 
 ### Fixed

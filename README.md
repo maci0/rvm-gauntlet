@@ -6,14 +6,14 @@ Run [gauntlet](https://github.com/maci0/gauntlet) for the git repo you are in on
 $ cd ~/Projects/openholiday
 $ rvm-gauntlet --rvm-backend=ssh --rvm-host=localhost --rvm-detach runs
 ==> fetching latest gauntlet and microagent releases
-==> starting a ssh machine for maci0/openholiday@main (session 1207-155553)
+==> starting a ssh machine for maci0/openholiday@main (session 20261207-155553)
 ==> connecting and installing gauntlet v1.52.1, microagent v0.34.1
-==> preparing the checkout at ~/.rvm/1207-155553/openholiday
-==> gauntlet running in session 1207-155553 (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)
+==> preparing the checkout at ~/.rvm/20261207-155553/openholiday
+==> gauntlet running in session 20261207-155553 (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)
 $ rvm-gauntlet wait
-==> gauntlet in session 1207-155553 exited with 1
+==> gauntlet in session 20261207-155553 exited with 1
 $ rvm-gauntlet rm
-==> removed 1207-155553
+==> removed 20261207-155553
 ```
 
 ## Why
@@ -27,6 +27,8 @@ go install github.com/maci0/rvm-gauntlet/cmd/rvm-gauntlet@latest
 ```
 
 Or download `rvm-gauntlet_<version>_<os>_<arch>` from the [latest release](https://github.com/maci0/rvm-gauntlet/releases/latest), check it against `checksums.txt`, and put it on your `PATH`. `rvm-gauntlet update` replaces the binary with the latest verified release later on.
+
+Versions follow Semantic Versioning; while the project is 0.x, breaking changes may land in a minor release and are flagged under "Breaking" in [CHANGELOG.md](CHANGELOG.md), which is the single record of what each release changed — releases are cut from it, so a tag without a matching section cannot publish. Only the latest 0.x line is maintained; older releases get fixes only by being superseded (see [SECURITY.md](SECURITY.md)).
 
 You need git, a GitHub token (`GH_TOKEN`, or a signed-in `gh`), an SSH key at `~/.ssh/id_ed25519` (`RVM_SSH_KEY` overrides; ssh-agent keys are offered too), and a microagent config at `~/.microagent/config.toml` (`MICROAGENT_CONFIG` overrides). `rvm-gauntlet doctor` checks all of it for a backend.
 

@@ -173,7 +173,10 @@ func (st Store) Exists(id string) bool {
 
 // Load reads one session. Unknown keys, a filename/id mismatch, an unknown
 // backend or transport are corrupt: silently accepting them would act on a
-// run this build does not understand.
+// run this build does not understand. The JSON schema is the compatibility
+// contract across versions: keys are only ever added with omitempty, never
+// renamed or removed, so a file written by an older release still loads
+// (covered by the legacy-file test in legacy_test.go).
 func (st Store) Load(id string) (*Session, error) {
 	if !validID(id) {
 		return nil, fmt.Errorf("invalid session id %q", id)

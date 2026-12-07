@@ -15,6 +15,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Check tag and CHANGELOG before building
+        run: |
+          set -eu -o pipefail
+          v="${GITHUB_REF_NAME#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z" >&2; exit 1; }
+          awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > dist-notes.md
+          test -s dist-notes.md || { echo "CHANGELOG.md has no section for $v" >&2; exit 1; }
       - name: Build
         run: make release VERSION="${GITHUB_REF_NAME#v}"
       - name: Release notes from CHANGELOG

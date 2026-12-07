@@ -40,6 +40,10 @@ code path involved. Maintainers: publishing a contact and a
 supported-version window, then linking them here, remains an open item
 (see §9 of the threat model).
 
-Supported versions: no policy is stated in the repository. The only
-versions with any security maintenance signal are the tagged releases in
-CHANGELOG.md consumed by `rvm-gauntlet update`.
+Supported versions: only the latest 0.x line is maintained. Security
+fixes land in a new tagged release (version and CHANGELOG section kept
+in sync at release time) and are picked up by `rvm-gauntlet update`;
+older releases are not patched after a successor ships, so staying on
+the latest release is the support policy. While the project is 0.x,
+SemVer permits breaking changes in a minor release; any such change is
+flagged under "Breaking" in CHANGELOG.md.
