@@ -34,6 +34,8 @@ const (
 	// maxSumsBytes caps a checksums file: one short line per asset, so this is generous.
 	maxSumsBytes = 16 << 20
 	httpTimeout  = 5 * time.Minute
+	// tokenTimeout bounds the local `gh auth token` call.
+	tokenTimeout = 30 * time.Second
 )
 
 // Token reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI, which keeps its token in the system
@@ -44,10 +46,13 @@ func Token() (string, error) {
 			return v, nil
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), tokenTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
-	if err != nil || len(bytes.TrimSpace(out)) == 0 {
+	if err != nil {
+		return "", fmt.Errorf("no GitHub token: set GH_TOKEN or run gh auth login (gh auth token: %w)", err)
+	}
+	if len(bytes.TrimSpace(out)) == 0 {
 		return "", errors.New("no GitHub token: set GH_TOKEN or run gh auth login")
 	}
 	return strings.TrimSpace(string(out)), nil
@@ -146,7 +151,11 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			req.Header.Set("Authorization", "Bearer "+c.token)
 		}
 		req.Header.Set("Accept", "application/vnd.github+json")
-		resp, err := c.http.Do(req)
+		hc := c.http
+		if hc == nil {
+			hc = &http.Client{Timeout: httpTimeout}
+		}
+		resp, err := hc.Do(req)
 		if err != nil {
 			return err
 		}
@@ -179,7 +188,11 @@ func trustedDownloadURL(url string) bool {
 // untrusted host. *blocked is set when a hop is rejected, so the caller can
 // fail permanently instead of retrying a refusal.
 func (c *Client) assetClient(blocked *bool) *http.Client {
-	hc := *c.http
+	base := c.http
+	if base == nil {
+		base = &http.Client{Timeout: httpTimeout}
+	}
+	hc := *base
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("too many redirects")

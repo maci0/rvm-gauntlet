@@ -117,8 +117,8 @@ func TestGrokToken(t *testing.T) {
 		t.Errorf("grokToken without cursor key err = %v", err)
 	}
 	writeHomeFile(t, ".grok/auth.json", `{bad`)
-	if _, err := grokToken(); err == nil {
-		t.Error("grokToken over corrupt auth succeeded")
+	if _, err := grokToken(); err == nil || !strings.Contains(err.Error(), "parse") {
+		t.Errorf("grokToken over corrupt auth err = %v, want parse context", err)
 	}
 }
 

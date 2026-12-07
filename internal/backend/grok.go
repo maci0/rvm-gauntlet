@@ -63,8 +63,10 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	}
 	// Record any agent the CLI created before reporting failure, so rollback's Release can archive
 	// it instead of leaking a running cloud agent that counts against the plan limit.
-	if len(lines) > 0 {
-		_ = json.Unmarshal([]byte(lines[len(lines)-1]), &res)
+	if len(lines) > 0 && lines[len(lines)-1] != "" {
+		if uerr := json.Unmarshal([]byte(lines[len(lines)-1]), &res); uerr != nil && runErr == nil {
+			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, strings.TrimSpace(out.String()))
+		}
 		if res.BcID != "" {
 			s.Agent = res.BcID
 		}
@@ -74,7 +76,10 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
 		}
-		return fmt.Errorf("grok cloud send failed: %s", msg)
+		if runErr != nil && res.BcID == "" {
+			return fmt.Errorf("grok cloud send failed: %w: %s", runErr, msg)
+		}
+		return fmt.Errorf("grok cloud send failed: no agent id in output: %s", msg)
 	}
 	return nil
 }
@@ -124,7 +129,10 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 }
 
 func grokToken() (string, error) {
-	home, _ := os.UserHomeDir()
+	home, herr := os.UserHomeDir()
+	if herr != nil {
+		return "", fmt.Errorf("grok login: home directory: %w", herr)
+	}
 	b, err := os.ReadFile(filepath.Join(home, ".grok", "auth.json"))
 	if err != nil {
 		return "", fmt.Errorf("grok login: %w", err)
@@ -132,7 +140,10 @@ func grokToken() (string, error) {
 	var auth map[string]struct {
 		Key string `json:"key"`
 	}
-	if err := json.Unmarshal(b, &auth); err != nil || auth["cursor::session"].Key == "" {
+	if err := json.Unmarshal(b, &auth); err != nil {
+		return "", fmt.Errorf("grok login in ~/.grok/auth.json: parse: %w", err)
+	}
+	if auth["cursor::session"].Key == "" {
 		return "", errors.New("no grok login in ~/.grok/auth.json; run grok login")
 	}
 	return auth["cursor::session"].Key, nil

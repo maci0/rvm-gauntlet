@@ -90,7 +90,11 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp, err := c.HTTP.Do(req)
+	hc := c.HTTP
+	if hc == nil {
+		hc = Default().HTTP
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return "", err
 	}

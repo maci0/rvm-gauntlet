@@ -12,14 +12,14 @@ import (
 	"time"
 )
 
+// gitTimeout bounds one local git call; without it a hung or prompting git
+// (credential ask, lock wait) hangs the caller forever.
+const gitTimeout = time.Minute
+
 // Git runs the git CLI; there is no git API to call instead without vendoring a git implementation.
 // Only the trailing newline git appends is removed: a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
-// gitTimeout bounds one local git call; a hung git (pager, credential prompt, network fs)
-// otherwise blocks the CLI forever with no way to cancel.
-const gitTimeout = 30 * time.Second
-
 func Git(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
@@ -59,7 +59,7 @@ func Check() (Info, error) {
 	var r Info
 	top, err := Top()
 	if err != nil {
-		return r, errors.New("not in a git repo")
+		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top
 	st, err := Git("-C", top, "status", "--porcelain")
@@ -87,7 +87,7 @@ func Check() (Info, error) {
 	}
 	origin, err := Git("-C", top, "remote", "get-url", "origin")
 	if err != nil {
-		return r, errors.New("no origin remote")
+		return r, fmt.Errorf("no origin remote: %w", err)
 	}
 	repo, ok := ParseGitHubRemote(origin)
 	if !ok {
