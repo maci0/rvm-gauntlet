@@ -750,8 +750,13 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8 or any control rune. Mirrors session.hasControl's rule for
-// shell-bound fields, kept local so vm need not export it.
+// UTF-8, any control rune, or any whitespace rune. Whitespace is the
+// full Unicode set (unicode.IsSpace), not just ASCII space/tab/CR/LF:
+// the help promise is "containing whitespace/controls", and a TERM like
+// "xterm<NBSP>foo" is no more a terminfo name than "xterm foo" — sending
+// it verbatim only fails the pty request with a cryptic remote error.
+// Mirrors session.hasControl's rule for shell-bound fields, kept local
+// so vm need not export it.
 func hasBadTermChars(s string) bool {
 	if !utf8.ValidString(s) {
 		return true
@@ -797,7 +802,7 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	// either; sending it verbatim fails the pty request with a cryptic
 	// remote error, so fall back to the documented default instead.
 	termName := textbound.TrimEnvToken(os.Getenv("TERM"))
-	if termName == "" || strings.ContainsAny(termName, " \t\r\n") || hasBadTermChars(termName) {
+	if termName == "" || hasBadTermChars(termName) {
 		termName = "xterm-256color"
 	}
 	if err := s.RequestPty(termName, h, w, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
