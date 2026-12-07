@@ -542,7 +542,11 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 		}
 		return "", fmt.Errorf("%s: %w: %s", cmd, err, textbound.Snippet(errb.String()))
 	}
-	return strings.TrimSuffix(out.String(), "\n"), nil
+	// Trim one trailing line ending: LF, or CRLF from a remote whose shell
+	// echoes CRLF (e.g. a login shell on a Windows-backed host). Values
+	// compared by callers ("present"/"gone", "exited N") must not keep the CR.
+	s := strings.TrimSuffix(out.String(), "\n")
+	return strings.TrimSuffix(s, "\r"), nil
 }
 
 // UploadCtx writes r to path on the machine with the given mode, creating parent directories,

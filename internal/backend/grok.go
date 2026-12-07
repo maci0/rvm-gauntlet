@@ -133,7 +133,7 @@ func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, time.Now(
 // trustGrokFolderAt is trustGrokFolder with the decided_at instant injected, so a
 // simulated run writes a reproducible trust file instead of the host wall clock.
 func trustGrokFolderAt(dir string, now time.Time) error {
-	home, herr := os.UserHomeDir()
+	home, herr := session.HomeDir()
 	if herr != nil {
 		return fmt.Errorf("grok trusted folders: home directory: %w", herr)
 	}
@@ -323,7 +323,7 @@ func tomlUnquote(quoted string) (string, error) {
 }
 
 func grokToken() (string, error) {
-	home, herr := os.UserHomeDir()
+	home, herr := session.HomeDir()
 	if herr != nil {
 		return "", fmt.Errorf("grok login: home directory: %w", herr)
 	}

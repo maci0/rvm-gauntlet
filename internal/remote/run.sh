@@ -39,4 +39,8 @@ if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   touch "$RELEASE"
   echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
 fi
-exec bash
+# Keep the pane open on the shell that ran us ($0 is bash via the shebang/launch).
+# A bare exec re-resolves the shell on the (possibly $D/bin-prepended, musl-minimal)
+# PATH; on a remote with no shell on PATH after the prepend that fails and the tmux
+# pane dies, losing the exit-code message above. Prefer the login shell, else $0.
+exec "${SHELL:-$0}"

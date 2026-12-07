@@ -91,7 +91,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 
 // trustAgyWorkspace adds dir to agy's trusted workspaces, so the CLI starts without a trust prompt.
 func trustAgyWorkspace(dir string) error {
-	home, herr := os.UserHomeDir()
+	home, herr := session.HomeDir()
 	if herr != nil {
 		return fmt.Errorf("agy settings: home directory: %w", herr)
 	}
