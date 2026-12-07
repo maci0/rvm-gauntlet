@@ -18,14 +18,14 @@ import (
 func TestTokenEnvTrim(t *testing.T) {
 	t.Setenv("GH_TOKEN", "   ")
 	t.Setenv("GITHUB_TOKEN", "  padded-token  ")
-	got, err := Token()
+	got, err := TokenCtx(context.Background())
 	if err != nil || got != "padded-token" {
-		t.Errorf("Token() = %q, %v; want trimmed GITHUB_TOKEN", got, err)
+		t.Errorf("TokenCtx(context.Background()) = %q, %v; want trimmed GITHUB_TOKEN", got, err)
 	}
 	t.Setenv("GH_TOKEN", "  gh-token ")
 	t.Setenv("GITHUB_TOKEN", "fallback")
-	if got, _ := Token(); got != "gh-token" {
-		t.Errorf("Token() = %q, want trimmed GH_TOKEN", got)
+	if got, _ := TokenCtx(context.Background()); got != "gh-token" {
+		t.Errorf("TokenCtx(context.Background()) = %q, want trimmed GH_TOKEN", got)
 	}
 }
 
@@ -98,11 +98,11 @@ func TestTransient(t *testing.T) {
 func TestTokenEnvPrecedence(t *testing.T) {
 	t.Setenv("GH_TOKEN", "gh-token")
 	t.Setenv("GITHUB_TOKEN", "other")
-	if got, err := Token(); err != nil || got != "gh-token" {
+	if got, err := TokenCtx(context.Background()); err != nil || got != "gh-token" {
 		t.Errorf("Token with both set = %q, %v; want gh-token", got, err)
 	}
 	t.Setenv("GH_TOKEN", "")
-	if got, err := Token(); err != nil || got != "other" {
+	if got, err := TokenCtx(context.Background()); err != nil || got != "other" {
 		t.Errorf("Token with only GITHUB_TOKEN = %q, %v; want other", got, err)
 	}
 }
@@ -307,7 +307,7 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 		// AddDeployKey lists first (GET, idempotent reconcile), then POSTs to create.
 		switch r.Method {
 		case http.MethodGet:
-			// AddDeployKey lists first (findDeployKey) to adopt a key a lost
+			// AddDeployKey lists first (FindDeployKey) to adopt a key a lost
 			// POST response already created; empty list means create it.
 			// It expects an array, like the real API.
 			if sawBody != nil {

@@ -28,14 +28,14 @@ func TestUploadFailureCleansTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer v.Close()
-	if err := v.Upload("~/x/y", 0o600, &errReader{}); err == nil {
+	if err := v.UploadCtx(context.Background(), "~/x/y", 0o600, &errReader{}); err == nil {
 		t.Fatal("upload with failing reader succeeded")
 	}
 	if _, err := os.Stat(filepath.Join(srv.Home, "x/y.rvm-tmp")); !os.IsNotExist(err) {
 		t.Fatalf("temp upload left behind: stat err=%v", err)
 	}
 	// A clean upload still works and leaves no temp.
-	if err := v.Upload("~/x/z", 0o600, strings.NewReader("ok")); err != nil {
+	if err := v.UploadCtx(context.Background(), "~/x/z", 0o600, strings.NewReader("ok")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(srv.Home, "x/z.rvm-tmp")); !os.IsNotExist(err) {

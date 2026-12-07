@@ -89,7 +89,7 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		return err
 	}
 	done := make(chan error, 1)
-	go func() { done <- v.Run(cmd, os.Stdin, a.Out, a.Err) }()
+	go func() { done <- v.RunCtx(context.Background(), cmd, os.Stdin, a.Out, a.Err) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():

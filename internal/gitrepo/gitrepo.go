@@ -23,15 +23,11 @@ const gitTimeout = time.Minute
 // must not grow this process without limit while it waits out the timeout.
 const maxGitOutputBytes = 32 << 20
 
-// Git runs the git CLI; there is no git API to call instead without vendoring a git implementation.
+// GitCtx runs the git CLI; there is no git API to call instead without vendoring a git implementation.
 // Only the trailing newline git appends is removed: a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
-func Git(args ...string) (string, error) {
-	return GitCtx(context.Background(), args...)
-}
-
-// GitCtx is Git bounded by ctx (and gitTimeout when ctx has no deadline sooner).
+// GitCtx is bounded by ctx (and gitTimeout when ctx has no deadline sooner).
 func GitCtx(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -103,13 +99,9 @@ type Info struct {
 	Repo   string // owner/name on GitHub
 }
 
-// Check enforces what a remote run needs: a clean tree (grok pushes local changes to a cursor/* branch),
+// CheckCtx enforces what a remote run needs: a clean tree (grok pushes local changes to a cursor/* branch),
 // a non-detached branch with no unpushed commits (the VM clones the remote) and a GitHub origin.
-func Check() (Info, error) {
-	return CheckCtx(context.Background())
-}
-
-// CheckCtx is Check bounded by ctx.
+// CheckCtx is bounded by ctx.
 func CheckCtx(ctx context.Context) (Info, error) {
 	var r Info
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)

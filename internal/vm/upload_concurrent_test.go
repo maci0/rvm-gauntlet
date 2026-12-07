@@ -57,7 +57,7 @@ func TestConcurrentUploadSamePath(t *testing.T) {
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i, r := range readers {
-		wg.Go(func() { errs[i] = v.Upload("~/x/f", 0o600, r) })
+		wg.Go(func() { errs[i] = v.UploadCtx(context.Background(), "~/x/f", 0o600, r) })
 	}
 	for _, r := range readers {
 		<-r.started

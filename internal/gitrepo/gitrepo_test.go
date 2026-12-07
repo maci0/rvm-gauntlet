@@ -1,6 +1,7 @@
 package gitrepo
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,7 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 		t.Skip("needs git")
 	}
 	// A repo dir with a leading space, and a branch that is a single NBSP plus a name
-	// (legal per check-ref-format: only ASCII space is banned), must survive Git()
+	// (legal per check-ref-format: only ASCII space is banned), must survive GitCtx
 	// verbatim except for git's trailing newline. TrimSpace used to eat both.
 	base := t.TempDir()
 	dir := filepath.Join(base, " leading repo")
@@ -60,7 +61,7 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	top, err := Git("-C", dir, "rev-parse", "--show-toplevel")
+	top, err := GitCtx(context.Background(), "-C", dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 	if out, err := c.CombinedOutput(); err != nil {
 		t.Skipf("branch %q not creatable here: %v\n%s", branch, err, out)
 	}
-	got, err := Git("-C", dir, "rev-parse", "--abbrev-ref", "HEAD")
+	got, err := GitCtx(context.Background(), "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestCheck(t *testing.T) {
 	t.Run("clean pushed github repo", func(t *testing.T) {
 		local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
 		inRepo(t, local)
-		info, err := Check()
+		info, err := CheckCtx(context.Background())
 		if err != nil {
 			t.Fatalf("Check = %v", err)
 		}
@@ -161,28 +162,28 @@ func TestCheck(t *testing.T) {
 	t.Run("dirty tree refused", func(t *testing.T) {
 		local := newRepo(t, "git@github.com:maci0/zos.git", "dirty")
 		inRepo(t, local)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "uncommitted") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "uncommitted") {
 			t.Errorf("dirty Check err = %v, want uncommitted refusal", err)
 		}
 	})
 	t.Run("unpushed commits refused", func(t *testing.T) {
 		local := newRepo(t, "git@github.com:maci0/zos.git", "unpushed")
 		inRepo(t, local)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "unpushed") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "unpushed") {
 			t.Errorf("unpushed Check err = %v, want unpushed refusal", err)
 		}
 	})
 	t.Run("no upstream refused", func(t *testing.T) {
 		local := newRepo(t, "git@github.com:maci0/zos.git", "no-upstream")
 		inRepo(t, local)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "no upstream") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "no upstream") {
 			t.Errorf("no-upstream Check err = %v, want no-upstream refusal", err)
 		}
 	})
 	t.Run("non-github origin refused", func(t *testing.T) {
 		local := newRepo(t, "https://gitlab.com/maci0/zos.git", "clean")
 		inRepo(t, local)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "not a GitHub") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "not a GitHub") {
 			t.Errorf("gitlab Check err = %v, want not-a-GitHub refusal", err)
 		}
 	})
@@ -204,7 +205,7 @@ func TestCheck(t *testing.T) {
 		t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "nope", ".git"))
 		t.Setenv("GIT_WORK_TREE", filepath.Join(t.TempDir(), "nope"))
 		inRepo(t, outside)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "not in a git repo") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "not in a git repo") {
 			t.Errorf("outside Check err = %v, want not-in-a-repo refusal", err)
 		}
 	})
@@ -213,7 +214,7 @@ func TestCheck(t *testing.T) {
 		head := gitRun(t, local, "rev-parse", "HEAD")
 		gitRun(t, local, "checkout", "-q", head)
 		inRepo(t, local)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "detached") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "detached") {
 			t.Errorf("detached Check err = %v, want detached refusal", err)
 		}
 	})
@@ -223,7 +224,7 @@ func TestCheck(t *testing.T) {
 		local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
 		gitRun(t, local, "remote", "remove", "origin")
 		inRepo(t, local)
-		if _, err := Check(); err == nil {
+		if _, err := CheckCtx(context.Background()); err == nil {
 			t.Error("no-origin Check succeeded")
 		}
 		closeToOriginLocal := newRepo(t, "git@github.com:maci0/zos.git", "clean")
@@ -232,7 +233,7 @@ func TestCheck(t *testing.T) {
 		gitRun(t, closeToOriginLocal, "fetch", "-q", "upstream", "main")
 		gitRun(t, closeToOriginLocal, "branch", "--set-upstream-to=upstream/main", "main")
 		inRepo(t, closeToOriginLocal)
-		if _, err := Check(); err == nil || !strings.Contains(err.Error(), "no origin") {
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "no origin") {
 			t.Errorf("upstream-but-no-origin Check err = %v, want no-origin refusal", err)
 		}
 	})

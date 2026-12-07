@@ -32,7 +32,7 @@ func TestUploadPathQuotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer v.Close()
-	if err := v.Upload("~/a b'c", 0o600, strings.NewReader("ok")); err != nil {
+	if err := v.UploadCtx(context.Background(), "~/a b'c", 0o600, strings.NewReader("ok")); err != nil {
 		t.Fatalf("Upload quoted path: %v", err)
 	}
 }

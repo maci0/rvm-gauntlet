@@ -123,18 +123,6 @@ func HasFileKey() error {
 	return nil
 }
 
-// HasUsableKeyFor reports whether authFor(transport) could offer a key:
-// for a cloud (tailcat) transport only the unencrypted key file counts,
-// since the VM authorizes exactly that key and agent keys are not offered.
-func HasUsableKeyFor(transport string) error {
-	if _, done, err := authFor(transport); err == nil {
-		done()
-		return nil
-	} else {
-		return err
-	}
-}
-
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
 // authorize exactly this key's public half (see cloudPrompt), so offering
 // agent keys there would leak unrelated key material to a disposable VM
@@ -369,13 +357,7 @@ func (t tailTunnel) Close() { _ = t.c.Close() }
 func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, error) {
 	c := tailcat.NewClient(tailcat.Addr(addr))
 	c.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
-	tc := tailTunnel{c}
-	return dialTailcatConn(ctx, tc, c, am)
-}
-
-func dialTailcatConn(ctx context.Context, tc tunnel, dialer interface {
-	DialTCPPort(ctx context.Context, port uint16) (net.Conn, error)
-}, am ssh.AuthMethod) (*VM, error) {
+	tc, dialer := tunnel(tailTunnel{c}), c
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	conn, err := dialer.DialTCPPort(dctx, 22)
@@ -538,24 +520,15 @@ func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
-// Run runs cmd through the remote login shell.
-func (v *VM) Run(cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
-	return v.runCtx(context.Background(), cmd, stdin, stdout, stderr)
-}
-
-// RunCtx is Run bounded by ctx: cancelling ctx closes the session and unblocks the run.
+// RunCtx runs cmd through the remote login shell, bounded by ctx: cancelling ctx closes
+// the session and unblocks the run.
 func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return v.runCtx(ctx, cmd, stdin, stdout, stderr)
 }
 
-// Output runs cmd and returns its stdout with the trailing newline removed. TrimSpace would
-// strip a legitimate leading or trailing space (or Unicode space) from values such as a
-// git tree-ish line, and would hide a leading-space path.
-func (v *VM) Output(cmd string) (string, error) {
-	return v.OutputCtx(context.Background(), cmd)
-}
-
-// OutputCtx is Output bounded by ctx and by boundedRunBytes of captured output.
+// OutputCtx runs cmd bounded by ctx and by boundedRunBytes of captured output, returning
+// stdout with the trailing newline removed (TrimSpace would strip a legitimate leading or
+// trailing space from values such as a git tree-ish line, and hide a leading-space path).
 func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
 	defer cancel()
@@ -572,15 +545,9 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
-// Upload writes r to path on the machine with the given mode, creating parent directories. path
-// may start with ~/; it is shell-quoted here (remote.Path), so callers must pass the raw path,
-// never a quoted one.
-
-func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
-	return v.UploadCtx(context.Background(), path, mode, r)
-}
-
-// UploadCtx is Upload bounded by ctx.
+// UploadCtx writes r to path on the machine with the given mode, creating parent directories,
+// bounded by ctx. path may start with ~/; it is shell-quoted here (remote.Path), so callers
+// must pass the raw path, never a quoted one.
 func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.Reader) error {
 	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
 	defer cancel()
@@ -640,12 +607,7 @@ func sha256Cmd(path string) string {
 	return "if command -v sha256sum >/dev/null; then sha256sum " + q + "; else shasum -a 256 " + q + "; fi"
 }
 
-// UploadVerified uploads a local file and checks its SHA-256 on the machine.
-func (v *VM) UploadVerified(local, dst string, mode os.FileMode, sum string) error {
-	return v.UploadVerifiedCtx(context.Background(), local, dst, mode, sum)
-}
-
-// UploadVerifiedCtx is UploadVerified bounded by ctx.
+// UploadVerifiedCtx uploads a local file and checks its SHA-256 on the machine, bounded by ctx.
 func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.FileMode, sum string) error {
 	f, err := os.Open(local)
 	if err != nil {

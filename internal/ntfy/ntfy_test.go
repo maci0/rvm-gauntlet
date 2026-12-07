@@ -2,6 +2,7 @@ package ntfy
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -51,11 +52,11 @@ func TestWaitAddressAgentDied(t *testing.T) {
 
 func TestNewTopic(t *testing.T) {
 	t.Parallel()
-	a, err := NewTopic()
+	a, err := NewTopicFrom(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := NewTopic()
+	b, err := NewTopicFrom(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

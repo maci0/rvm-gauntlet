@@ -4,7 +4,6 @@ package ntfy
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -35,16 +34,11 @@ const (
 // else posted to the topic. Terminal: retrying cannot un-post either message.
 var ErrConflict = errors.New("conflicting tailcat addresses")
 
-// NewTopic returns a random topic; it is the only secret protecting the address report, and the address
-// alone grants nothing without the SSH key. Production must use crypto/rand: a predictable topic would
-// let anyone post a fake tailcat address ahead of the VM. Tests/simulations pass their own reader
-// to NewTopicFrom instead.
-func NewTopic() (string, error) { return NewTopicFrom(rand.Reader) }
-
-// NewTopicFrom is NewTopic over r. Exported only as the test/simulation seam; wiring it to a seeded
-// reader in production would make the VM address steerable by whoever guesses the seed. A short
-// or failing read is an error, never a zero-padded topic: the zero topic is public knowledge,
-// and the zero bytes a failed read used to leave behind are guessable.
+// NewTopicFrom returns a random topic from r; it is the only secret protecting the address
+// report, and the address alone grants nothing without the SSH key. Production passes
+// crypto/rand: a predictable topic would let anyone post a fake tailcat address ahead of
+// the VM. A short or failing read is an error, never a zero-padded topic: the zero topic
+// is public knowledge, and the zero bytes a failed read used to leave behind are guessable.
 func NewTopicFrom(r io.Reader) (string, error) {
 	b := make([]byte, 16)
 	if _, err := io.ReadFull(r, b); err != nil {

@@ -68,7 +68,7 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 		t.Fatalf("Dial via agent-only key: %v", err)
 	}
 	defer v.Close()
-	if out, err := v.Output("echo ok"); err != nil || out != "ok" {
+	if out, err := v.OutputCtx(context.Background(), "echo ok"); err != nil || out != "ok" {
 		t.Errorf("Output via agent-only key = %q, %v", out, err)
 	}
 }

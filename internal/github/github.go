@@ -42,13 +42,8 @@ const (
 	tokenTimeout = 30 * time.Second
 )
 
-// Token reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI, which keeps its token in the system
-// keyring where no API reaches it.
-func Token() (string, error) {
-	return TokenCtx(context.Background())
-}
-
-// TokenCtx is Token bounded by ctx.
+// TokenCtx reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI, which keeps its token in the
+// system keyring where no API reaches it. Bounded by ctx.
 func TokenCtx(ctx context.Context) (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if v := strings.Trim(os.Getenv(k), " \t\r\n"); v != "" {
@@ -632,16 +627,11 @@ func checksumFor(text []byte, name string) (string, error) {
 }
 
 // sameDeployKey reports whether a listed key is the one this operation means: same title
-// and same key material. Title alone is not a dedup token (a user can create another key
-// with the same title); the key string is what makes re-running AddDeployKey converge.
-func sameDeployKey(title, key string, k deployKey) bool {
-	return norm.NFC.String(k.Title) == norm.NFC.String(title) && deployKeyMaterial(k.Key) == deployKeyMaterial(key)
-}
-
-// sameDeployKeyPrepared is sameDeployKey with the caller's title/key
-// normalized once, for scanning a page list: findDeployKey otherwise
-// recomputed NFC(title), Fields(pubkey) and the join per listed key.
-func sameDeployKeyPrepared(titleNFC, keyMaterial string, k deployKey) bool {
+// and same key material (title NFC-normalized, key reduced to type+blob by the caller,
+// so scanning a page list pays that normalization once, not per key). Title alone is
+// not a dedup token (a user can create another key with the same title); the key
+// string is what makes re-running AddDeployKey converge.
+func sameDeployKey(titleNFC, keyMaterial string, k deployKey) bool {
 	return norm.NFC.String(k.Title) == titleNFC && deployKeyMaterial(k.Key) == keyMaterial
 }
 
@@ -659,9 +649,10 @@ type deployKey struct {
 	Key   string `json:"key"`
 }
 
-// findDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
-// matching title+key, or 0 when none does.
-func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+// FindDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
+// matching title+key, or 0 when none does. Callers reconciling a lost-response create
+// (see AddDeployKey) adopt the key the first attempt created instead of leaking it.
+func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
 	titleNFC, keyMaterial := norm.NFC.String(title), deployKeyMaterial(pubkey)
 	for page := 1; page <= 100; page++ {
 		var keys []deployKey
@@ -670,7 +661,7 @@ func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) 
 			return 0, err
 		}
 		for _, k := range keys {
-			if sameDeployKeyPrepared(titleNFC, keyMaterial, k) {
+			if sameDeployKey(titleNFC, keyMaterial, k) {
 				return k.ID, nil
 			}
 		}
@@ -679,14 +670,6 @@ func (c *Client) findDeployKey(ctx context.Context, repo, title, pubkey string) 
 		}
 	}
 	return 0, fmt.Errorf("deploy key list for %s exceeds 100 pages", repo)
-}
-
-// FindDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
-// matching title+key, or 0 when none does. Exported for callers reconciling a
-// lost-response create (see AddDeployKey): a second execution adopts the key the
-// first created instead of leaking it unrecorded.
-func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
-	return c.findDeployKey(ctx, repo, title, pubkey)
 }
 
 // AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
@@ -699,7 +682,7 @@ func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) 
 // again. The POST itself is never retried (see api); a 422 "already exists" from a racing
 // create is reconciled the same way.
 func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
-	if id, err := c.findDeployKey(ctx, repo, title, pubkey); err != nil {
+	if id, err := c.FindDeployKey(ctx, repo, title, pubkey); err != nil {
 		return 0, err
 	} else if id != 0 {
 		return id, nil
@@ -715,7 +698,7 @@ func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (
 	// A concurrent/previous attempt may have created exactly this key between the list and
 	// the POST (GitHub answers 422), or the POST landed but its response was lost and a
 	// caller-level retry re-enters here only to find it via the list above. Reconcile once.
-	if id, ferr := c.findDeployKey(ctx, repo, title, pubkey); ferr == nil && id != 0 {
+	if id, ferr := c.FindDeployKey(ctx, repo, title, pubkey); ferr == nil && id != 0 {
 		return id, nil
 	}
 	return 0, err

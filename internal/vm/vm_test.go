@@ -37,13 +37,13 @@ func TestRunAndUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer v.Close()
-	if out, err := v.Output("echo hi; echo $HOME"); err != nil || out != "hi\n"+srv.Home {
+	if out, err := v.OutputCtx(context.Background(), "echo hi; echo $HOME"); err != nil || out != "hi\n"+srv.Home {
 		t.Errorf("Output = %q, %v", out, err)
 	}
-	if _, err := v.Output("echo oops >&2; exit 3"); err == nil || !strings.Contains(err.Error(), "oops") {
+	if _, err := v.OutputCtx(context.Background(), "echo oops >&2; exit 3"); err == nil || !strings.Contains(err.Error(), "oops") {
 		t.Errorf("failing command: %v, want its stderr in the error", err)
 	}
-	if err := v.Upload("~/a/b/f", 0o640, strings.NewReader("data")); err != nil {
+	if err := v.UploadCtx(context.Background(), "~/a/b/f", 0o640, strings.NewReader("data")); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(filepath.Join(srv.Home, "a/b/f"))
@@ -61,13 +61,13 @@ func TestRunAndUpload(t *testing.T) {
 	if err := os.WriteFile(local, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.UploadVerified(local, "~/bin", 0o755, sha256HexForTest([]byte("binary"))); err != nil {
+	if err := v.UploadVerifiedCtx(context.Background(), local, "~/bin", 0o755, sha256HexForTest([]byte("binary"))); err != nil {
 		t.Errorf("UploadVerified with the right sum: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(srv.Home, "bin")); err != nil || string(b) != "binary" {
 		t.Errorf("verified upload content %q, %v; want %q", b, err, "binary")
 	}
-	if err := v.UploadVerified(local, "~/bin2", 0o755, sha256HexForTest([]byte("other"))); err == nil {
+	if err := v.UploadVerifiedCtx(context.Background(), local, "~/bin2", 0o755, sha256HexForTest([]byte("other"))); err == nil {
 		t.Error("UploadVerified accepted a wrong checksum")
 	}
 }
