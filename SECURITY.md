@@ -23,13 +23,18 @@ What the code actually does, so expectations match reality:
   (`internal/session/session.go` `validTransportForBackend`,
   `internal/vm/vm.go` `authFor`).
   That makes topic secrecy load-bearing — see threats T2 and T8 in the
-  threat model. Topic entropy is fail-closed: a short `crypto/rand` read
+  threat model. Both SSH dial paths prefer the ML-KEM-768/X25519 hybrid
+  key exchange (classical exchanges remain as fallback —
+  `internal/vm/vm.go` `sshKeyExchanges`). Topic entropy is fail-closed: a short `crypto/rand` read
   errors (returned by `NewTopic`, no panic path) rather than minting a guessable topic
   (`internal/ntfy/ntfy.go` `NewTopicFrom`, `NewTopic`), and two different
   tailcat addresses in one poll are refused immediately (`ErrConflict`).
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
-  prompt (`internal/cli/run.go`). The GitHub token and SSH private key
+  prompt (`internal/cli/run.go`). The cloud VM authorizes the public half
+  derived from your private key file itself (`internal/vm/vm.go`
+  `FilePubKey`) — a stale sibling `.pub` is ignored (only warned about by
+  `doctor`). The GitHub token and SSH private key
   never leave your machine. The ntfy topic, the SSH public key, and the
   tailcat address do travel outside SSH (agent prompt, ntfy.sh).
 - Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
@@ -60,6 +65,16 @@ What the code actually does, so expectations match reality:
   Interactive `attach` and `logs` (`tail -F`) are streamed, not byte-capped
   (threat T11 in the threat model); the `rm` log salvage is capped at
   256 MiB (`internal/cli/cmds.go` `saveRunLog`, `maxLogBytes`).
+- Local tool calls are hardened against a hostile checkout or hung helper:
+  `git` runs with `-c` overrides pinning the config keys that name a
+  command (`core.fsmonitor` off, pager `cat`, hooks `/dev/null`,
+  `core.sshCommand` batch-mode, credential helper empty,
+  `protocol.allow=user` — `internal/gitrepo/gitrepo.go`
+  `safeGitConfig`), and cancelling a local `git`/`gh`/`grok` call kills
+  its whole process group on Unix (`internal/execctx`; the `agy` `tmux`
+  launch is excepted because tmux daemonizes). Terminal-facing output
+  is single-line shaped, so a hostile tag or remote error cannot forge
+  log lines (`internal/textbound/textbound.go` `SingleLine`).
 
 ## Reporting a vulnerability
 
