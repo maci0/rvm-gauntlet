@@ -371,23 +371,40 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	return nil
 }
 
-// drain keeps the log, checks for work only the machine has, then wipes the session there.
+// drain keeps the log, checks for work only the machine has, then wipes the session there. Without
+// force a failed log save or worktree check aborts the removal before anything is wiped: the check
+// must fail closed, or a transient SSH error would silently delete the only copy of the work.
 func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 	logDir := filepath.Join(a.Store.Dir, "logs")
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
-	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		if !force {
+			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", logPath, err)
+		}
+		fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
+	} else {
 		rerr := v.Run("cat "+sessionDir(s)+"/gauntlet.log 2>/dev/null", nil, f, nil)
-		if cerr := f.Close(); rerr == nil && cerr == nil {
+		cerr := f.Close()
+		switch {
+		case rerr == nil && cerr == nil:
 			fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
+		case !force:
+			return fmt.Errorf("save run log from the machine to %s: %v (rvm-gauntlet rm --force drops it)", logPath, errors.Join(rerr, cerr))
+		default:
+			fmt.Fprintf(a.Err, "==> %s: log not saved (%v); removing anyway (--force)\n", s.ID, errors.Join(rerr, cerr))
 		}
 	}
 	if !force {
 		out, err := v.Output(worktreeCmd(s) + ` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` +
 			"git log --format='%H %s' --branches --not --remotes; }")
-		if unsaved := notLocal(s.Dir, out); err == nil && unsaved != "" {
+		if err != nil {
+			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", err)
+		}
+		if unsaved := notLocal(s.Dir, out); unsaved != "" {
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
 		}
 	}

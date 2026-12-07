@@ -8,11 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
 
 const (
+	// tmuxTimeout bounds one local tmux call; without it a hung tmux blocks status/ls forever.
+	tmuxTimeout = 10 * time.Second
 	// agyWaitS is a 9-minute sleep, the longest single wait measured to work on Antigravity.
 	agyWaitS = 540
 	agyModel = "gemini-4-neon-low"
@@ -86,14 +89,19 @@ func trustAgyWorkspace(dir string) error {
 	return os.Rename(tmp, path)
 }
 
-// tmux runs the local tmux CLI, which has no other interface.
-func tmux(args ...string) ([]byte, error) { return exec.Command("tmux", args...).Output() }
+// tmux runs the local tmux CLI, which has no other interface. ctx bounds the call; it also gets
+// tmuxTimeout, so even a context with no deadline cannot hang status or ls on a stuck tmux.
+func tmux(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
+	defer cancel()
+	return exec.CommandContext(ctx, "tmux", args...).Output()
+}
 
-func (agy) Status(_ context.Context, s *session.Session) Status {
-	if _, err := tmux("has-session", "-t", "="+tmuxName(s)); err != nil {
+func (agy) Status(ctx context.Context, s *session.Session) Status {
+	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		return Stopped
 	}
-	pane, err := tmux("capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s)+":") // a pane target needs the trailing colon
+	pane, err := tmux(ctx, "capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s)+":") // a pane target needs the trailing colon
 	switch {
 	case err != nil:
 		return Unknown
@@ -106,10 +114,10 @@ func (agy) Status(_ context.Context, s *session.Session) Status {
 }
 
 // Release closes the local CLI, ending the conversation's turn; the environment stops ~8 to 11 min later.
-func (agy) Release(_ context.Context, s *session.Session) error {
-	if _, err := tmux("has-session", "-t", "="+tmuxName(s)); err != nil {
+func (agy) Release(ctx context.Context, s *session.Session) error {
+	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		return nil
 	}
-	_, err := tmux("kill-session", "-t", "="+tmuxName(s))
+	_, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s))
 	return err
 }

@@ -67,26 +67,27 @@ func auth() (ssh.AuthMethod, error) {
 	} else {
 		reasons = append(reasons, fmt.Sprintf("%s: %v", KeyPath(), err))
 	}
+	// Snapshot the agent's signers now and close its connection: auth runs on every Dial retry and
+	// reconnect, so holding the socket open in the callback would leak one per attempt.
 	var ag agent.ExtendedAgent
 	if sock := strings.TrimSpace(os.Getenv("SSH_AUTH_SOCK")); sock != "" {
 		if conn, err := net.Dial("unix", sock); err == nil {
 			ag = agent.NewClient(conn)
+			if more, err := ag.Signers(); err == nil {
+				signers = append(signers, more...)
+			} else {
+				reasons = append(reasons, "ssh-agent: "+err.Error())
+			}
+			_ = conn.Close()
 		} else {
 			reasons = append(reasons, "ssh-agent: "+err.Error())
 		}
 	}
-	if len(signers) == 0 && ag == nil {
+	if len(signers) == 0 {
 		return nil, fmt.Errorf("no usable SSH key (%s)", strings.Join(reasons, "; "))
 	}
 	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-		if ag == nil {
-			return signers, nil
-		}
-		more, err := ag.Signers()
-		if err != nil {
-			return signers, nil //nolint:nilerr // a broken agent leaves the key file, which may suffice
-		}
-		return append(signers, more...), nil
+		return signers, nil
 	}), nil
 }
 
@@ -348,11 +349,17 @@ func (v *VM) Interactive(cmd string) error {
 	defer term.Restore(fd, old) //nolint:errcheck // nothing useful to do if restoring fails at exit
 	winch := make(chan os.Signal, 1)
 	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
+	done := make(chan struct{})
+	defer func() { signal.Stop(winch); close(done) }()
 	go func() {
-		for range winch {
-			if w, h, err := term.GetSize(fd); err == nil {
-				_ = s.WindowChange(h, w) // a failed resize keeps the old size; not worth aborting for
+		for {
+			select {
+			case <-done:
+				return
+			case <-winch:
+				if w, h, err := term.GetSize(fd); err == nil {
+					_ = s.WindowChange(h, w) // a failed resize keeps the old size; not worth aborting for
+				}
 			}
 		}
 	}()

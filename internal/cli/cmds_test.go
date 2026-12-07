@@ -138,6 +138,32 @@ func TestPullNothingNew(t *testing.T) {
 	}
 }
 
+// TestRemoveFailsClosedWhenCheckFails: when the unpushed-work check itself errors (here the remote
+// checkout is a file, not a repo), rm must refuse and leave the machine untouched, not wipe it.
+func TestRemoveFailsClosedWhenCheckFails(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	if err := os.RemoveAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(repo, []byte("not a repo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := f.run("rm", f.s.ID)
+	if err == nil || !strings.Contains(err.Error(), "check the machine") {
+		t.Fatalf("rm with a failing worktree check = %v, want a refusal naming the check", err)
+	}
+	if !f.app.Store.Exists(f.s.ID) {
+		t.Error("refused rm forgot the session")
+	}
+	if _, err := os.Stat(f.remoteD); err != nil {
+		t.Errorf("refused rm wiped the session directory: %v", err)
+	}
+	if err := f.run("rm", "--force", f.s.ID); err != nil {
+		t.Fatalf("rm --force after refused rm: %v", err)
+	}
+}
+
 func TestRemoveForce(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("rm", "--force", f.s.ID); err != nil {

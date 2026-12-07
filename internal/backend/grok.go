@@ -59,14 +59,21 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	var res struct {
 		BcID string `json:"bcId"`
 	}
-	if runErr != nil || json.Unmarshal([]byte(lines[len(lines)-1]), &res) != nil || res.BcID == "" {
+	// Record any agent the CLI created before reporting failure, so rollback's Release can archive
+	// it instead of leaking a running cloud agent that counts against the plan limit.
+	if len(lines) > 0 {
+		_ = json.Unmarshal([]byte(lines[len(lines)-1]), &res)
+		if res.BcID != "" {
+			s.Agent = res.BcID
+		}
+	}
+	if runErr != nil || res.BcID == "" {
 		msg := strings.TrimSpace(errb.String() + "\n" + out.String())
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
 		}
 		return fmt.Errorf("grok cloud send failed: %s", msg)
 	}
-	s.Agent = res.BcID
 	return nil
 }
 

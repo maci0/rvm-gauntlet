@@ -248,8 +248,12 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	defer cancel()
 	var errs []error
 	if s.Addr != "" && !l.backend.Cloud() {
-		if v, err := vm.Dial(ctx, s); err == nil {
-			errs = append(errs, v.Run(wipeCmd(s, false), nil, a.Err, a.Err))
+		if v, err := vm.Dial(ctx, s); err != nil {
+			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
+		} else {
+			if err := v.Run(wipeCmd(s, false), nil, a.Err, a.Err); err != nil {
+				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
+			}
 			v.Close()
 		}
 	}

@@ -201,7 +201,11 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	if err := os.WriteFile(tmp, b, 0o755); err != nil {
 		return "", "", "", err
 	}
-	return path, rel.Tag, want, os.Rename(tmp, path)
+	defer func() { _ = os.Remove(tmp) }() // no-op after the rename succeeds; no partial binary left on failure
+	if err := os.Rename(tmp, path); err != nil {
+		return "", "", "", err
+	}
+	return path, rel.Tag, want, nil
 }
 
 // LatestTag returns the tag of repo's latest release.
