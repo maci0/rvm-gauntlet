@@ -34,7 +34,7 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without m
 
 ## Before a pull request
 
-Run `make check` (this host) plus `make cross` if you touched GOOS-specific code — together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), so a green local run means green CI. Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
+Run `make check` (this host) plus `make cross` if you touched GOOS-specific code — together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), so a green local run means green CI. The nightly schedule job additionally runs `go test -race -count=1 ./...` on main; run it locally after changing concurrent code (`TMPDIR=/tmp/rvm-gauntlet-test-tmp CGO_ENABLED=1 go test -race -count=1 ./...`). Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
 
 ## Layout
 

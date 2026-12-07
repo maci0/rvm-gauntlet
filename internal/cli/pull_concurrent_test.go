@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -18,10 +19,15 @@ func TestConcurrentPull(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "new.md"), []byte("fixed docs\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Each pull gets its own App writers: bytes.Buffer is not goroutine-safe,
+	// and sharing f.app's buffers across the two pulls races under -race
+	// even though the pull logic itself (unique bundle temp) is concurrent.
+	// This mirrors two CLI processes, each with its own stdout/stderr.
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range errs {
-		wg.Go(func() { errs[i] = f.app.pull(context.Background(), f.s) })
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: f.app.Store}
+		wg.Go(func() { errs[i] = app.pull(context.Background(), f.s) })
 	}
 	wg.Wait()
 	for i, err := range errs {

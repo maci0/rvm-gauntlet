@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Nightly race suite on the default branch catches data races the per-push
+  # gate cannot see without slowing every run ~3x; no path filter.
+  schedule:
+    - cron: "23 4 * * *"
 permissions:
   contents: read
 # A newer push to the same PR supersedes the run still going: cancel it instead of
@@ -11,6 +15,25 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.head_ref || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  race:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      # -race needs CGO; the Makefile pins CGO_ENABLED=0 for hermetic release
+      # builds, so set it explicitly here rather than via `make test`.
+      - name: Race tests
+        run: |
+          mkdir -p /tmp/rvm-gauntlet-test-tmp
+          TMPDIR=/tmp/rvm-gauntlet-test-tmp CGO_ENABLED=1 go test -race -count=1 ./...
   check:
     strategy:
       fail-fast: false

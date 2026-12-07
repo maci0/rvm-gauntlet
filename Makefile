@@ -29,9 +29,9 @@ RUN ?=
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
 	@echo "make fmt        gofmt -w cmd internal"
-	@echo "make test       run all tests (TMPDIR outside the tree, see TEST_TMP)"
+	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
-	@echo "make check      full CI gate: gofmt, go vet, shellcheck, tests"
+	@echo "make check      full CI gate (timed): gofmt, vet, shellcheck, tests"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
 
@@ -45,14 +45,24 @@ fmt:
 # test runs go test -v into $(SCRATCH)/test-output.txt (CI keeps it as an artifact), prints
 # the output, then the slowest tests and any skips, and exits with go test's status. -v is
 # what makes per-test times visible at all; a bare go test prints only per-package times.
+# -count=1 disables the result cache: a cached package prints no per-test lines and
+# "(cached)", so the slowest/skips summaries below would silently describe an older run.
+# Subtest results are indented (`    --- PASS: TestX/sub (0.00s)`), so the greps must
+# not anchor at line start or they miss subtests — slowest included — and any subtest skip.
+# Gate timing prints wall time and step times (`time` on the cheap checks in `check`)
+# so a run's duration is kept in the log without a history store; CI job/step times
+# remain the record across runs.
 test:
 	mkdir -p $(SCRATCH) $(TEST_TMP)
-	@TMPDIR=$(TEST_TMP) go test -v ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
+	@start=$$(date +%s); \
+	TMPDIR=$(TEST_TMP) go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
+	echo "--- gate timing ---"; \
+	echo "test: $$(( $$(date +%s) - start ))s (go test -v -count=1 ./...)"; \
 	echo "--- slowest tests ---"; \
-	grep -E '^--- (PASS|FAIL|SKIP)' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s)/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
+	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
 	echo "--- skips ---"; \
-	grep -E '^--- SKIP|no test files' $(SCRATCH)/test-output.txt || echo "(no skips)"; \
+	grep -E -- '--- SKIP|no test files' $(SCRATCH)/test-output.txt || echo "(no skips)"; \
 	exit $$ec
 
 test-one:
@@ -72,9 +82,10 @@ test-one:
 # local `make check` and CI vet identical analyzer sets on every shipped host.
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
-	test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
-	go vet ./...
-	shellcheck internal/remote/*.sh
+	@echo "--- gate timing ---"
+	@start=$$(date +%s); test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }; echo "gofmt: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); go vet ./...; echo "vet: $$(( $$(date +%s) - start ))s"
+	@start=$$(date +%s); shellcheck internal/remote/*.sh; echo "shellcheck: $$(( $$(date +%s) - start ))s"
 	$(MAKE) test
 
 # cross reproduces the ci.yml cross job locally: vet and build every release
