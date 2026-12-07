@@ -719,7 +719,7 @@ func (v *VM) Interactive(cmd string) error {
 	}
 	// Same ASCII-trim rule as every other env value this tool reads:
 	// a padded TERM would otherwise request a pty type no terminfo names.
-	termName := strings.Trim(os.Getenv("TERM"), " \t\r\n")
+	termName := textbound.TrimEnvToken(os.Getenv("TERM"))
 	if termName == "" {
 		termName = "xterm-256color"
 	}

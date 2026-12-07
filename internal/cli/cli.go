@@ -431,7 +431,7 @@ type runFlags struct {
 // (one place) also keeps the value recorded in the session file canonical, so session validation,
 // doctor, and backend.New all see the same spelling.
 func parseRunFlags(args []string) (runFlags, error) {
-	f := runFlags{backend: strings.ToLower(strings.Trim(os.Getenv("RVM_BACKEND"), " \t\r\n"))}
+	f := runFlags{backend: strings.ToLower(textbound.TrimEnvToken(os.Getenv("RVM_BACKEND")))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
@@ -458,7 +458,10 @@ func parseRunFlags(args []string) (runFlags, error) {
 				i++
 				v = args[i]
 			}
-			v = strings.Trim(v, " \t\r\n")
+			// Backend/host are tokens, not paths: Unicode-space padding
+			// and a BOM (editor/Windows clipboard) trim like ASCII does.
+			// A host never legitimately starts with a Unicode space.
+			v = textbound.TrimEnvToken(v)
 			if v == "" {
 				return "", usageErrf("--rvm-%s needs a value", name)
 			}
@@ -536,7 +539,7 @@ func tmuxTarget(s *session.Session) string { return remote.Quote("=rvm-" + s.ID)
 // a blank one counts as unset (see DefaultStore for the same rule), while
 // UserCacheDir treats a padded or blank value as a relative path and errors.
 func cacheDir() (string, error) {
-	if d := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); d != "" {
+	if d := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); d != "" {
 		if !filepath.IsAbs(d) {
 			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
 		}

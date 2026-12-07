@@ -49,9 +49,12 @@ func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s))
 // runes with U+FFFD rather than dropping them, because Snippet callers
 // split/parse the result by line. Go has no overloading, hence the name.
 func stripControlsString(s string) string {
-	if strings.IndexFunc(s, isControl) < 0 {
+	if strings.IndexFunc(s, isControl) < 0 && utf8.ValidString(s) {
 		return s
 	}
+	// Invalid bytes fall through to Map, which replaces each with U+FFFD:
+	// Snippet("\xffok") must not pass invalid UTF-8 through verbatim while
+	// Snippet("ok\xff\x1b[31m") is valid — same sink, one encoding.
 	return strings.Map(func(r rune) rune {
 		if isControl(r) {
 			return utf8.RuneError
@@ -77,6 +80,17 @@ func SingleLine(s string) string {
 	// Snippet trimmed only the ends before newlines were collapsed, so a
 	// newline at an edge became a stray leading/trailing space.
 	return strings.TrimSpace(last)
+}
+
+// TrimEnvToken trims surrounding Unicode whitespace (plus one leading
+// BOM) from a non-path env/flag token: backend names, GH tokens, TERM.
+// Path envs keep the ASCII-only trim (a leading NBSP is a real path
+// character there); a token has no such legitimate space, and an
+// NBSP-padded backend name or BOM-prefixed token silently failed as
+// unknown while the ASCII-padded spelling worked.
+func TrimEnvToken(s string) string {
+	s = strings.TrimPrefix(s, "\ufeff")
+	return strings.TrimSpace(s)
 }
 
 // isFormat reports runes that can spoof displayed text without being visible:
@@ -115,22 +129,97 @@ func isBlankRune(r rune) bool {
 	return isFormat(r) || (r < 0x20) || (r >= 0x7f && r <= 0x9f) || unicode.IsSpace(r)
 }
 
+// isGraphemeTailRune reports runes that only extend the preceding base:
+// combining marks (Mn/Me/Mc), Hangul Jamo vowel/trailing consonants, and
+// emoji skin-tone modifiers. ZWJ/variation selectors never reach here
+// (stripControls dropped them), so a cut ZWJ sequence is already split by
+// design and this only avoids stranding a base half-rune.
+func isGraphemeTailRune(r rune) bool {
+	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) {
+		return true
+	}
+	if r >= 0x1160 && r <= 0x11ff { // Hangul vowel/trailing jamo
+		return true
+	}
+	return r >= 0x1f3fb && r <= 0x1f3ff // emoji skin-tone modifiers
+}
+
 func truncateBytes(b []byte, maxBytes int) string {
 	if len(b) <= maxBytes {
 		return string(b)
 	}
-	b = b[:maxBytes]
-	// Drop a truncated (or invalid) tail byte at a time; interior bytes
-	// are untouched. Looping is needed because DecodeLastRune reports a
-	// mid-sequence cut as RuneError,1 repeatedly until the prefix is gone.
-	for len(b) > 0 {
-		r, size := utf8.DecodeLastRune(b)
+	// Cut at a rune boundary first: DecodeLastRune reports a mid-sequence
+	// cut as RuneError,1 repeatedly until the incomplete tail is gone.
+	cut := b[:maxBytes]
+	for len(cut) > 0 {
+		r, size := utf8.DecodeLastRune(cut)
 		if r != utf8.RuneError || size != 1 {
 			break
 		}
-		b = b[:len(b)-1]
+		cut = cut[:len(cut)-1]
 	}
-	return string(b)
+	// A rune-boundary cut can still land inside a grapheme cluster, and
+	// the following rune alone decides whether the kept tail is whole:
+	// 511*"a" + "e" (+U+0301 in the full input) at max 512 kept a bare
+	// "e" — a different letter — while the same prefix with NO following
+	// mark is a complete "e" and must stay. So walk the FULL input from
+	// the cut: if the rune after the cut extends the last kept cluster
+	// (combining mark, Hangul vowel/trailing jamo, skin-tone modifier, or
+	// the second half of a flag pair), drop that whole last cluster.
+	// Interior invalid bytes (RuneError,1 in the full input) extend
+	// nothing and keep the prefix as-is.
+	if len(cut) == 0 {
+		return ""
+	}
+	if len(cut) < len(b) {
+		next, _ := utf8.DecodeRune(b[len(cut):])
+		if next != utf8.RuneError && extendsGrapheme(b[:len(cut)], next) {
+			cut = dropLastGrapheme(cut)
+		}
+	}
+	return string(cut)
+}
+
+// extendsGrapheme reports whether next, the first rune after a cut, would
+// continue the cluster ending at prefix: a combining mark / Hangul jamo
+// vowel or trailing consonant / emoji skin-tone modifier always extends
+// its base; a regional indicator extends only an odd trailing run of
+// them (the second flag half).
+func extendsGrapheme(prefix []byte, next rune) bool {
+	if isGraphemeTailRune(next) {
+		return true
+	}
+	if next < 0x1f1e6 || next > 0x1f1ff {
+		return false
+	}
+	n := 0
+	for len(prefix) > 0 {
+		r, size := utf8.DecodeLastRune(prefix)
+		if r < 0x1f1e6 || r > 0x1f1ff {
+			break
+		}
+		n++
+		prefix = prefix[:len(prefix)-size]
+	}
+	return n%2 == 1
+}
+
+// dropLastGrapheme removes the final cluster from b: the last base rune
+// plus any grapheme-tail runes that extend it (and, for a flag, the pair
+// mate — dropLastGrapheme only reaches a regional run when extendsGrapheme
+// saw an odd count, i.e. a lone half, which is itself the cluster).
+func dropLastGrapheme(b []byte) []byte {
+	for len(b) > 0 {
+		r, size := utf8.DecodeLastRune(b)
+		if r == utf8.RuneError && size == 1 {
+			break
+		}
+		b = b[:len(b)-size]
+		if !isGraphemeTailRune(r) {
+			break
+		}
+	}
+	return b
 }
 
 // LastLine returns the last non-blank line of s, with trailing CR (CRLF
@@ -142,6 +231,9 @@ func LastLine(s string) string {
 	// (up to 1 MiB) launch output for a value only the tail decides.
 	// "Blank" stays TrimSpace-after-strip, as the forward scan
 	// decided: an ANSI-only line strips to empty and does not win.
+	// Strip one leading BOM (encoding signature): a CLI writing its
+	// JSON line with a UTF-8 BOM would fail json.Unmarshal on \ufeff{...}.
+	s = strings.TrimPrefix(s, "\ufeff")
 	for rest := s; rest != ""; {
 		i := strings.LastIndexByte(rest, '\n')
 		line := rest[i+1:]
@@ -151,6 +243,7 @@ func LastLine(s string) string {
 			rest = rest[:i]
 		}
 		line = stripANSI(strings.TrimSuffix(line, "\r"))
+		line = strings.TrimPrefix(line, "\ufeff") // BOM on the winning line only
 		// Blank = no visible rune: TrimSpace alone classified a
 		// format-only tail (U+200B, U+034F) as content, so a provider
 		// whose final line is invisible text shadowed its JSON line.

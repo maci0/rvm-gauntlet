@@ -48,7 +48,7 @@ const (
 // system keyring where no API reaches it. Bounded by ctx.
 func TokenCtx(ctx context.Context) (string, error) {
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
-		if v := strings.Trim(os.Getenv(k), " \t\r\n"); v != "" {
+		if v := textbound.TrimEnvToken(os.Getenv(k)); v != "" {
 			return v, nil
 		}
 	}
