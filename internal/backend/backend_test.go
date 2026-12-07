@@ -58,7 +58,7 @@ func TestCloudPrompt(t *testing.T) {
 	if strings.Contains(p, "me@box") {
 		t.Error("prompt carries the key comment")
 	}
-	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="ssh-ed25519 AAAA"`, "sleep 540; test -e ~/.rvm-release", "RANDOM % 30", tailcatSHA256} {
+	for _, want := range []string{"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="ssh-ed25519 AAAA"`, "sleep 540; if test -e ~/.rvm-release", "test ! -e ~/.rvm-connected", "-gt 1200", "date +%s", "RANDOM % 30", tailcatSHA256} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}

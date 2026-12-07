@@ -16,6 +16,11 @@ const (
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
 	// exits, unless the session keeps the VM.
 	ReleaseFile = "~/.rvm-release"
+	// ConnectedFile on a cloud VM records that rvm-gauntlet reached it. Without it the agent ends its turn
+	// orphanAfter past tailcat's start, so an abandoned launch (address lost, or rolled back) does not hold
+	// a provider slot: closing the local CLI does not end a remote agy turn.
+	ConnectedFile = "~/.rvm-connected"
+	orphanAfter   = 20 * time.Minute
 	// addressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
 	addressTimeout = 10 * time.Minute
 )
@@ -27,13 +32,13 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int) string {
 	return fmt.Sprintf(`Worker VM setup for a remote gauntlet run. Do these steps with no commentary between them:
 1. Run this shell block as written:
 cd /tmp && curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | sha256sum -c - && tar -xzf tc.tgz tailcat && (setsid nohup ./tailcat serve --ssh-authorized-keys="%[3]s" ssh > /tmp/tc.log 2>&1 < /dev/null &) && for i in $(seq 30); do grep -q 'address:' /tmp/tc.log && break; sleep 1; done && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(grep -o 'address: tc[A-Za-z0-9_-]*' /tmp/tc.log | cut -d' ' -f2)" %[4]s%[5]s && break; sleep $((RANDOM %% 30 + 15)); done
-2. Then keep this turn open: run 'sleep %[6]d; test -e %[7]s && echo RELEASE || echo ok' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs.
+2. If step 1 failed, end your turn. Otherwise keep this turn open: run 'sleep %[6]d; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(stat -c %%Y /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. If it prints RELEASE, end your turn. No commentary or reasoning between runs.
 Do not edit repository files, commit, push, or open a PR.`,
-		tailcatVersion, tailcatSHA256, keyOnly(pubkey), ntfyBase, topic, waitS, ReleaseFile)
+		tailcatVersion, tailcatSHA256, keyOnly(pubkey), ntfyBase, topic, waitS, ReleaseFile, ConnectedFile,
+		int(orphanAfter.Seconds()))
 }
 
-// keyOnly drops an authorized_keys comment ("user@host"): the provider needs no local user or host name, and
-// agy reads "@word" in a prompt as a file mention.
+// keyOnly drops an authorized_keys comment ("user@host"): the provider needs no local user or host name.
 func keyOnly(pubkey string) string {
 	f := strings.Fields(pubkey)
 	return strings.Join(f[:min(len(f), 2)], " ")

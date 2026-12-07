@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -36,11 +36,19 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
 
+// agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
+// error lines, so the pane does not.
+func agyLog(s *session.Session) string {
+	d, err := os.UserCacheDir()
+	if err != nil {
+		d = os.TempDir()
+	}
+	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log")
+}
+
 // launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode
-// ("--remote-agent does not support --print yet"), and tmux keeps the conversation open after we exit.
+// ("--remote-agent does not support --print yet").
 func (agy) launch(ctx context.Context, s *session.Session, prompt string) error {
-	// one line: a multi-line -i prompt showed only its first line in the TUI and got no reply
-	prompt = strings.ReplaceAll(prompt, "\n", " ")
 	for _, bin := range []string{"agy", "tmux"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			return fmt.Errorf("%s not found: %w", bin, err)
@@ -49,10 +57,14 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	if err := trustAgyWorkspace(s.Dir); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(agyLog(s)), 0o700); err != nil {
+		return err
+	}
 	s.Agent = tmuxName(s)
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
 	c := exec.CommandContext(ctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir,
-		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions", "-i", prompt)
+		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
+		"--log-file", agyLog(s), "-i", prompt)
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("tmux: %w: %s", err, bytes.TrimSpace(out))
 	}
@@ -96,20 +108,24 @@ func (agy) Status(_ context.Context, s *session.Session) Status {
 	if _, err := tmux("has-session", "-t", "="+tmuxName(s)); err != nil {
 		return Stopped
 	}
-	pane, err := tmux("capture-pane", "-p", "-S", "-200", "-t", "="+tmuxName(s)+":") // a pane target needs the trailing colon
+	log, err := os.ReadFile(agyLog(s))
 	switch {
 	case err != nil:
 		return Unknown
-	case bytes.Contains(pane, []byte("resource_exhausted")):
+	case bytes.Contains(log, []byte("RESOURCE_EXHAUSTED")):
 		return Refused // "Reached the limit of 15 running environments"
-	case bytes.Contains(pane, []byte("Failed to send message")):
+	case bytes.Contains(log, []byte("Failed to send message")):
 		return Failed
 	}
 	return Running
 }
 
-// Release closes the local CLI, ending the conversation's turn; the environment stops ~8 to 11 min later.
+// Release closes the local CLI. That does not end the remote turn: the agent ends it when it sees the
+// release file, which rm writes, or by itself when nobody connected (orphanAfter).
 func (agy) Release(_ context.Context, s *session.Session) error {
+	if err := os.Remove(agyLog(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if _, err := tmux("has-session", "-t", "="+tmuxName(s)); err != nil {
 		return nil
 	}

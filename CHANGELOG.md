@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3
+
+### Fixed
+
+- A cloud agent whose VM was never reached (address lost, launch rolled back) ended its turn never, holding a provider slot; it now ends it 20 minutes after start unless rvm-gauntlet connected. Closing the local agy CLI does not end a remote turn.
+- agy refusals are read from the CLI's own log (`--log-file`): the TUI redrew over the error, so a refused launch waited 10 minutes.
+
+### Reverted
+
+- 0.1.2's one-line agy prompt: the launches it addressed had been refused at the environment limit, not confused by the prompt.
+
 ## 0.1.2
 
 ### Changed

@@ -176,6 +176,11 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	defer v.Close()
+	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
+		if err := v.Run("touch "+backend.ConnectedFile, nil, nil, nil); err != nil {
+			return s, err
+		}
+	}
 	if err := a.install(v, s, l, keyPEM); err != nil {
 		return s, err
 	}

@@ -80,7 +80,7 @@ Secrets travel only over SSH, never through an agent's prompt. Nothing outside `
 
 ## Status
 
-Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). A real `--once -r doc-review` run went through the ssh backend, and its pulled fixes are in this repo. The agy backend has not completed a run: twice the agent never answered its multi-line prompt, and later launches were refused at the account's 15-environment limit. 0.1.2 sends agy a one-line prompt without the key comment, untested so far. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
+Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). A real `--once -r doc-review` run went through the ssh backend, and its pulled fixes are in this repo. The agy backend has not completed a run yet: every launch so far was refused at the account's 15-environment limit, held by 14 probe conversations that kept running after their local CLIs exited. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
 
 Limits:
 
@@ -88,6 +88,7 @@ Limits:
 - Without admin rights on the repo there is no deploy key. Grok pushes then stop an hour after boot, and other machines can clone only public repos.
 - `status`, `ls` and `rm` for Grok use the Connect RPC the grok CLI itself ships (`ArchiveBackgroundComposer`, `GetBackgroundComposerInfo`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
 - A deploy key stays on GitHub until `rm`; `ls` marks sessions that still have one.
+- Closing the local agy CLI does not end a remote agy turn. A cloud agent ends its turn when `rm` writes its release file, or by itself 20 minutes after start if rvm-gauntlet never connected. A conversation held otherwise needs deleting in agy: `/resume`, select it, F4.
 
 ## License
 
