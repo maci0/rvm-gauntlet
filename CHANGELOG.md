@@ -8,6 +8,20 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## Unreleased
+
+### Added
+
+- Release provenance: `make release` builds verified in CI now publish SLSA provenance for every asset (binaries, `LICENSE`, `THIRD-PARTY-LICENSES.txt`, SBOM, `checksums.txt`) via `slsa-github-generator`, and a `sha256sum -c` check fails the release if `checksums.txt` does not verify against the built assets. `update` still verifies only the checksum file from the same release — it does not yet verify provenance, so a compromised release is not detected by either check.
+
+### Fixed
+
+- A cloud launch retried after a crash between agent launch and address arrival no longer mints a second ntfy topic (which no agent posts to, so the address wait timed out) or a second agent. The topic is persisted in the session file (`topic`, additive with `omitempty`) before launch, reused on the rerun, and cleared once the address lands. Sessions written by 0.2.0 still load unchanged; a 0.2.0 binary rejects a file carrying `topic` as corrupt (`DisallowUnknownFields`), so finish or `rm` such a session before downgrading.
+
+### Changed
+
+- `rm`'s unpushed-work check now accepts uppercase hex SHAs from the machine listing (shared `textbound.IsHex`); lowercase-only before. Session `base` validation likewise accepts mixed case within the existing 7–64 length bound — no previously loadable file becomes unloadable.
+
 ## 0.2.0
 
 ### Breaking

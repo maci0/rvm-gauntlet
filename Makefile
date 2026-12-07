@@ -264,7 +264,7 @@ check:
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
 	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
-	clver=$$(sed -n 's/^## //p' CHANGELOG.md | head -n 1); \
+	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
 	( PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
