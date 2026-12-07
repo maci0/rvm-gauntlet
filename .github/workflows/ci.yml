@@ -35,6 +35,15 @@ jobs:
       # as the shipped binary is built; -race needs CGO, which that target sets.
       - name: Race tests
         run: make race
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: race-output-${{ github.sha }}
+          path: .scratch/race-output.txt
+          # `make race` writes this file before any test runs, so a missing
+          # file means the gate broke before testing, not "no output".
+          if-no-files-found: error
+          retention-days: 7
   check:
     strategy:
       fail-fast: false
@@ -61,10 +70,12 @@ jobs:
         if: runner.os == 'Linux'
         run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
       - run: make check
-      - if: always() && runner.os == 'Linux'
+      # Per-OS name: a fixed name from both matrix legs collides, and the
+      # macOS leg's skips/times were previously kept nowhere.
+      - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-output-${{ github.sha }}
+          name: test-output-${{ matrix.os }}-${{ github.sha }}
           path: .scratch/test-output.txt
           # The `make test` step above writes this file before any test runs, so a
           # missing file means the gate broke before testing, not "no output":

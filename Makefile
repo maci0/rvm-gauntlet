@@ -104,18 +104,28 @@ test:
 
 test-one:
 	mkdir -p $(TEST_TMP)
-	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v
+	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1
 
 # race runs the suite under the race detector (requires CGO; the shipped
 # binary stays CGO_ENABLED=0). Separate from `test` so the edit loop stays
 # fast, but part of `check`: concurrent session/upload/pull paths rely on
 # it. Findings are failures, never suppressed. -count=1 keeps it uncached
 # (like `test`) so a cached pass cannot hide a race that only the nightly
-# CI job would otherwise rerun.
+# CI job would otherwise rerun. Like `test` it runs -v into
+# $(SCRATCH)/race-output.txt (CI keeps it as an artifact) and prints its
+# wall time plus any skips: without -v the race run records no per-test
+# times and hides every skip behind one package line.
 race:
 	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
-	mkdir -p $(TEST_TMP)
-	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -race -count=1 ./...
+	mkdir -p $(SCRATCH) $(TEST_TMP)
+	@start=$$(date +%s); \
+	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -v -race -count=1 ./... > $(SCRATCH)/race-output.txt 2>&1; ec=$$?; \
+	cat $(SCRATCH)/race-output.txt; \
+	echo "--- gate timing ---"; \
+	echo "race: $$(( $$(date +%s) - start ))s (go test -v -race -count=1 ./...)"; \
+	echo "--- skips (race) ---"; \
+	grep -E -- '--- SKIP|no test files' $(SCRATCH)/race-output.txt || echo "(no skips)"; \
+	exit $$ec
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
@@ -149,18 +159,22 @@ check:
 	@start=$$(date +%s); ( shellcheck internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"
 	$(MAKE) test
 	$(MAKE) race
-	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py
+	@start=$$(date +%s); PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; exit $$ec
 	PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1
+	@echo "check total: (sum of the step times above; make re-invocation overhead excluded)"
 
 # cross reproduces the ci.yml cross job locally: vet and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.
 # `make check` alone vets only the host GOOS, so a darwin-only break would
-# otherwise surface only after push (or at release time).
+# otherwise surface only after push (or at release time). Each target prints
+# its wall time so a slow GOOS is visible in the log, not just in the job total.
 cross:
 	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
+	  start=$$(date +%s); \
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
+	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
 	done
 
 # dist/: one binary per platform plus checksums.txt, named as update expects.
