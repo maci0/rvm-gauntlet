@@ -199,19 +199,36 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	if s.Agent != "" && s.Addr != "" {
 		return nil
 	}
-	topicSrc := env.TopicReader
-	if topicSrc == nil {
-		topicSrc = rand.Reader
-	}
-	topic, err := ntfy.NewTopicFrom(topicSrc)
-	if err != nil {
-		return err
-	}
-	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
-	if err != nil {
-		return err
+	// Mid-provision rerun (agent recorded, address not yet): the running
+	// agent posts to exactly one topic, the one in its launch prompt. Reuse
+	// the persisted topic and simply resume the wait — generating a fresh
+	// topic here would wait forever on a topic nobody posts to, and (before
+	// the agent check below) risk a second launch. The topic is persisted
+	// before launch, so a crash between launch and the agent persist below
+	// still leaves the session able to name the topic the agent has.
+	topic := s.Topic
+	if topic == "" {
+		topicSrc := env.TopicReader
+		if topicSrc == nil {
+			topicSrc = rand.Reader
+		}
+		var err error
+		topic, err = ntfy.NewTopicFrom(topicSrc)
+		if err != nil {
+			return err
+		}
+		s.Topic = topic
+		if env.Persist != nil {
+			if err := env.Persist(s); err != nil {
+				return fmt.Errorf("record topic: %w", err)
+			}
+		}
 	}
 	if s.Agent == "" {
+		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
+		if err != nil {
+			return err
+		}
 		if err := launch(ctx, s, prompt); err != nil {
 			return err
 		}
@@ -239,5 +256,10 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		return err
 	}
 	s.Transport, s.Addr, s.User = session.TransportTailcat, addr, ""
+	// The topic's one job is done; retaining it would keep the address
+	// secret in the session file for no re-execution benefit (the rerun
+	// guard above keys on Agent+Addr). Next provision (none: fully
+	// provisioned) would mint a fresh one.
+	s.Topic = ""
 	return nil
 }

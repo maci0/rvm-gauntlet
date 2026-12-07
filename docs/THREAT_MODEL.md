@@ -540,7 +540,7 @@ only a manual relaunch (`internal/remote/run.sh`, `setup.sh`).
 | Grok session token | `~/.grok/auth.json` (`internal/backend/grok.go` `grokToken`) | Local process memory; `Authorization` header to `api2.cursor.sh` | Never sent to the VM by this code |
 | microagent config | Local file (`MICROAGENT_CONFIG` or `~/.microagent/config.toml`) | Uploaded 0600 to `~/.rvm/<id>/microagent.toml` for the session; deleted only by wipe | Removed by `rm` drain/wipe or launch rollback (non-cloud); cloud: persists until VM recycling |
 | Per-session deploy private key | Generated locally (`internal/cli/run.go` `newDeployKey`) | Uploaded 0600 to `~/.rvm/<id>/deploy_key`; corresponding public key registered on GitHub with ID in session JSON | File wiped with the session dir; GitHub key deleted on `rm`/successful rollback (delete retries transient failures, d523775). Failed cleanup keeps both until retry |
-| ntfy topic | Generated per cloud launch (`internal/ntfy/ntfy.go` `NewTopic`/`NewTopicFrom`) | In the agent prompt and in ntfy.sh polls | Discarded after the address wait (or on conflict refusal); no rotation or second use |
+| ntfy topic | Generated per cloud launch (`internal/ntfy/ntfy.go` `NewTopic`/`NewTopicFrom`) | In the agent prompt and in ntfy.sh polls | Persisted in the 0600 session file before launch so a crash during the address wait resumes on the same topic (no second agent); cleared once the address is recorded, no rotation or second use |
 | tailcat address | ntfy message | Stored in session JSON (`Addr`) | Session file deleted on `rm` |
 
 Rotation: the deploy key is fresh per session (the only rotation). The SSH

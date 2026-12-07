@@ -30,6 +30,7 @@ type Session struct {
 	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session
 	Transport   string    `json:"transport,omitempty"` // TransportTailcat or TransportSSH
 	Addr        string    `json:"addr,omitempty"`      // tailcat address, or host:port for TransportSSH
+	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
 	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
@@ -180,7 +181,7 @@ func (s *Session) validate() error {
 		return fmt.Errorf("transport does not match backend for addr")
 	}
 	for _, f := range []struct{ name, val string }{
-		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if hasControl(f.val) {
@@ -192,6 +193,14 @@ func (s *Session) validate() error {
 	}
 	if s.Base != "" && !isHex(s.Base) {
 		return fmt.Errorf("bad base commit")
+	}
+	// Topic is the ntfy secret the cloud prompt carries; a present value must
+	// have NewTopicFrom's shape or a crafted file routs the address wait (and
+	// the prompt splice) at an attacker-chosen topic. Shape-only: the secret
+	// itself is never judged here. A topic beside a recorded Addr is stale
+	// (cleared when Addr lands) and ignored by provisionCloud's rerun guard.
+	if s.Topic != "" && !validTopic(s.Topic) {
+		return fmt.Errorf("bad topic")
 	}
 	if s.Repo != "" {
 		owner, name, ok := strings.Cut(s.Repo, "/")
@@ -261,6 +270,22 @@ func (s *Session) validate() error {
 		}
 	}
 	return nil
+}
+
+// validTopic reports whether topic has the shape ntfy.NewTopicFrom produces:
+// "rvm-" plus 32 lowercase hex chars (16 random bytes). session cannot import
+// ntfy (ntfy does not import session today, but session is the lower layer),
+// so the shape is restated here; keep the two in step.
+func validTopic(topic string) bool {
+	if len(topic) != 36 || !strings.HasPrefix(topic, "rvm-") {
+		return false
+	}
+	for _, r := range topic[4:] {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // canonicalSSHAddr returns host:port as parseHost stores it, or "" if host
@@ -483,7 +508,7 @@ func normalizeCreated(t time.Time) time.Time {
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
+		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {

@@ -1,0 +1,68 @@
+package backend
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/ntfy"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+)
+
+// TestProvisionCloudRerunKeepsTopic: a rerun after agent launch but before
+// the address arrived (Agent recorded, Addr empty) must not spawn a second
+// agent and must keep waiting on the topic the first agent posts to.
+func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
+	var prompts []string
+	launch := func(_ context.Context, s *session.Session, p string) error {
+		prompts = append(prompts, p)
+		s.Agent = "agent-1"
+		return nil
+	}
+	// Poll server captures topics seen.
+	var topics []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		topics = append(topics, r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	notify := &ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
+	old := addressTimeout
+	addressTimeout = 20 * time.Millisecond
+	defer func() { addressTimeout = old }()
+	env := Env{PubKey: key, Notify: notify, Log: &bytes.Buffer{}}
+	s := &session.Session{ID: "1207-150000", Backend: "grok"}
+	_ = provisionCloud(context.Background(), fakeCloud{}, s, env, 540, launch)
+	if len(prompts) != 1 {
+		t.Fatalf("first provision launched %d times, want 1", len(prompts))
+	}
+	firstTopic := s.Topic
+	if firstTopic == "" {
+		t.Fatalf("first provision did not persist topic: session=%+v", s)
+	}
+	// Simulate crash-restart: session reloaded with Agent but no Addr.
+	s2 := &session.Session{ID: s.ID, Backend: "grok", Agent: s.Agent, Topic: s.Topic}
+	before := len(topics)
+	_ = provisionCloud(context.Background(), fakeCloud{}, s2, env, 540, launch)
+	if len(prompts) != 1 {
+		t.Fatalf("rerun launched %d times total, want 1 (no second agent)", len(prompts))
+	}
+	if s2.Topic != firstTopic {
+		t.Fatalf("rerun topic = %q, want %q", s2.Topic, firstTopic)
+	}
+	// Rerun polls must hit first topic.
+	found := false
+	for _, p := range topics[before:] {
+		if strings.Contains(p, firstTopic) {
+			found = true
+		}
+	}
+	if !found && len(topics) > before {
+		t.Fatalf("rerun polled topics %v, want %q", topics[before:], firstTopic)
+	}
+}
