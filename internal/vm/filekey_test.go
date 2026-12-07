@@ -49,4 +49,23 @@ func TestHasFileKey(t *testing.T) {
 	if err := HasFileKey(); err != nil {
 		t.Errorf("HasFileKey(unencrypted) = %v, want nil", err)
 	}
+	// FilePubKey derives the authorized line from the private key alone:
+	// no sibling .pub is read, so a stale/mismatched .pub can never make
+	// the VM authorize a different key than the client offers.
+	pub, err := FilePubKey()
+	if err != nil {
+		t.Fatalf("FilePubKey = %v", err)
+	}
+	sp, err := ssh.NewPublicKey(sk.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))); pub != want {
+		t.Errorf("FilePubKey = %q, want %q", pub, want)
+	}
+	// Missing key: same cloud guidance, collapsed path, no raw home leak shape.
+	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
+	if _, err := FilePubKey(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
+		t.Errorf("FilePubKey(missing) = %v, want cloud-VM guidance", err)
+	}
 }

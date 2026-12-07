@@ -92,9 +92,13 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 		t.Errorf("prepare grok without key file = %v, want key-file refusal", err)
 	}
 
-	// Cloud backend with a valid private key but a garbage .pub: refused by name
-	// (collapsed ~/… form: prepare's error goes to stderr and must not leak the
-	// username-bearing home path, matching doctor's DisplayPath check names).
+	// Cloud backend with a valid private key but a mismatched sibling .pub:
+	// the public half is derived from the private key, so prepare must NOT
+	// refuse on the sibling file (a launch that read .pub here would boot a
+	// VM no dial can authenticate to). Stop prepare hermetically at the
+	// microagent-config check — the first check after derivation, before
+	// any fetch — by pointing MICROAGENT_CONFIG at a missing file, and assert
+	// the refusal is that check, never a key/.pub refusal.
 	priv, _, err := newDeployKey("1207-150000")
 	if err != nil {
 		t.Fatal(err)
@@ -103,19 +107,32 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 	if err := os.WriteFile(keyPath, priv, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(keyPath+".pub", []byte("garbage\n"), 0o600); err != nil {
+	_, otherPub, err := newDeployKey("1207-150001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath+".pub", []byte(otherPub+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("RVM_SSH_KEY", keyPath)
+	t.Setenv("MICROAGENT_CONFIG", filepath.Join(home, "missing-microagent.toml"))
 	if _, err := app.prepare(context.Background(), f); err == nil ||
-		!strings.Contains(err.Error(), "public key ~/id_ed25519") || !strings.Contains(err.Error(), "ssh-keygen") ||
-		strings.Contains(err.Error(), "public key "+keyPath) {
-		t.Errorf("prepare grok with garbage .pub = %v, want collapsed named .pub refusal", err)
+		!strings.Contains(err.Error(), "microagent config") ||
+		strings.Contains(err.Error(), ".pub") || strings.Contains(err.Error(), "ssh-keygen") || strings.Contains(err.Error(), "no usable SSH key") {
+		t.Errorf("prepare grok with mismatched .pub = %v, want refusal past key derivation (microagent config), not a .pub refusal", err)
+	}
+	// Missing sibling .pub entirely: same — derivation needs no .pub file.
+	if err := os.Remove(keyPath + ".pub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.prepare(context.Background(), f); err == nil || !strings.Contains(err.Error(), "microagent config") {
+		t.Errorf("prepare grok with no .pub = %v, want refusal past key derivation", err)
 	}
 }
 
 // doctor must apply each backend's own credential rule: for grok the key-file
-// check (an agent does not count) and a validated .pub, not mere existence.
+// check (an agent does not count) and a public half derived from it, not mere
+// existence of a sibling .pub (which prepare no longer reads at all).
 func TestDoctorCloudKeyChecks(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -138,20 +155,31 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 	if err := os.WriteFile(keyPath, priv, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(keyPath+".pub", []byte("garbage\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// No sibling .pub at all: derived public half passes, nothing FAILs on it.
 	t.Setenv("RVM_SSH_KEY", keyPath)
 	out.Reset()
 	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
-	// Check name and error collapse the home path (~/id_ed25519…): doctor output
-	// is meant to be pasted into bug reports, so neither may carry the full path.
-	if !strings.Contains(out.String(), "FAIL  public key "+vm.DisplayPath(keyPath+".pub")) ||
-		!strings.Contains(out.String(), "FAIL  public key ~/id_ed25519.pub") ||
-		strings.Contains(out.String(), "public key "+keyPath) {
-		t.Errorf("doctor grok garbage .pub not a collapsed FAIL:\n%s", out)
+	if strings.Contains(out.String(), "FAIL  public key") || strings.Contains(out.String(), "FAIL  SSH key") {
+		t.Errorf("doctor grok valid private key (no .pub) reported FAIL:\n%s", out)
 	}
-	if strings.Contains(out.String(), "FAIL  SSH key") {
-		t.Errorf("doctor grok valid private key reported FAIL:\n%s", out)
+	if !strings.Contains(out.String(), "ok    public key (derived from") {
+		t.Errorf("doctor grok lacks derived public-key ok line:\n%s", out)
 	}
+	// Mismatched sibling .pub: warn line (never FAIL), collapsed path, no full-path leak.
+	_, otherPub, err := newDeployKey("1207-150001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath+".pub", []byte(otherPub+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
+	if !strings.Contains(out.String(), "warn  public key ~/id_ed25519.pub") || strings.Contains(out.String(), "FAIL  public key") {
+		t.Errorf("doctor grok mismatched .pub not a collapsed warn:\n%s", out)
+	}
+	if strings.Contains(out.String(), "public key "+keyPath) || strings.Contains(out.String(), "ssh-keygen -y -f "+keyPath) {
+		t.Errorf("doctor leaked full key path:\n%s", out)
+	}
+	_ = vm.KeyPath
 }

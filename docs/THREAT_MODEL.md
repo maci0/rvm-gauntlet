@@ -137,8 +137,10 @@ Local file parsing (all trusted as the operator's own files):
   rejecting non-UTF-8 files and invisible/bidi/format characters).
 - Microagent config, read verbatim and uploaded (`internal/cli/run.go`
   `install`).
-- SSH private key `~/.ssh/id_ed25519` (or `RVM_SSH_KEY`) and its `.pub`
-  (`internal/vm/vm.go` `KeyPath`, `auth`; `internal/cli/run.go` `prepare`).
+- SSH private key `~/.ssh/id_ed25519` (or `RVM_SSH_KEY`); its public half
+  is derived from it (`internal/vm/vm.go` `KeyPath`, `FilePubKey`, `auth`;
+  `internal/cli/run.go` `prepare`) — a sibling `.pub` is read only by
+  `doctor`'s mismatch warning.
 - `~/.grok/auth.json`, `~/.grok/trusted_folders.toml`
   (`internal/backend/grok.go`); agy `settings.json`
   (`internal/backend/agy.go` `trustAgyWorkspace`).
@@ -459,7 +461,7 @@ Classes below use the boundary numbers from §3.
 | Control | Covers | Evidence |
 |---|---|---|
 | ssh-backend host key verified against `~/.ssh/known_hosts`; recorded key types only offered; mismatch/unknown is permanent, never retried | Spoofing on B5 | `internal/vm/vm.go` `knownHosts`, `handshake`; `internal/vm/vm_test.go` `TestUnknownHostKeyFailsFast` |
-| tailcat server authorized for exactly one public key, published only inside the agent prompt; client offers only that key-file signer on tailcat (`authFor`/`fileKeySigner` — no ssh-agent keys offered to a cloud VM arrived at over unauthenticated ntfy), while the ssh backend offers file + all agent keys (`auth`). Since 56e93f3 the split is explicit and fail-closed: `authFor` switches on transport (`TransportTailcat`/empty → file signer, `TransportSSH` → `auth`, anything else → error), and session `validate` rejects backend/transport pairs the backend never provisions (`validTransportForBackend`) | Unauthorized SSH to cloud VM; unrelated-key disclosure to a disposable/fake VM; wrong-kind dial/auth from a mismatched session file (residual T8) | `internal/backend/cloud.go` `cloudPrompt`, `validPubkey`; `internal/cli/run.go` `prepare` (reads `.pub` only); `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth`; `internal/session/session.go` `validTransportForBackend`; `internal/vm/transport_auth_test.go`, `internal/session/transport_backend_test.go` |
+| tailcat server authorized for exactly one public key, published only inside the agent prompt; client offers only that key-file signer on tailcat (`authFor`/`fileKeySigner` — no ssh-agent keys offered to a cloud VM arrived at over unauthenticated ntfy), while the ssh backend offers file + all agent keys (`auth`). Since 56e93f3 the split is explicit and fail-closed: `authFor` switches on transport (`TransportTailcat`/empty → file signer, `TransportSSH` → `auth`, anything else → error), and session `validate` rejects backend/transport pairs the backend never provisions (`validTransportForBackend`) | Unauthorized SSH to cloud VM; unrelated-key disclosure to a disposable/fake VM; wrong-kind dial/auth from a mismatched session file (residual T8) | `internal/backend/cloud.go` `cloudPrompt`, `validPubkey`; `internal/cli/run.go` `prepare` (derives the public half via `vm.FilePubKey`, never reads the sibling `.pub`); `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth`; `internal/session/session.go` `validTransportForBackend`; `internal/vm/transport_auth_test.go`, `internal/session/transport_backend_test.go` |
 | tailcat download pinned by version and SHA-256, checked on the VM before execution | Tampering of the tunnel binary on B6 | `internal/backend/cloud.go` `tailcatVersion`, `tailcatSHA256` |
 | WireGuard node key in the tailcat address authenticates the server in place of the SSH host key | Spoofing on B6 (conditional on address authenticity, T2) | `internal/vm/vm.go` `dialTailcat` |
 | Secrets only over SSH: deploy key and microagent config uploaded with `umask 077` at 0600; never in prompt, argv, or log lines; GitHub/grok tokens never uploaded | Info disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/vm/vm.go` `Upload`; `internal/backend/cloud.go` `cloudPrompt` params |

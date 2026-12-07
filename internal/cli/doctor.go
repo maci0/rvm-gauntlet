@@ -78,17 +78,33 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 
 	checks = append(checks, check{name: "backend " + f.backend, err: berr})
 	if berr == nil && b.Cloud() {
-		// Existence alone passes on garbage: validate the .pub the way prepare now does,
-		// so a bad key file is a doctor FAIL, not a VM that can never be dialled.
-		pubErr := exists(vm.KeyPath() + ".pub")
-		if pubErr == nil {
-			if b2, rerr := os.ReadFile(vm.KeyPath() + ".pub"); rerr != nil {
-				pubErr = rerr
-			} else if _, verr := backend.ValidatePubKey(string(b2), vm.KeyPath()); verr != nil {
-				pubErr = verr
+		// Derive the public half from the private key, exactly as prepare
+		// does: a missing/stale/mismatched sibling .pub is then a doctor
+		// FAIL at the source (before the SSH-key check above consumes the
+		// same error), never a VM that can never be dialled. Naming the
+		// derived line's check after the private key matches what prepare
+		// validates.
+		var pubErr error
+		if pub, ferr := vm.FilePubKey(); ferr != nil {
+			pubErr = ferr
+		} else if _, verr := backend.ValidatePubKey(pub, vm.KeyPath()); verr != nil {
+			pubErr = verr
+		}
+		checks = append(checks, check{name: "public key (derived from " + vm.DisplayPath(vm.KeyPath()) + ")", err: pubErr})
+		// A sibling .pub that exists but disagrees is worth a warning line:
+		// prepare ignores it now, but other tools (ssh-agent, installers)
+		// still read it, and a stale one misleads hand checks. Warn, never fail.
+		if b2, rerr := os.ReadFile(vm.KeyPath() + ".pub"); rerr == nil {
+			if _, verr := backend.ValidatePubKey(string(b2), vm.KeyPath()); verr == nil {
+				if pub, ferr := vm.FilePubKey(); ferr == nil {
+					if derived, derr := backend.ValidatePubKey(pub, vm.KeyPath()); derr == nil {
+						if sibling, serr := backend.ValidatePubKey(string(b2), vm.KeyPath()); serr == nil && sibling != derived {
+							checks = append(checks, check{name: "public key " + vm.DisplayPath(vm.KeyPath()+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + vm.DisplayPath(vm.KeyPath()) + " > " + vm.DisplayPath(vm.KeyPath()) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
+						}
+					}
+				}
 			}
 		}
-		checks = append(checks, check{name: "public key " + vm.DisplayPath(vm.KeyPath()+".pub"), err: pubErr})
 	}
 	switch f.backend {
 	case "grok":

@@ -57,14 +57,19 @@ ID defaults to the newest session for the current repo; outside a repo, to the o
 
 ENVIRONMENT
   RVM_BACKEND          default backend (grok, agy or ssh, case-insensitive; default grok)
-  RVM_SSH_KEY          SSH private key (default ~/.ssh/id_ed25519); ssh-agent keys are offered too
+  RVM_SSH_KEY          SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
+                       unencrypted (its public half is derived from it), for ssh, ssh-agent keys
+                       (SSH_AUTH_SOCK) are offered too
+  SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/rvm-gauntlet (default
                        ~/.local/state/rvm-gauntlet; a relative value is ignored)
   XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /rvm-gauntlet,
-                       i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS)
+                       i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS;
+                       on Windows, $LocalAppData/rvm-gauntlet when XDG_CACHE_HOME is blank)
+  TERM                 terminal type sent to the machine (default xterm-256color when unset)
 
 EXIT STATUS
   0    success; wait and ssh also exit 0 when the remote command exits 0

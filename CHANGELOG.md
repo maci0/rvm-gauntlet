@@ -25,6 +25,7 @@ fails rather than publishing a tag with no section here.
 
 ### Fixed
 
+- Cloud launches now derive the SSH public key from the private key instead of reading the sibling `.pub`: a missing, stale or mismatched `.pub` previously passed launch validation and provisioned a VM that authorized a key the client never offered (auth failure only after agent launch and VM boot). `doctor` warns when a sibling `.pub` disagrees with the derived half. Help and README now also list `SSH_AUTH_SOCK`, `LocalAppData` (Windows cache fallback) and `TERM`, and state that cloud backends require an unencrypted file key.
 - `ls` ages can no longer go hugely negative when the clock steps back between runs.
 - `update` no longer downgrades a build that is ahead of the latest release (it previously only compared for equality), and `update` replaces the binary durably (fsynced file, then directory, after the rename).
 - Release downloads are host-checked per asset and streams are capped (512 MiB binaries, 16 MiB checksum file), with the stored checksum verified before a cached binary is reused. A malformed checksum file or a release with no matching asset is now an error instead of a silent hash mismatch.

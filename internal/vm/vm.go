@@ -118,9 +118,23 @@ func HasUsableKey() error {
 // HasUsableKey would pass on an answering ssh-agent and fail only at dial time.
 func HasFileKey() error {
 	if _, err := fileKeySigner(); err != nil {
-		return fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
+		return fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), err)
 	}
 	return nil
+}
+
+// FilePubKey returns the authorized_keys line derived from the key file's
+// signer — the public half the cloud VM must authorize. Deriving it (never
+// reading the sibling .pub) makes a mismatched/unparseable .pub impossible
+// to act on silently: previously any well-formed .pub passed while the VM
+// authorized a different key than the client offered, failing only after
+// agent launch + VM boot. The line carries no comment/personal data.
+func FilePubKey() (string, error) {
+	s, err := fileKeySigner()
+	if err != nil {
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), err)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
@@ -143,7 +157,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 	case session.TransportTailcat, "":
 		s, err := fileKeySigner()
 		if err != nil {
-			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", KeyPath(), err)
+			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), err)
 		}
 		return ssh.PublicKeys(s), func() {}, nil
 	case session.TransportSSH:
