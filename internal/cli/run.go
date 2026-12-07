@@ -239,7 +239,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 
 	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	perr := l.backend.Provision(ctx, s, backend.Env{
-		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep), Log: a.Err, Persist: a.Store.Save,
+		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.Err, Persist: a.Store.Save,
 		TopicReader: a.TopicReader, Now: a.Now,
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup

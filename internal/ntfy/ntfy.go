@@ -88,6 +88,11 @@ type Client struct {
 	// advance virtual time instead of burning wall-clock poll intervals. It
 	// returns ctx.Err() when ctx ends, like the real timer path.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Now supplies the wall clock for HTTP-date Retry-After parsing; nil uses
+	// time.Now (production). A simulator fixes it (via cli.App.Now) so a
+	// date-form hint derives a reproducible wait instead of the host clock,
+	// like github.Client.WithNow and backend's rpcNow.
+	Now func() time.Time
 }
 
 // Default is a client for ntfy.sh.
@@ -101,6 +106,22 @@ func Default() *Client {
 func (c *Client) WithSleep(sleep func(ctx context.Context, d time.Duration) error) *Client {
 	c.Sleep = sleep
 	return c
+}
+
+// WithNow sets the client clock for HTTP-date Retry-After parsing; nil
+// keeps time.Now. Production wiring passes cli.App.Now so a simulated run
+// derives every Retry-After wait from the one seeded instant. Returns c
+// for chaining at construction sites.
+func (c *Client) WithNow(now func() time.Time) *Client {
+	c.Now = now
+	return c
+}
+
+func (c *Client) nowTime() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 // sleep waits d through the injected Sleep seam, or a real timer when unset.
@@ -203,7 +224,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		msg, rerr := textbound.ReadSnippet(resp.Body, 512)
 		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, time.Now())
+			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, c.nowTime())
 		}
 		return "", pe
 	}

@@ -528,8 +528,12 @@ func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 }
 
 // SetRPCNow mirrors cli.App.Now into rpcNow; nil keeps the real wall clock.
-// Status/Release carry no Env/App, so cli.dispatch does this once per run —
-// the same package-level shape as SetRPCSleep/rpcToken.
+// Like SetRPCSleep, cli.dispatch does this once per run — the same
+// package-level shape as SetRPCSleep/rpcToken — so grok's HTTP-date
+// Retry-After waits and decided_at stamps derive from the App clock
+// (a simulator's seeded instant) instead of the host wall clock.
+// Status/Release carry no Env/App and rpc/Status/Release do not receive
+// Env.Now explicitly (launchAt receives Env.Now explicitly instead).
 func SetRPCNow(now func() time.Time) {
 	rpcNow = now
 }

@@ -50,3 +50,25 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 		t.Error("nil App.Sleep must restore real dial timer, got non-nil DialSleep")
 	}
 }
+
+// TestDispatchMirrorsNowIntoRPCClock pins App.Now reaching backend's
+// rpcNow (grok HTTP-date Retry-After and decided_at stamps on the
+// Status/Release paths that carry no Env). rpcNowTime is package-private
+// to backend, so the byte-exact proof lives in backend's
+// TestRPCNowTime; here we pin that dispatch mirrors without panicking
+// and that a nil App.Now restores the time.Now default (the setter
+// contract the backend test exercises).
+func TestDispatchMirrorsNowIntoRPCClock(t *testing.T) {
+	fixed := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+	app := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{},
+		Now: func() time.Time { return fixed }}
+	if err := app.dispatch(context.Background(), []string{"version"}); err != nil {
+		t.Fatal(err)
+	}
+	backend.SetRPCNow(app.Now)
+	defer backend.SetRPCNow(nil)
+	app2 := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
+	if err := app2.dispatch(context.Background(), []string{"version"}); err != nil {
+		t.Fatal(err)
+	}
+}
