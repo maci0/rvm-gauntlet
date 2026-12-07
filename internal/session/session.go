@@ -238,11 +238,11 @@ func validBackend(name string) bool {
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
 
-// ValidUTF8 reports whether s is valid UTF-8. Session fields holding paths are stored as
+// validUTF8 reports whether s is valid UTF-8. Session fields holding paths are stored as
 // JSON strings, which cannot represent arbitrary bytes: encoding/json replaces invalid
 // bytes with U+FFFD on marshal and unmarshal, silently corrupting a repo path with
 // non-UTF-8 bytes (legal on POSIX). Reject such values instead of saving them lossily.
-func ValidUTF8(field, v string) error {
+func validUTF8(field, v string) error {
 	if !utf8.ValidString(v) {
 		return fmt.Errorf("session %s is not valid UTF-8 (%q): JSON cannot store non-UTF-8 bytes without corruption; rename the path to valid UTF-8", field, v)
 	}
@@ -265,7 +265,7 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
-		if err := ValidUTF8(f.name, f.v); err != nil {
+		if err := validUTF8(f.name, f.v); err != nil {
 			return err
 		}
 		if hasControl(f.v) {
@@ -273,7 +273,7 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		}
 	}
 	for i, a := range s.Args {
-		if err := ValidUTF8("args", a); err != nil {
+		if err := validUTF8("args", a); err != nil {
 			return fmt.Errorf("%w (args[%d])", err, i)
 		}
 		if hasControl(a) {
@@ -343,12 +343,12 @@ func (st Store) Claim(s *Session) error {
 		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
-		if err := ValidUTF8(f.name, f.v); err != nil {
+		if err := validUTF8(f.name, f.v); err != nil {
 			return err
 		}
 	}
 	for i, a := range s.Args {
-		if err := ValidUTF8("args", a); err != nil {
+		if err := validUTF8("args", a); err != nil {
 			return fmt.Errorf("%w (args[%d])", err, i)
 		}
 	}

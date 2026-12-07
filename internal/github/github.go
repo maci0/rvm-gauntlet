@@ -231,12 +231,8 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	return hashReader(f)
-}
-
-func hashReader(r io.Reader) (string, error) {
 	h := sha256.New()
-	if _, err := io.Copy(h, r); err != nil {
+	if _, err := io.Copy(h, f); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -383,8 +379,8 @@ func ChecksumFor(text []byte, name string) (string, error) {
 	return "", fmt.Errorf("no checksum for %s", name)
 }
 
-// SHA256 returns the hex SHA-256 of b.
-func SHA256(b []byte) string {
+// sha256Hex returns the hex SHA-256 of b.
+func sha256Hex(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// DefaultBase is the public ntfy server.
-const DefaultBase = "https://ntfy.sh/"
+// defaultBase is the public ntfy server.
+const defaultBase = "https://ntfy.sh/"
 
 const (
 	pollEvery   = 5 * time.Second
@@ -42,7 +42,7 @@ type Client struct {
 
 // Default is a client for ntfy.sh.
 func Default() *Client {
-	return &Client{Base: DefaultBase, HTTP: &http.Client{Timeout: pollTimeout}}
+	return &Client{Base: defaultBase, HTTP: &http.Client{Timeout: pollTimeout}}
 }
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive

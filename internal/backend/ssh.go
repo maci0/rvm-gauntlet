@@ -21,7 +21,7 @@ type sshServer struct{ user, addr string }
 
 func init() {
 	Register("ssh", func(opts map[string]string) (Backend, error) {
-		user, addr, err := ParseHost(opts["host"])
+		user, addr, err := parseHost(opts["host"])
 		if err != nil {
 			return nil, err
 		}
@@ -29,8 +29,8 @@ func init() {
 	})
 }
 
-// ParseHost splits "[user@]host[:port]" into the user (empty: the local user) and host:port.
-func ParseHost(spec string) (user, addr string, err error) {
+// parseHost splits "[user@]host[:port]" into the user (empty: the local user) and host:port.
+func parseHost(spec string) (user, addr string, err error) {
 	if spec == "" {
 		return "", "", fmt.Errorf("the ssh backend needs --rvm-host=[user@]host[:port]")
 	}

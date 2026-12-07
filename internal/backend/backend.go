@@ -29,10 +29,9 @@ const (
 
 // Env is what a backend may use while provisioning.
 type Env struct {
-	PubKey  string            // authorized_keys line the machine's SSH server must accept
-	Notify  *ntfy.Client      // address channel for cloud agents
-	Log     io.Writer         // progress output
-	Options map[string]string // --rvm-* options (today only host); the built-in backends read theirs in their factory
+	PubKey string       // authorized_keys line the machine's SSH server must accept
+	Notify *ntfy.Client // address channel for cloud agents
+	Log    io.Writer    // progress output
 }
 
 // Backend is one kind of machine.

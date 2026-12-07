@@ -79,12 +79,12 @@ func TestAssetNames(t *testing.T) {
 	}
 }
 
-func TestSHA256(t *testing.T) {
-	if got := SHA256(nil); got != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
-		t.Errorf("SHA256(empty) = %s", got)
+func TestSHA256Hex(t *testing.T) {
+	if got := sha256Hex(nil); got != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
+		t.Errorf("sha256Hex(empty) = %s", got)
 	}
-	if got := SHA256([]byte("abc")); got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
-		t.Errorf("SHA256(abc) = %s", got)
+	if got := sha256Hex([]byte("abc")); got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+		t.Errorf("sha256Hex(abc) = %s", got)
 	}
 }
 
@@ -152,7 +152,7 @@ func (rt rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 
 func TestFetchLatestVerifiedAndCached(t *testing.T) {
 	binaryContent := []byte("fake-gauntlet-binary")
-	sum := SHA256(binaryContent)
+	sum := sha256Hex(binaryContent)
 	tag := "v1.52.1"
 	binName := Gauntlet.Binary(tag)
 	sumsName := Gauntlet.Checksums(tag)
@@ -225,7 +225,7 @@ func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	})
 	mux.HandleFunc("/dl/"+binName, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("evil")) })
 	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(SHA256([]byte("good")) + "  " + binName + "\n"))
+		_, _ = w.Write([]byte(sha256Hex([]byte("good")) + "  " + binName + "\n"))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()

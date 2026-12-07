@@ -2,6 +2,8 @@ package vm
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,10 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/github"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/sshtest"
 )
+
+func sha256HexForTest(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
 
 func setup(t *testing.T) (*sshtest.Server, *session.Session) {
 	t.Helper()
@@ -55,13 +61,13 @@ func TestRunAndUpload(t *testing.T) {
 	if err := os.WriteFile(local, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.UploadVerified(local, "~/bin", 0o755, github.SHA256([]byte("binary"))); err != nil {
+	if err := v.UploadVerified(local, "~/bin", 0o755, sha256HexForTest([]byte("binary"))); err != nil {
 		t.Errorf("UploadVerified with the right sum: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(srv.Home, "bin")); err != nil || string(b) != "binary" {
 		t.Errorf("verified upload content %q, %v; want %q", b, err, "binary")
 	}
-	if err := v.UploadVerified(local, "~/bin2", 0o755, github.SHA256([]byte("other"))); err == nil {
+	if err := v.UploadVerified(local, "~/bin2", 0o755, sha256HexForTest([]byte("other"))); err == nil {
 		t.Error("UploadVerified accepted a wrong checksum")
 	}
 }

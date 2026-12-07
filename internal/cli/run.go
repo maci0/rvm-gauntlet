@@ -180,7 +180,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 
 	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	perr := l.backend.Provision(ctx, s, backend.Env{
-		PubKey: string(l.pubKey), Notify: ntfy.Default(), Log: a.Err, Options: l.flags.options(),
+		PubKey: string(l.pubKey), Notify: ntfy.Default(), Log: a.Err,
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
 		return s, errors.Join(perr, err)

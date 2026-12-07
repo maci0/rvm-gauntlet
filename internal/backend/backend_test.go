@@ -35,13 +35,13 @@ func TestParseHost(t *testing.T) {
 		"box\n-evil":          "",
 		"[notanip]:22":        "",
 	} {
-		user, addr, err := ParseHost(spec)
+		user, addr, err := parseHost(spec)
 		got := ""
 		if err == nil {
 			got = user + "|" + strings.ReplaceAll(strings.Trim(addr, "[]"), "]:", ":")
 		}
 		if got != want {
-			t.Errorf("ParseHost(%q) = %q (err %v); want %q", spec, got, err, want)
+			t.Errorf("parseHost(%q) = %q (err %v); want %q", spec, got, err, want)
 		}
 	}
 }
