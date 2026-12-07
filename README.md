@@ -1,0 +1,93 @@
+# rvm-gauntlet
+
+Run [gauntlet](https://github.com/maci0/gauntlet) for the git repo you are in on a remote machine (a Grok or Antigravity cloud VM, or an SSH server you own), attached to your terminal like a local run. Same flags as `gauntlet`; the remote machine does the work.
+
+```console
+$ cd ~/Projects/openholiday
+$ rvm-gauntlet --rvm-backend=ssh --rvm-host=localhost --rvm-detach runs
+==> fetching latest gauntlet and microagent releases
+==> starting a ssh machine for maci0/openholiday@main (session 1207-155553)
+==> connecting and installing gauntlet v1.52.1, microagent v0.34.1
+==> preparing the checkout at ~/.rvm/1207-155553/openholiday
+==> gauntlet running in session 1207-155553 (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)
+$ rvm-gauntlet wait
+==> gauntlet in session 1207-155553 exited with 1
+$ rvm-gauntlet rm
+==> removed 1207-155553
+```
+
+## Why
+
+A long gauntlet run ties up a laptop for hours. Cloud coding agents (Grok Build, Antigravity) come with a VM that idles while the agent waits on a command, so rvm-gauntlet asks the agent only to start an SSH server and keep its turn open. gauntlet, microagent and the git pushes then run beside it over SSH. Holding a Grok VM costs one tiny agent step per ~58 minutes, an Antigravity VM one per 9 minutes. A server you own works the same way without the agent.
+
+## Install
+
+```sh
+go install github.com/maci0/rvm-gauntlet/cmd/rvm-gauntlet@latest
+```
+
+Or download `rvm-gauntlet_<version>_<os>_<arch>` from the [latest release](https://github.com/maci0/rvm-gauntlet/releases/latest), check it against `checksums.txt`, and put it on your `PATH`. `rvm-gauntlet update` replaces the binary with the latest verified release later on.
+
+You need git, a GitHub token (`GH_TOKEN`, or a signed-in `gh`), an SSH key at `~/.ssh/id_ed25519` (`RVM_SSH_KEY` overrides; ssh-agent keys are offered too), and a microagent config at `~/.microagent/config.toml` (`MICROAGENT_CONFIG` overrides). `rvm-gauntlet doctor` checks all of it for a backend.
+
+## Usage
+
+```
+rvm-gauntlet [rvm flags] [gauntlet flags...]   start a machine, run gauntlet there, attach
+rvm-gauntlet attach [ID]                       reattach to the run (detach: Ctrl-b d)
+rvm-gauntlet logs [ID]                         follow the gauntlet log
+rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the checkout
+rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
+rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
+rvm-gauntlet pull [ID]                         fetch the run's commits as refs/remotes/rvm-ID/*
+rvm-gauntlet ls                                list sessions and their machine state
+rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
+rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
+rvm-gauntlet update [--check]                  replace this binary with the latest verified release
+rvm-gauntlet version                           print the version
+
+--rvm-backend=NAME   grok, agy or ssh (default: $RVM_BACKEND, else grok)
+--rvm-host=[USER@]HOST[:PORT]   server for the ssh backend
+--rvm-detach         start the run but do not attach
+--rvm-keep           keep a cloud VM alive after gauntlet exits
+```
+
+Every other flag goes to gauntlet unchanged. ID defaults to the newest session for the current repo, else the newest session. Sessions are JSON files in `~/.local/state/rvm-gauntlet/`; `rm` saves the run log to `logs/ID.log` there.
+
+## Backends
+
+| Backend | Machine | Needs | Limits |
+|---|---|---|---|
+| `grok` | Grok Build cloud VM: 4 vCPU, 16 GB, repo at `/workspace` | `grok` CLI, signed in | 10 running agents on Premium; the 11th is refused |
+| `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments |
+| `ssh` | any server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it | none |
+
+A backend is one file in `internal/backend/` that registers itself; see [docs/architecture.md](docs/architecture.md).
+
+## How a run works
+
+1. Checks the repo (clean tree, branch pushed, GitHub origin) and fetches the latest gauntlet and microagent releases, checksum-verified and cached in `~/.cache/rvm-gauntlet`. Nothing has started yet, so a mistake costs nothing.
+2. Adds a fresh write deploy key for this session to the GitHub repo. A Grok VM's own GitHub token expires an hour after boot.
+3. Gets a machine. A cloud backend starts an agent whose prompt starts a key-only [tailcat](https://github.com/tailscale/tailcat) SSH server and posts its address to a random [ntfy.sh](https://ntfy.sh) topic, then keeps the turn open. The ssh backend just connects.
+4. Over SSH, uploads into `~/.rvm/ID/`: the binaries, your microagent config, the deploy key, your git name and email, and two scripts. Setup clones or updates the repo, installs the Zig version `build.zig.zon` asks for, and starts `gauntlet <your flags> --sandbox-write ~/.cache --log ~/.rvm/ID/gauntlet.log` in tmux session `rvm-ID`.
+5. Attaches, reconnecting while the network drops.
+6. When gauntlet exits, its status goes to `~/.rvm/ID/exit-code`. A cloud VM is released (the agent ends its turn at its next check) unless `--rvm-keep` was given.
+
+If any step fails, or you press Ctrl-C during the launch, everything already done is undone: the agent is stopped, the deploy key deleted, the session forgotten.
+
+Secrets travel only over SSH, never through an agent's prompt. Nothing outside `~/.rvm/ID/` is written on an SSH server, apart from the Zig cache in `~/.rvm/zig/`.
+
+## Status
+
+Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). The agy backend has not been run since the Go rewrite; the bash prototype ran it. `make check` runs gofmt, vet, shellcheck and the unit tests, including run.sh executed with a stub gauntlet.
+
+Limits:
+
+- Only microagent is installed on the machine; `-a claude` and other agents fail there.
+- Without admin rights on the repo there is no deploy key. Grok pushes then stop an hour after boot, and other machines can clone only public repos.
+- `rm` and `status` for Grok use the Connect RPC the grok CLI itself ships (`ArchiveBackgroundComposer`, `GetBackgroundComposerInfo`). It is undocumented and may change. An archived VM usually stops 6 to 11 minutes later; some ran 40+ minutes.
+- A deploy key stays on GitHub until `rm`; `ls` marks sessions that still have one.
+
+## License
+
+AGPL-3.0, like gauntlet and microagent.

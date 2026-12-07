@@ -1,0 +1,110 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/maci0/rvm-gauntlet/internal/backend"
+	"github.com/maci0/rvm-gauntlet/internal/github"
+	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
+)
+
+// check is one doctor line: a failed check makes doctor exit 1, a warning does not.
+type check struct {
+	name string
+	err  error
+	warn bool
+}
+
+// doctor reports whether a run with these flags could start, without starting anything.
+func (a *App) doctor(ctx context.Context, args []string) error {
+	f, err := parseRunFlags(args)
+	if err != nil {
+		return err
+	}
+	if len(f.gauntlet) > 0 {
+		return fmt.Errorf("doctor takes only --rvm-* flags, got %q", f.gauntlet)
+	}
+	home, _ := os.UserHomeDir()
+	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
+	exists := func(p string) error { _, err := os.Stat(p); return err }
+	checks := []check{
+		{name: "git on PATH", err: onPath("git")},
+		{name: "SSH key " + vm.KeyPath(), err: exists(vm.KeyPath())},
+		{name: "microagent config " + microagentConfig(), err: exists(microagentConfig())},
+	}
+	_, terr := github.Token()
+	checks = append(checks, check{name: "GitHub token", err: terr})
+	_, rerr := gitrepo.Check()
+	checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr, warn: true})
+
+	b, berr := backend.New(f.backend, f.options())
+	checks = append(checks, check{name: "backend " + f.backend, err: berr})
+	if berr == nil && b.Cloud() {
+		checks = append(checks, check{name: "public key " + vm.KeyPath() + ".pub", err: exists(vm.KeyPath() + ".pub")})
+	}
+	switch f.backend {
+	case "grok":
+		checks = append(checks,
+			check{name: "grok on PATH", err: onPath("grok")},
+			check{name: "grok login", err: exists(filepath.Join(home, ".grok", "auth.json"))})
+	case "agy":
+		checks = append(checks,
+			check{name: "agy on PATH", err: onPath("agy")},
+			check{name: "tmux on PATH", err: onPath("tmux")},
+			check{name: "agy settings", err: exists(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))})
+	case "ssh":
+		if berr == nil {
+			checks = append(checks, a.probeServer(ctx, b))
+		}
+	}
+
+	failed := false
+	for _, c := range checks {
+		mark := "ok  "
+		switch {
+		case c.err != nil && c.warn:
+			mark = "warn"
+		case c.err != nil:
+			mark, failed = "FAIL", true
+		}
+		fmt.Fprintf(a.Out, "%s  %s", mark, c.name)
+		if c.err != nil {
+			fmt.Fprintf(a.Out, ": %v", c.err)
+		}
+		fmt.Fprintln(a.Out)
+	}
+	if failed {
+		return exitCode(1)
+	}
+	return nil
+}
+
+// probeServer connects to an ssh backend's server and checks the tools the remote scripts need.
+func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
+	s := &session.Session{ID: "doctor"}
+	if err := b.Provision(ctx, s, backend.Env{}); err != nil {
+		return check{name: "server", err: err}
+	}
+	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl sha256sum"}
+	v, err := vm.Dial(ctx, s)
+	if err != nil {
+		c.err = err
+		return c
+	}
+	defer v.Close()
+	missing, err := v.Output(`for t in bash git tmux curl sha256sum; do command -v "$t" >/dev/null || printf '%s ' "$t"; done`)
+	switch {
+	case err != nil:
+		c.err = err
+	case missing != "":
+		c.err = errors.New("missing: " + missing)
+	}
+	return c
+}

@@ -1,0 +1,58 @@
+#!/bin/bash
+# Runs on the machine once per session, after the vars file, scripts, binaries and keys are in
+# ~/.rvm/<id>. Prepares the checkout and starts run.sh in tmux session rvm-<id>.
+set -euo pipefail
+# shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
+. "$(dirname "$0")/vars"
+
+for t in git tmux curl sha256sum; do
+  command -v "$t" >/dev/null || { echo "missing on this machine: $t" >&2; exit 1; }
+done
+if tmux has-session -t "=rvm-$ID" 2>/dev/null; then
+  echo "tmux session rvm-$ID already exists" >&2; exit 1
+fi
+
+# The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
+# rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
+GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
+if [ ! -d "$WORKDIR/.git" ]; then
+  if [ -n "$HAVE_KEY" ]; then
+    git -c core.sshCommand="$GIT_SSH" clone -q --branch "$BRANCH" "git@rvm-github:$REPO.git" "$WORKDIR"
+  else
+    git clone -q --branch "$BRANCH" "https://github.com/$REPO.git" "$WORKDIR"
+  fi
+fi
+cd "$WORKDIR"
+re=${REPO//./\\.}
+grep -qE "github\.com[:/]$re(\.git)?/?$|rvm-github:$re\.git$" <<<"$(git remote get-url origin)" ||
+  { echo "$WORKDIR is not a clone of $REPO" >&2; exit 1; }
+if [ -n "$HAVE_KEY" ]; then
+  git remote set-url origin "git@rvm-github:$REPO.git"
+  git config core.sshCommand "$GIT_SSH"
+fi
+git fetch -q origin "$BRANCH"
+git checkout -q "$BRANCH"
+git config user.name "$GN"
+git config user.email "$GE"
+
+# Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions
+zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
+if [ -n "$zig_v" ]; then
+  z=$HOME/.rvm/zig/$zig_v
+  if [ ! -x "$z/zig" ]; then
+    command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
+    idx=$(curl -fsS https://ziglang.org/download/index.json)
+    url=$(jq -r --arg v "$zig_v" '.[$v]["x86_64-linux"].tarball' <<<"$idx")
+    sha=$(jq -r --arg v "$zig_v" '.[$v]["x86_64-linux"].shasum' <<<"$idx")
+    [ "$url" != null ] || { echo "ziglang.org has no Zig $zig_v for x86_64-linux" >&2; exit 1; }
+    curl -fsSL -o "$D/zig.tar.xz" "$url"
+    echo "$sha  $D/zig.tar.xz" | sha256sum -c --quiet -
+    rm -rf "$z.tmp" && mkdir -p "$z.tmp"
+    tar -xJf "$D/zig.tar.xz" -C "$z.tmp" --strip-components=1
+    rm -rf "$z" && mv "$z.tmp" "$z" && rm "$D/zig.tar.xz"
+  fi
+  ln -sf "$z/zig" "$D/bin/zig"
+  mkdir -p "$HOME/.cache/zig"
+fi
+
+tmux new-session -d -s "rvm-$ID" -x 200 -y 50 "$D/run.sh"

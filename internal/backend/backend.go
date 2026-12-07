@@ -1,0 +1,92 @@
+// Package backend provides the machines sessions run on. A backend makes a machine reachable over SSH
+// (Provision), reports on it (Status) and gives it back (Release); everything else runs over SSH and is
+// the same for every backend.
+//
+// Backends register themselves by name in init; adding one is a new file with a Register call.
+package backend
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/maci0/rvm-gauntlet/internal/ntfy"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+)
+
+// Status is a machine's state as far as a session cares.
+type Status string
+
+const (
+	Running Status = "running"
+	Stopped Status = "stopped" // ended, archived, closed, or no run on the host
+	Refused Status = "refused" // the provider would not start it (plan limit)
+	Failed  Status = "failed"
+	Unknown Status = "unknown" // the provider or host could not be asked
+)
+
+// Env is what a backend may use while provisioning.
+type Env struct {
+	PubKey  string            // authorized_keys line the machine's SSH server must accept
+	Notify  *ntfy.Client      // address channel for cloud agents
+	Log     io.Writer         // progress output
+	Options map[string]string // --rvm-<key>=<value> flags not consumed elsewhere, e.g. host for ssh
+}
+
+// Backend is one kind of machine.
+type Backend interface {
+	// Cloud reports whether the machine is a disposable VM held by a cloud agent. Cloud machines get a
+	// release file that ends the agent's turn; a server you own does not.
+	Cloud() bool
+	// Workdir is where the repo is checked out on the machine; {id} and {repo} are substituted.
+	Workdir() string
+	// Provision makes a machine reachable and records how in s.Transport, s.Addr and s.User. It may
+	// record s.Agent before failing, so Release can clean up.
+	Provision(ctx context.Context, s *session.Session, env Env) error
+	Status(ctx context.Context, s *session.Session) Status
+	// Release gives the machine back: ends the cloud agent, or nothing for a server you own.
+	Release(ctx context.Context, s *session.Session) error
+}
+
+// Factory builds a backend from its --rvm-* options.
+type Factory func(opts map[string]string) (Backend, error)
+
+var registry = map[string]Factory{}
+
+// Register makes a backend available under name; call it from an init function.
+func Register(name string, f Factory) {
+	if _, dup := registry[name]; dup {
+		panic("backend: duplicate registration of " + name)
+	}
+	registry[name] = f
+}
+
+// Names lists the registered backends.
+func Names() []string {
+	names := make([]string, 0, len(registry))
+	for n := range registry {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// New builds the backend called name.
+func New(name string, opts map[string]string) (Backend, error) {
+	f, ok := registry[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown backend %q (one of: %s)", name, strings.Join(Names(), ", "))
+	}
+	return f(opts)
+}
+
+// SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
+const SessionDir = "~/.rvm/{id}"
+
+// Workdir resolves b's checkout path for a session.
+func Workdir(b Backend, s *session.Session) string {
+	r := strings.NewReplacer("{id}", s.ID, "{repo}", s.Repo[strings.LastIndex(s.Repo, "/")+1:])
+	return r.Replace(b.Workdir())
+}

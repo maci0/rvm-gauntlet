@@ -1,0 +1,358 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"text/tabwriter"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/maci0/rvm-gauntlet/internal/backend"
+	"github.com/maci0/rvm-gauntlet/internal/github"
+	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
+	"github.com/maci0/rvm-gauntlet/internal/remote"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
+)
+
+const (
+	// probeTimeout bounds one reachability or state check in ls, status, wait and rm.
+	probeTimeout = time.Minute
+	// waitInterval is wait's default poll period; each poll is one short SSH command.
+	waitInterval = time.Minute
+	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
+	waitMisses = 5
+)
+
+// attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
+// terminfo for this terminal (dumb, kitty, ghostty), so TERM falls back to xterm-256color there.
+func (a *App) attach(ctx context.Context, s *session.Session) error {
+	cmd := `case $TERM in dumb|"") TERM=xterm-256color ;; esac; ` +
+		`infocmp "$TERM" >/dev/null 2>&1 || TERM=xterm-256color; export TERM; ` +
+		"exec tmux attach -t " + tmuxTarget(s)
+	return vm.Attach(ctx, s, cmd, func(err error) {
+		fmt.Fprintf(a.Err, "\r\n==> %v; reconnecting\r\n", err)
+	})
+}
+
+// streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C).
+func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) error {
+	v, err := vm.Dial(ctx, s)
+	if err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- v.Run(cmd, os.Stdin, a.Out, a.Err) }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	v.Close()
+	return err
+}
+
+func (a *App) logs(ctx context.Context, s *session.Session) error {
+	err := a.streamCmd(ctx, s, "tail -n +1 -F "+sessionDir(s)+"/gauntlet.log")
+	if errors.Is(err, context.Canceled) {
+		return nil // Ctrl-C is how logs ends
+	}
+	return err
+}
+
+// ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
+// with that name exists.
+func (a *App) ssh(ctx context.Context, args []string) error {
+	id := ""
+	if len(args) > 0 && a.Store.Exists(args[0]) {
+		id, args = args[0], args[1:]
+	}
+	s, err := a.resolve(id)
+	if err != nil {
+		return err
+	}
+	cd := "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
+	if len(args) == 0 {
+		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, func(err error) {
+			fmt.Fprintf(a.Err, "\r\n==> %v; reconnecting\r\n", err)
+		})
+	}
+	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
+	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
+		v, err := vm.Dial(ctx, s)
+		if err != nil {
+			return err
+		}
+		defer v.Close()
+		return v.Interactive(cmd)
+	}
+	return a.streamCmd(ctx, s, cmd)
+}
+
+// runState asks the machine whether gauntlet still runs: "running", "exited N", or "gone" when neither
+// the tmux session nor an exit status exists.
+func runState(ctx context.Context, s *session.Session) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	v, err := vm.Dial(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	defer v.Close()
+	return v.Output(fmt.Sprintf(`if [ -f %[1]s/exit-code ]; then echo "exited $(cat %[1]s/exit-code)"; `+
+		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else echo gone; fi`,
+		sessionDir(s), tmuxTarget(s)))
+}
+
+func (a *App) status(ctx context.Context, s *session.Session) error {
+	b, err := backendFor(s)
+	if err != nil {
+		return err
+	}
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	machine := b.Status(pctx, s)
+	cancel()
+	run, err := runState(ctx, s)
+	if err != nil {
+		run = "unknown (" + err.Error() + ")"
+	}
+	fmt.Fprintf(a.Out, "session  %s\nbackend  %s\nrepo     %s@%s\nmachine  %s\nrun      %s\n",
+		s.ID, s.Backend, s.Repo, s.Branch, machine, run)
+	return nil
+}
+
+// wait polls until gauntlet exits and returns its exit status as this process's.
+func (a *App) wait(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
+	fs.SetOutput(a.Err)
+	every := fs.Duration("interval", waitInterval, "poll period")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *every <= 0 {
+		return errors.New("--interval must be positive")
+	}
+	s, err := a.resolve(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	misses := 0
+	for {
+		st, err := runState(ctx, s)
+		switch {
+		case err != nil:
+			if misses++; misses >= waitMisses {
+				return fmt.Errorf("machine unreachable %d times in a row: %w", misses, err)
+			}
+		case st == "gone":
+			return errors.New("no run on the machine: neither a tmux session nor an exit status")
+		case strings.HasPrefix(st, "exited "):
+			code, err := strconv.Atoi(strings.TrimPrefix(st, "exited "))
+			if err != nil {
+				return fmt.Errorf("bad exit status from the machine: %q", st)
+			}
+			fmt.Fprintf(a.Err, "==> gauntlet in session %s exited with %d\n", s.ID, code)
+			return exitCode(code)
+		default:
+			misses = 0
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(*every):
+		}
+	}
+}
+
+// pull copies the commits made on the machine since the run started into the local repo as
+// refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub push needed.
+func (a *App) pull(ctx context.Context, s *session.Session) error {
+	gitDir, err := gitrepo.Git("-C", s.Dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return fmt.Errorf("local repo %s: %w", s.Dir, err)
+	}
+	path := filepath.Join(gitDir, "rvm-"+s.ID+".bundle")
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	v, err := vm.Dial(ctx, s)
+	if err != nil {
+		f.Close()
+		return err
+	}
+	var errb bytes.Buffer
+	err = v.Run(fmt.Sprintf("cd %s && git bundle create - --branches ^%s", remote.Path(s.Workdir), remote.Quote(s.Base)), nil, f, &errb)
+	v.Close()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if strings.Contains(errb.String(), "empty bundle") {
+		fmt.Fprintln(a.Err, "==> no new commits on the machine")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("git bundle on the machine: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	ns := "refs/remotes/rvm-" + s.ID
+	if _, err := gitrepo.Git("-C", s.Dir, "fetch", "-q", path, "refs/heads/*:"+ns+"/*"); err != nil {
+		return err
+	}
+	refs, err := gitrepo.Git("-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(a.Out, refs)
+	return nil
+}
+
+func (a *App) list(ctx context.Context) error {
+	all, err := a.Store.List()
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		fmt.Fprintln(a.Err, "no sessions")
+		return nil
+	}
+	states := make([]backend.Status, len(all))
+	var wg sync.WaitGroup
+	for i, s := range all {
+		wg.Go(func() {
+			b, err := backendFor(s)
+			if err != nil {
+				states[i] = backend.Unknown
+				return
+			}
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			defer cancel()
+			states[i] = b.Status(pctx, s)
+		})
+	}
+	wg.Wait()
+	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tARGS")
+	for i, s := range all {
+		key := "-"
+		if s.DeployKeyID != 0 {
+			key = "yes"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
+			time.Since(s.Created).Round(time.Minute), key, strings.Join(s.Args, " "))
+	}
+	return w.Flush()
+}
+
+func (a *App) remove(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
+	fs.SetOutput(a.Err)
+	all := fs.Bool("all", false, "remove every session")
+	force := fs.Bool("force", false, "remove even when the machine has unpushed work or cannot be reached")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var targets []*session.Session
+	switch {
+	case *all && fs.NArg() > 0:
+		return errors.New("rm takes an ID or --all, not both")
+	case *all:
+		var err error
+		if targets, err = a.Store.List(); err != nil {
+			return err
+		}
+	default:
+		s, err := a.resolve(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		targets = []*session.Session{s}
+	}
+	var gh *github.Client
+	var errs []error
+	for _, s := range targets {
+		if s.DeployKeyID != 0 && gh == nil {
+			token, err := github.Token()
+			if err != nil {
+				return err
+			}
+			gh = github.New(token)
+		}
+		if err := a.removeOne(ctx, s, gh, *force); err != nil {
+			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeOne saves the run log locally, refuses to drop unpushed work, wipes the session from the
+// machine, releases it, deletes the deploy key and forgets the session. State goes last, so a failed
+// step can be retried.
+func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool) error {
+	b, err := backendFor(s)
+	if err != nil {
+		return err
+	}
+	if s.Addr != "" {
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		v, err := vm.Dial(pctx, s)
+		cancel()
+		switch {
+		case err != nil && !b.Cloud() && !force:
+			return fmt.Errorf("server unreachable, so its run and checkout cannot be removed (--force forgets the session anyway): %w", err)
+		case err != nil:
+			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log\n", s.ID)
+		default:
+			err := a.drain(v, s, b.Cloud(), force)
+			v.Close()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if err := b.Release(ctx, s); err != nil {
+		return fmt.Errorf("release: %w", err)
+	}
+	if s.DeployKeyID != 0 {
+		if err := gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
+			return fmt.Errorf("deploy key: %w", err)
+		}
+	}
+	if err := a.Store.Remove(s.ID); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Err, "==> removed %s\n", s.ID)
+	return nil
+}
+
+// drain keeps the log, checks for work only the machine has, then wipes the session there.
+func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
+	logDir := filepath.Join(a.Store.Dir, "logs")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return err
+	}
+	logPath := filepath.Join(logDir, s.ID+".log")
+	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
+		rerr := v.Run("cat "+sessionDir(s)+"/gauntlet.log 2>/dev/null", nil, f, nil)
+		if cerr := f.Close(); rerr == nil && cerr == nil {
+			fmt.Fprintf(a.Err, "==> log saved to %s\n", logPath)
+		}
+	}
+	if !force {
+		unsaved, err := v.Output("cd " + remote.Path(s.Workdir) + " 2>/dev/null && " +
+			"{ git status --porcelain; git log --oneline --branches --not --remotes; }")
+		if err == nil && unsaved != "" {
+			return fmt.Errorf("the machine has work that is not on GitHub (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
+		}
+	}
+	return v.Run(wipeCmd(s, cloud), nil, nil, nil)
+}

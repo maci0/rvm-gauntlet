@@ -1,0 +1,38 @@
+package retry
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+var fast = Policy{Attempts: 3, Base: time.Millisecond, Max: time.Millisecond}
+
+func TestDo(t *testing.T) {
+	boom := errors.New("boom")
+	calls := 0
+	if err := Do(context.Background(), fast, func() error { calls++; return boom }); !errors.Is(err, boom) || calls != 3 {
+		t.Errorf("transient: err %v after %d calls, want boom after 3", err, calls)
+	}
+	calls = 0
+	if err := Do(context.Background(), fast, func() error { calls++; return Permanent(boom) }); err != boom || calls != 1 {
+		t.Errorf("permanent: err %v after %d calls, want unwrapped boom after 1", err, calls)
+	}
+	calls = 0
+	err := Do(context.Background(), fast, func() error {
+		if calls++; calls < 2 {
+			return boom
+		}
+		return nil
+	})
+	if err != nil || calls != 2 {
+		t.Errorf("recovering: err %v after %d calls", err, calls)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	slow := Policy{Attempts: 3, Base: time.Hour, Max: time.Hour}
+	if err := Do(ctx, slow, func() error { return boom }); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+}

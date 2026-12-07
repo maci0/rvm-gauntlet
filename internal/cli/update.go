@@ -1,0 +1,85 @@
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/maci0/rvm-gauntlet/internal/github"
+)
+
+// update replaces the running binary with the latest release, verified against its checksums.txt.
+func (a *App) update(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs.SetOutput(a.Err)
+	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
+	fs.BoolVar(checkOnly, "c", false, "short for --check")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	token, _ := github.Token() // optional: a public release downloads anonymously
+	gh := github.New(token)
+	tag, err := gh.LatestTag(ctx, github.Self.Repo)
+	if err != nil {
+		return err
+	}
+	current := "v" + strings.TrimPrefix(a.Version, "v")
+	if tag == current {
+		fmt.Fprintf(a.Out, "rvm-gauntlet %s is the latest release\n", a.Version)
+		return nil
+	}
+	if *checkOnly {
+		fmt.Fprintf(a.Out, "rvm-gauntlet %s is available (running %s); run rvm-gauntlet update\n", tag, a.Version)
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return err
+	}
+	cache, err := cacheDir()
+	if err != nil {
+		return err
+	}
+	path, tag, _, err := gh.FetchLatest(ctx, github.Self, cache)
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(path, self); err != nil {
+		return fmt.Errorf("replace %s: %w", self, err)
+	}
+	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", a.Version, tag, self)
+	return nil
+}
+
+// replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
+func replaceFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".rvm-gauntlet-update-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after the rename
+	if _, err := io.Copy(tmp, in); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o755); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dst)
+}

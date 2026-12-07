@@ -1,0 +1,284 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/maci0/rvm-gauntlet/internal/backend"
+	"github.com/maci0/rvm-gauntlet/internal/github"
+	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
+	"github.com/maci0/rvm-gauntlet/internal/ntfy"
+	"github.com/maci0/rvm-gauntlet/internal/remote"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
+)
+
+// rollbackTimeout bounds the cleanup after a failed or interrupted launch.
+const rollbackTimeout = 2 * time.Minute
+
+// launch is everything a run needs that can be checked before any machine starts.
+type launch struct {
+	flags             runFlags
+	info              gitrepo.Info
+	base              string
+	backend           backend.Backend
+	pubKey            []byte
+	microagentConfig  string
+	gitName, gitEmail string
+	gh                *github.Client
+	gauntlet, micro   string // verified local binaries
+	gauntletSum, mSum string
+	gauntletTag, mTag string
+}
+
+func (a *App) run(ctx context.Context, args []string) error {
+	f, err := parseRunFlags(args)
+	if err != nil {
+		return err
+	}
+	if f.help {
+		a.help()
+		return nil
+	}
+	l, err := a.prepare(ctx, f)
+	if err != nil {
+		return err
+	}
+	s, err := a.start(ctx, l)
+	if err != nil {
+		return err
+	}
+	a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)", s.ID)
+	if f.detach {
+		return nil
+	}
+	return a.attach(ctx, s)
+}
+
+// prepare checks every local precondition and downloads the releases before a machine is started, so a
+// mistake costs nothing.
+func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
+	l := &launch{flags: f}
+	var err error
+	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
+		return nil, err
+	}
+	if l.info, err = gitrepo.Check(); err != nil {
+		return nil, err
+	}
+	if l.base, err = gitrepo.Git("-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
+		return nil, err
+	}
+	if l.backend.Cloud() {
+		if l.pubKey, err = os.ReadFile(vm.KeyPath() + ".pub"); err != nil {
+			return nil, fmt.Errorf("public key for the VM's SSH server: %w", err)
+		}
+	}
+	l.microagentConfig = microagentConfig()
+	if _, err := os.Stat(l.microagentConfig); err != nil {
+		return nil, fmt.Errorf("microagent config: %w (run microagent setup, or set MICROAGENT_CONFIG)", err)
+	}
+	if l.gitName, err = gitrepo.Git("-C", l.info.Top, "config", "user.name"); err != nil {
+		return nil, errors.New("git user.name is not set; commits on the machine need it")
+	}
+	if l.gitEmail, err = gitrepo.Git("-C", l.info.Top, "config", "user.email"); err != nil {
+		return nil, errors.New("git user.email is not set; commits on the machine need it")
+	}
+	token, err := github.Token()
+	if err != nil {
+		return nil, err
+	}
+	l.gh = github.New(token)
+	cache, err := cacheDir()
+	if err != nil {
+		return nil, err
+	}
+	a.step("fetching latest gauntlet and microagent releases")
+	if l.gauntlet, l.gauntletTag, l.gauntletSum, err = l.gh.FetchLatest(ctx, github.Gauntlet, cache); err != nil {
+		return nil, err
+	}
+	if l.micro, l.mTag, l.mSum, err = l.gh.FetchLatest(ctx, github.Microagent, cache); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+func microagentConfig() string {
+	if p := os.Getenv("MICROAGENT_CONFIG"); p != "" {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".microagent", "config.toml")
+}
+
+// start creates the session and brings the run up. On any failure, or Ctrl-C, it undoes what it did:
+// releases the machine, deletes the deploy key and forgets the session.
+func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err error) {
+	now := time.Now()
+	id := session.NewID(now)
+	for a.Store.Exists(id) {
+		now = now.Add(time.Second)
+		id = session.NewID(now)
+	}
+	s = &session.Session{
+		ID: id, Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+		Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: now,
+	}
+	s.Workdir = backend.Workdir(l.backend, s)
+	if err := a.Store.Save(s); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			a.rollback(s, l)
+		}
+	}()
+
+	keyPEM, keyPub, err := newDeployKey(s.ID)
+	if err != nil {
+		return s, err
+	}
+	if kid, err := l.gh.AddDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub); err != nil {
+		fmt.Fprintf(a.Err, "warning: no deploy key (%v); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", err)
+		keyPEM = nil
+	} else {
+		s.DeployKeyID = kid
+		if err := a.Store.Save(s); err != nil {
+			return s, err
+		}
+	}
+
+	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
+	perr := l.backend.Provision(ctx, s, backend.Env{
+		PubKey: string(l.pubKey), Notify: ntfy.Default(), Log: a.Err, Options: l.flags.options(),
+	})
+	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
+		return s, errors.Join(perr, err)
+	}
+	if perr != nil {
+		return s, perr
+	}
+
+	a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
+	v, err := vm.Dial(ctx, s)
+	if err != nil {
+		return s, err
+	}
+	defer v.Close()
+	if err := a.install(v, s, l, keyPEM); err != nil {
+		return s, err
+	}
+	a.step("preparing the checkout at %s", s.Workdir)
+	if err := v.Run("bash "+sessionDir(s)+"/setup.sh", nil, a.Err, a.Err); err != nil {
+		return s, fmt.Errorf("setup on the machine failed: %w", err)
+	}
+	return s, ctx.Err()
+}
+
+// install uploads the session's files into its directory on the machine.
+func (a *App) install(v *vm.VM, s *session.Session, l *launch, keyPEM []byte) error {
+	d := sessionDir(s)
+	vars := remote.Vars{
+		ID: s.ID, Dir: d, Repo: s.Repo, Branch: s.Branch, Workdir: s.Workdir,
+		GitName: l.gitName, GitEmail: l.gitEmail, HaveKey: keyPEM != nil, Keep: s.Keep,
+		Cloud: l.backend.Cloud(), Release: backend.ReleaseFile, Args: s.Args,
+	}
+	type file struct {
+		path string
+		mode os.FileMode
+		data []byte
+	}
+	files := []file{
+		{d + "/vars", 0o600, vars.Render()},
+		{d + "/setup.sh", 0o700, remote.Setup},
+		{d + "/run.sh", 0o700, remote.Run},
+		{d + "/known_hosts", 0o600, []byte(github.HostKey + "\n")},
+	}
+	if keyPEM != nil {
+		files = append(files, file{d + "/deploy_key", 0o600, keyPEM})
+	}
+	for _, f := range files {
+		if err := v.Upload(f.path, f.mode, bytes.NewReader(f.data)); err != nil {
+			return err
+		}
+	}
+	if err := v.UploadVerified(l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum); err != nil {
+		return err
+	}
+	if err := v.UploadVerified(l.micro, d+"/bin/microagent", 0o755, l.mSum); err != nil {
+		return err
+	}
+	cfg, err := os.Open(l.microagentConfig)
+	if err != nil {
+		return err
+	}
+	defer cfg.Close()
+	return v.Upload(d+"/microagent.toml", 0o600, cfg)
+}
+
+// rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
+func (a *App) rollback(s *session.Session, l *launch) {
+	a.step("launch failed; cleaning up session %s", s.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
+	defer cancel()
+	var errs []error
+	if s.Addr != "" && !l.backend.Cloud() {
+		if v, err := vm.Dial(ctx, s); err == nil {
+			errs = append(errs, v.Run(wipeCmd(s, false), nil, a.Err, a.Err))
+			v.Close()
+		}
+	}
+	if err := l.backend.Release(ctx, s); err != nil {
+		errs = append(errs, fmt.Errorf("release %s: %w", s.Agent, err))
+	}
+	if s.DeployKeyID != 0 {
+		if err := l.gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
+			errs = append(errs, fmt.Errorf("deploy key %d: %w", s.DeployKeyID, err))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %v\n", s.ID, err)
+		return
+	}
+	if err := a.Store.Remove(s.ID); err != nil {
+		fmt.Fprintln(a.Err, "warning:", err)
+	}
+}
+
+// wipeCmd stops the run and deletes the session's directory on the machine (keys, config, log, and for
+// fresh clones the checkout). On a cloud VM it also tells the agent to end its turn.
+func wipeCmd(s *session.Session, cloud bool) string {
+	cmd := fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), sessionDir(s))
+	if cloud {
+		cmd += "; touch " + backend.ReleaseFile
+	}
+	return cmd
+}
+
+// newDeployKey makes a fresh ed25519 key pair for one session's GitHub access.
+func newDeployKey(id string) (privPEM []byte, pub string, err error) {
+	pk, sk, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, "", err
+	}
+	block, err := ssh.MarshalPrivateKey(sk, "rvm-gauntlet "+id)
+	if err != nil {
+		return nil, "", err
+	}
+	sp, err := ssh.NewPublicKey(pk)
+	if err != nil {
+		return nil, "", err
+	}
+	return pem.EncodeToMemory(block), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))), nil
+}

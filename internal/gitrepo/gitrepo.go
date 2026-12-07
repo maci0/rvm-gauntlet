@@ -1,0 +1,87 @@
+// Package gitrepo checks that the local repo is ready for a remote run and reads its GitHub identity.
+package gitrepo
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+)
+
+// Git runs the git CLI; there is no git API to call instead without vendoring a git implementation.
+func Git(args ...string) (string, error) {
+	var out, errb bytes.Buffer
+	c := exec.Command("git", args...)
+	c.Stdout, c.Stderr = &out, &errb
+	if err := c.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// Top returns the root of the repo containing the working directory.
+func Top() (string, error) { return Git("rev-parse", "--show-toplevel") }
+
+var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+
+// ParseGitHubRemote returns owner/name for a github.com remote URL.
+func ParseGitHubRemote(url string) (string, bool) {
+	m := githubRemote.FindStringSubmatch(url)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// Info identifies the repo a run starts from.
+type Info struct {
+	Top    string // local root
+	Branch string
+	Repo   string // owner/name on GitHub
+}
+
+// Check enforces what a remote run needs: a clean tree (grok pushes local changes to a cursor/* branch),
+// a pushed branch (the VM clones the remote) and a GitHub origin.
+func Check() (Info, error) {
+	var r Info
+	top, err := Top()
+	if err != nil {
+		return r, errors.New("not in a git repo")
+	}
+	r.Top = top
+	st, err := Git("-C", top, "status", "--porcelain")
+	if err != nil {
+		return r, err
+	}
+	if st != "" {
+		return r, errors.New("uncommitted changes: commit or stash them first (grok cloud send would push them to a cursor/* branch, and the VM clones the remote)")
+	}
+	if r.Branch, err = Git("-C", top, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
+		return r, err
+	}
+	if r.Branch == "HEAD" {
+		return r, errors.New("detached HEAD: check out a branch first")
+	}
+	if _, err := Git("-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
+		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
+	}
+	ahead, err := Git("-C", top, "rev-list", "@{u}..HEAD")
+	if err != nil {
+		return r, err
+	}
+	if ahead != "" {
+		return r, fmt.Errorf("branch %s has unpushed commits; the VM clones the remote, push first", r.Branch)
+	}
+	origin, err := Git("-C", top, "remote", "get-url", "origin")
+	if err != nil {
+		return r, errors.New("no origin remote")
+	}
+	repo, ok := ParseGitHubRemote(origin)
+	if !ok {
+		return r, fmt.Errorf("origin is not a GitHub repo: %s", origin)
+	}
+	r.Repo = repo
+	return r, nil
+}

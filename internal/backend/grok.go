@@ -1,0 +1,181 @@
+package backend
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+)
+
+const (
+	// grokWaitS stays under the ~54 min after which Grok moves a foreground command to the background.
+	grokWaitS = 3500
+	// cursorRPC is the Connect endpoint the grok CLI itself calls, authenticated with its own login.
+	cursorRPC  = "https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/"
+	rpcTimeout = 30 * time.Second
+)
+
+type grok struct{}
+
+func init() {
+	Register("grok", func(map[string]string) (Backend, error) { return grok{}, nil })
+}
+
+func (grok) Cloud() bool { return true }
+
+// Workdir: Grok checks the launch repo out at /workspace.
+func (grok) Workdir() string { return "/workspace" }
+
+func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
+	return provisionCloud(ctx, g, s, env, grokWaitS, g.launch)
+}
+
+// launch starts through the grok CLI: the public create API needs a dashboard API key, and the CLI's
+// create call also records the branch state it starts from.
+func (grok) launch(ctx context.Context, s *session.Session, prompt string) error {
+	if _, err := exec.LookPath("grok"); err != nil {
+		return fmt.Errorf("grok CLI not found: %w", err)
+	}
+	if err := trustGrokFolder(s.Dir); err != nil {
+		return err
+	}
+	c := exec.CommandContext(ctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
+	c.Dir = s.Dir
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
+	runErr := c.Run()
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	var res struct {
+		BcID string `json:"bcId"`
+	}
+	if runErr != nil || json.Unmarshal([]byte(lines[len(lines)-1]), &res) != nil || res.BcID == "" {
+		msg := strings.TrimSpace(errb.String() + "\n" + out.String())
+		if strings.Contains(msg, "reached the limit") {
+			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
+		}
+		return fmt.Errorf("grok cloud send failed: %s", msg)
+	}
+	s.Agent = res.BcID
+	return nil
+}
+
+// trustGrokFolder appends dir to grok's trusted folders; grok cloud send refuses untrusted folders.
+func trustGrokFolder(dir string) error {
+	home, _ := os.UserHomeDir()
+	path := filepath.Join(home, ".grok", "trusted_folders.toml")
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if bytes.Contains(b, []byte(fmt.Sprintf("[folders.%q]", dir))) {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", dir, time.Now().Unix()); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func grokToken() (string, error) {
+	home, _ := os.UserHomeDir()
+	b, err := os.ReadFile(filepath.Join(home, ".grok", "auth.json"))
+	if err != nil {
+		return "", fmt.Errorf("grok login: %w", err)
+	}
+	var auth map[string]struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(b, &auth); err != nil || auth["cursor::session"].Key == "" {
+		return "", errors.New("no grok login in ~/.grok/auth.json; run grok login")
+	}
+	return auth["cursor::session"].Key, nil
+}
+
+// rpc calls an undocumented but CLI-shipped Connect method with the CLI's own login.
+func rpc(ctx context.Context, method string, body, out any) error {
+	token, err := grokToken()
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	hc := &http.Client{Timeout: rpcTimeout}
+	return retry.Do(ctx, retry.Network, func() error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, cursorRPC+method, bytes.NewReader(payload))
+		if err != nil {
+			return retry.Permanent(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Connect-Protocol-Version", "1")
+		resp, err := hc.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			err := fmt.Errorf("%s: %s: %s", method, resp.Status, strings.TrimSpace(string(msg)))
+			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+				return err
+			}
+			return retry.Permanent(err)
+		}
+		if out == nil {
+			return nil
+		}
+		return json.NewDecoder(resp.Body).Decode(out)
+	})
+}
+
+func (grok) Status(ctx context.Context, s *session.Session) Status {
+	var info struct {
+		Composer struct {
+			Composer struct {
+				Status     string `json:"status"`
+				IsArchived bool   `json:"isArchived"`
+			} `json:"composer"`
+		} `json:"composer"`
+	}
+	if err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info); err != nil {
+		return Unknown
+	}
+	c := info.Composer.Composer
+	switch {
+	case c.IsArchived:
+		return Stopped
+	case strings.HasSuffix(c.Status, "_RUNNING"), strings.HasSuffix(c.Status, "_CREATING"):
+		return Running
+	case strings.HasSuffix(c.Status, "_ERROR"):
+		return Failed
+	case c.Status == "":
+		return Unknown
+	}
+	return Stopped
+}
+
+// Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
+func (grok) Release(ctx context.Context, s *session.Session) error {
+	if s.Agent == "" {
+		return nil
+	}
+	return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
+}

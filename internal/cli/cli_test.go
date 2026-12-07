@@ -1,0 +1,41 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseRunFlags(t *testing.T) {
+	t.Setenv("RVM_BACKEND", "")
+	f, err := parseRunFlags([]string{"-j", "10", "--rvm-backend", "ssh", "--rvm-host=me@box", "--push", "--rvm-detach", "--rvm-keep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.backend != "ssh" || f.host != "me@box" || !f.detach || !f.keep || strings.Join(f.gauntlet, " ") != "-j 10 --push" {
+		t.Errorf("parsed %+v", f)
+	}
+	if f, _ := parseRunFlags(nil); f.backend != defaultBackend {
+		t.Errorf("default backend %q", f.backend)
+	}
+	t.Setenv("RVM_BACKEND", "agy")
+	if f, _ := parseRunFlags(nil); f.backend != "agy" {
+		t.Errorf("RVM_BACKEND ignored: %q", f.backend)
+	}
+	for _, bad := range [][]string{
+		{"--rvm-bogus"}, {"--rvm-backend"}, {"--rvm-detach=yes"}, {"--rvm-host=box"}, // host needs ssh
+	} {
+		if _, err := parseRunFlags(bad); err == nil {
+			t.Errorf("parseRunFlags(%q) succeeded", bad)
+		}
+	}
+}
+
+func TestNewDeployKey(t *testing.T) {
+	priv, pub, err := newDeployKey("1207-150000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(priv), "-----BEGIN OPENSSH PRIVATE KEY-----") || !strings.HasPrefix(pub, "ssh-ed25519 ") {
+		t.Errorf("key pair %q / %q", priv[:40], pub)
+	}
+}

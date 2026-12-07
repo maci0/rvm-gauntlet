@@ -1,0 +1,83 @@
+# Architecture
+
+rvm-gauntlet is one Go binary. A backend only gets a machine onto SSH; everything after that (upload, setup, attach, logs, pull, rm) is the same SSH code for every backend.
+
+```mermaid
+flowchart LR
+  cli[internal/cli<br/>commands] --> gitrepo[internal/gitrepo<br/>repo checks]
+  cli --> github[internal/github<br/>releases, deploy keys]
+  cli --> backend[internal/backend<br/>registry]
+  cli --> vm[internal/vm<br/>SSH: tailcat or TCP]
+  cli --> remote[internal/remote<br/>setup.sh, run.sh, vars]
+  cli --> session[internal/session<br/>state files]
+  backend --> grok[grok.go<br/>grok cloud send, Connect RPC]
+  backend --> agy[agy.go<br/>agy TUI in local tmux]
+  backend --> ssh[ssh.go<br/>your server]
+  grok --> ntfy[internal/ntfy<br/>address report]
+  agy --> ntfy
+  classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+  classDef optional fill:#f3e8ff,stroke:#9333ea,color:#581c87
+  class cli,gitrepo,github,vm,remote,session setup
+  class backend,grok,agy,ssh,ntfy optional
+```
+
+## Packages
+
+| Package | Owns |
+|---|---|
+| `cmd/rvm-gauntlet` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
+| `internal/cli` | command dispatch, `--rvm-*` flag parsing, launch with rollback, every subcommand |
+| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt |
+| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect |
+| `internal/remote` | the embedded scripts that run on the machine and the per-session `vars` file |
+| `internal/github` | REST calls: latest release, verified downloads, deploy keys |
+| `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
+| `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` |
+| `internal/retry` | exponential backoff with permanent errors |
+
+## Adding a backend
+
+Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `--rvm-*` options (today only `host`).
+
+- `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Set `s.Agent` before anything can fail, so `Release` can clean up.
+- `Cloud` returns true when the machine is disposable and its agent watches `ReleaseFile`; `provisionCloud` does the prompt and address wait for such backends.
+- `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `SessionDir + "/{repo}"` unless the provider checks the repo out itself.
+- `Status` must not block for long; callers give it a one-minute context.
+
+## Launch
+
+```mermaid
+flowchart TD
+  A[check repo, flags, keys, config] --> B[download and verify releases]
+  B --> C[save session]
+  C --> D[add deploy key]
+  D --> E[backend.Provision]
+  E --> F[dial SSH]
+  F --> G[upload to ~/.rvm/ID]
+  G --> H[setup.sh: clone, Zig, start tmux]
+  H --> I[attach]
+  D -. failure or Ctrl-C .-> R[rollback: wipe, Release, delete key, forget session]
+  E -.-> R
+  F -.-> R
+  G -.-> R
+  H -.-> R
+  classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+  classDef migration fill:#fef9c3,stroke:#eab308,color:#713f12
+  classDef success fill:#bbf7d0,stroke:#16a34a,color:#14532d
+  classDef danger fill:#fee2e2,stroke:#ef4444,color:#7f1d1d
+  class A,B,C setup
+  class D,E,F,G,H migration
+  class I success
+  class R danger
+```
+
+## On the machine
+
+`~/.rvm/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent,zig}`, `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` and `known_hosts` (github.com pinned), `gauntlet.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `rvm-github`, which no cloud VM URL rewrite matches. `rm` deletes the directory after saving the log and checking for unpushed work.
+
+Remote commands run through the user's login shell, which may be zsh: quote anything zsh expands, such as a tmux target starting with `=`.
+
+## Cloud agents
+
+The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with random back-off, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.rvm-release`. N is 3500 s on Grok (a foreground command is moved to the background after ~54 min) and 540 s on Antigravity. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.

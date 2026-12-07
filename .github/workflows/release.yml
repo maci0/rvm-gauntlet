@@ -1,0 +1,29 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: make release VERSION="${GITHUB_REF_NAME#v}"
+      - name: Release notes from CHANGELOG
+        run: |
+          set -eu -o pipefail
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > dist/notes.md
+          test -s dist/notes.md || { echo "CHANGELOG.md has no section for $v" >&2; exit 1; }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md dist/rvm-gauntlet_* dist/checksums.txt

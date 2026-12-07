@@ -1,0 +1,381 @@
+// Package vm connects to a session's machine over SSH: carried in-process over tailcat's WireGuard
+// tunnel for cloud VMs, or over plain TCP to a server you own.
+package vm
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/tailscale/tailcat"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
+	"golang.org/x/term"
+
+	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/rvm-gauntlet/internal/session"
+)
+
+const (
+	dialTimeout = 45 * time.Second
+	// keepaliveEvery and keepaliveMisses detect a dead connection: it is closed after this many
+	// unanswered keepalives, so a hung attach turns into a reconnect instead of a frozen terminal.
+	keepaliveEvery  = 15 * time.Second
+	keepaliveMisses = 3
+)
+
+// KeyPath is the SSH key a cloud VM's tailcat server authorizes; its public half goes into the agent
+// prompt. For TransportSSH, ssh-agent keys are offered too.
+func KeyPath() string {
+	if p := os.Getenv("RVM_SSH_KEY"); p != "" {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ssh", "id_ed25519")
+}
+
+// auth offers the unencrypted key file and every ssh-agent key. A passphrase-protected key file works
+// only through the agent.
+func auth() (ssh.AuthMethod, error) {
+	var signers []ssh.Signer
+	var reasons []string
+	if b, err := os.ReadFile(KeyPath()); err != nil {
+		reasons = append(reasons, err.Error())
+	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
+		signers = append(signers, s)
+	} else {
+		reasons = append(reasons, fmt.Sprintf("%s: %v", KeyPath(), err))
+	}
+	var ag agent.ExtendedAgent
+	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+		if conn, err := net.Dial("unix", sock); err == nil {
+			ag = agent.NewClient(conn)
+		} else {
+			reasons = append(reasons, "ssh-agent: "+err.Error())
+		}
+	}
+	if len(signers) == 0 && ag == nil {
+		return nil, fmt.Errorf("no usable SSH key (%s)", strings.Join(reasons, "; "))
+	}
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		if ag == nil {
+			return signers, nil
+		}
+		more, err := ag.Signers()
+		if err != nil {
+			return signers, nil //nolint:nilerr // a broken agent leaves the key file, which may suffice
+		}
+		return append(signers, more...), nil
+	}), nil
+}
+
+// errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
+var errHostKey = errors.New("SSH host key check failed")
+
+// knownHosts verifies server host keys against ~/.ssh/known_hosts, like ssh does. It also returns the
+// key algorithms recorded for addr: x/crypto reports a recorded host that offers another key type as a
+// mismatch, so the handshake must ask only for the recorded types, as OpenSSH does.
+func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
+	home, _ := os.UserHomeDir()
+	path := filepath.Join(home, ".ssh", "known_hosts")
+	cb, err := knownhosts.New(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w (connect once with ssh to record the host key)", path, err)
+	}
+	var algos []string
+	probe, _ := ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
+	var ke *knownhosts.KeyError
+	if errors.As(cb(addr, &net.TCPAddr{}, probe), &ke) {
+		for _, k := range ke.Want {
+			if k.Key.Type() == ssh.KeyAlgoRSA {
+				algos = append(algos, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
+			}
+			algos = append(algos, k.Key.Type())
+		}
+	}
+	return func(host string, remote net.Addr, key ssh.PublicKey) error {
+		err := cb(host, remote, key)
+		var ke *knownhosts.KeyError
+		if errors.As(err, &ke) && len(ke.Want) == 0 {
+			return fmt.Errorf("%w: %s is not in %s; connect once with ssh to check and record it", errHostKey, host, path)
+		}
+		if errors.As(err, &ke) {
+			return fmt.Errorf("%w: MISMATCH for %s in %s: %v", errHostKey, host, path, err)
+		}
+		return err
+	}, algos, nil
+}
+
+// VM is a live SSH connection to a session's machine.
+type VM struct {
+	tc   *tailcat.Client // nil for TransportSSH
+	ssh  *ssh.Client
+	done chan struct{}
+}
+
+// Dial connects to the session's machine, retrying while the network or tunnel comes up.
+func Dial(ctx context.Context, s *session.Session) (*VM, error) {
+	am, err := auth()
+	if err != nil {
+		return nil, err
+	}
+	var v *VM
+	err = retry.Do(ctx, retry.Network, func() error {
+		var err error
+		switch s.Transport {
+		case session.TransportSSH:
+			v, err = dialSSH(ctx, s, am)
+		case session.TransportTailcat, "":
+			v, err = dialTailcat(ctx, s.Addr, am)
+		default:
+			err = retry.Permanent(fmt.Errorf("session %s: unknown transport %q", s.ID, s.Transport))
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("machine unreachable (stopped, or not up yet): %w", err)
+	}
+	return v, nil
+}
+
+func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod) (*VM, error) {
+	hk, algos, err := knownHosts(s.Addr)
+	if err != nil {
+		return nil, retry.Permanent(err)
+	}
+	name := s.User
+	if name == "" {
+		u, err := user.Current()
+		if err != nil {
+			return nil, retry.Permanent(err)
+		}
+		name = u.Username
+	}
+	d := net.Dialer{Timeout: dialTimeout}
+	conn, err := d.DialContext(ctx, "tcp", s.Addr)
+	if err != nil {
+		return nil, err
+	}
+	return handshake(conn, s.Addr, nil, &ssh.ClientConfig{
+		User: name, Auth: []ssh.AuthMethod{am}, HostKeyCallback: hk, HostKeyAlgorithms: algos,
+		Timeout: dialTimeout,
+	})
+}
+
+func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, error) {
+	tc := tailcat.NewClient(tailcat.Addr(addr))
+	tc.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
+	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	conn, err := tc.DialTCPPort(dctx, 22)
+	if err != nil {
+		tc.Close()
+		return nil, err
+	}
+	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address, so
+	// the SSH host key adds nothing; tailcat's own ssh client does the same.
+	return handshake(conn, "tailcat", tc, &ssh.ClientConfig{
+		Auth: []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
+	})
+}
+
+func handshake(conn net.Conn, addr string, tc *tailcat.Client, cfg *ssh.ClientConfig) (*VM, error) {
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		conn.Close()
+		if tc != nil {
+			tc.Close()
+		}
+		// x/crypto/ssh may flatten the callback error into text, so match both ways
+		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
+			return nil, retry.Permanent(err)
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			// the server does not accept these keys; retrying will not change that
+			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", KeyPath(), err))
+		}
+		return nil, fmt.Errorf("SSH handshake: %w", err)
+	}
+	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{})}
+	go v.keepalive()
+	return v, nil
+}
+func (v *VM) keepalive() {
+	t := time.NewTicker(keepaliveEvery)
+	defer t.Stop()
+	misses := 0
+	for {
+		select {
+		case <-v.done:
+			return
+		case <-t.C:
+		}
+		reply := make(chan error, 1)
+		go func() {
+			_, _, err := v.ssh.SendRequest("keepalive@openssh.com", true, nil)
+			reply <- err
+		}()
+		select {
+		case err := <-reply:
+			if err == nil {
+				misses = 0
+				continue
+			}
+		case <-time.After(keepaliveEvery):
+		}
+		if misses++; misses >= keepaliveMisses {
+			v.ssh.Close() // unblocks every session on this connection with an error
+			return
+		}
+	}
+}
+
+// Close ends the connection and the tunnel.
+func (v *VM) Close() {
+	select {
+	case <-v.done:
+	default:
+		close(v.done)
+	}
+	v.ssh.Close()
+	if v.tc != nil {
+		v.tc.Close()
+	}
+}
+
+// Run runs cmd through the remote login shell.
+func (v *VM) Run(cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+	s, err := v.ssh.NewSession()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	s.Stdin, s.Stdout, s.Stderr = stdin, stdout, stderr
+	return s.Run(cmd)
+}
+
+// Output runs cmd and returns its trimmed stdout.
+func (v *VM) Output(cmd string) (string, error) {
+	var out, errb bytes.Buffer
+	if err := v.Run(cmd, nil, &out, &errb); err != nil {
+		return "", fmt.Errorf("%s: %w: %s", cmd, err, strings.TrimSpace(errb.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// Upload writes r to path on the machine with the given mode, creating parent directories. path is a fixed
+// string from this program (it may start with ~/), never user input.
+func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
+	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[1]s.rvm-tmp && chmod %[2]o %[1]s.rvm-tmp && mv -f %[1]s.rvm-tmp %[1]s`, path, mode)
+	var errb bytes.Buffer
+	if err := v.Run(cmd, r, io.Discard, &errb); err != nil {
+		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
+	}
+	return nil
+}
+
+// UploadVerified uploads a local file and checks its SHA-256 on the machine.
+func (v *VM) UploadVerified(local, remote string, mode os.FileMode, sum string) error {
+	f, err := os.Open(local)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := v.Upload(remote, mode, f); err != nil {
+		return err
+	}
+	got, err := v.Output("sha256sum " + remote)
+	if err != nil {
+		return err
+	}
+	if fields := strings.Fields(got); len(fields) == 0 || fields[0] != sum {
+		return fmt.Errorf("upload %s: checksum mismatch on the machine", remote)
+	}
+	return nil
+}
+
+// ErrLost means the connection dropped while an interactive command ran; reconnecting may resume.
+var ErrLost = errors.New("connection to the VM lost")
+
+// Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
+// nil when the remote command exits (a tmux detach included) and ErrLost when the connection drops.
+func (v *VM) Interactive(cmd string) error {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return errors.New("stdin is not a terminal")
+	}
+	s, err := v.ssh.NewSession()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrLost, err)
+	}
+	defer s.Close()
+	w, h, err := term.GetSize(fd)
+	if err != nil {
+		w, h = 80, 24
+	}
+	termName := os.Getenv("TERM")
+	if termName == "" {
+		termName = "xterm-256color"
+	}
+	if err := s.RequestPty(termName, h, w, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
+		return err
+	}
+	old, err := term.MakeRaw(fd)
+	if err != nil {
+		return err
+	}
+	defer term.Restore(fd, old) //nolint:errcheck // nothing useful to do if restoring fails at exit
+	winch := make(chan os.Signal, 1)
+	signal.Notify(winch, syscall.SIGWINCH)
+	defer signal.Stop(winch)
+	go func() {
+		for range winch {
+			if w, h, err := term.GetSize(fd); err == nil {
+				_ = s.WindowChange(h, w) // a failed resize keeps the old size; not worth aborting for
+			}
+		}
+	}()
+	s.Stdin, s.Stdout, s.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err = s.Run(cmd)
+	var exit *ssh.ExitError
+	switch {
+	case err == nil, errors.As(err, &exit):
+		return nil // the remote command ended; its own status is on screen
+	default:
+		return fmt.Errorf("%w: %v", ErrLost, err)
+	}
+}
+
+// Attach runs cmd interactively and reconnects while the connection keeps dropping, so a flaky network
+// behaves like a slow one. reconnecting is called before each new attempt.
+func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting func(err error)) error {
+	for {
+		v, err := Dial(ctx, s)
+		if err != nil {
+			return err
+		}
+		err = v.Interactive(cmd)
+		v.Close()
+		if !errors.Is(err, ErrLost) {
+			return err
+		}
+		reconnecting(err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}

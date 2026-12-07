@@ -1,0 +1,256 @@
+// Package github talks to the GitHub REST API: release downloads and repo deploy keys.
+package github
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/retry"
+)
+
+const (
+	apiBase = "https://api.github.com"
+	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
+	HostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	// maxAssetBytes caps one release download; the binaries are tens of MB.
+	maxAssetBytes = 512 << 20
+	httpTimeout   = 5 * time.Minute
+)
+
+// Token reads GH_TOKEN or GITHUB_TOKEN, else asks the gh CLI, which keeps its token in the system
+// keyring where no API reaches it.
+func Token() (string, error) {
+	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
+		if v := os.Getenv(k); v != "" {
+			return v, nil
+		}
+	}
+	out, err := exec.Command("gh", "auth", "token").Output()
+	if err != nil || len(bytes.TrimSpace(out)) == 0 {
+		return "", errors.New("no GitHub token: set GH_TOKEN or run gh auth login")
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Client is an authenticated GitHub API client.
+type Client struct {
+	token string
+	http  *http.Client
+}
+
+// New returns a client for token; an empty token makes anonymous calls (rate-limited to 60 an hour).
+func New(token string) *Client {
+	return &Client{token: token, http: &http.Client{Timeout: httpTimeout}}
+}
+
+// transient reports whether an HTTP status is worth retrying.
+func transient(code int) bool {
+	return code == http.StatusTooManyRequests || code >= 500
+}
+
+func (c *Client) api(ctx context.Context, method, path string, body, out any) error {
+	var payload []byte
+	if body != nil {
+		var err error
+		if payload, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	return retry.Do(ctx, retry.Network, func() error {
+		req, err := http.NewRequestWithContext(ctx, method, apiBase+path, bytes.NewReader(payload))
+		if err != nil {
+			return retry.Permanent(err)
+		}
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			err := fmt.Errorf("GitHub %s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
+			if transient(resp.StatusCode) {
+				return err
+			}
+			return retry.Permanent(err)
+		}
+		if out == nil {
+			return nil
+		}
+		return json.NewDecoder(resp.Body).Decode(out)
+	})
+}
+
+func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
+	var b []byte
+	err := retry.Do(ctx, retry.Network, func() error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return retry.Permanent(err)
+		}
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			err := fmt.Errorf("GET %s: %s", url, resp.Status)
+			if transient(resp.StatusCode) {
+				return err
+			}
+			return retry.Permanent(err)
+		}
+		b, err = io.ReadAll(io.LimitReader(resp.Body, maxAssetBytes))
+		return err
+	})
+	return b, err
+}
+
+// Asset names one linux x86_64 binary in a release and the checksum file that covers it.
+type Asset struct {
+	Repo      string
+	Binary    func(tag string) string
+	Checksums func(tag string) string
+}
+
+// Gauntlet and Microagent are the two tools a run installs on the machine.
+var (
+	Gauntlet = Asset{
+		Repo:      "maci0/gauntlet",
+		Binary:    func(tag string) string { return "gauntlet_" + strings.TrimPrefix(tag, "v") + "_linux_amd64" },
+		Checksums: func(string) string { return "checksums.txt" },
+	}
+	// Self is this tool, for update.
+	Self = Asset{
+		Repo: "maci0/rvm-gauntlet",
+		Binary: func(tag string) string {
+			return "rvm-gauntlet_" + strings.TrimPrefix(tag, "v") + "_" + runtime.GOOS + "_" + runtime.GOARCH
+		},
+		Checksums: func(string) string { return "checksums.txt" },
+	}
+	Microagent = Asset{
+		Repo:      "maci0/microagent",
+		Binary:    func(tag string) string { return "microagent-" + tag + "-x86_64-linux-musl" },
+		Checksums: func(tag string) string { return "microagent-" + tag + "-x86_64-linux-musl.sha256" },
+	}
+)
+
+// FetchLatest downloads a's binary from the repo's latest release into cacheDir, verified against the
+// release's checksum file, and returns its path, tag and SHA-256. A cached copy is re-verified.
+func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (path, tag, sum string, err error) {
+	var rel struct {
+		Tag    string `json:"tag_name"`
+		Assets []struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := c.api(ctx, http.MethodGet, "/repos/"+a.Repo+"/releases/latest", nil, &rel); err != nil {
+		return "", "", "", err
+	}
+	bin, sums := a.Binary(rel.Tag), a.Checksums(rel.Tag)
+	urls := map[string]string{}
+	for _, x := range rel.Assets {
+		urls[x.Name] = x.URL
+	}
+	if urls[bin] == "" || urls[sums] == "" {
+		return "", "", "", fmt.Errorf("%s %s: release lacks %s or %s", a.Repo, rel.Tag, bin, sums)
+	}
+	text, err := c.download(ctx, urls[sums])
+	if err != nil {
+		return "", "", "", err
+	}
+	want, err := ChecksumFor(text, bin)
+	if err != nil {
+		return "", "", "", fmt.Errorf("%s %s: %w", a.Repo, rel.Tag, err)
+	}
+	path = filepath.Join(cacheDir, "releases", a.Repo, rel.Tag, bin)
+	if b, err := os.ReadFile(path); err == nil && SHA256(b) == want {
+		return path, rel.Tag, want, nil
+	}
+	b, err := c.download(ctx, urls[bin])
+	if err != nil {
+		return "", "", "", err
+	}
+	if got := SHA256(b); got != want {
+		return "", "", "", fmt.Errorf("%s: checksum mismatch: got %s, want %s", bin, got, want)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", "", "", err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o755); err != nil {
+		return "", "", "", err
+	}
+	return path, rel.Tag, want, os.Rename(tmp, path)
+}
+
+// LatestTag returns the tag of repo's latest release.
+func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
+	var rel struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := c.api(ctx, http.MethodGet, "/repos/"+repo+"/releases/latest", nil, &rel); err != nil {
+		return "", err
+	}
+	return rel.Tag, nil
+}
+
+// ChecksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).
+func ChecksumFor(text []byte, name string) (string, error) {
+	sc := bufio.NewScanner(bytes.NewReader(text))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name && len(f[0]) == sha256.Size*2 {
+			if _, err := hex.DecodeString(f[0]); err == nil {
+				return strings.ToLower(f[0]), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no checksum for %s", name)
+}
+
+// SHA256 returns the hex SHA-256 of b.
+func SHA256(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
+func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	body := map[string]any{"title": title, "key": pubkey, "read_only": false}
+	if err := c.api(ctx, http.MethodPost, "/repos/"+repo+"/keys", body, &out); err != nil {
+		return 0, err
+	}
+	return out.ID, nil
+}
+
+// DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.
+func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) error {
+	err := c.api(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/keys/%d", repo, id), nil, nil)
+	if err != nil && strings.Contains(err.Error(), "404 Not Found") {
+		return nil
+	}
+	return err
+}

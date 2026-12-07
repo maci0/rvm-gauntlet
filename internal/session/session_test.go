@@ -1,0 +1,47 @@
+package session
+
+import (
+	"testing"
+	"time"
+)
+
+func TestStore(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	a := &Session{ID: NewID(t0), Backend: "grok", Repo: "o/a", Dir: "/r/a", Created: t0}
+	b := &Session{ID: NewID(t0.Add(time.Minute)), Backend: "ssh", Repo: "o/b", Dir: "/r/b", Created: t0.Add(time.Minute)}
+	for _, s := range []*Session{a, b} {
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := st.List()
+	if err != nil || len(all) != 2 || all[0].ID != b.ID {
+		t.Fatalf("List = %v, %v; want newest (%s) first", all, err, b.ID)
+	}
+	for _, tc := range []struct{ id, dir, want string }{
+		{"", "/r/a", a.ID},       // newest for this repo
+		{"", "/elsewhere", b.ID}, // newest overall
+		{a.ID, "/r/b", a.ID},     // explicit id wins
+	} {
+		s, err := st.Resolve(tc.id, tc.dir)
+		if err != nil || s.ID != tc.want {
+			t.Errorf("Resolve(%q, %q) = %v, %v; want %s", tc.id, tc.dir, s, err, tc.want)
+		}
+	}
+	if err := st.Remove(a.ID); err != nil || st.Exists(a.ID) {
+		t.Errorf("Remove: %v, still exists %v", err, st.Exists(a.ID))
+	}
+	if err := st.Remove(a.ID); err != nil {
+		t.Errorf("Remove of a missing session: %v", err)
+	}
+	if _, err := st.Load(a.ID); err == nil {
+		t.Error("Load of a removed session succeeded")
+	}
+}
+
+func TestResolveEmpty(t *testing.T) {
+	if _, err := (Store{Dir: t.TempDir()}).Resolve("", ""); err == nil {
+		t.Error("Resolve on an empty store succeeded")
+	}
+}
