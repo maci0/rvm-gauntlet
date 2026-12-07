@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
+    outputs:
+      subjects: ${{ steps.build.outputs.subjects }}
     runs-on: ubuntu-24.04
     # Only this job publishes (`gh release upload`/`edit`); the write token
     # never reaches steps that merely build or check the tag.
@@ -44,7 +46,19 @@ jobs:
       # fail the release after the tag check has passed.
       - run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
       - name: Build
-        run: make release VERSION="${GITHUB_REF_NAME#v}"
+        id: build
+        run: |
+          make release VERSION="${GITHUB_REF_NAME#v}"
+          # Fail the release if checksums.txt does not verify against the
+          # built assets (a truncated/stale checksum list must not ship).
+          (cd dist && sha256sum -c checksums.txt)
+          # Subjects for SLSA provenance: the signed inventory downstream
+          # `update` verifies is checksums.txt itself plus the binaries,
+          # LICENSE, THIRD-PARTY and SBOM it does not list. Attest every
+          # asset except the provenance file the generator adds.
+          v="${GITHUB_REF_NAME#v}"
+          subjects=$(cd dist && sha256sum "rvm-gauntlet_${v}_linux_amd64" "rvm-gauntlet_${v}_linux_arm64" "rvm-gauntlet_${v}_darwin_amd64" "rvm-gauntlet_${v}_darwin_arm64" "rvm-gauntlet_${v}.cdx.json" LICENSE THIRD-PARTY-LICENSES.txt checksums.txt | base64 -w0)
+          echo "subjects=$subjects" >> "$GITHUB_OUTPUT"
       # dist-notes.md is extracted before the build and reused as the release notes:
       # `make release` recreates dist/, so a notes file under dist/ would not survive it.
       - name: Publish
@@ -98,3 +112,17 @@ jobs:
             exit 1
           fi
           gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --draft=false
+  # SLSA provenance for every shipped asset. The generator verifies its own
+  # ref at runtime and fails on a SHA pin, so it is the one deliberate
+  # exception to full-SHA action pins (v2.1.0 = f7dd8c54c2067bafc12ca7a55595d5ee9b75204a).
+  provenance:
+    needs: release
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0 # f7dd8c54c2067bafc12ca7a55595d5ee9b75204a
+    with:
+      base64-subjects: "${{ needs.release.outputs.subjects }}"
+      upload-assets: true
+      upload-tag-name: ${{ github.ref_name }}

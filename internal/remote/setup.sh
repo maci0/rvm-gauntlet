@@ -105,7 +105,10 @@ if [ -n "$zig_v" ]; then
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
     command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
-    idx=$(curl -fsS -m 60 https://ziglang.org/download/index.json)
+    # Pin the index fetch to ziglang.org (no redirect to another host: the
+    # index supplies the tarball URL + shasum below, so a redirect to an
+    # attacker host would defeat the URL/digest checks after it).
+    idx=$(curl -fsS --proto '=https' --tlsv1.2 -m 60 https://ziglang.org/download/index.json)
     # Capability probe, not a hardcoded index key: map uname onto ziglang.org's
     # index keys and fail loudly on an unknown arch/OS. This host is already
     # gated to Linux x86_64 above (gauntlet/microagent are linux_amd64), so only
@@ -153,7 +156,7 @@ if [ -n "$zig_v" ]; then
     zig_tar="$(mktemp "$D/zig-XXXXXX").tar.xz"
     zig_tmpdir=$(mktemp -d "$HOME/.rvm/zig/.install-XXXXXX")
     trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
-    curl -fsSL -m 300 -o "$zig_tar" "$url"
+    curl -fsSL --proto '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
     # No --quiet: BSD shasum -c rejects unknown options, and the check's output lands in the
     # launch log either way, so silence buys nothing.

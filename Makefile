@@ -312,7 +312,7 @@ release: check
 	    case "$$f" in *license_test.go) continue;; esac; \
 	    cat "$$f" || exit 1; echo; found=1; break; \
 	  done; \
-	  [ -n "$$found" ] || echo "(no license file found in module)"; \
+	  [ -n "$$found" ] || { echo "make release: no license file in $$mod $$ver ($$dir)" >&2; exit 1; }; \
 	  echo; \
 	done < dist/.gomodules.sorted.txt >> dist/THIRD-PARTY-LICENSES.txt; ec=$$?; \
 	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
