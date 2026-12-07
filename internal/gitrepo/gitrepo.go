@@ -39,11 +39,12 @@ const maxGitOutputBytes = 32 << 20
 // wins), and a crafted repo executes filter.<name>.clean on status/add and
 // diff.<name>.textconv on diff. GitCtx enumerates those driver names from
 // the target repo's config (driverOverrides) and appends a concrete
-// override per name. SafeConfigArgs exports the static prefix for the one
-// caller that runs git directly (cli.localObjectsCtx needs a stdin pipe
-// GitCtx cannot thread); that caller only runs cat-file --batch-check,
-// which executes no drivers, so the static prefix suffices there.
-var SafeConfigArgs = safeGitConfig
+// override per name. SafeConfigArgs returns a copy of the static prefix
+// for the one caller that runs git directly (cli.localObjectsCtx needs a
+// stdin pipe GitCtx cannot thread); that caller only runs
+// cat-file --batch-check, which executes no drivers, so the static prefix
+// suffices there. A copy, so no caller can mutate the shared pin.
+func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
 var safeGitConfig = []string{
 	"-c", "core.fsmonitor=false",

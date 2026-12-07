@@ -3,6 +3,8 @@ package vm
 import (
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // DisplayPath pinned: a path component carrying terminal escapes, a bidi
@@ -17,14 +19,14 @@ func TestDisplayPathStripsControls(t *testing.T) {
 		"/tmp/a\nFAKE LOG",
 		home + "/.ssh/id\x1b[2Jkey",
 	} {
-		got := DisplayPath(p)
+		got := textbound.DisplayPath(p)
 		for _, bad := range []string{"\x1b", "\r", "\n", "\u202e"} {
 			if strings.Contains(got, bad) {
-				t.Errorf("DisplayPath(%q) = %q: kept control %q", p, got, bad)
+				t.Errorf("textbound.DisplayPath(%q) = %q: kept control %q", p, got, bad)
 			}
 		}
 		if strings.Contains(got, home) {
-			t.Errorf("DisplayPath(%q) = %q: leaked home", p, got)
+			t.Errorf("textbound.DisplayPath(%q) = %q: leaked home", p, got)
 		}
 	}
 }

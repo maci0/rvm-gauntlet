@@ -25,6 +25,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
@@ -168,10 +169,10 @@ func microagentConfig() string {
 func checkMicroagentConfig(p string) error {
 	fi, err := os.Stat(p)
 	if err != nil {
-		return fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", vm.DisplayPath(p), vm.RedactFSErr(err))
+		return fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
 	}
 	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("microagent config at %s is not a regular file (run microagent setup, or set MICROAGENT_CONFIG to a file)", vm.DisplayPath(p))
+		return fmt.Errorf("microagent config at %s is not a regular file (run microagent setup, or set MICROAGENT_CONFIG to a file)", textbound.DisplayPath(p))
 	}
 	return nil
 }
@@ -279,8 +280,8 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	}
 	files := []file{
 		{d + "/vars", 0o600, vars.Render()},
-		{d + "/setup.sh", 0o700, remote.Setup},
-		{d + "/run.sh", 0o700, remote.Run},
+		{d + "/setup.sh", 0o700, remote.Setup()},
+		{d + "/run.sh", 0o700, remote.Run()},
 		{d + "/known_hosts", 0o600, []byte(github.HostKey + "\n")},
 	}
 	if keyPEM != nil {

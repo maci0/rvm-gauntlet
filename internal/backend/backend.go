@@ -75,11 +75,11 @@ type Factory func(opts map[string]string) (Backend, error)
 var registry = map[string]Factory{}
 
 // Register makes a backend available under name; call it from an init function.
-// Names must be in session.KnownBackends — the list session files are validated
+// Names must satisfy session.KnownBackend — the list session files are validated
 // against — so a new backend is added there first, in this lower package.
 func Register(name string, f Factory) {
-	if !slices.Contains(session.KnownBackends, name) {
-		panic("backend: registration of unknown backend " + name + " (add it to session.KnownBackends)")
+	if !session.KnownBackend(name) {
+		panic("backend: registration of unknown backend " + name + " (add it to session's known-backend list)")
 	}
 	if _, dup := registry[name]; dup {
 		panic("backend: duplicate registration of " + name)

@@ -274,7 +274,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
-		return fmt.Errorf("local repo %s: %w", vm.DisplayPath(s.Dir), err)
+		return fmt.Errorf("local repo %s: %w", textbound.DisplayPath(s.Dir), err)
 	}
 	f, err := os.CreateTemp(gitDir, "rvm-"+s.ID+"-*.bundle")
 	if err != nil {
@@ -513,7 +513,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			if werr := writeDroppedWork(logDir, s.ID, "unreachable: "+err.Error()); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
-			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, vm.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 		case err != nil:
 			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log\n", s.ID)
 		default:
@@ -586,7 +586,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 				// transfer failure is not a save failure to mask.
 				return err
 			}
-			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", vm.DisplayPath(logPath), err)
+			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
 		}
 		if errors.Is(err, errLogUnchanged) {
 			fmt.Fprintf(a.Err, "==> %s: %v (--force)\n", s.ID, err)
@@ -605,7 +605,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := writeDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force); recorded in %s\n", s.ID, checkErr, vm.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force); recorded in %s\n", s.ID, checkErr, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", textbound.Snippet(unsaved))
@@ -618,7 +618,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := writeDroppedWork(logDir, s.ID, unsaved); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n%s\n", s.ID, vm.DisplayPath(filepath.Join(logDir, s.ID+".dropped")), textbound.Snippet(unsaved))
+		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n%s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")), textbound.Snippet(unsaved))
 	}
 	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
 }
@@ -662,7 +662,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	}
 	if st.Size() == 0 {
 		if _, err := os.Stat(logPath); err == nil {
-			return fmt.Errorf("%w: machine log is empty but %s already holds the run", errLogUnchanged, vm.DisplayPath(logPath))
+			return fmt.Errorf("%w: machine log is empty but %s already holds the run", errLogUnchanged, textbound.DisplayPath(logPath))
 		}
 		return nil
 	}
@@ -670,9 +670,9 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		return fmt.Errorf("%w: rename: %v", errLogUnchanged, err)
 	}
 	if err := textbound.SyncDir(logDir); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
+		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
-	fmt.Fprintf(a.Err, "==> log saved to %s\n", vm.DisplayPath(logPath))
+	fmt.Fprintf(a.Err, "==> log saved to %s\n", textbound.DisplayPath(logPath))
 	return nil
 }
 
@@ -709,7 +709,7 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 		return err
 	}
 	if err := textbound.SyncDir(logDir); err != nil {
-		return fmt.Errorf("sync log dir %s: %w", vm.DisplayPath(logDir), textbound.RedactFSErr(err))
+		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
 	return nil
 }
@@ -770,7 +770,7 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	defer cancel()
 	// Same hardened -c prefix as gitrepo.GitCtx: cat-file reads repo
 	// config too, and a crafted .git/config must not execute on this path.
-	c := execctx.Command(ctx, "git", append(append([]string{}, gitrepo.SafeConfigArgs...), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
+	c := execctx.Command(ctx, "git", append(gitrepo.SafeConfigArgs(), "-C", repoDir, "cat-file", "--batch-check=%(objectname)")...)
 	c.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
 	var out bytes.Buffer
 	// Replies are one line per query: 41 bytes each bounds the output.

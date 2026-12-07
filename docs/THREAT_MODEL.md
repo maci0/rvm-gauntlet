@@ -661,12 +661,12 @@ server authenticity for the ssh backend (`knownHosts`).
 - **`ls`/`doctor` personal-data stops (81764b9).** `ls` no longer prints
   gauntlet args (ARGS column removed; ARGS stay only in the 0600/0700
   session file, `internal/cli/cmds.go` `list`), `doctor` renders key/config
-  paths via `textbound.DisplayPath` (`~/…` or trailing components only; `vm.DisplayPath` is its alias) and names
+  paths via `textbound.DisplayPath` (`~/…` or trailing components only; ) and names
   stray gauntlet args without echoing them (`internal/cli/doctor.go`
-  `doctor`, `internal/textbound/display.go` `DisplayPath` (aliased in `internal/vm/vm.go`); tests `privacy_test.go`,
+  `doctor`, `internal/textbound/display.go` `DisplayPath`; tests `privacy_test.go`,
   `display_test.go`). `DisplayPath`/`RedactFSErr` now live in
   `internal/textbound` (`c9ca080`), one home-collapse rule shared by
-  `vm`, `session` and `backend` — `vm.DisplayPath` is a thin alias. T9's plaintext-at-rest exposure remains; the
+  `vm`, `session` and `backend`. T9's plaintext-at-rest exposure remains; the
   pasted-output exposure does not. Since 11b973f `ls` also isolates a
   corrupt session file instead of aborting the whole listing — valid
   sessions stay operable; exact-ID commands still fail on the bad file
@@ -857,7 +857,7 @@ server authenticity for the ssh backend (`knownHosts`).
   missing `go.sum` instead of emitting a hash-less inventory.
 - **Shareable-path rendering consolidated (c9ca080, e1f1bf1,
   ce2442c).** `DisplayPath`/`RedactFSErr` moved from `vm` to
-  `textbound` (one home-collapse rule; `vm.DisplayPath` alias kept);
+  `textbound` (one home-collapse rule);
   key-file errors collapse `~` too; `SingleLine` strips terminal
   escapes (CSI/OSC) and maps invalid UTF-8/lone surrogates to `-`
   (`96df260`).

@@ -12,7 +12,6 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // update replaces the running binary with the latest release, verified against its checksums.txt.
@@ -65,9 +64,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := replaceFile(path, self); err != nil {
-		return fmt.Errorf("replace %s: %w", vm.DisplayPath(self), err)
+		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
-	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), vm.DisplayPath(self))
+	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self))
 	return nil
 }
 
@@ -114,11 +113,11 @@ func replaceFile(src, dst string) error {
 	}
 	d, err := os.Open(filepath.Dir(dst))
 	if err != nil {
-		return fmt.Errorf("sync dir %s: %w", vm.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+		return fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	defer d.Close()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", vm.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+		return fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	return nil
 }

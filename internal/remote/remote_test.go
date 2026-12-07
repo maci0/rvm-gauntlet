@@ -27,7 +27,7 @@ func TestRunScript(t *testing.T) {
 		Args: []string{"-r", "it's quoted", "--x=$(touch pwned)", "a b"},
 	}
 	for name, body := range map[string][]byte{
-		"bin/gauntlet": []byte(stub), "run.sh": Run, "vars": vars.Render(),
+		"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ func TestRunScriptKeepAndOwnLog(t *testing.T) {
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"
 	vars := Vars{ID: "id2", Dir: "~/.rvm/id2", Workdir: "~", Cloud: true, Keep: true, Release: "~/.rvm-release",
 		Args: []string{"--no-sandbox", "--log=/x"}}
-	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run, "vars": vars.Render()} {
+	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestRunScriptSubcommand(t *testing.T) {
 	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"
 	vars := Vars{ID: "id3", Dir: "~/.rvm/id3", Workdir: "~", Release: "~/.rvm-release", Args: []string{"runs", "--json"}}
-	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run, "vars": vars.Render()} {
+	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)
 		}

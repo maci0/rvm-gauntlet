@@ -24,7 +24,7 @@ func TestRunScriptRerun(t *testing.T) {
 	stub := "#!/bin/bash\necho ran >> \"$HOME/calls\"\nexit 0\n"
 	vars := Vars{ID: "id7", Dir: "~/.rvm/id7", Workdir: "~/work", Args: []string{"review"}}
 	for name, body := range map[string][]byte{
-		"bin/gauntlet": []byte(stub), "run.sh": Run, "vars": vars.Render(),
+		"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)

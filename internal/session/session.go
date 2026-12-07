@@ -343,11 +343,17 @@ func DefaultStore() Store {
 	return Store{filepath.Join(home, ".local", "state", "rvm-gauntlet")}
 }
 
-// KnownBackends are the backend names this build can load sessions for. session is a
-// lower layer than backend (backend imports session), so the list lives here and
-// backend's registry can be built only from these names: backend.Register panics on
-// any other name, which keeps the session file contract and the registry in one place.
-var KnownBackends = []string{"agy", "grok", "ssh"}
+// KnownBackend reports whether name is a backend this build can load sessions for.
+// session is a lower layer than backend (backend imports session), so the list lives
+// here and backend's registry can be built only from these names: backend.Register
+// panics on any other name, which keeps the session file contract and the registry
+// in one place. Private slice, so no caller can append a name (or mutate one in
+// place) and desync the two checks.
+func KnownBackend(name string) bool {
+	return slices.Contains(knownBackends, name)
+}
+
+var knownBackends = []string{"agy", "grok", "ssh"}
 
 // sshBackend is the one non-cloud backend; every other known backend is a
 // cloud agent reaching its VM over tailcat. The Backend↔Transport pairing is
@@ -373,14 +379,7 @@ func validTransportForBackend(backend, transport, addr string) bool {
 	return transport == TransportTailcat
 }
 
-func validBackend(name string) bool {
-	for _, n := range KnownBackends {
-		if n == name {
-			return true
-		}
-	}
-	return false
-}
+func validBackend(name string) bool { return KnownBackend(name) }
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
 

@@ -53,7 +53,7 @@ esac
 	for name, body := range map[string][]byte{
 		"bin/git": []byte(gitStub), "bin/tmux": []byte(tmuxStub),
 		"bin/curl": []byte(okStub), "bin/sha256sum": []byte(okStub),
-		"setup.sh": Setup,
+		"setup.sh": Setup(),
 		"vars":     Vars{ID: "idp", Dir: d, Repo: "o/r", Branch: "main", Workdir: work}.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {

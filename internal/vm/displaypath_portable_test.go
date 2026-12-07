@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // TestDisplayPathPortable pins the home collapse on the claimed platforms:
@@ -37,16 +38,16 @@ func TestDisplayPathPortable(t *testing.T) {
 	parts = strings.Split(filepath.Clean(el), string(filepath.Separator))
 	cases[el] = strings.Join(parts[len(parts)-2:], "/")
 	for in, want := range cases {
-		if got := DisplayPath(in); got != want {
-			t.Errorf("DisplayPath(%q) = %q, want %q", in, got, want)
+		if got := textbound.DisplayPath(in); got != want {
+			t.Errorf("textbound.DisplayPath(%q) = %q, want %q", in, got, want)
 		}
-		if strings.Contains(DisplayPath(in), home) {
-			t.Errorf("DisplayPath(%q) leaks home: %q", in, DisplayPath(in))
+		if strings.Contains(textbound.DisplayPath(in), home) {
+			t.Errorf("textbound.DisplayPath(%q) leaks home: %q", in, textbound.DisplayPath(in))
 		}
 	}
 	// HOME with trailing separator must still collapse.
 	t.Setenv("HOME", home+string(filepath.Separator))
-	if got := DisplayPath(filepath.Join(home, ".ssh", "k")); got != "~/.ssh/k" {
+	if got := textbound.DisplayPath(filepath.Join(home, ".ssh", "k")); got != "~/.ssh/k" {
 		t.Errorf("trailing-separator HOME: DisplayPath = %q", got)
 	}
 }

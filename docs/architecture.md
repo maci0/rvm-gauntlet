@@ -9,7 +9,7 @@ flowchart LR
   cli --> backend[internal/backend<br/>registry]
   cli --> vm[internal/vm<br/>SSH: tailcat or TCP]
   cli --> remote[internal/remote<br/>setup.sh, run.sh, vars]
-  cli --> session[internal/session<br/>state files + KnownBackends]
+  cli --> session[internal/session<br/>state files + KnownBackend]
   cli --> ntfy[internal/ntfy<br/>address report]
   cli -.-> sshtest[internal/sshtest<br/>test SSH server]
   backend --> grok[grok.go<br/>grok cloud send, Connect RPC]
@@ -42,14 +42,15 @@ flowchart LR
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackends`, the one list both stored-file validation and `backend.Register` check |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use |
+| `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh`/`grok` calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`) for every layer above it |
 | `internal/sshtest` | in-process SSH server for tests |
 
 ## Adding a backend
 
-Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `--rvm-*` options (today only `host`). First add `"NAME"` to `session.KnownBackends` — the lower package session validates stored files against, so `Register` panics on unlisted names.
+Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `--rvm-*` options (today only `host`). First add `"NAME"` to session's known-backend list — the lower package session validates stored files against it, so `Register` panics on unlisted names.
 
 - `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches `ReleaseFile`; `provisionCloud` does the prompt and address wait for such backends.

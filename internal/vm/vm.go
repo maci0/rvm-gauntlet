@@ -78,17 +78,11 @@ func KeyPath() string {
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
-// DisplayPath and RedactFSErr live in textbound (the display-bounding layer
-// every package already imports for shareable text); these aliases keep the
-// vm surface for existing callers without a second copy of the rule.
-func DisplayPath(p string) string { return textbound.DisplayPath(p) }
-func RedactFSErr(err error) error { return textbound.RedactFSErr(err) }
-
 // redactedFS wraps a filesystem error without its username-bearing path:
 // os errors embed the full path ("open /home/<user>/…: no such file"), and
 // these errors reach shareable doctor/launch output on stderr.
 func redactedFS(err error, disp string) error {
-	return fmt.Errorf("%s: %w", disp, RedactFSErr(err))
+	return fmt.Errorf("%s: %w", disp, textbound.RedactFSErr(err))
 }
 
 // HasUsableKey reports whether authFor could offer at least one key for the
@@ -99,7 +93,7 @@ func HasUsableKey() error {
 		done()
 		return nil
 	}
-	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", DisplayPath(KeyPath()))
+	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", textbound.DisplayPath(KeyPath()))
 }
 
 // HasFileKey reports whether the key file alone parses as an unencrypted private key —
@@ -117,7 +111,7 @@ func HasFileKey() error {
 func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", DisplayPath(KeyPath()), redactedFS(serr, DisplayPath(KeyPath())))
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", textbound.DisplayPath(KeyPath()), redactedFS(serr, textbound.DisplayPath(KeyPath())))
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
@@ -150,7 +144,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 	case session.TransportTailcat, "":
 		s, err := fileKeySigner()
 		if err != nil {
-			disp := DisplayPath(KeyPath())
+			disp := textbound.DisplayPath(KeyPath())
 			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; start ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
 		}
 		return ssh.PublicKeys(s), func() {}, nil
@@ -172,11 +166,11 @@ func auth() (ssh.AuthMethod, func(), error) {
 	var signers []ssh.Signer
 	var reasons []string
 	if b, err := os.ReadFile(KeyPath()); err != nil {
-		reasons = append(reasons, redactedFS(err, DisplayPath(KeyPath())).Error())
+		reasons = append(reasons, redactedFS(err, textbound.DisplayPath(KeyPath())).Error())
 	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
 		signers = append(signers, s)
 	} else {
-		reasons = append(reasons, fmt.Sprintf("%s: %v", DisplayPath(KeyPath()), err))
+		reasons = append(reasons, fmt.Sprintf("%s: %v", textbound.DisplayPath(KeyPath()), err))
 	}
 	var closeAgent func()
 	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" {
@@ -234,7 +228,7 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 		return nil, nil, fmt.Errorf("home directory: %w (set HOME so ~/.ssh/known_hosts can be found)", herr)
 	}
 	path := filepath.Join(home, ".ssh", "known_hosts")
-	dispPath := DisplayPath(path)
+	dispPath := textbound.DisplayPath(path)
 	cb, err := knownhosts.New(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w (connect once with ssh to record the host key)", dispPath, redactedFS(err, dispPath))
@@ -417,7 +411,7 @@ func handshake(conn net.Conn, addr string, tc tunnel, cfg *ssh.ClientConfig) (*V
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
 			// the server does not accept these keys; retrying will not change that
-			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", DisplayPath(KeyPath()), err))
+			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", textbound.DisplayPath(KeyPath()), err))
 		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
@@ -642,9 +636,9 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		cleanupCancel()
 		if cerr != nil {
-			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", DisplayPath(path), err, textbound.Snippet(errb.String()), DisplayPath(rawTmp), cerr)
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", textbound.DisplayPath(path), err, textbound.Snippet(errb.String()), textbound.DisplayPath(rawTmp), cerr)
 		}
-		return fmt.Errorf("upload %s: %w: %s", DisplayPath(path), err, textbound.Snippet(errb.String()))
+		return fmt.Errorf("upload %s: %w: %s", textbound.DisplayPath(path), err, textbound.Snippet(errb.String()))
 	}
 	return nil
 }
@@ -656,7 +650,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 func uploadTempPath(path string) (string, error) {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("upload temp for %s: %w", DisplayPath(path), err)
+		return "", fmt.Errorf("upload temp for %s: %w", textbound.DisplayPath(path), err)
 	}
 	return path + ".rvm-upload-" + hex.EncodeToString(b[:]), nil
 }
@@ -683,7 +677,7 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 		return err
 	}
 	if fields := strings.Fields(got); len(fields) == 0 || fields[0] != sum {
-		return fmt.Errorf("upload %s: checksum mismatch on the machine", DisplayPath(dst))
+		return fmt.Errorf("upload %s: checksum mismatch on the machine", textbound.DisplayPath(dst))
 	}
 	return nil
 }

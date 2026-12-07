@@ -7,12 +7,18 @@ import (
 	"strings"
 )
 
-var (
-	//go:embed setup.sh
-	Setup []byte
-	//go:embed run.sh
-	Run []byte
-)
+//go:embed setup.sh
+var setup []byte
+
+//go:embed run.sh
+var run []byte
+
+// Setup is the setup.sh script run on the machine. A copy, so no caller can
+// mutate the embedded bytes other uploaders share.
+func Setup() []byte { return append([]byte(nil), setup...) }
+
+// Run is the run.sh script run on the machine.
+func Run() []byte { return append([]byte(nil), run...) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
 // It lives with the scripts it names, not with any one backend: cloud and ssh backends share it.

@@ -21,7 +21,7 @@ func TestSetupScriptRerun(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"bin/git": []byte(stub), "bin/tmux": []byte(stub),
 		"bin/curl": []byte(stub), "bin/sha256sum": []byte(stub),
-		"setup.sh": Setup,
+		"setup.sh": Setup(),
 		"vars":     Vars{ID: "id9", Dir: d, Workdir: filepath.Join(home, "work")}.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
