@@ -117,4 +117,5 @@ release: check
 	    [ -n "$$found" ] || echo "(no license file found in module)"; \
 	    echo; \
 	  done; } > dist/THIRD-PARTY-LICENSES.txt
+	python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; fi

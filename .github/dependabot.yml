@@ -7,3 +7,11 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+  # Go modules are exact-pinned in go.mod/go.sum (hashes verified against
+  # sum.golang.org); without this nothing proposes bumps, so a CVE fix in
+  # x/crypto/x/net/tailcat rots until someone runs `go get -u` by hand.
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

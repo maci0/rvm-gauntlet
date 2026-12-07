@@ -45,7 +45,7 @@ func TestAgentsFileReferences(t *testing.T) {
 		t.Errorf("CLAUDE.md -> %q, want AGENTS.md", tgt)
 	}
 	// Release asset names AGENTS.md promises must match update's builder.
-	for _, asset := range []string{"rvm-gauntlet_X.Y.Z_<os>_<arch>", "checksums.txt", "LICENSE", "THIRD-PARTY-LICENSES.txt"} {
+	for _, asset := range []string{"rvm-gauntlet_X.Y.Z_<os>_<arch>", "checksums.txt", "LICENSE", "THIRD-PARTY-LICENSES.txt", "rvm-gauntlet_X.Y.Z.cdx.json"} {
 		if !strings.Contains(text, asset) {
 			t.Errorf("AGENTS.md lost the release asset name %q", asset)
 		}
