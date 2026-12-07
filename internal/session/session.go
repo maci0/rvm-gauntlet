@@ -407,10 +407,12 @@ func (st Store) SaveNew(s *Session) error {
 	})
 }
 
-// Claim atomically creates the session file for s, failing if the ID is already
-// taken. Two launches in the same second compute the same ID; Exists+Save would
-// let both proceed and overwrite each other's session file, leaking one machine.
-// Later saves for a claimed session use Save (overwrite).
+// Claim atomically creates the session file for s, failing with ErrExists if
+// the ID is already taken. Two launches in the same second compute the same
+// ID; Exists+Save would let both proceed and overwrite each other's session
+// file, leaking one machine. Later saves for a claimed session use Save
+// (overwrite). Same gates and durability as save: checkID, 0700 tightening,
+// flush + directory sync before success is reported.
 func (st Store) Claim(s *Session) error {
 	s.Created = normalizeCreated(s.Created)
 	if err := checkID(s.ID); err != nil {
@@ -429,13 +431,19 @@ func (st Store) Claim(s *Session) error {
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
 		return err
 	}
+	if err := os.Chmod(st.Dir, 0o700); err != nil {
+		return err
+	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
 	}
 	f, err := os.OpenFile(st.path(s.ID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("session %s already exists: %w", s.ID, err)
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%w: session %s", ErrExists, s.ID)
+		}
+		return err
 	}
 	if _, err := f.Write(b); err != nil {
 		f.Close()
@@ -446,6 +454,11 @@ func (st Store) Claim(s *Session) error {
 		f.Close()
 		os.Remove(st.path(s.ID))
 		return fmt.Errorf("session %s sync: %w", s.ID, err)
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(st.path(s.ID))
+		return err
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()

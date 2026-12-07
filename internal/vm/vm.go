@@ -236,28 +236,28 @@ var DialRetry = retry.Network
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
 // A per-session DialRetry override (tests only) wins over the package default.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
-	return dial(ctx, s, dialPolicy(s))
+	return dial(ctx, s, DialRetry, true)
 }
 
 // Probe connects to the session's machine with a single attempt, for one-off reachability and state
 // checks. The caller owns any repeated polling (wait already polls), so a dead machine is reported
-// after one failed dial instead of after the full retry backoff. The single-attempt policy is
-// explicit (probePolicy), not a sentinel a test override could accidentally match: a real Dial
+// after one failed dial instead of after the full retry backoff. A session's DialRetry override
+// does not apply here: the single-attempt intent is explicit at this call site, not inferred
+// from Attempts==1. The single-attempt policy is explicit (retry.Policy{Attempts: 1} below),
+// not a sentinel a test override could accidentally match: a real Dial
 // policy with Attempts=1 still applies a session override's Base/Max on its own retries.
 func Probe(ctx context.Context, s *session.Session) (*VM, error) {
-	return dial(ctx, s, retry.Policy{Attempts: 1})
+	return dial(ctx, s, retry.Policy{Attempts: 1}, false)
 }
 
-func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, error) {
+func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectSessionRetry bool) (*VM, error) {
 	am, done, err := authFor(s.Transport)
 	if err != nil {
 		return nil, err
 	}
 	defer done() // agent signers need their connection until the handshake below finishes
-	if s.DialRetry != nil {
-		if p := dialPolicy(s); policy.Attempts != 1 {
-			policy = p
-		}
+	if s.DialRetry != nil && respectSessionRetry {
+		policy = dialPolicy(s)
 	}
 	// Resolve host-key material once, before the retry loop: knownhosts.New
 	// re-reads and re-parses the whole ~/.ssh/known_hosts file, so paying it

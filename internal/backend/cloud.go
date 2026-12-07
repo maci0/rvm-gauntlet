@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -82,12 +83,13 @@ Do not edit repository files, commit, push, or open a PR.`,
 // wait for the VM to report its tailcat address, failing early if the agent dies.
 func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
-	topic := ntfy.NewTopic()
-	if env.TopicReader != nil {
-		var err error
-		if topic, err = ntfy.NewTopicFrom(env.TopicReader); err != nil {
-			return err
-		}
+	topicSrc := env.TopicReader
+	if topicSrc == nil {
+		topicSrc = rand.Reader
+	}
+	topic, err := ntfy.NewTopicFrom(topicSrc)
+	if err != nil {
+		return err
 	}
 	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS)
 	if err != nil {

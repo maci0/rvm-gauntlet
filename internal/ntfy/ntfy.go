@@ -25,24 +25,20 @@ const (
 	pollTimeout = 30 * time.Second
 )
 
+// ErrConflict reports two different tailcat addresses in one poll: someone
+// else posted to the topic. Terminal: retrying cannot un-post either message.
+var ErrConflict = errors.New("conflicting tailcat addresses")
+
 // NewTopic returns a random topic; it is the only secret protecting the address report, and the address
 // alone grants nothing without the SSH key. Production must use crypto/rand: a predictable topic would
 // let anyone post a fake tailcat address ahead of the VM. Tests/simulations pass their own reader
 // to NewTopicFrom instead.
-func NewTopic() string {
-	topic, err := NewTopicFrom(rand.Reader)
-	if err != nil {
-		// crypto/rand failure is a broken invariant, not an operating error:
-		// a zero topic here would be guessable by anyone. Panic like
-		// text/template.Must rather than launching on a predictable topic.
-		panic(fmt.Sprintf("ntfy: crypto/rand: %v", err))
-	}
-	return topic
-}
+func NewTopic() (string, error) { return NewTopicFrom(rand.Reader) }
 
 // NewTopicFrom is NewTopic over r. Exported only as the test/simulation seam; wiring it to a seeded
 // reader in production would make the VM address steerable by whoever guesses the seed. A short
-// or failing read is an error, never a zero-padded topic: the zero topic is public knowledge.
+// or failing read is an error, never a zero-padded topic: the zero topic is public knowledge,
+// and the zero bytes a failed read used to leave behind are guessable.
 func NewTopicFrom(r io.Reader) (string, error) {
 	b := make([]byte, 16)
 	if _, err := io.ReadFull(r, b); err != nil {
@@ -51,19 +47,7 @@ func NewTopicFrom(r io.Reader) (string, error) {
 	return "rvm-" + hex.EncodeToString(b), nil
 }
 
-// errConflict marks a poll that saw two different tailcat addresses. It is
-// permanent: retrying until the address timeout cannot resolve which VM to
-// trust, so WaitAddress returns it at once instead of burning the whole wait.
-var errConflict = errors.New("conflicting tailcat addresses")
-
 var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
-
-// errConflict marks a poll that saw two different tailcat addresses. It is
-// permanent: retrying until the address timeout cannot resolve which VM to
-// trust, so WaitAddress returns it at once instead of burning the whole wait.
-// Retrying cannot un-post the second report, and waiting out the timeout only
-// hides the security refusal the caller must act on.
-var errConflict = errors.New("conflicting tailcat addresses")
 
 // Client reads messages from an ntfy server.
 type Client struct {
@@ -82,7 +66,7 @@ func Default() *Client {
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
 // returns an error. alive runs every poll so a refused or failed agent ends the wait at once. Failed
 // polls (network errors, 429s) are retried until the timeout, except a conflicting-address poll
-// (errConflict), which refuses at once rather than after the full timeout.
+// (ErrConflict), which refuses at once rather than after the full timeout.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -96,7 +80,7 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if addr != "" {
 			return addr, nil
 		}
-		if errors.Is(err, errConflict) {
+		if errors.Is(err, ErrConflict) {
 			return "", err // permanent: another poster owns this topic; waiting cannot resolve it
 		}
 		if err != nil {
@@ -162,7 +146,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 			} else if s[1] != addr {
 				// Two different addresses in one poll means someone else posted to the topic:
 				// refuse rather than guess which VM to trust with the SSH keys.
-				return "", fmt.Errorf("%w %q and %q on topic %s; refusing", errConflict, addr, s[1], topic)
+				return "", fmt.Errorf("%w %q and %q on topic %s; refusing", ErrConflict, addr, s[1], topic)
 			}
 		}
 	}

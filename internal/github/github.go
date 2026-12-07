@@ -205,12 +205,19 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	})
 }
 
-// trustedDownloadURL reports whether url is an https URL on one of GitHub's
-// own hosts. Asset URLs come from the API response; following them anywhere
-// else would let a compromised or spoofed release document bounce the client
-// (with no token attached) to an arbitrary internal/metadata endpoint.
-func trustedDownloadURL(url string) bool {
-	return safeDownloadURL(url) == nil
+// urlAllowed is the one download-URL policy: the production allowlist
+// (safeDownloadURL), or — tests only — a trustedHosts/loopback seam. Every
+// entry point (initial URL, asset list, redirect hop) uses it, so the copies
+// cannot drift: a host one path accepts and another refuses.
+func (c *Client) urlAllowed(raw string) bool {
+	if safeDownloadURL(raw) == nil {
+		return true
+	}
+	if c.trustedURL(raw) == nil {
+		return true
+	}
+	u, err := neturl.Parse(raw)
+	return err == nil && c.trustedDownloadURL(u)
 }
 
 // assetClient is c.http with redirects held to the same trust rules as the
@@ -228,7 +235,7 @@ func (c *Client) assetClient(blocked *bool) *http.Client {
 			return errors.New("too many redirects")
 		}
 		raw := req.URL.String()
-		if u, err := neturl.Parse(raw); err != nil || !(trustedDownloadURL(raw) || c.trustedURL(raw) == nil || c.trustedDownloadURL(u)) {
+		if !c.urlAllowed(raw) {
 			*blocked = true
 			return fmt.Errorf("refusing download redirect to untrusted URL %q", req.URL)
 		}
@@ -241,10 +248,8 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 	// Asset URLs come from the API response; only follow them to GitHub's own hosts, so a
 	// compromised or spoofed release document cannot bounce the client (with no token attached)
 	// to an arbitrary internal/metadata endpoint.
-	if err := c.trustedURL(url); err != nil {
-		if u, perr := neturl.Parse(url); perr != nil || !c.trustedDownloadURL(u) {
-			return nil, retry.Permanent(err)
-		}
+	if !c.urlAllowed(url) {
+		return nil, retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
 	}
 	var blocked bool
 	hc := c.assetClient(&blocked)
@@ -271,23 +276,18 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 		}
 		b, err = io.ReadAll(io.LimitReader(resp.Body, maxSumsBytes+1))
 		if err == nil && len(b) > maxSumsBytes {
-			err = fmt.Errorf("asset larger than %d bytes", maxSumsBytes)
+			return retry.Permanent(fmt.Errorf("asset larger than %d bytes", maxSumsBytes))
 		}
 		return err
 	})
 	return b, err
 }
 
-// trustedDownloadURL reports whether url may be followed: https to GitHub's own hosts,
-// or (tests only) http to loopback.
+// trustedDownloadURL reports whether url may be followed despite failing
+// safeDownloadURL: (tests only) http to loopback. Production https hosts are
+// safeDownloadURL's job; this method must not keep a second, drifting copy
+// of that allowlist.
 func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
-	if u.Scheme == "https" {
-		switch u.Hostname() {
-		case "github.com", "objects.githubusercontent.com", "api.github.com":
-			return true
-		}
-		return false
-	}
 	return c.allowLoopback && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")
 }
 
@@ -296,10 +296,8 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 // LimitReader alone would silently truncate an oversized body. Like download, it refuses
 // non-HTTPS and untrusted-host URLs via safeDownloadURL before fetching.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
-	if err := c.trustedURL(url); err != nil {
-		if u, perr := neturl.Parse(url); perr != nil || !c.trustedDownloadURL(u) {
-			return "", retry.Permanent(err)
-		}
+	if !c.urlAllowed(url) {
+		return "", retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
 	}
 	var blocked bool
 	hc := c.assetClient(&blocked)
@@ -333,7 +331,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		h := sha256.New()
 		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxAssetBytes+1))
 		if err == nil && n > maxAssetBytes {
-			err = fmt.Errorf("download exceeds %d bytes", maxAssetBytes)
+			err = retry.Permanent(fmt.Errorf("download exceeds %d bytes", maxAssetBytes))
 		}
 		if cerr := f.Close(); err == nil {
 			err = cerr
@@ -420,13 +418,8 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 		if x.Name != bin && x.Name != sums {
 			continue
 		}
-		if err := c.trustedURL(x.URL); err != nil {
-			// Test seams rewrite GitHub-host URLs to loopback: accept a URL the
-			// production allowlist itself blesses (safeDownloadURL) or the loopback
-			// seam, but no other host.
-			if u, perr := neturl.Parse(x.URL); perr != nil || !(safeDownloadURL(x.URL) == nil || c.trustedDownloadURL(u)) {
-				return "", "", "", err
-			}
+		if !c.urlAllowed(x.URL) {
+			return "", "", "", fmt.Errorf("refusing download from untrusted URL %q", x.URL)
 		}
 		urls[x.Name] = x.URL
 	}

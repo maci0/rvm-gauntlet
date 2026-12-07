@@ -77,6 +77,9 @@ func trustAgyWorkspace(dir string) error {
 	if err := json.Unmarshal(b, &settings); err != nil {
 		return fmt.Errorf("agy settings %s: %w", path, err)
 	}
+	if settings == nil { // file holds JSON `null`: assignment below would panic
+		settings = map[string]any{}
+	}
 	// A non-list trustedWorkspaces is corrupt user config, not an empty
 	// list: appending via a nil list would silently discard every trust.
 	list, _ := settings["trustedWorkspaces"].([]any)

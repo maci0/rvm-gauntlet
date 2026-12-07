@@ -51,7 +51,14 @@ func TestWaitAddressAgentDied(t *testing.T) {
 
 func TestNewTopic(t *testing.T) {
 	t.Parallel()
-	a, b := NewTopic(), NewTopic()
+	a, err := NewTopic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewTopic()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if a == b || !strings.HasPrefix(a, "rvm-") || len(a) != len("rvm-")+32 {
 		t.Errorf("topics %q %q", a, b)
 	}

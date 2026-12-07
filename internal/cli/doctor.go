@@ -132,7 +132,7 @@ func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
 		return check{name: "server", err: err}
 	}
 	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl and a SHA-256 tool (sha256sum or shasum)"}
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Probe(ctx, s) // one attempt: doctor reports reachability, it does not wait out a retry backoff
 	if err != nil {
 		c.err = err
 		return c
