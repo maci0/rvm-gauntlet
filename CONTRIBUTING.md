@@ -33,7 +33,7 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without m
 TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
-The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results.
+The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.
 
 `RUN` is a Go test regexp; omit it to run one whole package.
 

@@ -42,23 +42,25 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("HOME", client)
 	t.Setenv("RVM_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	// Hermetic GitHub token: rm consults github.TokenCtx before any work
-	// (even for a session with no deploy key). With no GH_TOKEN set it
-	// shells out to the ambient `gh auth token`, which on a machine with a
-	// stalled keyring burns the full 30s tokenTimeout (observed: one rm
-	// test at 30.2s vs 0.15s siblings) and, when it does resolve, makes
-	// the deploy-key sweep call the real api.github.com. Pin both env
-	// vars empty and shadow `gh` with an instant failure so TokenCtx
-	// fails fast and deterministically; deploy-key tests use their own
-	// token/server instead of this fixture's rm path.
+	// No token, no gh fallback: an ambient GH_TOKEN (a maintainer shell, CI
+	// secrets) would make rm's deploy-key sweep call api.github.com for
+	// real (401 with a dummy token; slow network retries with a valid one),
+	// and the gh subprocess fallback costs its 30s timeout when gh hangs
+	// (observed: a real gh intermittently waits out tokenTimeout). Pin a
+	// failing gh stub first on PATH so TokenCtx fails fast in every
+	// environment (no gh, slow gh, logged-in gh). Fixture sessions carry
+	// no DeployKeyID, so rm must not need a token's client at all.
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	ghBin := t.TempDir()
+	ghBin := filepath.Join(client, "bin")
+	if err := os.MkdirAll(ghBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(ghBin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	srv := sshtest.Start(t, client, server)
 
 	origin := filepath.Join(work, "origin.git")
