@@ -725,8 +725,13 @@ func hasBadTermChars(s string) bool {
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
 // returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
-// connection drops.
-func (v *VM) Interactive(cmd string) error {
+// connection drops. ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the
+// connection like runCtx, so a hung peer cannot pin the interactive session after the operator
+// asked to leave: the returned error wraps ctx.Err() (Main maps it to 130) instead of ErrLost.
+func (v *VM) Interactive(ctx context.Context, cmd string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
 		return errors.New("stdin is not a terminal")
@@ -780,7 +785,15 @@ func (v *VM) Interactive(cmd string) error {
 		}
 	}()
 	s.Stdin, s.Stdout, s.Stderr = os.Stdin, os.Stdout, os.Stderr
+	stop := context.AfterFunc(ctx, func() { v.Close() })
 	err = s.Run(cmd)
+	stop()
+	if cerr := ctx.Err(); cerr != nil {
+		if err != nil {
+			return errors.Join(err, cerr)
+		}
+		return cerr
+	}
 	var exit *ssh.ExitError
 	switch {
 	case err == nil:
@@ -812,7 +825,7 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 		if err != nil {
 			return err
 		}
-		err = v.Interactive(cmd)
+		err = v.Interactive(ctx, cmd)
 		v.Close()
 		if _, ok := errors.AsType[*ssh.ExitError](err); ok {
 			return err

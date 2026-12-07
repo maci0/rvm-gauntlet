@@ -164,7 +164,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		// it to a silent exitCode so Main exits with the remote command's code
 		// (its output already went to the terminal), identically to the
 		// piped path below.
-		err = v.Interactive(cmd)
+		err = v.Interactive(ctx, cmd)
 		return exitCodeForRemote(err)
 	}
 	err = a.streamCmd(ctx, s, cmd)
