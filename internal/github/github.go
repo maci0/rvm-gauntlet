@@ -26,6 +26,7 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -656,10 +657,7 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 	// disposable (re-verified on next fetch), so a sync failure here
 	// must not fail a verified download — unlike the session store,
 	// nothing is acked to a remote machine on this path.
-	if d, derr := os.Open(filepath.Dir(path)); derr == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
+	_ = session.SyncDir(filepath.Dir(path))
 	pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 	return path, rel.Tag, want, nil
 }

@@ -48,7 +48,7 @@ flowchart LR
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use; `SyncDir`, the durable-publish fsync shared by the store and other writers (`cli`, `backend`) |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use; `SyncDir`, the durable-publish fsync shared by the store and other writers (`cli`, `backend`, `github`) |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh`/`grok` calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`) and `HomeDir` for every layer above it |
