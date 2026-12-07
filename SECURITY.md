@@ -18,9 +18,9 @@ What the code actually does, so expectations match reality:
   — no ssh-agent keys (`internal/vm/vm.go` `authFor`, `fileKeySigner`).
   That makes topic secrecy load-bearing — see threats T2 and T8 in the
   threat model. Topic entropy is fail-closed: a short `crypto/rand` read
-  errors (or panics in `NewTopic`) rather than minting a guessable topic
+  errors (returned by `NewTopic`, no panic path) rather than minting a guessable topic
   (`internal/ntfy/ntfy.go` `NewTopicFrom`, `NewTopic`), and two different
-  tailcat addresses in one poll are refused immediately (`errConflict`).
+  tailcat addresses in one poll are refused immediately (`ErrConflict`).
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
   prompt (`internal/cli/run.go`). The GitHub token and SSH private key
@@ -42,9 +42,13 @@ What the code actually does, so expectations match reality:
   workload and can be deleted by it — it is not isolation.
 - Captured remote command output is bounded: ctx-less `Output`/`Upload`
   stop after 2 minutes and captured stdout+stderr share a 32 MiB budget;
-  cancelling a run closes the SSH connection. Interactive `attach`,
-  `logs` (`tail -F`), and the `pull` bundle are streamed, not byte-capped
-  (threat T11 in the threat model).
+  cancelling a run closes the SSH connection. Local subprocess captures
+  are bounded too (`git` 32 MiB stdout, `gh auth token` 64 KiB, `grok cloud
+  send` 1 MiB under 2 minutes, `tmux` 1 MiB — `internal/textbound/textbound.go`
+  `NewBoundedWriter`), and the `pull` bundle streamed from the machine is
+  capped at 2 GiB (`internal/cli/cmds.go` `pull`, `maxBundleBytes`).
+  Interactive `attach` and `logs` (`tail -F`) are streamed, not byte-capped,
+  as is the `rm` log transfer to disk (threat T11 in the threat model).
 
 ## Reporting a vulnerability
 

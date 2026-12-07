@@ -21,18 +21,13 @@ func TestNewTopicFromShortReader(t *testing.T) {
 		{"short-4", io.LimitReader(strings.NewReader("abcd"), 4)},
 		{"failing", &failAfter{N: 4}},
 	} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("NewTopicFrom(%s) did not panic on short/failing reader", tc.name)
-				}
-			}()
-			got := NewTopicFrom(tc.r)
-			t.Errorf("NewTopicFrom(%s) = %q, want panic on insufficient entropy", tc.name, got)
-		}()
+		got, err := NewTopicFrom(tc.r)
+		if err == nil || got != "" {
+			t.Errorf("NewTopicFrom(%s) = %q, err %v; want error and no topic on insufficient entropy", tc.name, got, err)
+		}
 	}
 	// Full-entropy reader still works.
-	if got := NewTopicFrom(strings.NewReader(strings.Repeat("x", 32))); len(got) != len("rvm-")+32 {
+	if got, err := NewTopicFrom(strings.NewReader(strings.Repeat("x", 32))); err != nil || len(got) != len("rvm-")+32 {
 		t.Errorf("full-read topic = %q len %d", got, len(got))
 	}
 }
