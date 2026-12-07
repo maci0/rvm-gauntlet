@@ -97,7 +97,7 @@ if [ -n "$zig_v" ]; then
   # build.zig.zon is repo-controlled input; the version becomes a path under
   # ~/.rvm/zig/ and a symlink target. Reject anything but a plain version.
   case $zig_v in
-    *[!0-9A-Za-z._-]*|.*|..*|*..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
+    *[!0-9A-Za-z._-]*|.*|*..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
   esac
   z=$HOME/.rvm/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
@@ -121,7 +121,7 @@ if [ -n "$zig_v" ]; then
     zig_key="$zig_arch-$zig_os"
     url=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
     sha=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
-    [ "$url" != null ] && [ "$url" != "" ] || { echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; }
+    if [ "$url" = null ] || [ "$url" = "" ]; then echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; fi
     # The index is remote input: pin the fetch to ziglang.org over https and require
     # a 64-hex digest, so a poisoned/malformed entry cannot point curl at another
     # host (or a leading-dash URL curl reads as a flag) or feed sha256sum -c a

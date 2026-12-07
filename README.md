@@ -23,7 +23,11 @@ A long gauntlet run ties up a laptop for hours. Cloud coding agents (Grok Build,
 ## Install
 
 ```sh
-go install github.com/maci0/rvm-gauntlet/cmd/rvm-gauntlet@latest
+# Pin an exact release version (never @latest: it floats with whatever the
+# newest tag is, and `go install pkg@version` builds outside go.mod so it
+# ignores this module's toolchain/lockfile pins — the release binary below
+# is the reproducible artifact).
+go install github.com/maci0/rvm-gauntlet/cmd/rvm-gauntlet@vX.Y.Z
 ```
 
 Or download `rvm-gauntlet_<version>_<os>_<arch>` from the [latest release](https://github.com/maci0/rvm-gauntlet/releases/latest), check it against `checksums.txt` (which covers every release asset), and put it on your `PATH`. `rvm-gauntlet update` replaces the binary with the latest checksum-verified release later on.

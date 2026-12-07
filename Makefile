@@ -7,7 +7,12 @@
 # GOOS=windows cannot silently cross-compile `make build` (cross/release set them explicitly
 # per target); GOEXPERIMENT/GOINSECURE are emptied so an ambient experiment or insecure
 # fetch cannot change the binary or skip verification; LC_ALL=C/TZ=UTC pin sort and dates
-# in glue. VERSION is the release version: the environment must not set it (`?=` would let
+# in glue. GOAMD64/GOARM64, GODEBUG, GOFIPS140 and GOWORK are likewise ignored-on-ambient:
+# an ambient GOAMD64=v3 silently retargets amd64 codegen, an ambient GODEBUG flips runtime
+# defaults, GOFIPS140 switches the crypto backend, and an ambient GOWORK (or a stray
+# go.work in a parent directory) pulls `use`/`replace` directives the committed go.mod
+# never had (including a module whose hashes are absent from go.sum, bypassing the lock).
+# VERSION is the release version: the environment must not set it (`?=` would let
 # VERSION=x leak into `make build`), so it comes only from the command line (`make release
 # VERSION=x`); LDFLAGS is likewise command-line only — `override` would be needed to beat
 # an environment value, and an environment LDFLAGS could redo flags.
@@ -49,6 +54,23 @@ export GOARCH := $(HOST_ARCH)
 export CGO_ENABLED := 0
 export LC_ALL := C
 export TZ := UTC
+# Baseline instruction sets and runtime/crypto defaults: blank means the toolchain
+# default (v1 for amd64/arm64, no GODEBUG overrides, no FIPS backend), so nothing
+# ambient — environment or `go env -w` — can silently change the binary. GOWORK=off
+# ignores any ambient/parent go.work, keeping the build on the committed go.mod/go.sum.
+export GOAMD64 :=
+export GOARM64 :=
+export GODEBUG :=
+export GOFIPS140 :=
+export GOWORK := off
+# Honor an explicitly supplied SOURCE_DATE_EPOCH (reproducible-builds.org): Go stamps
+# buildvcs data from it when enabled, so pinning it here too keeps any future
+# -buildvcs=true build reproducible instead of silently time-dependent. An empty
+# ambient value is replaced with a fixed epoch; a real one is preserved verbatim.
+# With -buildvcs=false the shipped binary does not embed it today.
+ifeq ($(SOURCE_DATE_EPOCH),)
+export SOURCE_DATE_EPOCH := 0
+endif
 ifeq ($(GO_VERSION),)
 $(error cannot parse go version from go.mod)
 endif
