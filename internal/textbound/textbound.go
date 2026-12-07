@@ -54,6 +54,40 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // input class, two different encodings depending on an unrelated byte.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
+// HasControl reports whether s carries a C0/C1 control or an invisible
+// format rune (isFormat minus variation selectors: a legit emoji branch/user
+// token can carry U+FE0F). One home for the rule session field validation,
+// gitrepo's branch gate and vm's TERM check all apply to operator-chosen
+// values that reach remote shell commands, paths, or a pty request: a
+// crafted value smuggling bidi/zero-width/format runes past display and log
+// review into those sinks must be refused identically everywhere, or the
+// copies drift (vm's TERM check once lacked the format half entirely).
+// U+2028/U+2029, U+034F, U+115F/U+1160, U+17B4/U+17B5 and the annotation
+// controls are included (isFormat); callers that also refuse whitespace
+// check unicode.IsSpace separately.
+func HasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !(r >= 0xfe00 && r <= 0xfe0f) && !(r >= 0xe0100 && r <= 0xe01ef) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsHex reports whether s is nonempty and all hex digits: the one hex test
+// session.Base (7..64 digits) and cmds' SHA filter (exactly 40) share.
+func IsHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
 // stripControlsString is the string counterpart of stripControls ([]byte,
 // below): it replaces C0/C1 controls except tab/newline, CR, bidi/format
 // runes, and invalid UTF-8 bytes with U+FFFD rather than dropping them,
@@ -107,15 +141,24 @@ func SingleLine(s string) string {
 	return strings.TrimSpace(last)
 }
 
-// TrimEnvToken trims surrounding Unicode whitespace (plus one leading
-// BOM) from a non-path env/flag token: backend names, GH tokens, TERM.
+// TrimEnvToken trims surrounding Unicode whitespace and invisible
+// format runes from a non-path env/flag token: backend names, GH
+// tokens, TERM.
 // Path envs keep the ASCII-only trim (a leading NBSP is a real path
 // character there); a token has no such legitimate space, and an
 // NBSP-padded backend name or BOM-prefixed token silently failed as
 // unknown while the ASCII-padded spelling worked.
 func TrimEnvToken(s string) string {
-	s = strings.TrimPrefix(s, "\ufeff")
-	return strings.TrimSpace(s)
+	// Strip invisible format runes (isFormat: ZWSP/ZWNJ/ZWJ/word-joiner,
+	// bidi controls, BOM, soft hyphen, ...) at the edges too, not just
+	// Unicode spaces: a clipboard-pasted or editor-saved RVM_BACKEND=
+	// "ssh<ZWSP>" otherwise reaches the backend switch verbatim and
+	// fails as unknown backend "\u200bssh" while the plain spelling
+	// works. Interior format runes stay (a token with one inside is
+	// genuinely a different token); only edge padding is dropped,
+	// mirroring TrimSpace on the edges.
+	s = strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || isFormat(r) })
+	return s
 }
 
 // isFormat reports runes that can spoof displayed text without being visible:
@@ -323,14 +366,14 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-// DrainCapBytes bounds how much of an HTTP error body is read-and-discarded
+// drainCapBytes bounds how much of an HTTP error body is read-and-discarded
 // after the snippet is taken, so the keep-alive connection can be reused
 // instead of closed. Bodies larger than this are closed unread (the
 // transport closes the connection; correct, just not reusable).
-const DrainCapBytes = 1 << 20
+const drainCapBytes = 1 << 20
 
 // ReadSnippet reads up to max bytes from r for display, then drains up
-// to DrainCapBytes more so r's connection can be reused. Returns the
+// to drainCapBytes more so r's connection can be reused. Returns the
 // display bytes (untrimmed; callers truncate/trim as before) and the
 // first read/drain error, if any: a truncated body is why a status
 // error often carries no hint, so it joins the status rather than
@@ -338,7 +381,7 @@ const DrainCapBytes = 1 << 20
 // joins too — the body was incomplete even though its head was not.
 func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, max))
-	_, derr := io.Copy(io.Discard, io.LimitReader(r, DrainCapBytes))
+	_, derr := io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
 	if err != nil {
 		return b, err
 	}
@@ -347,6 +390,44 @@ func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 
 // ErrOverflow reports that a BoundedWriter reached its cap.
 var ErrOverflow = errors.New("output exceeds size limit")
+
+// OnceWriter forwards writes to w and remembers the first write
+// error. Callers whose output must reach the operator (a streamed
+// remote run) check Err after the run: an ssh copy may surface the
+// failure as a short write on its own path, or a writer that swallows
+// errors would otherwise read as a clean run with silently truncated
+// output. Safe for concurrent use: ssh copies stdout and stderr from
+// separate goroutines.
+type OnceWriter struct {
+	mu  sync.Mutex
+	w   io.Writer
+	err error
+}
+
+// NewOnceWriter wraps w, recording the first error it returns.
+func NewOnceWriter(w io.Writer) *OnceWriter { return &OnceWriter{w: w} }
+
+// Err returns the first error a write hit, or nil.
+func (w *OnceWriter) Err() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err
+}
+
+func (w *OnceWriter) Write(p []byte) (int, error) {
+	n, err := w.w.Write(p)
+	w.mu.Lock()
+	if w.err == nil {
+		switch {
+		case err != nil:
+			w.err = err
+		case n < len(p):
+			w.err = io.ErrShortWrite
+		}
+	}
+	w.mu.Unlock()
+	return n, err
+}
 
 // ErrorSnippetBytes caps a stderr display snippet.
 const ErrorSnippetBytes = 64 << 10

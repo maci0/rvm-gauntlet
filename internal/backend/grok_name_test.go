@@ -23,7 +23,7 @@ func TestNameAgent(t *testing.T) {
 	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
 	rpcToken = func() (string, error) { return "tok", nil }
 	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = func() *http.Client { return srv.Client() }
+	rpcHTTPClient = srv.Client()
 	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
 
 	s := &session.Session{ID: "20261207-135709", Agent: "bc-1", Repo: "maci0/guild-rebrew", Branch: "main"}

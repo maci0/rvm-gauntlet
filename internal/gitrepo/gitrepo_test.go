@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
-func TestParseGitHubRemote(t *testing.T) {
+func TestParseGitHubRemoteInternal(t *testing.T) {
 	t.Parallel()
 	for url, want := range map[string]string{
 		"git@github.com:maci0/zos.git":                           "maci0/zos",
@@ -25,9 +27,9 @@ func TestParseGitHubRemote(t *testing.T) {
 		"github.com/maci0/zos.git":                               "maci0/zos",
 		"git@github.com:maci0/zos.git\nhttps://evil.example/x/y": "",
 	} {
-		got, ok := ParseGitHubRemote(url)
+		got, ok := parseGitHubRemote(url)
 		if got != want || ok != (want != "") {
-			t.Errorf("ParseGitHubRemote(%q) = %q, %v; want %q", url, got, ok, want)
+			t.Errorf("parseGitHubRemote(%q) = %q, %v; want %q", url, got, ok, want)
 		}
 	}
 }
@@ -267,7 +269,7 @@ func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
 	}
 }
 
-func TestGitLabel(t *testing.T) {
+func TestGitSubcommandLabel(t *testing.T) {
 	cases := map[string][]string{
 		"status":    {"status", "--porcelain"},
 		"rev-parse": {"-C", "/home/janeq/r", "rev-parse", "HEAD"},
@@ -275,8 +277,8 @@ func TestGitLabel(t *testing.T) {
 		"":          {"-C", "/home/janeq/r"},
 	}
 	for want, args := range cases {
-		if got := gitLabel(args); got != want {
-			t.Errorf("gitLabel(%v) = %q, want %q", args, got, want)
+		if got := textbound.SingleLine(gitSubcommand(args)); got != want {
+			t.Errorf("gitSubcommand(%v) = %q, want %q", args, got, want)
 		}
 	}
 }

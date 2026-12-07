@@ -123,7 +123,11 @@ func ValidateMessage(msg string) error {
 // not restart tailcat. The download/extract half runs only when ./tailcat
 // is absent, and the server starts only when no address is logged yet; a
 // rerun over a live server re-posts the logged address instead of
-// truncating tc.log with a bind failure and posting an empty one. A rerun
+// truncating tc.log with a bind failure and posting an empty one. The
+// address post is likewise once per dir: a `posted` marker records the
+// address a successful curl delivered, so a live-server rerun skips the
+// duplicate ntfy notification entirely; the marker dies with the stale
+// dir, so a fresh dir posts again. A rerun
 // whose predecessor server died takes a fresh dir and removes the stale
 // one (shape-guarded: the link name is in shared /tmp, so only a
 // mktemp-shaped target is ever deleted), or every ambiguous-failure rerun
@@ -168,7 +172,7 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string) (str
 	}
 	return fmt.Sprintf(`I own this cloud workspace and want to run my code-review tool, gauntlet, on this VM from my own machine over SSH, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these three steps in order:
 1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[1]s, checks its SHA-256, saves a server key so the address stays the same, starts the server under a loop that restarts it if it exits, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
-tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && break; sleep $((i * 3 + 15)); done && [ -n "$(tc_addr "$tc_dir")" ]
+tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL --proto '=https' --tlsv1.2 -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]
 2. Then, only if step 1 succeeded (its last command exited 0), install everything this repository needs to build, lint and test: system packages, the language toolchains at the versions the project pins, and the project's dependencies. Work out what is needed from the repository's README, CONTRIBUTING or AGENTS files, build and package files, and CI workflows. Install the tools system-wide or put them on PATH through ~/.profile, so a new login shell finds them. Do not edit tracked repository files.%[12]s
 When done, write a short plain-text summary of what you installed and anything that failed to %[11]s, even if some installs failed.
 3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[6]d; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(stat -c %%Y /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[10]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
@@ -181,8 +185,13 @@ Do not edit repository files, commit, push, or open a PR.`,
 // prompt's shell block: an absolute URL with no userinfo, query, fragment
 // or shell-breaking characters, https (http only to loopback, for tests).
 func validPromptBase(base string) error {
-	if base == "" || strings.ContainsAny(base, " \t\r\n\"'`$\\;|&<>(){}[]!#*?~^") {
+	if base == "" || !utf8.ValidString(base) || strings.ContainsAny(base, " \t\r\n\"'`$\\;|&<>(){}[]!#*?~^") {
 		return errors.New("invalid ntfy base URL for cloud prompt")
+	}
+	for _, r := range base {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("invalid ntfy base URL for cloud prompt")
+		}
 	}
 	u, err := neturl.Parse(base)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
@@ -234,19 +243,36 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	if s.Agent != "" && s.Addr != "" {
 		return nil
 	}
-	topicSrc := env.TopicReader
-	if topicSrc == nil {
-		topicSrc = rand.Reader
-	}
-	topic, err := ntfy.NewTopicFrom(topicSrc)
-	if err != nil {
-		return err
-	}
-	prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message)
-	if err != nil {
-		return err
+	// Mid-provision rerun (agent recorded, address not yet): the running
+	// agent posts to exactly one topic, the one in its launch prompt. Reuse
+	// the persisted topic and simply resume the wait — generating a fresh
+	// topic here would wait forever on a topic nobody posts to, and (before
+	// the agent check below) risk a second launch. The topic is persisted
+	// before launch, so a crash between launch and the agent persist below
+	// still leaves the session able to name the topic the agent has.
+	topic := s.Topic
+	if topic == "" {
+		topicSrc := env.TopicReader
+		if topicSrc == nil {
+			topicSrc = rand.Reader
+		}
+		var err error
+		topic, err = ntfy.NewTopicFrom(topicSrc)
+		if err != nil {
+			return err
+		}
+		s.Topic = topic
+		if env.Persist != nil {
+			if err := env.Persist(s); err != nil {
+				return fmt.Errorf("record topic: %w", err)
+			}
+		}
 	}
 	if s.Agent == "" {
+		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message)
+		if err != nil {
+			return err
+		}
 		if err := launch(ctx, s, prompt); err != nil {
 			return err
 		}
@@ -274,5 +300,10 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		return err
 	}
 	s.Transport, s.Addr, s.User = session.TransportTailcat, addr, ""
+	// The topic's one job is done; retaining it would keep the address
+	// secret in the session file for no re-execution benefit (the rerun
+	// guard above keys on Agent+Addr). Next provision (none: fully
+	// provisioned) would mint a fresh one.
+	s.Topic = ""
 	return nil
 }

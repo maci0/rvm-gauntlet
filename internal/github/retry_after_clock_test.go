@@ -37,9 +37,9 @@ func TestAPIHonorsRetryAfterDateViaInjectedClock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	start := time.Now()
-	tag, err := c.LatestTag(ctx, "o/r")
-	if err != nil || tag != "v1" {
-		t.Fatalf("LatestTag = %q, %v; want v1 after one date-form 429 (injected clock)", tag, err)
+	rel, err := c.latestRelease(ctx, "o/r")
+	if err != nil || rel.Tag != "v1" {
+		t.Fatalf("latestRelease = %q, %v; want v1 after one date-form 429 (injected clock)", rel.Tag, err)
 	}
 	if hits.Load() != 2 {
 		t.Errorf("hits = %d, want 2", hits.Load())

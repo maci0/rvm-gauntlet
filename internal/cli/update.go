@@ -50,7 +50,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 		// tag comes from the release API: collapse controls so a hostile
 		// tag cannot forge a second line or repaint the terminal.
 		fmt.Fprintf(a.Out, "rvm-gauntlet %s is available (running %s); run rvm-gauntlet update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
-		return nil
+		// Exit 1 (declared in EXIT STATUS) so a script can branch on the
+		// code alone; the line on stdout still carries the details.
+		return exitCode(1)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -149,15 +151,18 @@ func replaceFile(src, dst string) (bool, error) {
 	// Keep the replaced binary as dst+".prev" (one generation, replaced
 	// each update): a bad release is then rolled back locally by renaming
 	// it back, with no re-download and no window where dst is absent or
-	// half-written. Best-effort hard link before the rename installs the
-	// new binary: if the link fails (cross-device is impossible here
-	// -- same dir), the update proceeds without a rollback copy rather
-	// than failing a verified install. The stale .prev from an earlier
-	// update must not survive as a false promise, so remove it first —
-	// unless dst already holds exactly tmp's (src's) bytes: a rerun of
-	// the same update converged on the first run, and re-linking would
-	// overwrite .prev (the pre-update rollback copy) with the new binary
-	// itself. The verbatim temp is then discarded by the deferred Remove,
+	// half-written. The hard link is made and the directory fsynced
+	// before the rename installs the new binary, so a crash cannot
+	// leave dst at the new release with .prev rolled back to absent or
+	// stale — the rollback copy must be durable before it is relied on.
+	// A link failure therefore fails closed (dst intact) rather than
+	// installing with no rollback copy; cross-device is impossible
+	// here (same dir). The stale .prev from an earlier update must not
+	// survive as a false promise, so remove it first — unless dst
+	// already holds exactly tmp's (src's) bytes: a rerun of the same
+	// update converged on the first run, and re-linking would overwrite
+	// .prev (the pre-update rollback copy) with the new binary itself.
+	// The verbatim temp is then discarded by the deferred Remove,
 	// leaving dst and .prev untouched.
 	if sameFileBytes(dst, tmp.Name()) {
 		if _, err := os.Stat(dst + ".prev"); err == nil {
@@ -172,17 +177,17 @@ func replaceFile(src, dst string) (bool, error) {
 	if err := os.Remove(dst + ".prev"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	keptPrev := os.Link(dst, dst+".prev") == nil
+	if err := os.Link(dst, dst+".prev"); err != nil {
+		return false, fmt.Errorf("keep previous binary %s: %w", textbound.DisplayPath(dst+".prev"), textbound.RedactFSErr(err))
+	}
+	if err := textbound.SyncDir(filepath.Dir(dst)); err != nil {
+		return true, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+	}
 	if err := os.Rename(tmp.Name(), dst); err != nil {
-		return false, err
+		return true, err
 	}
-	d, err := os.Open(filepath.Dir(dst))
-	if err != nil {
-		return keptPrev, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+	if err := textbound.SyncDir(filepath.Dir(dst)); err != nil {
+		return true, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return keptPrev, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
-	}
-	return keptPrev, nil
+	return true, nil
 }

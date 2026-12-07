@@ -33,10 +33,13 @@ func TestDrainRerunKeepsLogOnFailedSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer v.Close()
 	if err := f.app.drain(ctx, v, f.s, false, false); err == nil {
 		t.Fatal("drain with cancelled ctx succeeded; want refusal before wipe")
 	}
+	// Close before dispatching rm below: v's keepalive goroutine reads
+	// vm.DialSleep each tick, and dispatch rewrites it — holding v open
+	// across dispatch races the two (Close joins keepalive via kaDone).
+	v.Close()
 	if b, err := os.ReadFile(logPath); err != nil || string(b) != "only copy\n" {
 		t.Fatalf("failed rerun destroyed saved log: %q, %v", b, err)
 	}

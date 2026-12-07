@@ -5,7 +5,7 @@
 - Go version from `go.mod` (CI reads it with `go-version-file`; there is no other pin to drift).
 - `shellcheck` on PATH (`apt install shellcheck`, `brew install shellcheck`). `make check` names it if missing.
 - `git` (tests shell out to it).
-- `python3` on PATH — for `make check` (SBOM LF test) and `make release` (`scripts/make-sbom.py` emits the CycloneDX SBOM; stdlib only, no pip installs). The release target names it if missing; the Go unit tests do not need it.
+- `python3` (3.9 or newer) on PATH — for `make check` (SBOM LF test) and `make release` (`scripts/make-sbom.py` emits the CycloneDX SBOM; stdlib only, no pip installs). The release target names it if missing; the Go unit tests do not need it.
 - A C compiler for `make race` (nightly CI and `make release`, not the per-push `make check`; the shipped binary stays `CGO_ENABLED=0`).
 
 No other services, code generation, or network access needed for the unit tests.
@@ -18,7 +18,7 @@ Supported platforms (the claim CI and releases are judged against): local runs o
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
-make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, py-compile, tests, SBOM LF + changelog self-check (PYTHONWARNINGS=error)
+make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, workflow-shell, py-compile, tests, SBOM LF + changelog self-check (PYTHONWARNINGS=error)
 make race          # tests under the race detector (needs a C compiler; nightly CI + `make release`, not in `make check`)
 make cross         # vet+fix-diff+build the CI cross matrix (release targets + windows/amd64); `make check` alone vets only the host GOOS
 make fmt           # gofmt -s -w cmd internal
@@ -29,13 +29,13 @@ Single package or single test (the fast edit-test loop):
 ```sh
 make test-one PKG=./internal/ntfy RUN=TestWaitAddress
 make test-one PKG=./internal/cli
-go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without make
+go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # bare form — no hermetic flags, no TMPDIR pin
 TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
-The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree); `make test-one` additionally pins `TMPDIR` and the hermetic build flags (`GOFLAGS` tailcat tags, `-mod=readonly`, pinned proxy/sumdb), so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.
+The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`: it builds without the tailcat `ts_omit_*` tags, without `-mod=readonly` and the pinned proxy/sumdb, and with cached results (`-count=1` omitted) — a bare pass can fail in CI and vice versa. `make test-one` pins `TMPDIR` and the hermetic flags, so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.
 
-`PKG` is required (`make test-one` without it fails with guidance instead of silently running the whole suite — that is `make test`). `RUN` is a Go test regexp; omit it to run one whole package.
+`PKG` is required (`make test-one` without it fails with guidance instead of silently running the whole suite — that is `make test`). `RUN` is a Go test regexp; omit it to run one whole package. A `RUN` matching no test fails the target instead of passing with nothing run — check the name when it does.
 
 ## Before a pull request
 

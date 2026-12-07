@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,6 +33,9 @@ import (
 const (
 	// probeTimeout bounds one reachability or state check in ls, status, wait, rm and doctor.
 	probeTimeout = time.Minute
+	// pullTimeout bounds the bundle stream in pull: a stalled machine must not
+	// pin the fetch forever when the operator has not cancelled.
+	pullTimeout = 15 * time.Minute
 	// waitInterval is wait's default poll period; each poll is one short SSH command.
 	waitInterval = time.Minute
 	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
@@ -90,7 +94,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	return vm.Attach(ctx, s, cmd, func(err error) {
-		fmt.Fprintf(a.Err, "\r\n==> %v; reconnecting\r\n", err)
+		fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(err.Error()))
 	})
 }
 
@@ -102,11 +106,17 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		return err
 	}
 	done := make(chan error, 1)
+	// A failed local write (broken stdout pipe, full disk) must fail the
+	// command instead of reading as a silent truncation of the stream. Wrap
+	// both sinks: OnceWriter keeps only the first error, so Run's own error
+	// joins it below when the ssh copy reports success anyway.
+	outW := textbound.NewOnceWriter(a.Out)
+	errW := textbound.NewOnceWriter(a.Err)
 	// Run the command on the caller's ctx: cancelling it closes the SSH
 	// connection (RunCtx's AfterFunc), so the stream ends promptly instead
 	// of pinning a goroutine on a Background run that only v.Close() below
 	// could end. The close+join on the cancel branch joins it either way.
-	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, a.Out, a.Err) }()
+	go func() { done <- v.RunCtx(ctx, cmd, os.Stdin, outW, errW) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
@@ -115,6 +125,12 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 		<-done // Run errors once the connection closes; join before touching callers' writers again
 	}
 	v.Close()
+	if werr := outW.Err(); werr != nil {
+		err = errors.Join(err, fmt.Errorf("write streamed output: %w", werr))
+	}
+	if werr := errW.Err(); werr != nil {
+		err = errors.Join(err, fmt.Errorf("write streamed output: %w", werr))
+	}
 	return err
 }
 
@@ -152,7 +168,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
 		}
 		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, func(err error) {
-			fmt.Fprintf(a.Err, "\r\n==> %v; reconnecting\r\n", err)
+			fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(err.Error()))
 		})
 	}
 	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
@@ -166,7 +182,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		// it to a silent exitCode so Main exits with the remote command's code
 		// (its output already went to the terminal), identically to the
 		// piped path below.
-		err = v.Interactive(cmd)
+		err = v.Interactive(ctx, cmd)
 		return exitCodeForRemote(err)
 	}
 	err = a.streamCmd(ctx, s, cmd)
@@ -280,8 +296,17 @@ func (a *App) wait(ctx context.Context, args []string) error {
 				return fmt.Errorf("gauntlet exit status out of range: %d", code)
 			}
 			return exitCode(code)
-		default:
+		case st == "running":
 			misses = 0
+		default:
+			// Fail closed like every sibling string protocol: remote
+			// stdout is "running", "exited N", or "gone" by construction
+			// (runState). Anything else is a remote shell/config anomaly
+			// (MOTD/banner bleeding into stdout, a wrapped exit-code
+			// file, a future run.sh change); treating it as running
+			// would reset the miss counter and wait forever on a run
+			// that already ended. Surface it instead.
+			return fmt.Errorf("bad run state from the machine: %q", st)
 		}
 		if err := a.sleep(ctx, *every); err != nil {
 			if ctx.Err() != nil {
@@ -292,8 +317,25 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	}
 }
 
-// pull copies the commits made on the machine since the run started (plus any uncommitted work, snapshotted as refs/rvm/wip) into
-// the local repo as refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub push needed.
+// readSmallFile reads at most limit+1 bytes of path, so a file larger
+// than limit reads as longer than any threshold the caller compares
+// against it. pull's empty-bundle check compares only the bundle
+// header, but os.ReadFile would buffer the whole bundle temp (up to
+// maxBundleBytes from a runaway machine) to learn its first bytes.
+// The fd closes on every path.
+func readSmallFile(path string, limit int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, int64(limit)+1))
+}
+
+// pull copies the commits made on the machine since the run started (plus any
+// uncommitted work, snapshotted as refs/rvm/wip) into the local repo as
+// refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub
+// push needed.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
@@ -323,11 +365,21 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// the shared bounded writer and cappedFile so a runaway machine cannot
 	// fill the local disk. ErrOverflow fails pull.
 	bundleW := textbound.NewBoundedWriter(&cappedFile{f: f, limit: maxBundleBytes}, maxBundleBytes)
-	err = v.RunCtx(ctx, cmd, nil, bundleW, errW)
+	pullCtx, pullCancel := context.WithTimeout(ctx, pullTimeout)
+	err = v.RunCtx(pullCtx, cmd, nil, bundleW, errW)
+	pullCancel()
 	if err == nil {
 		err = bundleW.Err()
 	}
 	v.Close()
+	// Flush the bundle before fetching it: pull is the only copy of
+	// machine-only work leaving the remote, and rm/drain may wipe the
+	// machine right after a successful pull. Without the sync a power
+	// loss can roll the fetched refs back while rm already destroyed
+	// the source — ack'd-but-not-durable on the data that matters.
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -338,7 +390,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// header ("# v2 git bundle\n") before refusing, then nothing — so
 	// size, not stderr text alone, decides: header-only is empty.
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
-		if head, herr := os.ReadFile(path); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
+		if head, herr := readSmallFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
 			fmt.Fprintln(a.Err, "==> no new commits on the machine")
 			return nil
 		}
@@ -365,7 +417,7 @@ func (a *App) list(ctx context.Context) error {
 	if err != nil {
 		// Corrupt files are skipped by List (named here); the good
 		// sessions still list so recovery of the rest is not blocked.
-		fmt.Fprintf(a.Err, "warning: %v\n", err)
+		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(err.Error()))
 	}
 	if len(all) == 0 {
 		fmt.Fprintln(a.Out, "no sessions")
@@ -539,7 +591,7 @@ func ensureLogDir(logDir string) error {
 		return err
 	}
 	for _, d := range created {
-		if err := session.SyncDir(filepath.Dir(d)); err != nil {
+		if err := textbound.SyncDir(filepath.Dir(d)); err != nil {
 			return fmt.Errorf("sync log parent dir %s: %w", textbound.DisplayPath(filepath.Dir(d)), textbound.RedactFSErr(err))
 		}
 	}
@@ -657,9 +709,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
 		}
 		if errors.Is(err, errLogUnchanged) {
-			fmt.Fprintf(a.Err, "==> %s: %v (--force)\n", s.ID, err)
+			fmt.Fprintf(a.Err, "==> %s: %s (--force)\n", s.ID, textbound.SingleLine(err.Error()))
 		} else {
-			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%v); removing anyway (--force)\n", s.ID, err)
+			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(err.Error()))
 		}
 	}
 	// -n maxDrainCheckLines+1 bounds the transfer itself: one extra line
@@ -682,7 +734,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		if err := writeDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
-		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force); recorded in %s\n", s.ID, checkErr, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(checkErr.Error()), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	} else if unsaved := notLocalCtx(ctx, s.Dir, out); unsaved != "" {
 		if !force {
 			// Count only: subjects are free-form personal text and need
@@ -750,7 +802,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 	if err := os.Rename(tmpPath, logPath); err != nil {
 		return fmt.Errorf("%w: rename: %v", errLogUnchanged, err)
 	}
-	if err := session.SyncDir(logDir); err != nil {
+	if err := textbound.SyncDir(logDir); err != nil {
 		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
 	fmt.Fprintf(a.Err, "==> log saved to %s\n", textbound.DisplayPath(logPath))
@@ -789,7 +841,7 @@ func writeDroppedWork(logDir, id, unsaved string) error {
 	if err := os.Rename(tmpPath, path); err != nil {
 		return err
 	}
-	if err := session.SyncDir(logDir); err != nil {
+	if err := textbound.SyncDir(logDir); err != nil {
 		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
 	}
 	return nil
@@ -810,7 +862,7 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 		}
 		keep = append(keep, line)
 		sha, _, _ := strings.Cut(line, " ")
-		if isHex40(sha) {
+		if len(sha) == 40 && textbound.IsHex(sha) {
 			shas = append(shas, sha)
 		}
 	}
@@ -827,18 +879,6 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
-}
-
-func isHex40(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for _, c := range []byte(s) {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // localObjectsCtx reports which of the SHAs exist in repoDir; a run failure or a short reply returns nil,

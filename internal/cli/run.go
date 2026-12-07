@@ -32,6 +32,10 @@ import (
 // rollbackTimeout bounds the cleanup after a failed or interrupted launch.
 const rollbackTimeout = 2 * time.Minute
 
+// setupTimeout bounds setup.sh, which clones and fetches on the machine: a stalled
+// clone (silent peer, hung network) must not pin launch forever with no error.
+const setupTimeout = 15 * time.Minute
+
 // launch is everything a run needs that can be checked before any machine starts.
 type launch struct {
 	flags             runFlags
@@ -128,19 +132,12 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	// spawn two git processes (plus two sanitizedGitEnv copies) for what
 	// `git config --get-regexp` answers in one. Missing keys are named
 	// individually below, preserving the per-key error each caller had.
-	if cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", `^user\.(name|email)$`); cerr == nil {
-		for line := range strings.Lines(cfg) {
-			key, val, ok := strings.Cut(line, " ")
-			if !ok {
-				continue
-			}
-			switch key {
-			case "user.name":
-				l.gitName = val
-			case "user.email":
-				l.gitEmail = val
-			}
-		}
+	// -z frames entries as key\nvalue\0: without it a value containing a
+	// newline (legal git config, e.g. user.name "a\nb") is truncated at
+	// the first line break and the rest silently dropped, so the machine
+	// commits under a different identity than the local repo resolves.
+	if cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`); cerr == nil {
+		l.gitName, l.gitEmail = parseGitIdentity(cfg)
 	}
 	if l.gitName == "" {
 		if _, gerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); gerr != nil {
@@ -176,6 +173,27 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// parseGitIdentity parses NUL-framed `git config --get-regexp -z` output
+// (key\nvalue\0 per entry, last matching scope wins as git lists in
+// system→global→local order). A valueless key arrives as a bare key with
+// no newline: skip it, leaving the "" missing-key path below to report.
+// Malformed trailing fragments likewise leave earlier values intact.
+func parseGitIdentity(cfg string) (name, email string) {
+	for entry := range strings.SplitSeq(cfg, "\x00") {
+		key, val, ok := strings.Cut(entry, "\n")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "user.name":
+			name = val
+		case "user.email":
+			email = val
+		}
+	}
+	return name, email
 }
 
 func microagentConfig() string {
@@ -260,7 +278,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 	}
 	if kerr != nil {
-		fmt.Fprintf(a.Err, "warning: no deploy key (%v); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", kerr)
+		fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(kerr.Error()))
 		keyPEM = nil
 	} else {
 		s.DeployKeyID = kid
@@ -296,7 +314,10 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
-	if err := v.RunCtx(ctx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err); err != nil {
+	setupCtx, setupCancel := context.WithTimeout(ctx, setupTimeout)
+	err = v.RunCtx(setupCtx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err)
+	setupCancel()
+	if err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
 	}
 	return s, ctx.Err()
@@ -383,11 +404,11 @@ func (a *App) rollback(s *session.Session, l *launch) {
 		errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
 	}
 	if err := errors.Join(errs...); err != nil {
-		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %v\n", s.ID, err)
+		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(err.Error()))
 		return
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
-		fmt.Fprintln(a.Err, "warning:", err)
+		fmt.Fprintln(a.Err, "warning:", textbound.SingleLine(err.Error()))
 	}
 }
 

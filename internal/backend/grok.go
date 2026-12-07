@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -211,7 +212,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		if rerr := os.Rename(tmpPath, path); rerr != nil {
 			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(rerr))
 		}
-		if err := session.SyncDir(filepath.Dir(path)); err != nil {
+		if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 			return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 		}
 		b = fixed
@@ -238,7 +239,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))
 	}
-	if err := session.SyncDir(filepath.Dir(path)); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
@@ -332,14 +333,11 @@ func dropTornTrustSection(b []byte, cleanDir string) ([]byte, bool) {
 	if complete {
 		return b, false
 	}
-	// Drop lines[start:end] (the incomplete section, through just before
-	// the next header or EOF) and keep everything after it verbatim: the
-	// section need not be trailing — a later append for another folder
-	// can sit behind a torn one. Prefix bytes are every line before start.
+	// Keep everything after lines[start:end] verbatim: the section need not
+	// be trailing — a later append for another folder can sit behind a torn
+	// one. Also drop the blank separator line before the header, so the
+	// rewrite does not accumulate blanks.
 	keep := sumLineLens(lines[:start])
-	// Also drop the blank separator line the append writes before the
-	// header, when present, so the rewrite does not accumulate blanks:
-	// it sits at the end of the kept prefix, not at the end of the file.
 	if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
 		keep -= len(lines[start-1])
 	}
@@ -511,9 +509,17 @@ func rpcAttempts(method string) int {
 // shrinks it to milliseconds instead of burning Network's real 2s+ waits
 // (attempt counts stay rpcAttempts-driven either way).
 var (
-	rpcToken       = grokToken
-	rpcEndpoint    = cursorRPC
-	rpcHTTPClient  = func() *http.Client { return &http.Client{Timeout: rpcTimeout} }
+	rpcToken    = grokToken
+	rpcEndpoint = cursorRPC
+	// rpcHTTPClient returns the process-wide Connect client: one Transport
+	// for every rpc call, so keep-alive connections pool and retry attempts
+	// reuse them. A fresh &http.Client{Timeout: rpcTimeout} per call (the
+	// old default) builds a new Transport each time — its idle connections
+	// linger unreachable until the idle timeout, one fresh TCP+TLS+HTTP/2
+	// handshake per Status poll in ls, and the bodies that were read to EOF
+	// cannot hand their connection to the next call. Tests replace the
+	// whole pointer (srv.Client()).
+	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout}
 	rpcBackoffBase = retry.Network.Base
 	// rpcSleep waits between Connect retries; production leaves it nil
 	// (retry's real timer). A simulator sets it — mirrored from
@@ -528,19 +534,37 @@ var (
 	rpcNow func() time.Time
 )
 
+// rpcMu guards rpcSleep/rpcNow: cli.dispatch rewires both per run while
+// `ls`/`status` worker goroutines still read them through rpc — an
+// unguarded write races those reads (same shape as vm.DialSleep). Writes
+// go through SetRPCSleep/SetRPCNow, reads through rpcSleepFn/rpcNowTime;
+// tests assign the vars directly before any concurrent reader exists.
+var rpcMu sync.Mutex
+
 // rpcNowTime is the rpc clock: the injected rpcNow, else the real wall clock.
 func rpcNowTime() time.Time {
-	if rpcNow != nil {
-		return rpcNow()
+	rpcMu.Lock()
+	now := rpcNow
+	rpcMu.Unlock()
+	if now != nil {
+		return now()
 	}
 	return time.Now()
+}
+
+func rpcSleepFn() func(ctx context.Context, d time.Duration) error {
+	rpcMu.Lock()
+	defer rpcMu.Unlock()
+	return rpcSleep
 }
 
 // SetRPCSleep mirrors cli.App.Sleep into rpcSleep; nil keeps retry's real
 // timer. Status/Release carry no Env/App, so cli.dispatch does this once
 // per run — the same package-level shape as rpcNow/rpcToken.
 func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
+	rpcMu.Lock()
 	rpcSleep = sleep
+	rpcMu.Unlock()
 }
 
 // SetRPCNow mirrors cli.App.Now into rpcNow; nil keeps the real wall clock.
@@ -551,14 +575,15 @@ func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 // Status/Release carry no Env/App and rpc/Status/Release do not receive
 // Env.Now explicitly (launchAt receives Env.Now explicitly instead).
 func SetRPCNow(now func() time.Time) {
+	rpcMu.Lock()
 	rpcNow = now
+	rpcMu.Unlock()
 }
 
 // rpcStatusError is a non-200 Connect response, mirroring github's
 // statusError: callers and tests match the numeric Code (errors.As)
 // instead of substring-matching the rendered status text, whose wording
-// is the peer's, not ours. HTTPCode is the same code under the name the
-// ntfy poll error also exposes.
+// is the peer's, not ours.
 type rpcStatusError struct {
 	Method string
 	Code   int
@@ -577,9 +602,6 @@ func (e *rpcStatusError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Method, e.Status)
 }
 
-// HTTPCode returns the numeric HTTP status code.
-func (e *rpcStatusError) HTTPCode() int { return e.Code }
-
 // rpc invokes an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
 	token, err := rpcToken()
@@ -590,13 +612,17 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	if err != nil {
 		return err
 	}
-	hc := rpcHTTPClient()
+	hc := rpcHTTPClient
+	// Snapshot the test seams once per call: a test reassigns them
+	// (defer-restore) while retry attempts here still read them, and a
+	// torn read could send an attempt at a stale endpoint or client.
+	endpoint, base := rpcEndpoint, rpcBackoffBase
 	policy := retry.Network
-	policy.Base = rpcBackoffBase
+	policy.Base = base
 	policy.Attempts = rpcAttempts(method)
-	policy.Sleep = rpcSleep
+	policy.Sleep = rpcSleepFn()
 	return retry.Do(ctx, policy, func() error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint+method, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+method, bytes.NewReader(payload))
 		if err != nil {
 			return retry.Permanent(err)
 		}

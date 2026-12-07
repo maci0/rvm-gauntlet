@@ -10,7 +10,7 @@ survives what:
 | Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; creating `logs/` also fsyncs each newly created ancestor, so the first-ever `rm` cannot roll back to no-`logs/` after the wipe; a failed or empty transfer never truncates a previously saved log |
 | Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget (ssh and cloud alike) and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
 | Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed (best-effort dir sync) and re-verified by hash on every fetch; re-downloaded on demand |
-| Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm`; plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
+| Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm` (the bundle temp is fsynced before the local fetch, so a power loss cannot ack the pull then lose the only copy); plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
 | Microagent config, deploy key | `~/.rvm/ID/` on the machine | Uploaded per session; the local originals are the backup. The deploy key's GitHub registration dies with `rm`/rollback only |
 
 RPO/RTO for this tool (there is no backup job of its own to schedule):
@@ -42,7 +42,15 @@ Disasters:
   pushed: remote-only commits die with the session records that could
   reach them. Back up the state dir with your normal home backup;
   nothing restores a live cloud VM from it (the tailcat address is only
-  useful while the agent holds its turn open).
+  useful while the agent holds its turn open). Restore is a plain
+  copy back to `$XDG_STATE_HOME/rvm-gauntlet/` — but a copy that widens
+  modes (e.g. `cp`/`tar` without `-p`, a backup tool defaulting to
+  0644) restores files `Load` then refuses as corrupt ("permissions …
+  are wider than 0600" is the ownership guard, not damage):
+  re-tighten before first use with `chmod 700` on the state and
+  `logs/` dirs and `chmod 600` on `*.json` and `logs/*`, owned by you.
+  A symlinked or foreign-owned restored file stays refused; copy it
+  as a regular file owned by you.
 - **Corrupt session file.** `Load` rejects it (unknown fields, id
   mismatch, trailing data). `List` skips corrupt files and names them
   in its error instead of blocking every session: `ls` warns and lists
@@ -69,7 +77,9 @@ Disasters:
   JSON contract above is the whole compatibility surface. `update`
   keeps the replaced binary beside the executable as `<binary>.prev`
   (one generation, replaced on each update; the update message names
-  it), so rolling back a bad release is renaming it back locally,
+  it; the link is directory-fsynced before the new binary installs and
+  a failed link aborts the update with the old binary intact, so a
+  crash cannot leave the new release beside an absent/stale `.prev`), so rolling back a bad release is renaming it back locally,
   subject to the session-JSON trap above: finish or `rm` live
   sessions on the current version first, or the older binary rejects
   them as corrupt.

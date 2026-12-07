@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,14 @@ import (
 )
 
 const (
+	// maxAgyLogBytes caps the tail of an agy log Status reads: the CLI log
+	// grows for the agent's whole life (a long session's TUI traffic) and
+	// Status only searches it for two refusal markers, so reading it whole
+	// on every ls/status poll buffers the whole file each time. The tail
+	// window keeps the markers (written at refusal, near the end the log
+	// is read after) while bounding the read; a marker scrolled past the
+	// window reports as the (harmless) plain running state.
+	maxAgyLogBytes = 1 << 20
 	// tmuxTimeout bounds one local tmux call; without it a hung tmux blocks status/ls forever.
 	tmuxTimeout = 10 * time.Second
 	// agyWaitS is a 9-minute sleep, the longest single wait measured to work on Antigravity.
@@ -58,10 +67,22 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
 
 // agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
-// error lines, so the pane does not.
+// error lines, so the pane does not. The cache root mirrors cli.cacheDir's
+// trimmed XDG_CACHE_HOME rule (blank counts as unset); os.UserCacheDir alone
+// errors on a blank/padded value and would silently route the log to the
+// temp dir, splitting it from every other cache file.
 func agyLog(s *session.Session) string {
-	d, err := os.UserCacheDir()
-	if err != nil {
+	d := ""
+	if v := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); v != "" && filepath.IsAbs(v) {
+		d = v
+	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")) == "" {
+		if home, err := textbound.HomeDir(); err == nil {
+			d = filepath.Join(home, ".cache")
+		}
+	} else if v, err := os.UserCacheDir(); err == nil {
+		d = v
+	}
+	if d == "" {
 		d = os.TempDir()
 	}
 	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log")
@@ -233,7 +254,7 @@ func trustAgyWorkspace(dir string) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("agy settings %s: rename: %w", disp, textbound.RedactFSErr(err))
 	}
-	if err := session.SyncDir(filepath.Dir(path)); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("agy settings %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil
@@ -282,7 +303,7 @@ func (agy) Status(ctx context.Context, s *session.Session) Status {
 		}
 		return Unknown
 	}
-	log, err := os.ReadFile(agyLog(s))
+	log, err := agyLogTail(s)
 	switch {
 	case err != nil:
 		return Unknown
@@ -292,6 +313,31 @@ func (agy) Status(ctx context.Context, s *session.Session) Status {
 		return Failed
 	}
 	return Running
+}
+
+// agyLogTail reads at most the last maxAgyLogBytes of s's agy log. A log
+// shorter than the window reads whole; a longer one seeks to the window
+// (clamped to a regular file the stat describes) so Status never buffers
+// the whole CLI log. The fd closes on every path.
+func agyLogTail(s *session.Session) ([]byte, error) {
+	f, err := os.Open(agyLog(s))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > maxAgyLogBytes {
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("agy log is not a regular file")
+		}
+		if _, err := f.Seek(fi.Size()-maxAgyLogBytes, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+	return io.ReadAll(io.LimitReader(f, maxAgyLogBytes))
 }
 
 // Release closes the local CLI. That does not end the remote turn: the agent ends it when it sees the

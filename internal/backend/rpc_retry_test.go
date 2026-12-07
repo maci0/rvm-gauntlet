@@ -45,7 +45,7 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 	oldTok, oldEP, oldHC, oldBase := rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase
 	rpcToken = func() (string, error) { return "tok", nil }
 	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = func() *http.Client { return srv.Client() }
+	rpcHTTPClient = srv.Client()
 	// Millisecond backoff: this proves attempt counts, not wall-clock waits
 	// (retry timing is internal/retry's, on a virtual clock).
 	rpcBackoffBase = time.Millisecond

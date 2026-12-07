@@ -49,7 +49,7 @@ func TestHasBadTermChars(t *testing.T) {
 			t.Errorf("hasBadTermChars(%q) = true, want false", good)
 		}
 	}
-	for _, bad := range []string{"xterm\t256", "xterm\x00", "x\x7f", "\xc3\x28"} {
+	for _, bad := range []string{"xterm\t256", "xterm\x00", "x\x7f", "\xc3\x28", "vt\u00a0100", "xterm\u3000256", "xterm\u0085", "xterm\u200bfoo"} {
 		if !hasBadTermChars(bad) {
 			t.Errorf("hasBadTermChars(%q) = false, want true", bad)
 		}

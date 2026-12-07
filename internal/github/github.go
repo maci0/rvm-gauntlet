@@ -32,6 +32,14 @@ import (
 // apiBase is a var so tests can point the client at a local server.
 var apiBase = "https://api.github.com"
 
+// defaultHTTPClient is the process-wide client New and the zero-value
+// fallbacks share, so one Transport pools connections for every API call
+// and release download instead of a fresh http.Client per call (the
+// zero-value fallbacks paid one allocation and one unreachable Transport
+// idle set per request). assetClient copies it before setting
+// CheckRedirect, so the shared value is never mutated.
+var defaultHTTPClient = &http.Client{Timeout: httpTimeout}
+
 const (
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
 	HostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
@@ -133,7 +141,7 @@ func safeParsedDownloadURL(u *neturl.URL) error {
 
 // New returns a client for token; an empty token makes anonymous calls (rate-limited to 60 an hour).
 func New(token string) *Client {
-	return &Client{token: token, http: &http.Client{Timeout: httpTimeout}}
+	return &Client{token: token, http: defaultHTTPClient}
 }
 
 // WithNow sets the client clock for HTTP-date Retry-After parsing; nil
@@ -246,7 +254,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		}
 		hc := c.http
 		if hc == nil {
-			hc = &http.Client{Timeout: httpTimeout}
+			hc = defaultHTTPClient
 		}
 		resp, err := hc.Do(req)
 		if err != nil {
@@ -306,7 +314,7 @@ func downloadStatusError(resp *http.Response, url string) error {
 func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
-		base = &http.Client{Timeout: httpTimeout}
+		base = defaultHTTPClient
 	}
 	hc := *base
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -492,8 +500,8 @@ var (
 	}
 )
 
-// Release is the subset of a GitHub release document FetchLatest and
-// LatestTag need: the tag and the download URL of every asset.
+// Release is the subset of a GitHub release document FetchLatest needs:
+// the tag and the download URL of every asset.
 type Release struct {
 	Tag    string `json:"tag_name"`
 	Assets []struct {
@@ -643,14 +651,14 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 	if err := os.Rename(tmp, path); err != nil {
 		return "", "", "", err
 	}
-	// Best-effort directory sync: the file bytes were fsynced in
-	// downloadTo; this makes the rename itself durable. The cache is
-	// disposable (re-verified on next fetch), so a sync failure here
-	// must not fail a verified download — unlike the session store,
-	// nothing is acked to a remote machine on this path.
-	if d, derr := os.Open(filepath.Dir(path)); derr == nil {
-		_ = d.Sync()
-		_ = d.Close()
+	// Directory sync: the file bytes were fsynced in downloadTo; this
+	// makes the rename itself durable. A sync failure leaves a verified
+	// file whose rename a power loss may roll back — callers ack this
+	// path as the cache copy (launch uploads it by checksum), so the
+	// failure must surface, not be discarded. Prune only after the sync
+	// succeeds: a failed sync keeps every cached tag for the retry.
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
+		return "", "", "", err
 	}
 	pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 	return path, rel.Tag, want, nil
@@ -683,6 +691,24 @@ func pruneReleaseCache(repoDir, keep string) {
 	var vers []versionDir
 	for _, e := range ents {
 		if e.IsDir() {
+			// Reclaim stranded download temps inside each tag dir: a kill
+			// mid-download strands its .download-* temp (the deferred
+			// Remove never runs), holding a partial binary as large as
+			// the asset cap, one per interrupted fetch, forever. Prune
+			// runs after every successful fetch, so the next launch or
+			// update reclaims them. A concurrent in-flight download's
+			// temp has this same shape; unlinking its name lets its fd
+			// keep writing the unlinked inode and its rename then fails
+			// (that fetch errors rather than publishing torn bytes) —
+			// prune only runs after a successful fetch, so an in-flight
+			// peer is rare, and the reclaim is the bound.
+			if sub, serr := os.ReadDir(filepath.Join(repoDir, e.Name())); serr == nil {
+				for _, se := range sub {
+					if strings.HasPrefix(se.Name(), ".download-") && !se.IsDir() {
+						_ = os.Remove(filepath.Join(repoDir, e.Name(), se.Name()))
+					}
+				}
+			}
 			p, ok := parseReleaseTag(e.Name())
 			vers = append(vers, versionDir{name: e.Name(), parts: p, ok: ok})
 		}
@@ -787,15 +813,6 @@ func validReleaseTag(tag string) bool {
 		}
 	}
 	return !strings.Contains(tag, "..")
-}
-
-// LatestTag returns the tag of repo's latest release.
-func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
-	rel, err := c.latestRelease(ctx, repo)
-	if err != nil {
-		return "", err
-	}
-	return rel.Tag, nil
 }
 
 // checksumFor finds name's SHA-256 in sha256sum-format text ("<hex>  <name>" per line).

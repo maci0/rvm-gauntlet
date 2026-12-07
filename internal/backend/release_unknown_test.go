@@ -34,7 +34,7 @@ func TestGrokReleaseUnknownDoesNotArchive(t *testing.T) {
 	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
 	rpcToken = func() (string, error) { return "tok", nil }
 	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = func() *http.Client { return srv.Client() }
+	rpcHTTPClient = srv.Client()
 	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
 
 	err := grok{}.Release(context.Background(), &session.Session{Agent: "a"})

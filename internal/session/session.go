@@ -30,6 +30,7 @@ type Session struct {
 	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session
 	Transport   string    `json:"transport,omitempty"` // TransportTailcat or TransportSSH
 	Addr        string    `json:"addr,omitempty"`      // tailcat address, or host:port for TransportSSH
+	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
 	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
@@ -57,29 +58,18 @@ const (
 // calls; a crafted file must not reach those sinks unchecked.
 var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
 
-func hasControl(s string) bool {
+// maxSessionFileBytes caps one session record Load buffers. save() writes
+// a MarshalIndent of Session — args are the only unbounded field and are
+// argv-sized in practice — so 1 MiB is generous headroom that still
+// bounds List's per-file allocation against a planted oversized file.
+const maxSessionFileBytes = 1 << 20
+
+// hasVariationSelector reports whether s carries a variation selector
+// (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
+// distinct code point, so "bo" + U+FE0F is not the login "bo".
+func hasVariationSelector(s string) bool {
 	for _, r := range s {
-		// C0/C1 controls (incl. NEL U+0085) plus invisible format chars that
-		// have no business in ids, paths, branches or shell-bound fields:
-		// bidi controls, zero-width/format chars, soft hyphen, and the
-		// interlinear annotation controls. Without this a crafted session
-		// file smuggles look-alike text past display and log review into
-		// remote shell commands. U+2028/U+2029 (line/paragraph separators)
-		// and the other invisible runes textbound.isFormat drops (U+034F,
-		// U+115F/U+1160, U+17B4/U+17B5, variation selectors) belong here
-		// too: a branch or dir carrying one looks identical in `ls` to the
-		// plain spelling but is a different string on the remote shell.
-		// Variation selectors stay allowed here (a legit emoji branch such
-		// as "✈️" carries U+FE0F; see TestValidateRejectsFormatChars) —
-		// session fields are operator-chosen identifiers, not hosts, and
-		// textbound still drops VS from peer display text.
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad || r == 0x061c || r == 0x180e ||
-			r == 0x034f || r == 0x115f || r == 0x1160 || r == 0x17b4 || r == 0x17b5 ||
-			(r >= 0x200b && r <= 0x200f) || (r >= 0x2028 && r <= 0x2029) ||
-			(r >= 0x202a && r <= 0x202e) ||
-			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff ||
-			r == 0xfff9 ||
-			r == 0xfffa || r == 0xfffb {
+		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
 			return true
 		}
 	}
@@ -144,15 +134,7 @@ func hasDotDotComponent(path string) bool {
 func isHex(s string) bool {
 	// 7..64: short forms (7+) are what git itself prints for abbreviated ids;
 	// legacy files in the wild carry them, so they must stay loadable.
-	if len(s) < 7 || len(s) > 64 {
-		return false
-	}
-	for _, r := range s {
-		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'A' <= r && r <= 'F') {
-			return false
-		}
-	}
-	return true
+	return len(s) >= 7 && len(s) <= 64 && textbound.IsHex(s)
 }
 
 // validate checks every field a later command acts on. Empty fields stay
@@ -180,18 +162,26 @@ func (s *Session) validate() error {
 		return fmt.Errorf("transport does not match backend for addr")
 	}
 	for _, f := range []struct{ name, val string }{
-		{"addr", s.Addr}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
-		if hasControl(f.val) {
+		if textbound.HasControl(f.val) {
 			return fmt.Errorf("%s contains control characters", f.name)
 		}
 	}
-	if slices.ContainsFunc(s.Args, hasControl) {
+	if slices.ContainsFunc(s.Args, textbound.HasControl) {
 		return errors.New("args contain control characters")
 	}
 	if s.Base != "" && !isHex(s.Base) {
 		return fmt.Errorf("bad base commit")
+	}
+	// Topic is the ntfy secret the cloud prompt carries; a present value must
+	// have NewTopicFrom's shape or a crafted file routs the address wait (and
+	// the prompt splice) at an attacker-chosen topic. Shape-only: the secret
+	// itself is never judged here. A topic beside a recorded Addr is stale
+	// (cleared when Addr lands) and ignored by provisionCloud's rerun guard.
+	if s.Topic != "" && !validTopic(s.Topic) {
+		return fmt.Errorf("bad topic")
 	}
 	if s.Repo != "" {
 		owner, name, ok := strings.Cut(s.Repo, "/")
@@ -223,7 +213,10 @@ func (s *Session) validate() error {
 	}
 	// A repo path may legally start with a space (see gitrepo.Git), which IsAbs
 	// would call relative; judge absoluteness past any leading spaces.
-	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeft(s.Dir, " ")) {
+	// Unicode spaces too (NBSP/U+3000 padding from a pasted config):
+	// TrimLeft(" ") accepted the ASCII spelling while rejecting the
+	// NBSP one, though both are padding before the same slash.
+	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeftFunc(s.Dir, unicode.IsSpace)) {
 		return fmt.Errorf("dir is not absolute")
 	}
 	if s.Workdir != "" {
@@ -235,7 +228,14 @@ func (s *Session) validate() error {
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
-		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 {
+		// Variation selectors (U+FE0F in "bo️", U+FE00–U+FE0F/U+E0100–U+E01EF
+		// generally) are allowed in branches/dirs (legit emoji VS15/VS16)
+		// but not in a login user or agent name: textbound.HasControl lets them
+		// through for emoji branches, yet backend.parseHost refuses a
+		// VS-bearing user, so a persisted "bo️" would load here and fail
+		// cryptically at dial time. Reject at ingestion, matching
+		// parseHost's user rule.
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || hasVariationSelector(f.val) {
 			return fmt.Errorf("bad %s", f.name)
 		}
 	}
@@ -261,6 +261,22 @@ func (s *Session) validate() error {
 		}
 	}
 	return nil
+}
+
+// validTopic reports whether topic has the shape ntfy.NewTopicFrom produces:
+// "rvm-" plus 32 lowercase hex chars (16 random bytes). session cannot import
+// ntfy (ntfy does not import session today, but session is the lower layer),
+// so the shape is restated here; keep the two in step.
+func validTopic(topic string) bool {
+	if len(topic) != 36 || !strings.HasPrefix(topic, "rvm-") {
+		return false
+	}
+	for _, r := range topic[4:] {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // canonicalSSHAddr returns host:port as parseHost stores it, or "" if host
@@ -417,29 +433,8 @@ func missingDirs(dir string) []string {
 	return missing
 }
 
-// SyncDir fsyncs dir so a create/rename inside it survives power loss.
-// One home for the open+Sync+Close sequence every durable publish needs;
-// callers wrap the returned error with their own context. Without it a
-// crash can leave the directory entry absent or stale even though the
-// file data was flushed: the session record (agent id, deploy key id,
-// addr) would be lost and its machine/key leaked with no handle left to
-// release them. Callers surface a failure instead of reporting durable
-// success: a rejected directory sync must not pass as saved.
-func SyncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	serr := d.Sync()
-	cerr := d.Close()
-	if serr != nil {
-		return serr
-	}
-	return cerr
-}
-
 func syncDir(dir string) error {
-	if err := SyncDir(dir); err != nil {
+	if err := textbound.SyncDir(dir); err != nil {
 		return fmt.Errorf("session store %s: sync dir: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}
 	return nil
@@ -483,7 +478,7 @@ func normalizeCreated(t time.Time) time.Time {
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
 		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
+		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {
@@ -603,10 +598,18 @@ func (st Store) Remove(id string) error {
 	}
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("session %s remove: %w", id, textbound.RedactFSErr(err))
+	} else if err == nil {
+		// A removed file's entry must be durable; a missing file (or a
+		// store dir that never existed) removed nothing, so its sync
+		// failure is not an error.
+		if err := syncDir(st.Dir); err != nil {
+			return fmt.Errorf("session %s: %w", id, err)
+		}
+		return nil
 	}
-	if err := syncDir(st.Dir); err != nil {
-		return fmt.Errorf("session %s: %w", id, err)
-	}
+	// Missing file in an existing store: nothing was removed, so
+	// nothing needs syncing; a never-created store dir likewise
+	// has no entry to make durable (and must not be created here).
 	return nil
 }
 
@@ -636,12 +639,46 @@ func (st Store) Load(id string) (*Session, error) {
 	if err := checkID(id); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(st.path(id))
+	// openSessionFile is the ownership chokepoint (see fileguard_*.go):
+	// a session file must be this user's regular file, no wider than
+	// the 0600 save() writes, and no symlink — otherwise a second
+	// local user, or a planted link, hands this CLI a shape-valid
+	// record steering dial/workdir/deploy-key deletion. List/Resolve/
+	// Load all funnel here, so ls/attach/logs/ssh/status/wait/pull/rm
+	// inherit the refusal (List names it like any corrupt file).
+	sf, err := openSessionFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("no session %s", id)
 	}
 	if err != nil {
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(err))
+	}
+	// Bounded read, like every other unbounded-file read in this tree:
+	// Load runs per file in List, so a planted oversized session file
+	// must not buffer whole. The cap is generous over a MarshalIndent
+	// record (a few KiB); over it the file is corrupt, matching the
+	// refusal shape of the checks below. Sizing via the open handle
+	// (fstat) rather than a stat-then-read path keeps the guard's claim
+	// that no swap after the check can change what is read.
+	fi, serr := sf.Stat()
+	if serr != nil {
+		sf.Close()
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(serr))
+	}
+	if fi.Size() > maxSessionFileBytes {
+		sf.Close()
+		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
+	}
+	b, err := io.ReadAll(io.LimitReader(sf, maxSessionFileBytes+1))
+	cerr := sf.Close()
+	if err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(err))
+	}
+	if int64(len(b)) > maxSessionFileBytes {
+		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
 	}
 	// encoding/json silently replaces invalid UTF-8 bytes with U+FFFD on
 	// unmarshal: a file whose path bytes are not valid UTF-8 would load

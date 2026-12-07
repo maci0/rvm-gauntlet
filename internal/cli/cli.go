@@ -47,7 +47,7 @@ USAGE
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
   rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
-  rvm-gauntlet version|--version                  print the version
+  rvm-gauntlet version|--version|-version         print the version
   rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
 
 RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
@@ -83,7 +83,8 @@ ENVIRONMENT
 
 EXIT STATUS
   0    success; wait and ssh also exit 0 when the remote command exits 0
-  1    an error (see the message on stderr); doctor uses it for a failed check
+  1    an error (see the message on stderr); doctor uses it for a failed check;
+       update --check also exits 1 when a newer release is available
   2    a usage error: a bad flag or argument, before anything ran
   130  interrupted (Ctrl-C or SIGTERM)
   Any other code comes only from wait or ssh, mirroring the remote exit status.
@@ -104,7 +105,7 @@ var cmdUsage = map[string]string{
 	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions and their machine state.\n",
 	"list":    "Usage: rvm-gauntlet list\n\nList sessions and their machine state.\n",
 	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
-	"version": "Usage: rvm-gauntlet version|--version\n\nPrint the version.\n",
+	"version": "Usage: rvm-gauntlet version|--version|-version\n\nPrint the version.\n",
 }
 
 // cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
@@ -219,7 +220,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// steps every retry backoff on virtual time, not just `wait` polls and
 	// the GitHub client (wired per-construction with WithSleep). Nil in
 	// production leaves the real timers in place.
-	vm.DialSleep = a.Sleep
+	vm.SetDialSleep(a.Sleep)
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
 	backend.SetLockClock(a.Now, a.Sleep)
@@ -232,7 +233,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// rule) instead of silently using the home fallback store the
 	// operator did not configure. Help/version need no store, and
 	// doctor must stay runnable so it can report this line.
-	if a.storeFromEnv && cmd != "doctor" && cmd != "version" && cmd != "--version" && cmd != "help" && cmd != "-h" && cmd != "--help" && !isHelpArg(rest) {
+	if a.storeFromEnv && cmd != "doctor" && cmd != "version" && cmd != "--version" && cmd != "-version" && cmd != "help" && cmd != "-h" && cmd != "--help" && cmd != "-help" && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
 		}
@@ -287,7 +288,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.doctor(ctx, rest)
 	case "update", "upgrade":
 		return a.update(ctx, rest)
-	case "version", "--version":
+	case "version", "--version", "-version":
 		if isHelpArg(rest) {
 			a.cmdHelp("version")
 			return nil
@@ -301,7 +302,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
 		return nil
-	case "help", "-h", "--help":
+	case "help", "-h", "--help", "-help":
 		if isHelpArg(rest) {
 			a.help()
 			return nil
@@ -374,9 +375,31 @@ func printFlagDefaults(fs *flag.FlagSet) {
 	}
 }
 
-// isHelpArg reports whether the first argument asks for help.
+// isHelpArg reports whether the first argument asks for help. "-help" is
+// Go's flag-package spelling, accepted by the FlagSet commands (wait, rm,
+// update) as well as the hand-parsed ones, so `CMD -help` helps everywhere
+// instead of falling through to a launch.
 func isHelpArg(args []string) bool {
-	return len(args) > 0 && (args[0] == "-h" || args[0] == "--help")
+	return len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "-help")
+}
+
+// anyHelpArg reports whether any argument before a "--" terminator asks
+// for help. The FlagSet commands (wait, rm, update) honor -h/--help/-help
+// anywhere flags may appear; doctor matches that, so
+// `doctor --rvm-backend=ssh --help` shows help instead of a misleading
+// "takes only --rvm-* flags" error. Everything after "--" is an operand,
+// never help. Commands with operands (status ID, ssh COMMAND) keep
+// first-argument help only, so a later -h stays data.
+func anyHelpArg(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == "-h" || arg == "--help" || arg == "-help" {
+			return true
+		}
+	}
+	return false
 }
 
 // isFlagArg reports whether arg looks like a flag: a leading "-" followed by
@@ -438,10 +461,8 @@ func (a *App) withSession(ctx context.Context, args []string, fn func(*session.S
 	return fn(s)
 }
 
-// resolveCtxTop is the repo-top lookup resolveCtx uses; a var so a test
-// can prove the explicit-id path never pays it (nor hangs on it). The
-// default is ctx-bounded: gitrepo.Top() runs git on context.Background()
-// with only gitrepo's own minute timeout, ignoring the caller's Ctrl-C.
+// resolveCtxTop is the repo-top lookup resolve uses; a var so a test
+// can prove the explicit-id path never pays it (nor hangs on it).
 var resolveCtxTop = gitrepo.TopCtx
 
 func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) {

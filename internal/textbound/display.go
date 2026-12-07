@@ -68,7 +68,9 @@ func RedactHome(s string) string {
 	if err != nil || home == "" {
 		return s
 	}
-	nh := norm.NFC.String(home)
+	// Clean folds a trailing-separator $HOME (padded env) that a literal
+	// match would miss, leaking the username-bearing path verbatim.
+	nh := filepath.Clean(norm.NFC.String(home))
 	ns := norm.NFC.String(s)
 	if !strings.Contains(ns, nh) {
 		return s
@@ -96,6 +98,25 @@ func HomeDir() (string, error) {
 		err = errors.New("home directory is empty")
 	}
 	return home, err
+}
+
+// SyncDir fsyncs dir so a create/rename/link inside it survives power
+// loss. One home for the open+Sync+Close sequence every durable publish
+// needs (session store, release cache, CLI logs, backend trust files);
+// callers wrap the returned error with their own context. Callers surface
+// a failure instead of reporting durable success: a rejected directory
+// sync must not pass as saved.
+func SyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	serr := d.Sync()
+	cerr := d.Close()
+	if serr != nil {
+		return serr
+	}
+	return cerr
 }
 
 // RedactFSErr strips the path-carrying layer from a filesystem error for

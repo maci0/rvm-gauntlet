@@ -16,19 +16,24 @@ import (
 // burn real backoff on, and a nil App.Sleep restores the real timers.
 // dispatch is the single chokepoint every command passes through, so this
 // needs no reachable machine: `version` and a usage error both enter it.
+// The seam is read via DialSleepFn (the locked reader), never the var
+// directly: dispatch's write is mutex-guarded against keepalive reads
+// on other goroutines.
 func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	oldDial := vm.DialSleep
-	defer func() { vm.DialSleep = oldDial }()
+	defer func() { vm.SetDialSleep(oldDial) }()
 	called := false
 	app := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{},
 		Sleep: func(_ context.Context, _ time.Duration) error { called = true; return nil }}
 	if err := app.dispatch(context.Background(), []string{"version"}); err != nil {
 		t.Fatal(err)
 	}
-	if vm.DialSleep == nil {
-		t.Error("dispatch left vm.DialSleep nil with App.Sleep set")
+	if vm.DialSleepFn() == nil {
+		t.Error("dispatch left DialSleep nil with App.Sleep set")
 	}
-	vm.DialSleep(context.Background(), time.Second)
+	if err := vm.DialSleepFn()(context.Background(), time.Second); err != nil {
+		t.Fatal(err)
+	}
 	if !called {
 		t.Error("vm.DialSleep did not dispatch to App.Sleep")
 	}
@@ -46,7 +51,7 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	if derr == nil {
 		t.Error("dispatch(--bogus) succeeded, want usage error")
 	}
-	if vm.DialSleep != nil {
+	if vm.DialSleepFn() != nil {
 		t.Error("nil App.Sleep must restore real dial timer, got non-nil DialSleep")
 	}
 }

@@ -73,7 +73,11 @@ func driverOverrides(ctx context.Context, args []string) []string {
 	// Scope-tagged listing: only local-scope drivers (this repo's config,
 	// including files it includes) are neutralized, so a global/system LFS
 	// filter (filter.lfs.*) keeps working on machines that installed it.
-	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope")
+	// -z frames entries as scope\0key\nvalue\0: the plain tab/line format
+	// lets a value containing "\nlocal\tfilter.x.clean=..." forge a fake
+	// local driver line (spurious neutralization of an innocent driver),
+	// and truncates a key at its first "=" (a subsection may contain "=").
+	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope", "-z")
 	out, err := runGit(ctx, scopedArgs)
 	if err != nil {
 		return nil
@@ -92,14 +96,25 @@ func driverOverrides(ctx context.Context, args []string) []string {
 		seen[key] = true
 		overrides = append(overrides, "-c", key+"="+val)
 	}
-	for line := range strings.Lines(out) {
-		scope, line, ok := strings.Cut(line, "\t")
-		if !ok || scope != "local" {
+	// -z reader over the same split: fields alternate scope, key\nvalue.
+	// A valueless key field has no "\n" (value absent); an empty value
+	// keeps the separator. Index-stepping like asciiEqualFold's callers,
+	// a malformed tail (odd trailing scope with no key field) ends the
+	// walk instead of inventing an entry.
+	fields := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		scope, keyField := fields[i], fields[i+1]
+		if scope != "local" {
 			continue
 		}
-		key, _, ok := strings.Cut(line, "=")
+		// Key is everything before the first newline; the value (which
+		// may itself contain newlines, tabs and "=") is never parsed.
+		key, _, ok := strings.Cut(keyField, "\n")
 		if !ok {
-			continue
+			// Valueless key: the whole field is the key. It still
+			// names a driver the repo configured, so neutralize it
+			// like any other local entry.
+			key = keyField
 		}
 		// Git lowercases section and variable names but NOT the
 		// subsection (driver name): `filter.EvilDrv.clean` and
@@ -292,8 +307,9 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// GitCtx call, and a launch's CheckCtx alone makes ~7 GitCtx calls.
 	// Every other subcommand (status, diff, add, log -p, ...) pays the
 	// listing exactly as before.
+	sub := gitSubcommand(args)
 	var overrides []string
-	if !driverFreeSubcommand(gitSubcommand(args)) {
+	if !driverFreeSubcommand(sub) {
 		overrides = driverOverrides(ctx, args)
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
@@ -303,7 +319,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// path names the user (same rule as ls/doctor: no free-form values in
 	// shareable errors). The git subcommand alone keeps the error readable;
 	// the stderr snippet has $HOME collapsed for the same reason.
-	label := gitLabel(args)
+	label := textbound.SingleLine(sub)
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
 			return "", fmt.Errorf("git %s: %w: %s", label, oerr, textbound.RedactHome(textbound.Snippet(errb.String())))
@@ -320,22 +336,11 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 // only, skipping global "-C <dir>" / "-c <k=v>" pairs whose values are
 // paths or config. "" when no subcommand is present.
 func gitLabel(args []string) string {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "-C" || a == "-c" {
-			i++ // skip its value too
-			continue
-		}
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
-		return textbound.SingleLine(a)
-	}
-	return ""
+	return textbound.SingleLine(gitSubcommand(args))
 }
 
-// gitSubcommand returns the first non-flag arg (skipping "-C <dir>" /
-// "-c <k=v>" pairs), mirroring gitLabel's walk but without rendering it.
+// gitSubcommand returns the first non-flag arg, skipping "-C <dir>" /
+// "-c <k=v>" pairs whose values are paths or config. "" if none.
 func gitSubcommand(args []string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -368,16 +373,13 @@ func driverFreeSubcommand(sub string) bool {
 	return false
 }
 
-// Top returns the root of the repo containing the working directory (ctx-bounded via TopCtx).
-func Top() (string, error) { return TopCtx(context.Background()) }
-
-// TopCtx is Top bounded by ctx.
+// TopCtx returns the root of the repo containing the working directory, bounded by ctx.
 func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
 var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
-// ParseGitHubRemote returns owner/name for a github.com remote URL.
-func ParseGitHubRemote(url string) (string, bool) {
+// parseGitHubRemote returns owner/name for a github.com remote URL.
+func parseGitHubRemote(url string) (string, bool) {
 	m := githubRemote.FindStringSubmatch(url)
 	if m == nil {
 		return "", false
@@ -401,8 +403,15 @@ func ValidBranch(name string) bool {
 	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
 		return false
 	}
+	// textbound.HasControl refuses C1 controls and invisible format runes
+	// (variation selectors stay accepted — a legit emoji branch carries
+	// U+FE0F): Check is the early, named gate, and a branch it accepts must
+	// be able to Save.
+	if textbound.HasControl(name) {
+		return false
+	}
 	for _, r := range name {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) {
+		if strings.ContainsRune(" ~^:?*[\\", r) {
 			return false
 		}
 	}
@@ -462,7 +471,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if err != nil {
 		return r, fmt.Errorf("no origin remote: %w", err)
 	}
-	repo, ok := ParseGitHubRemote(origin)
+	repo, ok := parseGitHubRemote(origin)
 	if !ok {
 		return r, errors.New("origin is not a GitHub repo")
 	}

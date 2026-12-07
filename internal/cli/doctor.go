@@ -25,7 +25,10 @@ type check struct {
 
 // doctor reports whether a run with these flags could start, without starting anything.
 func (a *App) doctor(ctx context.Context, args []string) error {
-	if isHelpArg(args) {
+	// Help anywhere before "--" (e.g. after --rvm-backend=ssh) shows help,
+	// like the FlagSet commands; doctor takes no operands after which a
+	// -h could be data.
+	if anyHelpArg(args) {
 		a.cmdHelp("doctor")
 		return nil
 	}

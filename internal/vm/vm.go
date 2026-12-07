@@ -111,16 +111,6 @@ func HasUsableKey() error {
 	}
 }
 
-// HasFileKey reports whether the key file alone parses as an unencrypted private key —
-// the only credential a cloud (tailcat) VM accepts, since its server authorizes exactly
-// this key's public half (see authFor). doctor derives its cloud SSH-key check from
-// FileKeyPubAndErr (one signer load serves both checks); no production caller remains,
-// this helper is kept for callers that need only the usability verdict.
-func HasFileKey() error {
-	_, err := FileKeyPubAndErr()
-	return err
-}
-
 // FileKeyPubAndErr derives the public half and the file-key usability in
 // one signer load, for callers (doctor) that need both.
 func FileKeyPubAndErr() (pub string, err error) {
@@ -301,17 +291,46 @@ var DialRetry = retry.Network
 
 // DialSleep, when set, waits between dial retries (threaded into the retry
 // policy per call); production leaves it nil (retry's real timer). A
-// simulator sets it — mirrored from cli.App.Sleep at wiring — so dial
-// backoff steps virtual time instead of host time. A per-session
-// DialRetry's own Sleep, when set, wins over this one.
+// simulator sets it — mirrored from cli.App.Sleep at wiring via
+// SetDialSleep — so dial backoff steps virtual time instead of host time.
+// A per-session DialRetry's own Sleep, when set, wins over this one.
 var DialSleep func(ctx context.Context, d time.Duration) error
+
+// dialSleepMu guards DialSleep: cli.dispatch rewires it per run while
+// keepalive goroutines from earlier dials here still read it — an
+// unguarded write there races the keepalive's read (proved under
+// `go test -race`). Production writes go through SetDialSleep and reads
+// through dialSleepFn; tests may still assign the var directly before
+// any concurrent reader exists (like backend's rpcToken seam).
+var dialSleepMu sync.Mutex
+
+// SetDialSleep mirrors cli.App.Sleep into DialSleep; nil keeps retry's
+// real timer.
+func SetDialSleep(sleep func(ctx context.Context, d time.Duration) error) {
+	dialSleepMu.Lock()
+	DialSleep = sleep
+	dialSleepMu.Unlock()
+}
+
+func dialSleepFn() func(ctx context.Context, d time.Duration) error {
+	dialSleepMu.Lock()
+	defer dialSleepMu.Unlock()
+	return DialSleep
+}
+
+// DialSleepFn returns the current DialSleep seam under the same lock
+// dispatch writes through SetDialSleep with — the read side of that
+// pair, for callers (tests) outside the package.
+func DialSleepFn() func(ctx context.Context, d time.Duration) error {
+	return dialSleepFn()
+}
 
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
 // A per-session DialRetry override (tests only) wins over the package default.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 	p := DialRetry
 	if p.Sleep == nil {
-		p.Sleep = DialSleep
+		p.Sleep = dialSleepFn()
 	}
 	return dial(ctx, s, p, true)
 }
@@ -445,15 +464,42 @@ func (v *VM) keepalive() {
 	if v.kaDone != nil {
 		defer close(v.kaDone)
 	}
-
-	t := time.NewTicker(keepaliveEvery)
-	defer t.Stop()
+	// Snapshot the test-shrinkable cadence once: these are package vars a
+	// test reassigns (with defer-restore) while this goroutine still
+	// runs, so reading them per tick races. One connection keeps one
+	// cadence for its life — exactly what those tests assume.
+	every, maxMisses := keepaliveEvery, keepaliveMisses
+	var tick <-chan time.Time
+	sleepFn := dialSleepFn()
+	if sleepFn == nil {
+		tk := time.NewTicker(every)
+		defer tk.Stop()
+		tick = tk.C
+	}
 	misses := 0
 	for {
-		select {
-		case <-v.done:
-			return
-		case <-t.C:
+		if sleepFn != nil {
+			// Virtual cadence: a simulator steps keepalive time through
+			// DialSleep (mirrored from cli.App.Sleep) instead of the host
+			// ticker, so the miss-count teardown replays by count, not
+			// wall-clock arrival. The sleep runs on its own goroutine so
+			// Close (done) still interrupts a blocking injected wait.
+			waited := make(chan struct{})
+			go func() {
+				_ = sleepFn(context.Background(), every)
+				close(waited)
+			}()
+			select {
+			case <-v.done:
+				return
+			case <-waited:
+			}
+		} else {
+			select {
+			case <-v.done:
+				return
+			case <-tick:
+			}
 		}
 		reply := make(chan error, 1)
 		go func() {
@@ -462,24 +508,47 @@ func (v *VM) keepalive() {
 		}()
 		// Per-iteration timer, stopped on every exit: time.After here would
 		// leave a live runtime timer per keepalive until it fires even when
-		// the reply arrives first (long-lived attach: one per 15s).
-		kt := time.NewTimer(keepaliveEvery)
+		// the reply arrives first (long-lived attach: one per 15s). Select
+		// on kt.C directly: a forwarder goroutine bridging it to struct{}
+		// would block forever once the timer is stopped before firing,
+		// leaking one goroutine per successful keepalive. In virtual mode
+		// the same bound is a DialSleep wait raced against the reply, so a
+		// hung peer times out on simulated time too.
+		var kt *time.Timer
+		var timeout <-chan time.Time
+		if sleepFn == nil {
+			kt = time.NewTimer(every)
+			timeout = kt.C
+		} else {
+			timedOut := make(chan time.Time)
+			go func() {
+				_ = sleepFn(context.Background(), every)
+				close(timedOut) // value never read; both timeout channels only gate the select
+			}()
+			timeout = timedOut
+		}
 		select {
 		case <-v.done: // Close while a keepalive is in flight: exit with the SSH conn, do not linger
-			kt.Stop()
+			if kt != nil {
+				kt.Stop()
+			}
 			return
 		case err := <-reply:
-			kt.Stop()
+			if kt != nil {
+				kt.Stop()
+			}
 			if err == nil {
 				misses = 0
 				continue
 			}
-		case <-kt.C:
+		case <-timeout:
 		}
-		if misses++; misses >= keepaliveMisses {
+		if misses++; misses >= maxMisses {
 			// Teardown only, not Close: Close joins this goroutine, and a
 			// goroutine joining itself deadlocks. Returning here closes
 			// kaDone (deferred above), releasing any external Close join.
+			// Via once: a racing Close's once.Do(teardown) must not close
+			// done a second time (virtual cadence makes the race certain).
 			v.once.Do(v.teardown)
 			return
 		}
@@ -714,14 +783,27 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8 or any control rune. Mirrors session.hasControl's rule for
-// shell-bound fields, kept local so vm need not export it.
+// UTF-8, any control or invisible format rune (textbound.HasControl, the
+// one home for that rule — a TERM carrying a bidi/format rune is no more a
+// terminfo name than one carrying a control), or any whitespace rune.
+// Whitespace is the full Unicode set (unicode.IsSpace), not just ASCII
+// space/tab/CR/LF: the help promise is "containing whitespace/controls",
+// and a TERM like "xterm<NBSP>foo" is no more a terminfo name than
+// "xterm foo" — sending it verbatim only fails the pty request with a
+// cryptic remote error.
 func hasBadTermChars(s string) bool {
 	if !utf8.ValidString(s) {
 		return true
 	}
+	// unicode.IsSpace covers NBSP/U+202F/U+3000/U+0085 etc. that
+	// ContainsAny(" \t\r\n") at the call site misses: a TERM with an
+	// interior Unicode space ("vt<U+00A0>100") is not a terminfo
+	// name and must fall back like the ASCII-space spelling.
+	if textbound.HasControl(s) {
+		return true
+	}
 	for _, r := range s {
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
 			return true
 		}
 	}
@@ -731,8 +813,13 @@ func hasBadTermChars(s string) bool {
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
 // returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
-// connection drops.
-func (v *VM) Interactive(cmd string) error {
+// connection drops. ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the
+// connection like runCtx, so a hung peer cannot pin the interactive session after the operator
+// asked to leave: the returned error wraps ctx.Err() (Main maps it to 130) instead of ErrLost.
+func (v *VM) Interactive(ctx context.Context, cmd string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
 		return errors.New("stdin is not a terminal")
@@ -752,7 +839,7 @@ func (v *VM) Interactive(cmd string) error {
 	// either; sending it verbatim fails the pty request with a cryptic
 	// remote error, so fall back to the documented default instead.
 	termName := textbound.TrimEnvToken(os.Getenv("TERM"))
-	if termName == "" || strings.ContainsAny(termName, " \t\r\n") || hasBadTermChars(termName) {
+	if termName == "" || hasBadTermChars(termName) {
 		termName = "xterm-256color"
 	}
 	if err := s.RequestPty(termName, h, w, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
@@ -786,7 +873,15 @@ func (v *VM) Interactive(cmd string) error {
 		}
 	}()
 	s.Stdin, s.Stdout, s.Stderr = os.Stdin, os.Stdout, os.Stderr
+	stop := context.AfterFunc(ctx, func() { v.Close() })
 	err = s.Run(cmd)
+	stop()
+	if cerr := ctx.Err(); cerr != nil {
+		if err != nil {
+			return errors.Join(err, cerr)
+		}
+		return cerr
+	}
 	var exit *ssh.ExitError
 	switch {
 	case err == nil:
@@ -803,8 +898,8 @@ func (v *VM) Interactive(cmd string) error {
 // set; nil keeps the real timer. A per-session DialRetry.Sleep does not
 // apply here: Attach's pause has no retry policy, only this loop's.
 func attachWait(ctx context.Context) error {
-	if DialSleep != nil {
-		return DialSleep(ctx, time.Second)
+	if sleepFn := dialSleepFn(); sleepFn != nil {
+		return sleepFn(ctx, time.Second)
 	}
 	return retry.Sleep(ctx, time.Second)
 }
@@ -818,7 +913,7 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 		if err != nil {
 			return err
 		}
-		err = v.Interactive(cmd)
+		err = v.Interactive(ctx, cmd)
 		v.Close()
 		if _, ok := errors.AsType[*ssh.ExitError](err); ok {
 			return err

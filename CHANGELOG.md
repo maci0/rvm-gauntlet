@@ -8,6 +8,26 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## Unreleased
+
+### Added
+
+- Release provenance: `make release` builds verified in CI now publish SLSA provenance for every asset (binaries, `LICENSE`, `THIRD-PARTY-LICENSES.txt`, SBOM, `checksums.txt`) via `slsa-github-generator`, and a `sha256sum -c` check fails the release if `checksums.txt` does not verify against the built assets. `update` still verifies only the checksum file from the same release — it does not yet verify provenance, so a compromised release is not detected by either check.
+
+### Fixed
+
+- `update` now makes its `.prev` rollback copy durable before installing: the hard link is directory-fsynced before the rename, and a failed link aborts the update with the old binary intact instead of installing with no rollback copy. `pull` likewise fsyncs the received bundle before fetching it, so a power loss cannot ack the pull and lose machine-only work that a following `rm` then wipes. `docs/recovery.md` now states the restore chmod step for mode-widening backup copies.
+
+- The edit loop no longer reports a pass that ran nothing: `make test-one` with a `RUN` pattern matching no test now fails (it printed `PASS`/`[no tests to run]` and exited 0, so a renamed or mistyped test name looked green). The `make check` gofmt step likewise now fails on a gofmt error (exit status, not just unformatted-file output), so a syntax error in a build-tagged file the plain `go vet` cannot see (e.g. `internal/tools`, `//go:build tools`) fails at the gofmt step instead of passing silently there.
+- A cloud launch retried after a crash between agent launch and address arrival no longer mints a second ntfy topic (which no agent posts to, so the address wait timed out) or a second agent. The topic is persisted in the session file (`topic`, additive with `omitempty`) before launch, reused on the rerun, and cleared once the address lands. Sessions written by 0.2.0 still load unchanged; a 0.2.0 binary rejects a file carrying `topic` as corrupt (`DisallowUnknownFields`), so finish or `rm` such a session before downgrading.
+- A rerun of the cloud prompt's step 1 against a live tailcat server no longer re-posts the same address to the ntfy topic: a `posted` marker in the tailcat dir records the delivered address, and the rerun skips the duplicate notification (a post that never succeeded writes no marker, so the next run retries it).
+
+### Changed
+
+- `rm`'s unpushed-work check now accepts uppercase hex SHAs from the machine listing (shared `textbound.IsHex`); lowercase-only before. Session `base` validation likewise accepts mixed case within the existing 7–64 length bound — no previously loadable file becomes unloadable.
+- `SyncDir` moved from `session` back to `textbound` (its home before `60df808`), joining `HomeDir`/`RedactFSErr` as the shared low-layer fsync/path helper: `github` no longer imports `session` just to sync its release-cache directory. No behavior change.
+- The control/invisible-format refusal for shell-bound fields now lives once as `textbound.HasControl`, shared by session validation, the git-branch gate and `vm`'s TERM check; the TERM check now also refuses format runes (e.g. a zero-width space inside `TERM`) instead of passing them to the pty request.
+
 ## 0.4.0
 
 ### Added

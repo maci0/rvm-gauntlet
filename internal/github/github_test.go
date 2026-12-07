@@ -294,7 +294,7 @@ func TestDeleteDeployKey404IsSuccess(t *testing.T) {
 	}
 }
 
-func TestLatestTagAndAddDeployKey(t *testing.T) {
+func TestLatestReleaseAndAddDeployKey(t *testing.T) {
 	var sawBody map[string]any
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/maci0/zos/releases/latest", func(w http.ResponseWriter, r *http.Request) {
@@ -324,9 +324,9 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
 	c := tlsTestClient(srv, "t")
-	tag, err := c.LatestTag(context.Background(), "maci0/zos")
-	if err != nil || tag != "v2.0.0" {
-		t.Errorf("LatestTag = %q, %v", tag, err)
+	rel, err := c.latestRelease(context.Background(), "maci0/zos")
+	if err != nil || rel.Tag != "v2.0.0" {
+		t.Errorf("latestRelease = %q, %v", rel.Tag, err)
 	}
 	id, err := c.AddDeployKey(context.Background(), "maci0/zos", "rvm-gauntlet x", "ssh-ed25519 AAAA")
 	if err != nil || id != 99 {

@@ -16,7 +16,20 @@
 # VERSION=x leak into `make build`), so it comes only from the command line (`make release
 # VERSION=x`); LDFLAGS is likewise command-line only — `override` would be needed to beat
 # an environment value, and an environment LDFLAGS could redo flags.
+# GOENV=off below ignores the per-user `go env -w` file: exported empty
+# GOAMD64/GOPROXY/etc. do NOT beat it for variables the Makefile does
+# not export (e.g. a file GOAMD64=v3 silently retargeted codegen despite
+# `export GOAMD64 :=`), and it also covers variables never named here.
+# GOROOT/GOTMPDIR are unexported (not pinned to a derived path): go resolves
+# its own root from the executable — including the GOTOOLCHAIN-downloaded
+# tree of an older local go — and an ambient GOROOT=/bogus or
+# GOTMPDIR=/nonexistent otherwise fails every recipe at parse/run. GO111MODULE=on
+# refuses ambient GOPATH mode, which ignores go.mod/go.sum entirely.
 # `go 1.27.4` in go.mod is the single pin: GOTOOLCHAIN=go1.27.4 derives from it below.
+export GOENV := off
+export GO111MODULE := on
+unexport GOROOT
+unexport GOTMPDIR
 VERSION := dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GO_VERSION := $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod)
@@ -84,15 +97,22 @@ ifneq ($(MAKECMDGOALS),help)
 ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
 LOCAL_GO := $(shell GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
 ifneq ($(LOCAL_GO),)
-LOWER := $(shell printf '%s\n%s\n' '$(LOCAL_GO)' '$(GO_VERSION)' | sort -V | head -n 1)
-ifeq ($(LOWER),$(LOCAL_GO))
-ifneq ($(LOCAL_GO),$(GO_VERSION))
+# Version compare in awk, not `sort -V`: BSD sort (stock macOS, a claimed
+# platform) has no -V, so the warning silently never fired there.
+LOCAL_OLDER := $(shell awk -v a='$(LOCAL_GO)' -v b='$(GO_VERSION)' 'BEGIN{n=split(a,x,"."); m=split(b,y,"."); if(m>n)n=m; for(i=1;i<=n;i++){u=(i in x)?x[i]+0:0; v=(i in y)?y[i]+0:0; if(u<v){print 1; exit} if(u>v){print 0; exit}} print 0}')
+ifeq ($(LOCAL_OLDER),1)
 $(warning local Go $(LOCAL_GO) is older than the go.mod pin $(GO_VERSION); if GOTOOLCHAIN=local blocks the auto-download, install Go $(GO_VERSION) (see CONTRIBUTING.md Prerequisites) or unset GOTOOLCHAIN)
-endif
 endif
 endif
 else
 $(error go not found on PATH; this repo pins Go $(GO_VERSION) in go.mod — install it (https://go.dev/dl/) and re-run; CONTRIBUTING.md lists all prerequisites)
+endif
+endif
+# `make release` without VERSION would otherwise run the full check+race gate
+# and then silently name every asset rvm-gauntlet_dev_*; fail at parse time.
+ifeq ($(MAKECMDGOALS),release)
+ifeq ($(VERSION),dev)
+$(error make release: VERSION is required (e.g. make release VERSION=0.1.0); the default 'dev' would silently name every asset rvm-gauntlet_dev_* and stamp the binary dev — CI passes the tag-stripped version)
 endif
 endif
 SCRATCH := $(CURDIR)/.scratch
@@ -113,10 +133,10 @@ help:
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix, mod tidy, shellcheck, py-compile, tests, SBOM LF"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, workflow-shell, py-compile, tests, SBOM LF, changelog self-check"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
-	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
+	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag): make release VERSION=0.1.0"
 
 build:
 	mkdir -p $(SCRATCH)
@@ -156,7 +176,12 @@ test-one:
 	@test -n "$(PKG)" || { echo "make test-one: PKG is required (e.g. make test-one PKG=./internal/ntfy RUN=TestWaitAddress); without it go test would run the whole suite — use 'make test' for that" >&2; exit 1; }
 	@test -n "$(RUN)" || { echo "make test-one: RUN is empty; running all tests in $(PKG) (set RUN=TestName to run one test)"; }
 	mkdir -p $(TEST_TMP)
-	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1
+	@out=$$(TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1 2>&1); ec=$$?; \
+	printf '%s\n' "$$out"; \
+	if [ $$ec -eq 0 ] && [ -n "$(RUN)" ] && ! printf '%s\n' "$$out" | grep -qE -- '^(=== RUN|--- (PASS|FAIL|SKIP):) '; then \
+		echo "make test-one: no test matched RUN='$(RUN)' in $(PKG) (go test passed with nothing run); check the test name" >&2; ec=1; \
+	fi; \
+	exit $$ec
 
 # race runs the suite under the race detector (requires CGO; the shipped
 # binary stays CGO_ENABLED=0). Not part of the per-push `check` gate: it
@@ -192,8 +217,12 @@ race:
 # verifies the exact binary — never a floating @latest fetch. It needs
 # the network (vuln DB), so like `race` it is nightly CI + manual, not
 # the per-push `check` gate (which must stay hermetic/offline-capable).
+# GOFLAGS must preserve the exported tailcat ts_omit_* tags: replacing it
+# with just -mod=readonly would scan the untagged superset (features the
+# shipped binary omits, e.g. ts_omit_dns/serve) and report CVEs in code
+# that never ships — or miss the exact shipped set the SBOM/release claim.
 vuln:
-	GOFLAGS=-mod=readonly go run golang.org/x/vuln/cmd/govulncheck ./...
+	GOFLAGS="-mod=readonly -tags=$(TAILCAT_TAGS)" go run golang.org/x/vuln/cmd/govulncheck ./...
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
@@ -229,10 +258,16 @@ vuln:
 # set-e-suppression detection catch real defects, the rest are hygiene the
 # scripts already satisfy. Not enabled, each verified to fail on this tree:
 # require-double-brackets / require-variable-braces (mass style rewrite),
-# add-default-case (intentional fall-through cases), check-unassigned-uppercase
-# (run.sh/setup.sh read vars rendered into the sourced vars file by rvm-gauntlet).
+# check-unassigned-uppercase (run.sh/setup.sh read vars rendered into the
+# sourced vars file by rvm-gauntlet). add-default-case is enabled: every
+# case carries an explicit *) arm (empty where fall-through is intended),
+# so a new case without one fails the gate instead of silently ignoring
+# the unmatched value.
 # --norc keeps a stray .shellcheckrc (local or $HOME) from silently disabling
 # checks the gate promises; the enable list above is the whole configuration.
+# Workflow run blocks get the same shellcheck (scripts/check_workflow_shell.py,
+# stdlib extraction, fails loudly on an unrecognized run form): release.yml's
+# publish guard was an A && B || C chain no gate saw.
 # Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py
 # fails on syntax/warning regressions in every script, not only the two the
 # gate executes (make-sbom.py runs only at release; a syntax break there
@@ -250,17 +285,21 @@ check:
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@check_start=$$(date +%s); start=$$check_start; \
 	echo "--- gate timing ---"; \
-	test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
+	fmtout=$$(gofmt -s -l cmd internal 2>&1); fmt_ec=$$?; if [ $$fmt_ec -ne 0 ] || [ -n "$$fmtout" ]; then printf '%s\n' "$$fmtout"; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; fi; \
 	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) || { echo "workflow-shell: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "workflow-shell: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
 	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1 ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
+	PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py; ec=$$?; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; \
+	if [ $$ec -ne 0 ]; then exit $$ec; fi; start=$$(date +%s); \
+	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
+	( PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
 # cross reproduces the ci.yml cross job locally: vet, fix-diff and build every release
@@ -268,13 +307,16 @@ check:
 # `make check` alone vets only the host GOOS, so a darwin-only break would
 # otherwise surface only after push (or at release time). Each target prints
 # its wall time so a slow GOOS is visible in the log, not just in the job total.
+# The build carries the release LDFLAGS (-s -w -X main.version) like `release`
+# does, so cross compiles the exact shipped link (a -ldflags parse error or a
+# stripped-symbol issue surfaces here, not only at tag time); VERSION=dev stays.
 cross:
 	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
 	  start=$$(date +%s); \
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || exit 1; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
 	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
 	done
 
@@ -285,6 +327,11 @@ cross:
 # The glob is sorted explicitly with LC_ALL=C on the sort itself (not just the
 # recipe's exported LC_ALL, which a command-line override could redo): checksum
 # order must not depend on shell locale or filesystem enumeration order.
+# The license-file globs below get the same LC_ALL=C sort (via `printf|LC_ALL=C sort`):
+# a bare glob orders by the recipe-shell locale (a command-line LC_ALL override
+# reaches it) and picks the first match, so two releases of the same tag could
+# embed different license texts — sorted candidates make the pick
+# locale-independent, matching make-sbom.py's sorted listdir.
 # release runs the race suite explicitly (`release` recipe below, first line):
 # `check` no longer runs it per-push, but a release must still fail on a race.
 release: check
@@ -307,16 +354,16 @@ release: check
 	  [ -n "$$mod" ] || continue; \
 	  echo "=== $$mod $$ver ==="; \
 	  found=; \
-	  for f in "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING*; do \
+	  for f in $$(printf '%s\n' "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING* | LC_ALL=C sort); do \
 	    [ -f "$$f" ] || continue; \
 	    case "$$f" in *license_test.go) continue;; esac; \
 	    cat "$$f" || exit 1; echo; found=1; break; \
 	  done; \
-	  [ -n "$$found" ] || echo "(no license file found in module)"; \
+	  [ -n "$$found" ] || { echo "make release: no license file in $$mod $$ver ($$dir)" >&2; exit 1; }; \
 	  echo; \
 	done < dist/.gomodules.sorted.txt >> dist/THIRD-PARTY-LICENSES.txt; ec=$$?; \
 	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
 	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
-	python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
+	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; fi

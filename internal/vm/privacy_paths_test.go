@@ -15,8 +15,9 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	key := filepath.Join(home, ".ssh", "id_ed25519")
 	t.Setenv("RVM_SSH_KEY", key)
+	_, keyErr := FileKeyPubAndErr()
 	for name, err := range map[string]error{
-		"HasFileKey": HasFileKey(),
+		"FileKeyPubAndErr": keyErr,
 	} {
 		if err == nil {
 			t.Fatalf("%s(missing key) = nil, want error", name)

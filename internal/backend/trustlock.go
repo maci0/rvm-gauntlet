@@ -63,16 +63,30 @@ var (
 	lockSleep func(time.Duration)
 )
 
+// lockMu guards lockNow/lockSleep: cli.dispatch rewires both per run
+// (SetLockClock) while a trust-lock acquire poll loop may still read
+// them — same shape as vm.DialSleep's guard. Writes go through
+// SetLockClock, reads through lockNowTime/lockSleepFor (snapshot, then
+// call outside the lock so a slow fake never stalls a rewire); tests
+// assign the vars directly before any concurrent reader exists.
+var lockMu sync.Mutex
+
 func lockNowTime() time.Time {
-	if lockNow != nil {
-		return lockNow()
+	lockMu.Lock()
+	now := lockNow
+	lockMu.Unlock()
+	if now != nil {
+		return now()
 	}
 	return time.Now()
 }
 
 func lockSleepFor(d time.Duration) {
-	if lockSleep != nil {
-		lockSleep(d)
+	lockMu.Lock()
+	sleep := lockSleep
+	lockMu.Unlock()
+	if sleep != nil {
+		sleep(d)
 		return
 	}
 	time.Sleep(d)
@@ -87,9 +101,11 @@ func lockSleepFor(d time.Duration) {
 // App.Now that never advances would spin the poll loop forever: locking
 // pays only when Sleep advances the same clock Now reads.
 func SetLockClock(now func() time.Time, sleep func(ctx context.Context, d time.Duration) error) {
+	lockMu.Lock()
 	lockNow = now
 	if sleep == nil {
 		lockSleep = nil
+		lockMu.Unlock()
 		return
 	}
 	lockSleep = func(d time.Duration) {
@@ -98,6 +114,7 @@ func SetLockClock(now func() time.Time, sleep func(ctx context.Context, d time.D
 		// cancelled wait surfaces as the existing timeout error.
 		_ = sleep(context.Background(), d)
 	}
+	lockMu.Unlock()
 }
 
 const lockPoll = 5 * time.Millisecond

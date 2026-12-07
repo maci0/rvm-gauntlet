@@ -80,6 +80,21 @@ func TestRestoreCopiedStore(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(dstDir, "logs", a.ID+".dropped")); err != nil || string(got) != "deadbeef dropped\n" {
 		t.Errorf("restored dropped evidence = %q, %v", got, err)
 	}
+	// A mode-widening restore (cp/tar without -p) is refused by Load's
+	// ownership guard until re-tightened — the runbook step in
+	// docs/recovery.md. Pin both halves: widened refuses, chmod loads.
+	if err := os.Chmod(filepath.Join(dstDir, a.ID+".json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.Load(a.ID); err == nil {
+		t.Error("widened restored session loaded, want refusal until chmod 600")
+	}
+	if err := os.Chmod(filepath.Join(dstDir, a.ID+".json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.Load(a.ID); err != nil {
+		t.Errorf("re-tightened restored session: %v", err)
+	}
 	// Restored state stays writable through the durable save path.
 	if err := restored.Save(loaded); err != nil {
 		t.Errorf("Save into restored store: %v", err)

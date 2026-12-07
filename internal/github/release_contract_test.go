@@ -52,8 +52,8 @@ func TestFetchLatestMissingTagAndUnrelatedAsset(t *testing.T) {
 	if _, _, _, err := c2.FetchLatest(context.Background(), Gauntlet, t.TempDir()); err == nil || !strings.Contains(err.Error(), "tag_name") {
 		t.Errorf("FetchLatest without tag_name err = %v, want tag_name", err)
 	}
-	if _, err := c2.LatestTag(context.Background(), "maci0/zos"); err == nil || !strings.Contains(err.Error(), "tag_name") {
-		t.Errorf("LatestTag without tag_name err = %v, want tag_name", err)
+	if _, err := c2.latestRelease(context.Background(), "maci0/zos"); err == nil || !strings.Contains(err.Error(), "tag_name") {
+		t.Errorf("latestRelease without tag_name err = %v, want tag_name", err)
 	}
 }
 
