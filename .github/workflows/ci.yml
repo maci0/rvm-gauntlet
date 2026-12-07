@@ -5,6 +5,9 @@ on:
   pull_request:
   # Nightly race suite on the default branch catches data races the per-push
   # gate cannot see without slowing every run ~3x; no path filter.
+  # GitHub schedule cron is UTC (no TZ field exists), so 04:23 UTC is the
+  # same instant year-round — no DST gap/double-fire; stated here so a
+  # future "local 04:23" edit does not silently move it by an hour twice a year.
   schedule:
     - cron: "23 4 * * *"
 permissions:

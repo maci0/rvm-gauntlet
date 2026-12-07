@@ -61,7 +61,7 @@ func TestSetupCloneRaceConverges(t *testing.T) {
 	}
 	work := filepath.Join(home, "work")
 	for name, body := range map[string][]byte{
-		"setup.sh": Setup,
+		"setup.sh": Setup(),
 		"vars": Vars{ID: "id9", Dir: d, Repo: "o/r", Branch: "main",
 			Workdir: work}.Render(),
 	} {

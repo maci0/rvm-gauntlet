@@ -32,10 +32,14 @@ type trustLock struct {
 	// release (or stale-break) removed ours — the (dev,ino) check alone
 	// cannot distinguish that case once our file is gone.
 	once sync.Once
-	// token (lock inode) distinguishes this holder's file from a successor's
-	// after a stale-break: release must not remove a lock another holder
-	// re-created under the same path.
-	dev, ino uint64
+	// key (identity+version at acquire) distinguishes this holder's file
+	// from a successor's after a stale-break: release must not remove a
+	// lock another holder re-created under the same path. Identity alone
+	// is insufficient — the filesystem recycles inode numbers after
+	// unlink — so the mtime+size version rides along (the lock file is
+	// never written after creation, so its version is stable for the
+	// holder's lifetime).
+	key fileKey
 }
 
 // Test seams (like addressTimeout): production keeps these bounds; a test
@@ -75,6 +79,22 @@ func lockSleepFor(d time.Duration) {
 
 const lockPoll = 5 * time.Millisecond
 
+// fileKey is the observed identity+version of a lock file: (dev,ino) alone
+// is recycled by unlink+create, so mtime+size distinguish a successor that
+// reused the number. Both fields are read back, never used as elapsed time.
+type fileKey struct {
+	dev, ino uint64
+	mtime    time.Time
+	size     int64
+}
+
+func (k fileKey) hasIdentity() bool { return k.dev != 0 || k.ino != 0 }
+
+func lockFileKey(st os.FileInfo) fileKey {
+	dev, ino := fileIdentity(st)
+	return fileKey{dev: dev, ino: ino, mtime: st.ModTime(), size: st.Size()}
+}
+
 func acquireTrustLock(target string) (*trustLock, error) {
 	lockPath := target + ".lock"
 	disp := textbound.DisplayPath(lockPath)
@@ -83,13 +103,13 @@ func acquireTrustLock(target string) (*trustLock, error) {
 	// Sub/Before against this deadline stay monotonic.
 	deadline := lockNowTime().Add(lockTimeout)
 	var firstSeen time.Time
-	var firstSeenDev, firstSeenIno uint64
+	var firstSeenKey fileKey
 	for {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
 			l := &trustLock{path: lockPath, f: f}
 			if st, serr := f.Stat(); serr == nil {
-				l.dev, l.ino = fileIdentity(st)
+				l.key = lockFileKey(st)
 			}
 			return l, nil
 		}
@@ -105,24 +125,27 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		// when identity is unavailable. A live holder's critical sections
 		// here are a single file read-modify-write, far shorter than
 		// staleAfter, so breaking after that much continuous observation
-		// of one unchanged inode cannot fire under a live holder in
+		// of one unchanged file cannot fire under a live holder in
 		// production (lockTimeout > staleAfter keeps the wait alive to
-		// reach it; see the var block).
+		// reach it; see the var block). Unchanged means the full observed
+		// key: inode numbers are recycled after unlink, so a successor
+		// file reusing the predecessor's (dev,ino) must reset the window
+		// too — its mtime differs from the crashed file it replaced.
 		broken := false
 		if fi, serr := os.Stat(lockPath); serr == nil {
-			dev, ino := fileIdentity(fi)
-			if dev != 0 || ino != 0 {
-				if firstSeen.IsZero() || firstSeenDev != dev || firstSeenIno != ino {
+			key := lockFileKey(fi)
+			if key.hasIdentity() {
+				if firstSeen.IsZero() || firstSeenKey != key {
 					firstSeen = lockNowTime()
-					firstSeenDev, firstSeenIno = dev, ino
+					firstSeenKey = key
 				} else if lockNowTime().Sub(firstSeen) > staleAfter {
-					// Break only the inode just observed: re-stat and
-					// remove only if it is still that same (dev,ino).
+					// Break only the file just observed: re-stat and
+					// remove only if it is still that same file version.
 					// Between stat and remove a successor can re-create
 					// the path fresh; an unconditional Remove would delete
 					// the successor's live lock.
 					if st, serr := os.Stat(lockPath); serr == nil {
-						if d2, i2 := fileIdentity(st); d2 == dev && i2 == ino {
+						if lockFileKey(st) == key {
 							_ = os.Remove(lockPath) // crashed holder; retry the create
 							broken = true
 						}
@@ -151,13 +174,14 @@ func (l *trustLock) release() {
 		}
 		// Remove only our own lock file: if stale-break already removed it and a
 		// successor re-created the path, removing it would dissolve the live
-		// holder's lock and let a third racer enter alongside.
-		if l.ino != 0 {
+		// holder's lock and let a third racer enter alongside. The full key
+		// (not identity alone) decides: a successor can reuse our inode.
+		if l.key.hasIdentity() {
 			st, err := os.Stat(l.path)
 			if err != nil {
 				return
 			}
-			if dev, ino := fileIdentity(st); dev != l.dev || ino != l.ino {
+			if lockFileKey(st) != l.key {
 				return
 			}
 		}
