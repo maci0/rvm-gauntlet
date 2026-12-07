@@ -43,6 +43,22 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("RVM_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	// Hermetic GitHub token: rm consults github.TokenCtx before any work
+	// (even for a session with no deploy key). With no GH_TOKEN set it
+	// shells out to the ambient `gh auth token`, which on a machine with a
+	// stalled keyring burns the full 30s tokenTimeout (observed: one rm
+	// test at 30.2s vs 0.15s siblings) and, when it does resolve, makes
+	// the deploy-key sweep call the real api.github.com. Pin both env
+	// vars empty and shadow `gh` with an instant failure so TokenCtx
+	// fails fast and deterministically; deploy-key tests use their own
+	// token/server instead of this fixture's rm path.
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	ghBin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ghBin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	srv := sshtest.Start(t, client, server)
 
 	origin := filepath.Join(work, "origin.git")

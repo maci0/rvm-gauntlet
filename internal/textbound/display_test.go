@@ -32,10 +32,11 @@ func TestDisplayPathCollapsesHome(t *testing.T) {
 			t.Errorf("DisplayPath(%q) leaks home %q: %q", in, home, DisplayPath(in))
 		}
 	}
-	if got := DisplayPath("/home/username/.ssh/id_ed25519"); strings.Contains(got, "username") && !strings.HasPrefix(got, "~/") {
-		// HOME is a tempdir here, so /home/username is not under it: only the
-		// trailing components may survive.
-		t.Errorf("DisplayPath leaked username from non-home path: %q", got)
+	// HOME is a tempdir here, so /home/username is not under it: only the
+	// trailing two components may survive (the implementation's collapse
+	// rule), which drops the username-bearing "home" component entirely.
+	if got := DisplayPath("/home/username/.ssh/id_ed25519"); got != ".ssh/id_ed25519" {
+		t.Errorf("DisplayPath(non-home) = %q, want trailing components only %q", got, ".ssh/id_ed25519")
 	}
 }
 

@@ -27,6 +27,14 @@ func TestKeyErrorsCollapseHome(t *testing.T) {
 		if !strings.Contains(err.Error(), "~/.ssh/id_ed25519") {
 			t.Errorf("%s lost collapsed path: %v", name, err)
 		}
+		// RedactFSErr collapses ErrNotExist to the text "no such file" and
+		// drops the typed errno grain — pin that exact rendering, so a
+		// regression that stopped redacting (raw ".../no such file" path
+		// text) or redacted it away entirely (bare "key unusable") fails
+		// here instead of passing silently behind the no-leak checks.
+		if !strings.HasSuffix(err.Error(), "no such file") {
+			t.Errorf("%s(missing key) = %v, want redacted suffix %q", name, err, "no such file")
+		}
 	}
 	// auth() reasons must collapse too.
 	if _, _, err := authFor("tailcat"); err == nil || strings.Contains(err.Error(), home) {

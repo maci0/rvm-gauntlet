@@ -246,8 +246,12 @@ func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	repo := filepath.Join(home, "janeq-private-repo")
+	// A nonexistent -C dir makes git fail deterministically ("cannot
+	// change to ..."), so the assertions below always run: previously a
+	// stray global config could make git succeed and the test skipped —
+	// the leak check passed without ever looking at an error.
 	if _, err := GitCtx(context.Background(), "-C", repo, "config", "user.email"); err == nil {
-		t.Skip("git succeeded unexpectedly")
+		t.Fatalf("git -C %s config succeeded, want failure on the missing dir", repo)
 	} else {
 		if strings.Contains(err.Error(), home) || strings.Contains(err.Error(), repo) {
 			t.Errorf("git error echoes repo path: %v", err)

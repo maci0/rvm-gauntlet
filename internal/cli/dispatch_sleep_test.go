@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -39,9 +38,13 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	// dial seam above plus TestRPCSleepAndTrustClockSeams in backend.
 	backend.SetRPCSleep(nil)
 	app2 := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
-	if err := app2.dispatch(context.Background(), []string{"--bogus"}); err == nil && !strings.Contains(app2.Err.(*bytes.Buffer).String(), "unknown") {
-		// dispatch returns usageError for an unknown command; either way
-		// the mirror already ran — assert only that DialSleep cleared.
+	// --bogus is an unknown command/flag: dispatch returns its usageError
+	// before the mirror's clearing would be observable through output, so
+	// assert the error itself and then the cleared seam. (Previously the
+	// error was swallowed by a guard that could never fail.)
+	derr := app2.dispatch(context.Background(), []string{"--bogus"})
+	if derr == nil {
+		t.Error("dispatch(--bogus) succeeded, want usage error")
 	}
 	if vm.DialSleep != nil {
 		t.Error("nil App.Sleep must restore real dial timer, got non-nil DialSleep")

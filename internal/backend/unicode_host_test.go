@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,18 @@ func TestTrustDedupNFCNFD(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)
+	// Parse the stored list: exactly one entry, the pre-existing NFD path
+	// verbatim (dedup must not append a second NFC spelling beside it).
+	var settings struct {
+		Trusted []string `json:"trustedWorkspaces"`
+		Other   string   `json:"other"`
+	}
+	if err := json.Unmarshal(out, &settings); err != nil {
+		t.Fatalf("agy settings after NFC trust: %v\n%s", err, out)
+	}
+	if len(settings.Trusted) != 1 || settings.Trusted[0] != nfd || settings.Other != "keep" {
+		t.Errorf("agy trustedWorkspaces = %q (other=%q), want exactly the existing NFD entry", settings.Trusted, settings.Other)
+	}
 	// Re-trust must not grow the list: the file must be unchanged.
 	before := string(out)
 	if err := trustAgyWorkspace(nfd); err != nil {

@@ -2,8 +2,10 @@ package vm
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -54,4 +56,49 @@ func TestCappedWriterSharedBudgetCap(t *testing.T) {
 	if budget.rem.Load() != 0 {
 		t.Errorf("budget rem = %d, want 0 (cap exhausted)", budget.rem.Load())
 	}
+}
+
+// TestCappedWriterOverflowFlagAndRefund pins two behaviours the shared
+// budget test above cannot see: (1) a refused write sets overflow, which
+// OutputCtx turns into "output exceeds N byte limit" instead of a bare
+// short write; (2) bytes a failing sink did not accept are refunded.
+func TestCappedWriterOverflowFlagAndRefund(t *testing.T) {
+	budget := &byteBudget{}
+	budget.rem.Store(4)
+	var overflow atomic.Bool
+	w := cappedWriter{w: io.Discard, budget: budget, overflow: &overflow}
+	if n, err := w.Write([]byte("1234")); n != 4 || err != nil || overflow.Load() {
+		t.Fatalf("fitting write = %d, %v overflow=%v, want 4 nil false", n, err, overflow.Load())
+	}
+	if n, err := w.Write([]byte("x")); n != 0 || !overflow.Load() {
+		t.Errorf("over-cap write = %d, %v overflow=%v, want 0 + overflow", n, err, overflow.Load())
+	}
+	if budget.rem.Load() != 0 {
+		t.Errorf("budget after over-cap = %d, want 0", budget.rem.Load())
+	}
+	b2 := &byteBudget{}
+	b2.rem.Store(10)
+	boom := errors.New("sink boom")
+	cw := cappedWriter{w: &shortErrWriter{accept: 2, err: boom}, budget: b2}
+	// cappedWriter reports the budget-taken count (len(allowed)); the sink
+	// shortfall shows only in the refund below and the propagated error.
+	n, err := cw.Write([]byte("12345"))
+	if n != 5 || !errors.Is(err, boom) {
+		t.Fatalf("short sink write = %d, %v, want 5 (taken) + sink error", n, err)
+	}
+	if got := b2.rem.Load(); got != 8 {
+		t.Errorf("budget after short write = %d, want 8 (10 - 2 accepted, 3 refunded)", got)
+	}
+}
+
+type shortErrWriter struct {
+	accept int
+	err    error
+}
+
+func (s *shortErrWriter) Write(p []byte) (int, error) {
+	if s.accept >= len(p) {
+		return len(p), nil
+	}
+	return s.accept, s.err
 }
