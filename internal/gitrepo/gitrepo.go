@@ -45,9 +45,9 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	c.Stdout, c.Stderr = outW, errW
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
-			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), oerr, strings.TrimSpace(errb.String()))
+			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), oerr, textbound.Snippet(errb.String()))
 		}
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, textbound.Snippet(errb.String()))
 	}
 	if oerr := outW.Err(); oerr != nil {
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), oerr)

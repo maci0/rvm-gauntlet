@@ -17,15 +17,46 @@ import (
 // only where they already were invalid, never manufactured by the cut.
 // Control characters are stripped first: an untrusted error body is later
 // printed to the operator terminal and into logs, so ESC/CSI/OSC sequences
-// (clear screen, hyperlinks, title spoofing) and embedded CR/LF log-line
-// breaks must not survive into that output.
+// (clear screen, hyperlinks, title spoofing, OSC 52 clipboard writes) and
+// embedded CR/LF log-line breaks must not survive into that output. The
+// result is trimmed of surrounding space.
 func TruncateBytes(b []byte, maxBytes int) string {
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
 	b = stripControls(b)
+	return strings.TrimSpace(truncateBytes(b, maxBytes))
+}
+
+// Snippet returns s as a display string with C0/C1 controls (except tab/newline)
+// replaced by U+FFFD, for text that reaches the operator's terminal/log from an
+// untrusted peer (remote stderr, provider CLI output). Use instead of TrimSpace
+// on such bytes: TrimSpace trims ends only and leaves interior ESC/OSC intact.
+func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
+
+// stripControlsString is the string counterpart of stripControls ([]byte,
+// below): it replaces C0/C1 controls except tab/newline with U+FFFD rather
+// than dropping them (and keeps bidi/format runes), because Snippet callers
+// split/parse the result by line. Go has no overloading, hence the name.
+func stripControlsString(s string) string {
+	if strings.IndexFunc(s, isControl) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if isControl(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, s)
+}
+
+func isControl(r rune) bool {
+	return (r < 0x20 && r != '\t' && r != '\n') || (r >= 0x7f && r <= 0x9f)
+}
+
+func truncateBytes(b []byte, maxBytes int) string {
 	if len(b) <= maxBytes {
-		return strings.TrimSpace(string(b))
+		return string(b)
 	}
 	b = b[:maxBytes]
 	// Drop a truncated (or invalid) tail byte at a time; interior bytes
@@ -38,7 +69,7 @@ func TruncateBytes(b []byte, maxBytes int) string {
 		}
 		b = b[:len(b)-1]
 	}
-	return strings.TrimSpace(string(b))
+	return string(b)
 }
 
 // DrainCapBytes bounds how much of an HTTP error body is read-and-discarded

@@ -292,7 +292,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("git bundle on the machine: %w: %s", err, strings.TrimSpace(errb.String()))
+		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.Snippet(errb.String()))
 	}
 	ns := "refs/remotes/rvm-" + s.ID
 	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {

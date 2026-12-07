@@ -29,6 +29,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const dialTimeout = 45 * time.Second
@@ -524,7 +525,7 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	rem := int64(boundedRunBytes)
 	var out, errb bytes.Buffer
 	if err := v.runCtx(ctx, cmd, nil, cappedWriter{&out, &rem}, cappedWriter{&errb, &rem}); err != nil {
-		return "", fmt.Errorf("%s: %w: %s", cmd, err, strings.TrimSpace(errb.String()))
+		return "", fmt.Errorf("%s: %w: %s", cmd, err, textbound.Snippet(errb.String()))
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
@@ -570,9 +571,9 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		cerr := v.RunCtx(cleanupCtx, "rm -f "+tmp, nil, io.Discard, io.Discard)
 		cleanupCancel()
 		if cerr != nil {
-			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, strings.TrimSpace(errb.String()), rawTmp, cerr)
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", path, err, textbound.Snippet(errb.String()), rawTmp, cerr)
 		}
-		return fmt.Errorf("upload %s: %w: %s", path, err, strings.TrimSpace(errb.String()))
+		return fmt.Errorf("upload %s: %w: %s", path, err, textbound.Snippet(errb.String()))
 	}
 	return nil
 }

@@ -439,6 +439,9 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	if rel.Tag == "" {
 		return "", "", "", fmt.Errorf("%s: release response has no tag_name", a.Repo)
 	}
+	if !validReleaseTag(rel.Tag) {
+		return "", "", "", fmt.Errorf("%s: bad release tag %q", a.Repo, rel.Tag)
+	}
 	bin, sums := a.Binary(rel.Tag), a.Checksums(rel.Tag)
 	urls := map[string]string{}
 	for _, x := range rel.Assets {
@@ -557,6 +560,28 @@ func pruneReleaseCache(repoDir, keep string) {
 		}
 		_ = os.RemoveAll(filepath.Join(repoDir, v.name))
 	}
+}
+
+// validReleaseTag reports whether tag is safe as one path component under
+// the release cache (and inside derived asset names). The tag comes from
+// the API document, not the operator: "../evil" or "/abs" would otherwise
+// escape cacheDir via filepath.Join in FetchLatest, and controls or
+// separators would forge asset names. Accept a plain token, never
+// leading dot/dash and never "..".
+func validReleaseTag(tag string) bool {
+	if tag == "" || len(tag) > 64 {
+		return false
+	}
+	for i, r := range tag {
+		ok := 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '_' || r == '-'
+		if !ok {
+			return false
+		}
+		if i == 0 && (r == '.' || r == '-') {
+			return false
+		}
+	}
+	return !strings.Contains(tag, "..")
 }
 
 // LatestTag returns the tag of repo's latest release.
