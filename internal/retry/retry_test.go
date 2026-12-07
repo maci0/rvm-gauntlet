@@ -35,4 +35,9 @@ func TestDo(t *testing.T) {
 	if err := Do(ctx, slow, func() error { return boom }); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: %v", err)
 	}
+	calls = 0
+	start := time.Now()
+	if err := Do(context.Background(), Policy{Attempts: 0, Base: time.Hour, Max: time.Hour}, func() error { calls++; return boom }); !errors.Is(err, boom) || calls != 1 || time.Since(start) > time.Second {
+		t.Errorf("zero attempts: err %v after %d calls in %s, want one immediate call", err, calls, time.Since(start))
+	}
 }

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"io"
 	"strings"
 	"testing"
 )
@@ -47,5 +49,21 @@ func TestNewDeployKey(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(priv), "-----BEGIN OPENSSH PRIVATE KEY-----") || !strings.HasPrefix(pub, "ssh-ed25519 ") {
 		t.Errorf("key pair %q / %q", priv[:40], pub)
+	}
+}
+
+func TestExtraArgsRejected(t *testing.T) {
+	app := &App{Out: io.Discard, Err: io.Discard}
+	for _, args := range [][]string{
+		{"wait", "--interval", "10ms", "id1", "id2"},
+		{"rm", "id1", "id2"},
+		{"ls", "id1"},
+		{"version", "extra"},
+		{"help", "extra"},
+		{"update", "--check", "extra"},
+	} {
+		if err := app.dispatch(context.Background(), args); err == nil {
+			t.Errorf("dispatch %q succeeded; want a rejection", args)
+		}
 	}
 }

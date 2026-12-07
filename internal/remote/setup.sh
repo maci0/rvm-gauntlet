@@ -41,6 +41,7 @@ if [ -n "$zig_v" ]; then
   z=$HOME/.rvm/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
+    command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
     idx=$(curl -fsS https://ziglang.org/download/index.json)
     url=$(jq -r --arg v "$zig_v" '.[$v]["x86_64-linux"].tarball' <<<"$idx")
     sha=$(jq -r --arg v "$zig_v" '.[$v]["x86_64-linux"].shasum' <<<"$idx")

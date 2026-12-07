@@ -51,6 +51,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	checks = append(checks, check{name: "GitHub token", err: terr})
 	_, rerr := gitrepo.Check()
 	checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr, warn: true})
+	if rerr == nil {
+		for _, kv := range []string{"user.name", "user.email"} {
+			_, gerr := gitrepo.Git("config", kv)
+			checks = append(checks, check{name: "git " + kv, err: gerr})
+		}
+	}
 
 	b, berr := backend.New(f.backend, f.options())
 	checks = append(checks, check{name: "backend " + f.backend, err: berr})

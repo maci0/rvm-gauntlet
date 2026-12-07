@@ -180,6 +180,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				return usageErrf("unknown command %q (see rvm-gauntlet --help)", rest[0])
 			}
 		}
+		if len(rest) > 0 {
+			return usageErrf("%s takes no arguments, got %q", cmd, rest)
+		}
 		a.help()
 		return nil
 	}
