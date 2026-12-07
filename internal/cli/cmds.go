@@ -331,7 +331,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 func (a *App) list(ctx context.Context) error {
 	all, err := a.Store.List()
 	if err != nil {
-		return err
+		// Corrupt files are skipped by List (named here); the good
+		// sessions still list so recovery of the rest is not blocked.
+		fmt.Fprintf(a.Err, "warning: %v\n", err)
 	}
 	if len(all) == 0 {
 		fmt.Fprintln(a.Out, "no sessions")
@@ -436,6 +438,11 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		return usageErrf("rm takes an ID or --all, not both")
 	case *all:
 		var err error
+		// --all acts on every session, so a corrupt file (skipped by
+		// List) must fail closed: forgetting "every" session while
+		// silently leaving the corrupt one behind would misreport the
+		// sweep and strand its machine/key with no handle. Fix or
+		// delete that one file first (docs/recovery.md).
 		if targets, err = a.Store.List(); err != nil {
 			return err
 		}
@@ -483,11 +490,14 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		switch {
 		case err != nil && !b.Cloud() && !force:
 			return fmt.Errorf("server unreachable, so its run and checkout cannot be removed (--force forgets the session anyway): %w", err)
-		case err != nil && force && !b.Cloud():
-			// --force forgets an unreachable ssh session whose checkout, log
-			// and unpushed work were never even inspected: leave the same
-			// durable evidence as a checked drop, fsynced before the session
-			// file (the only pointer to that work) is deleted below.
+		case err != nil && force:
+			// --force forgets an unreachable session (ssh or cloud) whose
+			// checkout, log and unpushed work were never even inspected:
+			// leave the same durable evidence as a checked drop, fsynced
+			// before the session file (the only pointer to that work)
+			// is deleted below. Cloud machines were exempt only because
+			// Release archives the agent — that still destroys the
+			// remote-only checkout unchecked, so it needs the record too.
 			logDir := filepath.Join(a.Store.Dir, "logs")
 			if werr := os.MkdirAll(logDir, 0o700); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)

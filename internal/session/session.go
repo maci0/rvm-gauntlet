@@ -622,7 +622,13 @@ func (st Store) Load(id string) (*Session, error) {
 	return &s, nil
 }
 
-// List returns all sessions, newest first.
+// List returns all sessions, newest first. A corrupt file is skipped and
+// named in the returned error (joined with any others): it must not block
+// recovery of every other session — ls/Resolve/rm --all stay usable, and
+// deleting an explicit corrupt ID still goes through Load's strict path.
+// The caller decides whether a named-corrupt store is fatal (rm --all
+// refuses to act blind); List itself only fails on store-level errors
+// (unreadable directory). See docs/recovery.md "Corrupt session file".
 func (st Store) List() ([]*Session, error) {
 	ents, err := os.ReadDir(st.Dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -632,6 +638,7 @@ func (st Store) List() ([]*Session, error) {
 		return nil, storeErr(st.Dir, err)
 	}
 	var out []*Session
+	var corrupt []error
 	for _, e := range ents {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok {
@@ -639,7 +646,8 @@ func (st Store) List() ([]*Session, error) {
 		}
 		s, err := st.Load(id)
 		if err != nil {
-			return nil, err
+			corrupt = append(corrupt, err)
+			continue
 		}
 		out = append(out, s)
 	}
@@ -656,20 +664,19 @@ func (st Store) List() ([]*Session, error) {
 		}
 		return 1
 	})
-	return out, nil
+	return out, errors.Join(corrupt...)
 }
 
 // Resolve returns the session named id. Without an id it returns the newest session whose local repo is
 // repoDir; outside a repo (repoDir empty) only a sole session is picked, so a command never acts on
-// another repo's run by accident.
+// another repo's run by accident. Corrupt files other than an explicit id
+// are invisible here (List skips them): they must not block reaching a
+// good session by repo, and an explicit id still fails strict in Load.
 func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	if id != "" {
 		return st.Load(id)
 	}
-	all, err := st.List()
-	if err != nil {
-		return nil, err
-	}
+	all, _ := st.List()
 	if len(all) == 0 {
 		return nil, errors.New("no sessions; start one with: rvm-gauntlet [gauntlet flags]")
 	}

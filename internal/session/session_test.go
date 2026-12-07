@@ -148,8 +148,15 @@ func TestCorruptSessionFailsList(t *testing.T) {
 	if _, err := st.Load("1207-150000"); err == nil || !strings.Contains(err.Error(), "corrupt") {
 		t.Errorf("Load corrupt = %v, want a corrupt error", err)
 	}
-	if _, err := st.List(); err == nil {
+	// List skips the corrupt file but names it: callers that must sweep
+	// every session (rm --all) fail on this error, read-only callers
+	// (ls, Resolve by repo) warn and use the survivors.
+	all, err := st.List()
+	if err == nil {
 		t.Error("List over a corrupt session succeeded")
+	}
+	if len(all) != 0 {
+		t.Errorf("List = %d sessions, want the corrupt one skipped", len(all))
 	}
 	// a non-.json sibling must not break List
 	if err := os.WriteFile(filepath.Join(st.Dir, "notes.txt"), []byte("x"), 0o600); err != nil {
@@ -160,5 +167,34 @@ func TestCorruptSessionFailsList(t *testing.T) {
 	}
 	if all, err := st.List(); err != nil || len(all) != 0 {
 		t.Errorf("List with only notes.txt = %v, %v; want empty", all, err)
+	}
+}
+
+// TestCorruptSessionDoesNotBlockGood: one corrupt file must not strand
+// every other session — Resolve by repo and List's survivors still work,
+// and rm --all's fail-closed check is List's returned error.
+func TestCorruptSessionDoesNotBlockGood(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	good := &Session{ID: NewID(t0), Backend: "ssh", Repo: "o/a", Dir: "/r/a", Created: t0}
+	if err := st.Save(good); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st.Dir, "1207-150000.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.List()
+	if err == nil || !strings.Contains(err.Error(), "1207-150000") {
+		t.Fatalf("List err = %v, want the corrupt id named", err)
+	}
+	if len(all) != 1 || all[0].ID != good.ID {
+		t.Fatalf("List survivors = %v, want just %s", all, good.ID)
+	}
+	s, err := st.Resolve("", "/r/a")
+	if err != nil || s.ID != good.ID {
+		t.Errorf("Resolve by repo past a corrupt file = %v, %v; want %s", s, err, good.ID)
+	}
+	if _, err := st.Load("1207-150000"); err == nil {
+		t.Error("explicit Load of the corrupt id succeeded")
 	}
 }

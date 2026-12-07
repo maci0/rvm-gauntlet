@@ -94,3 +94,31 @@ func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 		t.Error("rm --force left the session directory on the server")
 	}
 }
+
+// TestRemoveForceUnreachableCloudRecordsEvidence: rm --force on an
+// unreachable cloud session archives the agent without ever inspecting
+// the checkout; durable evidence of that unverified drop must survive
+// the session file, exactly as for an unreachable ssh server.
+func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
+	f := newFixture(t)
+	f.s.Backend = "grok"
+	f.s.Transport = "tailcat"
+	f.s.Agent = ""
+	f.s.Addr = "tc12345678901234567890"
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", "--force", f.s.ID); err != nil {
+		t.Fatalf("rm --force unreachable cloud: %v", err)
+	}
+	if f.app.Store.Exists(f.s.ID) {
+		t.Error("rm --force kept the session")
+	}
+	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
+	if err != nil {
+		t.Fatalf("dropped-work evidence: %v", err)
+	}
+	if !strings.Contains(string(b), "unreachable") {
+		t.Errorf("evidence = %q, want an unreachable note", b)
+	}
+}

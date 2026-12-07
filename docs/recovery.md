@@ -8,8 +8,8 @@ survives what:
 |---|---|---|
 | Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/rvm-gauntlet/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
 | Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; a failed or empty transfer never truncates a previously saved log |
-| Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
-| Release binary cache | user cache dir | Disposable; re-downloaded and re-verified on demand |
+| Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget (ssh and cloud alike) and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
+| Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed (best-effort dir sync) and re-verified by hash on every fetch; re-downloaded on demand |
 | Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm`; plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
 | Microagent config, deploy key | `~/.rvm/ID/` on the machine | Uploaded per session; the local originals are the backup. The deploy key's GitHub registration dies with `rm`/rollback only |
 
@@ -38,12 +38,15 @@ Disasters:
   nothing restores a live cloud VM from it (the tailcat address is only
   useful while the agent holds its turn open).
 - **Corrupt session file.** `Load` rejects it (unknown fields, id
-  mismatch, trailing data) and `List` fails closed rather than guessing
-  — `ls`/`rm --all` report it instead of acting on a half-understood
-  run, and one bad file blocks the whole `List`. Fix or delete the one
-  `*.json` file by hand; the machine is then unreachable by id, so
-  release it in the provider dashboard and delete its deploy key
-  (`gh api repos/OWNER/REPO/keys`) yourself.
+  mismatch, trailing data). `List` skips corrupt files and names them
+  in its error instead of blocking every session: `ls` warns and lists
+  the survivors, `Resolve` by repo still reaches a good session, and
+  only `rm --all` fails closed on the named error (a sweep claiming
+  "every session" must not silently leave one behind). Fix or delete
+  the one named `*.json` file by hand, then retry; that machine is
+  then unreachable by id, so release it in the provider dashboard and
+  delete its deploy key (`gh api repos/OWNER/REPO/keys`) yourself.
+  Explicit-id commands naming the corrupt file still fail in `Load`.
 - **Rollback of the binary must not strand state.** Session JSON is
   additive (new keys added with `omitempty`, existing keys never
   renamed/removed), so a *newer*

@@ -415,6 +415,15 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 		if err == nil && n > maxAssetBytes {
 			err = retry.Permanent(fmt.Errorf("download exceeds %d bytes", maxAssetBytes))
 		}
+		// Flush before the caller renames this temp over the cache path:
+		// a power loss between rename and writeback must not leave a
+		// zero-filled/short binary at the published cache path (which
+		// FetchLatest would then re-verify and re-download — wasteful,
+		// not corrupt — but the verified bytes should be durable before
+		// they are acked as the cache copy, matching session/update).
+		if err == nil {
+			err = f.Sync()
+		}
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
@@ -554,6 +563,15 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return "", "", "", err
+	}
+	// Best-effort directory sync: the file bytes were fsynced in
+	// downloadTo; this makes the rename itself durable. The cache is
+	// disposable (re-verified on next fetch), so a sync failure here
+	// must not fail a verified download — unlike the session store,
+	// nothing is acked to a remote machine on this path.
+	if d, derr := os.Open(filepath.Dir(path)); derr == nil {
+		_ = d.Sync()
+		_ = d.Close()
 	}
 	pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 	return path, rel.Tag, want, nil
