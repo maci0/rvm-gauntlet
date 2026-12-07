@@ -45,14 +45,13 @@ What the code actually does, so expectations match reality:
 
 ## Reporting a vulnerability
 
-No disclosure contact or supported-versions policy is published in this
-repository yet. Do not invent one from this file: use the repository's
-normal maintainer channel (for example a GitHub issue or private
-vulnerability reporting if the maintainer enables it) and keep the report
-as concrete as possible — affected command, backend, versions, and the
-code path involved. Maintainers: publishing a contact and a
-supported-version window, then linking them here, remains an open item
-(see §9 of the threat model).
+No disclosure contact is published in this repository yet. Do not invent
+one from this file: use the repository's normal maintainer channel (for
+example a GitHub issue or private vulnerability reporting if the
+maintainer enables it) and keep the report as concrete as possible —
+affected command, backend, versions, and the code path involved.
+Maintainers: publishing a contact, then linking it here, remains an open
+item (see §9 of the threat model).
 
 Supported versions: only the latest 0.x line is maintained. Security
 fixes land in a new tagged release (version and CHANGELOG section kept
