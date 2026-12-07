@@ -113,7 +113,7 @@ help:
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix, mod tidy, shellcheck, py-compile, tests, SBOM LF"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, py-compile, tests, SBOM LF, changelog self-check"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
