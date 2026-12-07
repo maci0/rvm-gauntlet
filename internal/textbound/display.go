@@ -56,7 +56,17 @@ func RedactHome(s string) string {
 		return s
 	}
 	// Replace the raw spelling too: $HOME may itself be NFD while nh is NFC.
-	return strings.ReplaceAll(strings.ReplaceAll(s, home, "~"), nh, "~")
+	// Boundary-aware: a sibling sharing $HOME as a byte prefix ($HOME2)
+	// is not under $HOME (DisplayPath's Rel rule), so only a match at the
+	// end of the text or before a path separator collapses.
+	out := s
+	for _, h := range []string{home, nh} {
+		if h == "" {
+			continue
+		}
+		out = redactHomeOnce(out, h)
+	}
+	return out
 }
 
 // SyncDir fsyncs dir so a create/rename inside it survives power loss.
@@ -86,6 +96,31 @@ func RedactFSErr(err error) error {
 		return errors.New("no such file")
 	}
 	return unwrapPathErr(err)
+}
+
+// redactHomeOnce replaces every boundary-delimited occurrence of h in s
+// with ~: the match must end the string or precede a path separator, so a
+// sibling ($HOME2) sharing h as a byte prefix keeps its name.
+func redactHomeOnce(s, h string) string {
+	sep := string(filepath.Separator)
+	var b strings.Builder
+	for {
+		i := strings.Index(s, h)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		rest := s[i+len(h):]
+		if rest == "" || strings.HasPrefix(rest, sep) {
+			b.WriteString(s[:i])
+			b.WriteByte('~')
+			s = rest
+			continue
+		}
+		// Sibling prefix: keep through the match untouched, search on.
+		b.WriteString(s[:i+len(h)])
+		s = rest
+	}
 }
 
 // unwrapPathErr drops the *PathError layer (which carries the raw path) from

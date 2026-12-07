@@ -282,7 +282,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 		w.err = ErrOverflow
 	}
 	if w.err != nil {
-		return len(allowed), w.err
+		return n, w.err
 	}
 	return n, nil
 }
