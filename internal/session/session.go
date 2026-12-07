@@ -157,7 +157,10 @@ func (s *Session) validate() error {
 		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
-		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") {
+		// @ is legal in an SSH user (parseHost splits on the last @, so
+		// a@b@box stores user a@b); ;/space/slash are not. Agent IDs never
+		// contain @ either, so rejecting it there too is harmless.
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /;") {
 			return fmt.Errorf("bad %s %q", f.name, f.val)
 		}
 	}
@@ -430,6 +433,10 @@ func (st Store) Claim(s *Session) error {
 	// MkdirAll does not tighten a pre-existing wider state dir; do (save path).
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
 		return fmt.Errorf("session store %s: %w", st.Dir, err)
+	}
+	// MkdirAll does not tighten a pre-existing wider state dir; do (as save does).
+	if err := os.Chmod(st.Dir, 0o700); err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
