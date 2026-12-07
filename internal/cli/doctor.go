@@ -42,7 +42,10 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// meant to be pasted into bug reports.
 		return usageErrf("doctor takes only --rvm-* flags")
 	}
-	home, _ := os.UserHomeDir()
+	home, herr := session.HomeDir()
+	if herr != nil {
+		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
+	}
 	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
 	exists := func(p string) error { _, err := os.Stat(p); return err }
 	// Built first so the SSH-key check can match the backend: a cloud VM accepts only

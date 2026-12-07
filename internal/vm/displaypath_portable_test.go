@@ -1,0 +1,71 @@
+package vm
+
+import (
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/session"
+)
+
+// TestDisplayPathPortable pins the home collapse on the claimed platforms:
+// a trailing separator on $HOME, a sibling dir sharing the home prefix, and
+// a relative path must all render without leaking the username, and a path
+// under home must collapse via the platform separator (not a hardcoded "/"
+// prefix, which never matched on Windows-style separators).
+func TestDisplayPathPortable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows separators differ; logic is exercised via filepath.Rel on POSIX CI")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cases := map[string]string{
+		home:                              "~",
+		home + string(filepath.Separator): "~",
+		filepath.Join(home, ".ssh", "id_ed25519"):      "~/.ssh/id_ed25519",
+		filepath.Join(home, "a", "b", "c.toml"):        "~/a/b/c.toml",
+		filepath.Join(home+"2", "key"):                 "2/key", // sibling: trailing components only
+		filepath.Join(filepath.Dir(home), "elsewhere"): "elsewhere",
+	}
+	// sibling expectation: filepath.Rel fails "..", fallback keeps last two
+	// components of the cleaned path; compute it rather than hardcode.
+	sib := filepath.Join(home+"2", "key")
+	parts := strings.Split(filepath.Clean(sib), string(filepath.Separator))
+	cases[sib] = strings.Join(parts[len(parts)-2:], "/")
+	el := filepath.Join(filepath.Dir(home), "elsewhere")
+	parts = strings.Split(filepath.Clean(el), string(filepath.Separator))
+	cases[el] = strings.Join(parts[len(parts)-2:], "/")
+	for in, want := range cases {
+		if got := DisplayPath(in); got != want {
+			t.Errorf("DisplayPath(%q) = %q, want %q", in, got, want)
+		}
+		if strings.Contains(DisplayPath(in), home) {
+			t.Errorf("DisplayPath(%q) leaks home: %q", in, DisplayPath(in))
+		}
+	}
+	// HOME with trailing separator must still collapse.
+	t.Setenv("HOME", home+string(filepath.Separator))
+	if got := DisplayPath(filepath.Join(home, ".ssh", "k")); got != "~/.ssh/k" {
+		t.Errorf("trailing-separator HOME: DisplayPath = %q", got)
+	}
+}
+
+// TestKeyPathNoHomeNotCwdRelative pins that a missing home never yields a
+// cwd-relative ".ssh/id_ed25519" (which would silently use a key planted in
+// the launch directory).
+func TestKeyPathNoHomeNotCwdRelative(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("RVM_SSH_KEY", "")
+	if runtime.GOOS != "windows" {
+		// os.UserHomeDir may resolve via passwd despite empty HOME on some
+		// setups; only assert the not-relative invariant when it cannot.
+		if h, err := session.HomeDir(); err == nil || h != "" {
+			t.Skip("passwd home available")
+		}
+	}
+	got := KeyPath()
+	if !filepath.IsAbs(got) {
+		t.Errorf("KeyPath with no home = %q, want absolute", got)
+	}
+}

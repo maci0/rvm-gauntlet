@@ -141,7 +141,10 @@ func microagentConfig() string {
 	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
 		return p
 	}
-	home, _ := os.UserHomeDir()
+	home, herr := session.HomeDir()
+	if herr != nil {
+		return filepath.Join(os.TempDir(), ".microagent", "config.toml")
+	}
 	return filepath.Join(home, ".microagent", "config.toml")
 }
 

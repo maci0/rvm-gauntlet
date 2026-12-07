@@ -57,7 +57,14 @@ func KeyPath() string {
 	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" {
 		return p
 	}
-	home, _ := os.UserHomeDir()
+	home, err := session.HomeDir()
+	if err != nil {
+		// No home to anchor to (HOME unset, no passwd entry): an empty Join
+		// would make the key path cwd-relative and silently pick up a key
+		// planted in the launch directory. Anchor under the temp dir, where
+		// the read fails at once under a path that names the default.
+		home = os.TempDir()
+	}
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
@@ -69,11 +76,14 @@ func KeyPath() string {
 // a Windows home is C:\Users\…, and CutPrefix(p, home+"/") would never match.
 func DisplayPath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
-			return "~" + string(filepath.Separator) + rest
-		}
-		if p == home {
-			return "~"
+		// Rel, not a home+"/" prefix: separators differ (Windows), a trailing
+		// separator on $HOME would defeat the prefix, and a sibling like
+		// $HOME2 must not collapse. A ".." result means p is outside home.
+		if rel, err := filepath.Rel(home, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			if rel == "." {
+				return "~"
+			}
+			return "~" + string(filepath.Separator) + rel
 		}
 	}
 	clean := filepath.Clean(p)
@@ -209,7 +219,13 @@ var errHostKey = errors.New("SSH host key check failed")
 // key algorithms recorded for addr: x/crypto reports a recorded host that offers another key type as a
 // mismatch, so the handshake must ask only for the recorded types, as OpenSSH does.
 func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
-	home, _ := os.UserHomeDir()
+	home, herr := session.HomeDir()
+	if herr != nil {
+		// Never fall back to a cwd-relative known_hosts: with HOME unset an
+		// empty Join would verify host keys against ./.ssh/known_hosts in
+		// whatever repo the operator launched from.
+		return nil, nil, fmt.Errorf("home directory: %w (set HOME so ~/.ssh/known_hosts can be found)", herr)
+	}
 	path := filepath.Join(home, ".ssh", "known_hosts")
 	cb, err := knownhosts.New(path)
 	if err != nil {

@@ -238,13 +238,32 @@ func ValidateID(id string) error {
 // Store is a directory of session files.
 type Store struct{ Dir string }
 
+// HomeDir returns the user's home directory, treating an empty result as an
+// error: os.UserHomeDir can return ("", nil) with $HOME empty-but-set, and
+// filepath.Join("", ...) is then cwd-relative — the silent cwd dependence
+// the XDG rule in DefaultStore exists to prevent. Callers building paths
+// from the home must not ignore the error.
+func HomeDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err == nil && home == "" {
+		err = errors.New("home directory is empty")
+	}
+	return home, err
+}
+
 // DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
 // spec a relative XDG_STATE_HOME is ignored, so sessions never silently move with the cwd.
+// With no home directory at all (HOME unset and no passwd entry) the fallback would be a
+// cwd-relative ".local/state/..." — the same silent cwd dependence the XDG rule exists to
+// prevent — so use the system temp dir, where the store at least stays put across cwd changes.
 func DefaultStore() Store {
 	if d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n"); filepath.IsAbs(d) {
 		return Store{filepath.Join(d, "rvm-gauntlet")}
 	}
-	home, _ := os.UserHomeDir()
+	home, err := HomeDir()
+	if err != nil {
+		return Store{filepath.Join(os.TempDir(), "rvm-gauntlet-state")}
+	}
 	return Store{filepath.Join(home, ".local", "state", "rvm-gauntlet")}
 }
 
@@ -618,7 +637,11 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 // fall back to NFC byte equality: macOS filesystems present names in NFD
 // while git or config may carry NFC (or vice versa), so byte equality alone
 // would miss "…/café" vs "…/cafe\u0301". Clean collapses trailing slashes
-// and "." segments in both branches.
+// and "." segments in both branches. A case-only difference between two
+// gone paths also matches when the lowercase form exists: on a
+// case-insensitive filesystem that is the spelling a lookup would have
+// found the directory under, and on a case-sensitive one the folded path
+// existing proves it is not a distinct directory.
 func samePath(a, b string) bool {
 	ac, bc := filepath.Clean(a), filepath.Clean(b)
 	if ai, err := os.Stat(ac); err == nil {
@@ -626,5 +649,18 @@ func samePath(a, b string) bool {
 			return true
 		}
 	}
-	return norm.NFC.String(ac) == norm.NFC.String(bc)
+	na, nb := norm.NFC.String(ac), norm.NFC.String(bc)
+	if na == nb {
+		return true
+	}
+	if strings.EqualFold(na, nb) {
+		if _, errA := os.Stat(na); errA != nil {
+			if _, errB := os.Stat(nb); errB != nil {
+				if _, err := os.Stat(strings.ToLower(na)); err == nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

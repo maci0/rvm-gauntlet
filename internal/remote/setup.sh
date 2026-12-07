@@ -6,6 +6,20 @@ set -euo pipefail
 # shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
 . "$(dirname "$0")/vars"
 
+# Re-running setup.sh (a launch retry after an ambiguous failure) must converge, not start
+# gauntlet twice: a live tmux session, or an exit-code from a finished run, means this
+# session already launched. Without this guard a rerun after tmux died would re-run the
+# whole gauntlet run — duplicate commits, pushes and review passes. The guard runs before
+# the tool probes below: on a retry the machine is the one that launched, so missing tools
+# (or a PATH stripped by the retry shell) must not turn a converged no-op into a failure,
+# and tmux/git/curl are only needed to start a fresh run. The has-session probe needs tmux
+# on PATH; without it the exit-code check alone decides, which is the same answer for a
+# finished run and a safe fall-through for a live one (the launch below then fails loudly
+# on the missing tool instead of silently converging on a dead session).
+if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=rvm-$ID" 2>/dev/null; }; then
+  exit 0
+fi
+
 for t in git tmux curl; do
   command -v "$t" >/dev/null || { echo "missing on this machine: $t" >&2; exit 1; }
 done
@@ -16,13 +30,6 @@ elif command -v shasum >/dev/null; then
   sha256() { shasum -a 256 "$@"; }
 else
   echo "missing on this machine: sha256sum (or shasum)" >&2; exit 1
-fi
-# Re-running setup.sh (a launch retry after an ambiguous failure) must converge, not start
-# gauntlet twice: a live tmux session, or an exit-code from a finished run, means this
-# session already launched. Without this guard a rerun after tmux died would re-run the
-# whole gauntlet run — duplicate commits, pushes and review passes.
-if tmux has-session -t "=rvm-$ID" 2>/dev/null || [ -e "$D/exit-code" ]; then
-  exit 0
 fi
 
 # Only linux/x86_64 is supported: gauntlet/microagent binaries are linux_amd64 and grok
@@ -105,7 +112,9 @@ if [ -n "$zig_v" ]; then
     trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
     curl -fsSL -m 300 -o "$zig_tar" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
-    echo "$sha  $zig_tar" | sha256 -c --quiet -
+    # No --quiet: BSD shasum -c rejects unknown options, and the check's output lands in the
+    # launch log either way, so silence buys nothing.
+    echo "$sha  $zig_tar" | sha256 -c -
     tar -xJf "$zig_tar" -C "$zig_tmpdir" --strip-components=1
     # Publish by renaming into place only if still absent; a racer that
     # lost keeps the winner's install (same checksum-verified content).

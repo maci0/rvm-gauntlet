@@ -139,7 +139,7 @@ def main():
             "dependsOn": sorted(c["purl"] for c in components),
         }],
     }
-    with open(out_path, "w", encoding="utf-8") as fh:
+    with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(payload, fh, indent=2, sort_keys=True)
         fh.write("\n")
     return 0

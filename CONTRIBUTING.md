@@ -5,8 +5,11 @@
 - Go version from `go.mod` (CI reads it with `go-version-file`; there is no other pin to drift).
 - `shellcheck` on PATH (`apt install shellcheck`, `brew install shellcheck`). `make check` names it if missing.
 - `git` (tests shell out to it).
+- `python3` on PATH — only for `make release` (`scripts/make-sbom.py` emits the CycloneDX SBOM; stdlib only, no pip installs). The release target names it if missing; unit tests do not need it.
 
 No other services, code generation, or network access needed for the unit tests.
+
+Supported platforms (the claim CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README "Requirements"); remote machines (`~/.rvm/<id>/`, `setup.sh`) on Linux x86_64 only — the gauntlet/microagent/Zig assets fetched there are linux/amd64, and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
 
 ## Build and test
 
