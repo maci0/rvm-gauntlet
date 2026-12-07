@@ -102,11 +102,10 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 }
 
 func (a *App) logs(ctx context.Context, s *session.Session) error {
-	err := a.streamCmd(ctx, s, "tail -n +1 -F "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null")
-	if errors.Is(err, context.Canceled) {
-		return nil // Ctrl-C is how logs ends
-	}
-	return err
+	// No Canceled-swallow: README/help promise exit 130 on Ctrl-C/SIGTERM,
+	// and Main maps a returned context.Canceled to 130. Swallowing it here
+	// made `logs` exit 0 on interrupt, unlike every other command.
+	return a.streamCmd(ctx, s, "tail -n +1 -F "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null")
 }
 
 // ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
