@@ -13,6 +13,9 @@ import (
 // retried script) must both succeed and leave the same wip state. Before the
 // unique scratch index, both shared ~/.rvm/ID/wip-index: one's rm/cp/add
 // interleaved with the other's, corrupting the tree or failing spuriously.
+// Each pull gets its own App (own Out/Err), as two processes would: App is
+// single-goroutine by design (one Main), so sharing its buffers here would
+// race the test harness, not the product path under test.
 func TestConcurrentPull(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")

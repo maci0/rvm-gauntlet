@@ -10,6 +10,16 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 GO_VERSION := $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod)
 export GOTOOLCHAIN := go$(GO_VERSION)
 export GOFLAGS := -mod=readonly
+# Pin module fetching to the public proxy + checksum DB: an ambient GOPROXY /
+# GOSUMDB / GOPRIVATE / GONOPROXY / GONOSUMDB (environment or `go env -w`) could
+# otherwise redirect fetches to a mirror, fetch direct VCS, or skip sum-DB
+# verification, so two machines build against different module sources from
+# the same go.sum. Empty GOPRIVATE/GONOPROXY/GONOSUMDB leave no bypass path.
+export GOPROXY := https://proxy.golang.org,direct
+export GOSUMDB := sum.golang.org
+export GOPRIVATE :=
+export GONOPROXY :=
+export GONOSUMDB :=
 export CGO_ENABLED := 0
 export LC_ALL := C
 export TZ := UTC
@@ -24,20 +34,20 @@ TEST_TMP := $(if $(TMPDIR),$(TMPDIR),/tmp)/rvm-gauntlet-test-tmp
 PKG ?= ./...
 RUN ?=
 
-.PHONY: build check cross fmt help test test-one release
+.PHONY: build check cross fmt help race test test-one release
 
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
 	@echo "make fmt        gofmt -w cmd internal"
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
-	@echo "make check      full CI gate (timed): gofmt, vet, shellcheck, tests"
+	@echo "make check      full CI gate (timed): gofmt, go vet, shellcheck, tests, race, SBOM LF"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
 
 build:
 	mkdir -p $(SCRATCH)
-	go build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(SCRATCH)/rvm-gauntlet ./cmd/rvm-gauntlet
+	go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o $(SCRATCH)/rvm-gauntlet ./cmd/rvm-gauntlet
 
 fmt:
 	gofmt -w cmd internal
@@ -69,6 +79,14 @@ test-one:
 	mkdir -p $(TEST_TMP)
 	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v
 
+# race runs the suite under the race detector (requires CGO; the shipped
+# binary stays CGO_ENABLED=0). Separate from `test` so the edit loop stays
+# fast, but part of `check`: concurrent session/upload/pull paths rely on
+# it. Findings are failures, never suppressed.
+race:
+	mkdir -p $(TEST_TMP)
+	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -race ./...
+
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
 # gofmt is scoped to cmd/ and internal/: `gofmt -l .` also lists generated files elsewhere in the
@@ -87,6 +105,8 @@ check:
 	@start=$$(date +%s); go vet ./...; echo "vet: $$(( $$(date +%s) - start ))s"
 	@start=$$(date +%s); shellcheck internal/remote/*.sh; echo "shellcheck: $$(( $$(date +%s) - start ))s"
 	$(MAKE) test
+	$(MAKE) race
+	python3 scripts/make_sbom_lf_test.py
 
 # cross reproduces the ci.yml cross job locally: vet and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.
@@ -96,7 +116,7 @@ cross:
 	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || exit 1; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -o /dev/null ./cmd/rvm-gauntlet || exit 1; \
 	done
 
 # dist/: one binary per platform plus checksums.txt, named as update expects.
@@ -108,26 +128,30 @@ cross:
 release: check
 	rm -rf dist && mkdir -p dist
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' \
+	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \
 	    -o dist/rvm-gauntlet_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/rvm-gauntlet || exit 1; \
 	done
 	cp LICENSE dist/LICENSE
 	{ echo "Third-party licenses for modules compiled into rvm-gauntlet."; \
 	  echo "Each module is under its own license below; this project is under"; \
-	  echo "the license in the accompanying asset LICENSE (GNU AGPL v3)."; echo; \
-	  go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/rvm-gauntlet | sort -u | \
-	  while IFS='|' read -r mod ver dir; do \
-	    [ "$$mod" = "github.com/maci0/rvm-gauntlet" ] && continue; \
-	    echo "=== $$mod $$ver ==="; \
-	    found=; \
-	    for f in "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING*; do \
-	      [ -f "$$f" ] || continue; \
-	      case "$$f" in *license_test.go) continue;; esac; \
-	      cat "$$f"; echo; found=1; break; \
-	    done; \
-	    [ -n "$$found" ] || echo "(no license file found in module)"; \
-	    echo; \
-	  done; } > dist/THIRD-PARTY-LICENSES.txt
+	  echo "the license in the accompanying asset LICENSE (GNU AGPL v3)."; echo; } > dist/THIRD-PARTY-LICENSES.txt; \
+	go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/rvm-gauntlet > dist/.gomodules.txt || exit 1; \
+	sort -u dist/.gomodules.txt > dist/.gomodules.sorted.txt || exit 1; \
+	while IFS='|' read -r mod ver dir; do \
+	  [ "$$mod" = "github.com/maci0/rvm-gauntlet" ] && continue; \
+	  [ -n "$$mod" ] || continue; \
+	  echo "=== $$mod $$ver ==="; \
+	  found=; \
+	  for f in "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING*; do \
+	    [ -f "$$f" ] || continue; \
+	    case "$$f" in *license_test.go) continue;; esac; \
+	    cat "$$f"; echo; found=1; break; \
+	  done; \
+	  [ -n "$$found" ] || echo "(no license file found in module)"; \
+	  echo; \
+	done < dist/.gomodules.sorted.txt >> dist/THIRD-PARTY-LICENSES.txt; ec=$$?; \
+	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
+	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
 	python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
-	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' rvm-gauntlet_* | sort) > checksums.txt; fi
+	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | sort) > checksums.txt; fi

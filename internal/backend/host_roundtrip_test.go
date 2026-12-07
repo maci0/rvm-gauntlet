@@ -9,15 +9,12 @@ import (
 // TestParseHostRoundTrip: every host parseHost accepts must produce a session
 // the store accepts and backendFor can re-parse. A spec accepted at launch
 // but rejected by session validation would be persisted by Claim/Save only
-// to fail Load later, stranding the session. Specs whose user part contains
-// "@" (a@b@box) are rejected at parse time, since session validation rejects
-// such users — accepting them would strand the session the same way.
+// to fail Load later, stranding the session. "@" in the user part (a@b@box)
+// is legal: session validation allows it and the last-"@" split keeps the
+// user@addr reconstruction unambiguous, so it round-trips like any user.
 func TestParseHostRoundTrip(t *testing.T) {
 	t.Parallel()
-	if _, _, err := parseHost("a@b@box"); err == nil {
-		t.Error("parseHost(\"a@b@box\") accepted, want rejection: user \"a@b\" fails session validation")
-	}
-	for _, spec := range []string{"me@box", "box", "me@box:2222", "user@[2001:db8::1]:2200"} {
+	for _, spec := range []string{"me@box", "box", "me@box:2222", "user@[2001:db8::1]:2200", "a@b@box"} {
 		user, addr, err := parseHost(spec)
 		if err != nil {
 			t.Errorf("parseHost(%q) = %v, want accepted", spec, err)
