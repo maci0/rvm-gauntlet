@@ -202,7 +202,7 @@ func parseGitIdentity(cfg string) (name, email string) {
 }
 
 func microagentConfig() string {
-	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
+	if p := textbound.TrimEnvToken(os.Getenv("MICROAGENT_CONFIG")); p != "" {
 		return p
 	}
 	home, herr := textbound.HomeDir()

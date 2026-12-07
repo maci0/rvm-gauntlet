@@ -322,6 +322,9 @@ func (a *App) wait(ctx context.Context, args []string) error {
 // maxBundleBytes from a runaway machine) to learn its first bytes.
 // The fd closes on every path.
 func readSmallFile(path string, limit int) ([]byte, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("readSmallFile: negative limit %d", limit)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -519,8 +522,6 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	}
 	var targets []*session.Session
 	switch {
-	case *all && fs.NArg() > 0:
-		return usageErrf("rm takes an ID or --all, not both")
 	case *all:
 		var err error
 		// --all acts on every session, so a corrupt file (skipped by
@@ -673,7 +674,14 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 	if err != nil {
 		return false, fmt.Errorf("check the machine for the session directory: %w", err)
 	}
-	return out == "gone", nil
+	switch out {
+	case "gone":
+		return true, nil
+	case "present":
+		return false, nil
+	default:
+		return false, fmt.Errorf("check the machine for the session directory: bad reply %q", out)
+	}
 }
 
 // drain keeps the log, checks for work only the machine has, then wipes the session there. Without

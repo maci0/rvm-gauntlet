@@ -332,13 +332,6 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
-// gitLabel is the shareable name for a git invocation: the subcommand
-// only, skipping global "-C <dir>" / "-c <k=v>" pairs whose values are
-// paths or config. "" when no subcommand is present.
-func gitLabel(args []string) string {
-	return textbound.SingleLine(gitSubcommand(args))
-}
-
 // gitSubcommand returns the first non-flag arg, skipping "-C <dir>" /
 // "-c <k=v>" pairs whose values are paths or config. "" if none.
 func gitSubcommand(args []string) string {
