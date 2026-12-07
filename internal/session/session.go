@@ -54,13 +54,13 @@ const (
 // this tool but read back by later invocations that interpolate ID, Addr,
 // User, Workdir and Base into remote shell commands, local paths and dial
 // calls; a crafted file must not reach those sinks unchecked.
-var (
-	idPattern          = regexp.MustCompile(`^\d{4,8}-\d{6}$`)
-	tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
-)
+var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
 
-// ValidID reports whether id has the form NewID produces.
-func ValidID(id string) bool { return idPattern.MatchString(id) }
+// ValidID reports whether id has the form NewID produces or the legacy
+// MMDD-HHMMSS form still found in stored sessions. This is the one ID shape
+// gate: validate, checkID and the store entry points all use it, so a file
+// that saves can always load back.
+func ValidID(id string) bool { return validID(id) }
 
 func hasControl(s string) bool {
 	for _, r := range s {
@@ -185,8 +185,9 @@ func (s *Session) validate() error {
 // indefinitely; no stored local offset can freeze a DST-dependent value.
 func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 
-// validID reports whether id is a NewID-shaped name. IDs become file names and remote path fragments, so
-// a traversal id (../evil, a/b) must never reach the filesystem; Remove of a missing well-formed id stays fine.
+// validID reports whether id is a NewID-shaped name (see ValidID). IDs become
+// file names and remote path fragments, so a traversal id (../evil, a/b) must
+// never reach the filesystem; Remove of a missing well-formed id stays fine.
 func validID(id string) bool {
 	var dash int
 	switch len(id) {

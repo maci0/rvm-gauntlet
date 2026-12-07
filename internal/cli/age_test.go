@@ -9,14 +9,14 @@ import (
 // display a huge negative age.
 func TestSessionAgeClampsFuture(t *testing.T) {
 	t.Parallel()
-	if got := sessionAge(time.Now().Add(time.Hour)); got != 0 {
-		t.Errorf("sessionAge(future) = %s, want 0", got)
+	if got := sessionAgeAt(time.Now(), time.Now().Add(time.Hour)); got != 0 {
+		t.Errorf("sessionAgeAt(future) = %s, want 0", got)
 	}
-	if got := sessionAge(time.Now().Add(-2 * time.Hour)); got < 119*time.Minute || got > 2*time.Hour {
-		t.Errorf("sessionAge(-2h) = %s, want ~2h", got)
+	if got := sessionAgeAt(time.Now(), time.Now().Add(-2*time.Hour)); got < 119*time.Minute || got > 2*time.Hour {
+		t.Errorf("sessionAgeAt(-2h) = %s, want ~2h", got)
 	}
-	if got := sessionAge(time.Time{}); got != 0 {
-		t.Errorf("sessionAge(zero) = %s, want 0 (unknown instant, not the saturated ~292y Sub(zero))", got)
+	if got := sessionAgeAt(time.Now(), time.Time{}); got != 0 {
+		t.Errorf("sessionAgeAt(zero) = %s, want 0 (unknown instant, not the saturated ~292y Sub(zero))", got)
 	}
 	// A genuinely old instant still shows a large age, not clamped to zero.
 	old := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)

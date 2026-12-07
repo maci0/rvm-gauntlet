@@ -9,9 +9,13 @@ import (
 
 // Policy bounds the retries of one operation.
 type Policy struct {
-	Attempts int           // total tries, at least 1
-	Base     time.Duration // wait before the second try; doubles each time
-	Max      time.Duration // cap on a single wait
+	// Attempts is the total tries, at least 1.
+	Attempts int
+	// Base is the wait before the second try; it doubles each time.
+	Base time.Duration
+	// Max caps a single wait. Zero means uncapped (wait keeps doubling from
+	// Base); a zero value must not collapse later waits to zero.
+	Max time.Duration
 }
 
 // Network suits a single HTTP request or tunnel dial.
@@ -66,7 +70,10 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if serr := sleep(ctx, wait); serr != nil {
 			return errors.Join(err, serr)
 		}
-		wait = min(wait*2, p.Max)
+		wait *= 2
+		if p.Max > 0 && wait > p.Max {
+			wait = p.Max
+		}
 	}
 	return err
 }

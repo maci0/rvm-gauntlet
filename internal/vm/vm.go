@@ -31,10 +31,10 @@ import (
 const dialTimeout = 45 * time.Second
 
 // dialPolicy returns a session's optional DialRetry override (tests fail an unreachable
-// machine fast); nil means the production network policy.
+// machine fast); nil means the package default.
 func dialPolicy(s *session.Session) retry.Policy {
 	if s.DialRetry == nil {
-		return retry.Network
+		return DialRetry
 	}
 	return *s.DialRetry
 }
@@ -223,13 +223,16 @@ type VM struct {
 var DialRetry = retry.Network
 
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
+// A per-session DialRetry override (tests only) wins over the package default.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
-	return dial(ctx, s, DialRetry)
+	return dial(ctx, s, dialPolicy(s))
 }
 
 // Probe connects to the session's machine with a single attempt, for one-off reachability and state
 // checks. The caller owns any repeated polling (wait already polls), so a dead machine is reported
-// after one failed dial instead of after the full retry backoff.
+// after one failed dial instead of after the full retry backoff. The single-attempt policy is
+// explicit (probePolicy), not a sentinel a test override could accidentally match: a real Dial
+// policy with Attempts=1 still applies a session override's Base/Max on its own retries.
 func Probe(ctx context.Context, s *session.Session) (*VM, error) {
 	return dial(ctx, s, retry.Policy{Attempts: 1})
 }

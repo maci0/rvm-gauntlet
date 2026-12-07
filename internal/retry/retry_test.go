@@ -72,6 +72,13 @@ func TestDoVirtualSleep(t *testing.T) {
 	if !reflect.DeepEqual(waits, want) {
 		t.Errorf("waits = %v, want virtual %v", waits, want)
 	}
+	// Zero Max is uncapped, not a cap at zero: waits keep doubling from Base.
+	waits = nil
+	_ = Do(context.Background(), Policy{Attempts: 4, Base: time.Hour, Max: 0}, func() error { return boom })
+	want = []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour}
+	if !reflect.DeepEqual(waits, want) {
+		t.Errorf("zero-Max waits = %v, want uncapped %v", waits, want)
+	}
 	// A sleep error joins the operation error, like a cancelled real timer.
 	sleep = func(_ context.Context, _ time.Duration) error { return context.Canceled }
 	calls = 0

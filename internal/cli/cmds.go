@@ -320,8 +320,8 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 	return max(now.Sub(created), 0).Round(time.Minute)
 }
 
-func sessionAge(created time.Time) time.Duration { return sessionAgeAt(time.Now(), created) }
-
+// sessionAge is the App-clock age used by `ls`; tests that need the real clock
+// go through sessionAgeAt(time.Now(), ...) instead of a second wrapper.
 func (a *App) sessionAge(created time.Time) time.Duration { return sessionAgeAt(a.now(), created) }
 
 func (a *App) remove(ctx context.Context, args []string) error {

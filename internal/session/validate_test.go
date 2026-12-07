@@ -22,6 +22,27 @@ func TestValidateID(t *testing.T) {
 			t.Errorf("ValidateID(%q) = %v", id, err)
 		}
 	}
+	// ValidID is the one stored-ID shape gate: NewID and legacy MMDD forms pass,
+	// the old regex-only widths (5-7 digit years) and non-dates do not. A session
+	// that validate() accepts must round-trip through checkID (Save/Load).
+	for _, id := range []string{"20261207-150405", "1207-150405"} {
+		if !ValidID(id) {
+			t.Errorf("ValidID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{"20261-150405", "202612070-150405", "doctor", "1207-15040"} {
+		if ValidID(id) {
+			t.Errorf("ValidID(%q) = true, want false", id)
+		}
+	}
+	st2 := Store{Dir: t.TempDir()}
+	legacy := &Session{ID: "1207-150405", Backend: "ssh", Created: time.Now()}
+	if err := st2.Save(legacy); err != nil {
+		t.Fatalf("Save legacy ID: %v", err)
+	}
+	if _, err := st2.Load(legacy.ID); err != nil {
+		t.Fatalf("Load legacy ID saved by Save: %v", err)
+	}
 	st := Store{Dir: t.TempDir()}
 	if _, err := st.Load("../x"); err == nil {
 		t.Error("Load traversal succeeded")
