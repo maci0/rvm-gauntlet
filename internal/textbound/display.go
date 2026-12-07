@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -14,6 +15,16 @@ import (
 // its trailing components, so a username-bearing home directory never leaks.
 // The collapsed form joins with the platform separator, never hardcoded "/".
 func DisplayPath(p string) string {
+	if !utf8.ValidString(p) {
+		// Arbitrary POSIX bytes (legal filenames, invalid UTF-8): a
+		// raw byte string through SingleLine would emit them verbatim
+		// into shareable output (mojibake/terminal garbage). Replace
+		// each invalid byte with U+FFFD — the same lossy-visible rule
+		// Snippet applies to interior invalid bytes' controls — and
+		// still collapse a home prefix in text form below via the
+		// cleaned string.
+		p = strings.ToValidUTF8(p, "\ufffd")
+	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		// Compare NFC-normalized: macOS reports $HOME paths in NFD while
 		// git/config may carry NFC (and vice versa); byte matching missed
@@ -52,21 +63,20 @@ func RedactHome(s string) string {
 		return s
 	}
 	nh := norm.NFC.String(home)
-	if !strings.Contains(norm.NFC.String(s), nh) {
+	ns := norm.NFC.String(s)
+	if !strings.Contains(ns, nh) {
 		return s
 	}
-	// Replace the raw spelling too: $HOME may itself be NFD while nh is NFC.
-	// Boundary-aware: a sibling sharing $HOME as a byte prefix ($HOME2)
-	// is not under $HOME (DisplayPath's Rel rule), so only a match at the
-	// end of the text or before a path separator collapses.
-	out := s
-	for _, h := range []string{home, nh} {
-		if h == "" {
-			continue
-		}
-		out = redactHomeOnce(out, h)
-	}
-	return out
+	// Redact on the NFC text, not the raw spellings: a peer tool may
+	// report the same home in NFD (macOS) while $HOME here is NFC, and
+	// byte-matching either spelling misses the other form — the
+	// username-bearing path then leaks verbatim (DisplayPath already
+	// compares NFC-normalized). Boundary-aware: a sibling sharing $HOME
+	// as a prefix ($HOME2) is not under $HOME (DisplayPath's Rel rule),
+	// so only a match at the end of the text or before a path separator
+	// collapses. NFC is identity on already-NFC text, so the common
+	// case returns the redacted input unchanged apart from the collapse.
+	return redactHomeOnce(ns, nh)
 }
 
 // SyncDir fsyncs dir so a create/rename inside it survives power loss.

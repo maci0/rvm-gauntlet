@@ -399,6 +399,12 @@ func tomlUnquote(quoted string) (string, error) {
 			case 'u', 'U':
 				// Runes that cannot sit raw inside a Go quoted literal
 				// (quote, backslash, newline) keep their escape form.
+				// Surrogate halves (U+D800–U+DFFF) are not scalar values:
+				// TOML forbids them, and WriteRune would emit U+FFFD,
+				// silently collapsing a lone \ud800 onto a real U+FFFD
+				// path and a valid pair "\ud83d\ude00" onto two U+FFFDs.
+				// Reject them (and out-of-range/overflow values below)
+				// so a corrupt escape fails the unquote instead.
 				emit := func(v uint64) {
 					switch rune(v) {
 					case '"':
@@ -411,19 +417,33 @@ func tomlUnquote(quoted string) (string, error) {
 						b.WriteRune(rune(v))
 					}
 				}
+				validScalar := func(v uint64) bool {
+					return v <= 0x10ffff && (v < 0xd800 || v > 0xdfff)
+				}
 				if quoted[i+1] == 'u' && i+5 < len(quoted) {
-					if v, err := strconv.ParseUint(quoted[i+2:i+6], 16, 32); err == nil && v <= 0x10ffff {
+					v, perr := strconv.ParseUint(quoted[i+2:i+6], 16, 32)
+					if perr == nil && validScalar(v) {
 						emit(v)
 						i += 6
 						continue
 					}
+					if perr == nil {
+						// Parsed but not a scalar (surrogate): fail
+						// closed rather than emitting U+FFFD.
+						return "", strconv.ErrSyntax
+					}
 				}
 				if quoted[i+1] == 'U' && i+9 < len(quoted) {
-					if v, err := strconv.ParseUint(quoted[i+2:i+10], 16, 32); err == nil && v <= 0x10ffff {
+					if v, err := strconv.ParseUint(quoted[i+2:i+10], 16, 32); err == nil && validScalar(v) {
 						emit(v)
 						i += 10
 						continue
 					}
+					if v, err := strconv.ParseUint(quoted[i+2:i+10], 16, 32); err == nil && !validScalar(v) {
+						return "", strconv.ErrSyntax
+					}
+					// Overflow parses fail above (bitSize 32) and
+					// fall through to strconv.Unquote, which errors.
 				}
 			}
 		}

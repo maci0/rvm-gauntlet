@@ -81,7 +81,11 @@ func driverOverrides(ctx context.Context, args []string) []string {
 	seen := map[string]bool{}
 	var overrides []string
 	add := func(family, name, suffix, val string) {
-		key := family + "." + name + "." + suffix
+		// Override key keeps the listing's exact subsection spelling
+		// (case-sensitive in git); family/suffix are already the
+		// listing's lowercased forms from git, lowercased again only
+		// to dedup a listing that repeats them in another case.
+		key := strings.ToLower(family) + "." + name + "." + suffix
 		if seen[key] {
 			return
 		}
@@ -97,38 +101,76 @@ func driverOverrides(ctx context.Context, args []string) []string {
 		if !ok {
 			continue
 		}
-		key = strings.ToLower(key)
+		// Git lowercases section and variable names but NOT the
+		// subsection (driver name): `filter.EvilDrv.clean` and
+		// `filter.evildrv.clean` are different drivers, and a `-c`
+		// override for the lowercased name does not neutralize the
+		// mixed-case one (verified against git config). Lowercasing the
+		// whole key here — the old code — therefore missed every
+		// mixed-case driver name. Fold only family/suffix (ASCII
+		// letters, via EqualFold on the family) and keep the name's
+		// exact spelling in the override key; family/suffix folding is
+		// ASCII-only so Turkish İ in a name/family never matches.
 		parts := strings.Split(key, ".")
 		if len(parts) != 3 || !validDriverName(parts[1]) {
 			continue
 		}
-		switch parts[0] {
-		case "filter":
-			switch parts[2] {
+		family, name, suffix := parts[0], parts[1], strings.ToLower(parts[2])
+		// Suffix arrives already-lowercased by `git config --list` for
+		// the variable part; ToLower here only fires on crafted
+		// listings and cannot invent a match for a non-ASCII suffix.
+		isFamily := func(want string) bool { return asciiEqualFold(family, want) }
+		switch {
+		case isFamily("filter"):
+			switch suffix {
 			case "clean", "smudge":
-				add("filter", parts[1], parts[2], "cat")
+				add(family, name, suffix, "cat")
 			case "process":
-				add("filter", parts[1], parts[2], "")
+				add(family, name, suffix, "")
 			}
-		case "diff":
-			switch parts[2] {
+		case isFamily("diff"):
+			switch suffix {
 			case "textconv":
-				add("diff", parts[1], parts[2], "cat")
+				add(family, name, suffix, "cat")
 			case "command":
-				add("diff", parts[1], parts[2], "")
+				add(family, name, suffix, "")
 			}
-		case "merge":
-			if parts[2] == "driver" {
-				add("merge", parts[1], parts[2], "")
+		case isFamily("merge"):
+			if suffix == "driver" {
+				add(family, name, suffix, "")
 			}
 		}
 	}
 	return overrides
 }
 
+// asciiEqualFold reports ASCII-only case-insensitive equality: family
+// names (filter/diff/merge) and env names are protocol tokens, so
+// strings.EqualFold's Unicode folding (ß≈ss, İ≈i̇) must not invent a
+// match git's own ASCII folding would not make.
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca, cb := a[i], b[i]
+		if 'A' <= ca && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if 'A' <= cb && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
 // validDriverName reports whether name can ride in a "-c family.name.suffix="
 // override key: a bare token without separators, whitespace or a leading
-// dash. Config keys are case-insensitive and already lower-cased here.
+// dash. The subsection keeps its exact case (git does not fold it), so no
+// lower-casing happens here.
 func validDriverName(name string) bool {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return false
@@ -166,17 +208,33 @@ func sanitizedGitEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		switch strings.ToUpper(k) {
+		// ASCII-only fold: env names are protocol tokens, and
+		// strings.ToUpper folds İ/ß into sequences git's own name
+		// matching never produces.
+		upper := asciiUpper(k)
+		switch upper {
 		case "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
 			continue
 		}
-		if strings.HasPrefix(strings.ToUpper(k), "GIT_CONFIG_KEY_") ||
-			strings.HasPrefix(strings.ToUpper(k), "GIT_CONFIG_VALUE_") {
+		if strings.HasPrefix(upper, "GIT_CONFIG_KEY_") ||
+			strings.HasPrefix(upper, "GIT_CONFIG_VALUE_") {
 			continue
 		}
 		env = append(env, kv)
 	}
 	return env
+}
+
+// asciiUpper uppercases ASCII letters only, leaving every other byte
+// untouched — the fold git itself applies to config/env names.
+func asciiUpper(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // runGit runs git with argv (already safe-prefixed) and returns stdout capped
