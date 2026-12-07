@@ -7,7 +7,7 @@ survives what:
 | State | Where | Durability |
 |---|---|---|
 | Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/rvm-gauntlet/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
-| Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; a failed or empty transfer never truncates a previously saved log |
+| Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; creating `logs/` also fsyncs each newly created ancestor, so the first-ever `rm` cannot roll back to no-`logs/` after the wipe; a failed or empty transfer never truncates a previously saved log |
 | Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget (ssh and cloud alike) and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
 | Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed (best-effort dir sync) and re-verified by hash on every fetch; re-downloaded on demand |
 | Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm`; plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
@@ -66,7 +66,13 @@ Disasters:
   fixed release replaces them. Do not roll back with live sessions you
   still need; finish or `rm` them on the current version first.
 - **Bad deploy / rollback.** There is no schema to migrate: the session
-  JSON contract above is the whole compatibility surface.
+  JSON contract above is the whole compatibility surface. `update`
+  keeps the replaced binary beside the executable as `<binary>.prev`
+  (one generation, replaced on each update; the update message names
+  it), so rolling back a bad release is renaming it back locally,
+  subject to the session-JSON trap above: finish or `rm` live
+  sessions on the current version first, or the older binary rejects
+  them as corrupt.
 - **Malicious/fat-finger deletion.** `rm --force` is the
   mass-destruction path: it skips the unpushed-work refusal. It still
   records dropped shas first (above) and accepts no confirmation
@@ -76,12 +82,12 @@ Disasters:
   are the only same-credential survivors.
 
 Known gaps: no point-in-time recovery of remote-only work (GitHub
-history is the PITR for pushed branches); `update` replaces the binary
-atomically but keeps no copy of the previous one — recovery from a bad
-release is a fresh download of the prior tag (subject to the rollback
-trap above); backup of the state dir itself is the operator's existing
-home backup, not scheduled here. Restore of the state dir *is* proven,
-but only against the filesystem contract the unit tests pin (atomic
-save, fsync-before-ack, corrupt-file rejection, log salvage without
-truncation) — it has never been drilled against a real lost laptop, so
-treat RTO above as an estimate, not a measured drill.
+history is the PITR for pushed branches); backup of the state dir
+itself is the operator's existing home backup, not scheduled here.
+Restore of the state dir *is* proven by an automated copy test
+(`TestRestoreCopiedStore` in `internal/session`): a byte-for-byte copy
+of the tree mounted at a different path lists and loads its sessions
+and logs, and stays writable through the durable save path. It has
+never been drilled against a real lost laptop (real home-backup
+tooling, real disk loss), so treat RTO above as an estimate, not a
+measured drill.

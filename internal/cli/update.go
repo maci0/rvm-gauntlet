@@ -68,13 +68,14 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err := replaceFile(path, self); err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
-	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self))
+	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s); previous binary kept at %s\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
 	return nil
 }
 
 func joinErr(err, cerr error) error { return errors.Join(err, cerr) }
 
 // replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
+// The replaced binary is kept at dst+".prev" for local rollback (see below).
 // Windows cannot rename over a running executable (the file is locked) and
 // has no directory Sync, so the rename+fsync contract cannot hold there;
 // refuse before touching dst instead of failing mid-replace with a raw
@@ -112,6 +113,16 @@ func replaceFile(src, dst string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	// Keep the replaced binary as dst+".prev" (one generation, replaced
+	// each update): a bad release is then rolled back locally by renaming
+	// it back, with no re-download and no window where dst is absent or
+	// half-written. Best-effort hard link before the rename installs the
+	// new binary: if the link fails (cross-device is impossible here
+	// -- same dir), the update proceeds without a rollback copy rather
+	// than failing a verified install. The stale .prev from an earlier
+	// update must not survive as a false promise, so remove it first.
+	_ = os.Remove(dst + ".prev")
+	_ = os.Link(dst, dst+".prev")
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return err
 	}

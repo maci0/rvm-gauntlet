@@ -488,6 +488,42 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	return errors.Join(errs...)
 }
 
+// ensureLogDir creates logDir (0700, plus any missing store ancestors)
+// and tightens a pre-existing wider dir, then fsyncs each parent that a
+// creation may have entered. The fsync is what makes the salvaged-log
+// claim in docs/recovery.md hold: saveRunLog/writeDroppedWork fsync the
+// file and the logs dir, but without the parent sync the logs dir's own
+// entry can roll back on power loss -- the log and the dropped-work
+// evidence vanish after rm already wiped the only remote copy. Syncing
+// an existing parent is a no-op cost on every rm; failing closed beats
+// wiping with evidence that is one crash from gone.
+func ensureLogDir(logDir string) error {
+	var created []string
+	for d := filepath.Clean(logDir); ; {
+		if _, err := os.Stat(d); err == nil {
+			break
+		}
+		created = append(created, d)
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(logDir, 0o700); err != nil {
+		return err
+	}
+	for _, d := range created {
+		if err := textbound.SyncDir(filepath.Dir(d)); err != nil {
+			return fmt.Errorf("sync log parent dir %s: %w", textbound.DisplayPath(filepath.Dir(d)), textbound.RedactFSErr(err))
+		}
+	}
+	return nil
+}
+
 // removeOne saves the run log locally, refuses to drop unpushed work, wipes the session from the
 // machine, releases it, deletes the deploy key and forgets the session. State goes last, so a failed
 // step can be retried.
@@ -512,14 +548,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			// Release archives the agent — that still destroys the
 			// remote-only checkout unchecked, so it needs the record too.
 			logDir := filepath.Join(a.Store.Dir, "logs")
-			if werr := os.MkdirAll(logDir, 0o700); werr != nil {
-				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
-			}
-			// Same tightening drain() does: MkdirAll never narrows a
-			// pre-existing wider logs dir, and this evidence names the
-			// destroyed work. A chmod failure fails closed like the
-			// evidence write below, before anything is wiped.
-			if werr := os.Chmod(logDir, 0o700); werr != nil {
+			if werr := ensureLogDir(logDir); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
 			if werr := writeDroppedWork(logDir, s.ID, "unreachable: "+err.Error()); werr != nil {
@@ -583,11 +612,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		return nil
 	}
 	logDir := filepath.Join(a.Store.Dir, "logs")
-	if err := os.MkdirAll(logDir, 0o700); err != nil {
-		return err
-	}
-	// MkdirAll/OpenFile do not tighten pre-existing wider modes; run logs can hold repo content.
-	if err := os.Chmod(logDir, 0o700); err != nil {
+	if err := ensureLogDir(logDir); err != nil {
 		return err
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
