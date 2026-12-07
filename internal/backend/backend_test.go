@@ -98,7 +98,11 @@ func TestCloudPrompt(t *testing.T) {
 	for _, want := range []string{
 		"I own this cloud workspace", "accepts only my public key", "within 20 minutes",
 		"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`,
-		"sleep 540; if test -e ~/.rvm-release", "test ! -e ~/.rvm-connected", "-gt 1200", "date +%s",
+		"sleep 540; tc_mtime()", "if test -e ~/.rvm-release", "test ! -e ~/.rvm-connected", "-gt 1200", "date +%s",
+		// mtime probe is capability-split, not GNU-only: `stat -c %Y` fails on
+		// BSD/macOS/BusyBox stat, which would break the orphan-release check
+		// there (empty substitution -> arithmetic syntax error, never RELEASE).
+		"stat -c %Y", "stat -f %m", "tc_mtime /tmp/tc.log",
 		tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -",
 	} {
 		if !strings.Contains(p, want) {

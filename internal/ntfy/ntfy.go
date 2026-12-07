@@ -180,7 +180,16 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		}
 		wait := every
 		if err != nil {
-			lastErr = err
+			// A poll that starts with the budget nearly spent fails in the
+			// transport with the ctx deadline, not with the server's
+			// answer: recording it would overwrite the real last poll
+			// error (e.g. a 429) with "context deadline exceeded". Keep
+			// the earlier error when this one is only the deadline —
+			// unless the caller cancelled (parent), which the exits
+			// below surface separately.
+			if lastErr == nil || parent.Err() != nil || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+				lastErr = err
+			}
 			// Honor the server's Retry-After (429 rate limits, 503) as a
 			// floor over the poll interval, like the github/grok clients
 			// between retries — but never past the wait budget: the

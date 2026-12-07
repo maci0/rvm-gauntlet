@@ -32,7 +32,7 @@ const maxGitOutputBytes = 32 << 20
 // here keeps a crafted .git/config from executing code when the operator
 // only inspects a checkout. protocol.allow=user keeps local transports
 // (fetch from a path) while blocking ext:: transport command execution.
-// diff.external and core.attributesFile=/dev/null cover the attribute-driven
+// diff.external and core.attributesFile=<os.DevNull> cover the attribute-driven
 // external diff; per-driver filter/textconv/merge commands named in config
 // (filter.<name>.clean etc.) are NOT covered by a static prefix: git 2.43
 // ignores a wildcard "-c filter.*.clean=" (only a concrete driver name
@@ -46,15 +46,21 @@ const maxGitOutputBytes = 32 << 20
 // suffices there. A copy, so no caller can mutate the shared pin.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
+// safeGitConfig pins command-bearing keys off. The hooksPath/attributesFile
+// values name the platform null device (os.DevNull: /dev/null on Linux/macOS,
+// NUL on Windows): a hardcoded /dev/null is a relative path on Windows, where
+// git would look for a hooks dir literally named dev/null under the repo —
+// harmless today only because no such dir exists there, and a crafted repo
+// could plant one. Var, not a literal list, so the values are built once.
 var safeGitConfig = []string{
 	"-c", "core.fsmonitor=false",
 	"-c", "core.pager=cat",
-	"-c", "core.hooksPath=/dev/null",
+	"-c", "core.hooksPath=" + os.DevNull,
 	"-c", "core.sshCommand=ssh -oBatchMode=yes",
 	"-c", "credential.helper=",
 	"-c", "protocol.allow=user",
 	"-c", "diff.external=",
-	"-c", "core.attributesFile=/dev/null",
+	"-c", "core.attributesFile=" + os.DevNull,
 }
 
 // driverOverrides returns -c overrides neutralizing every filter, diff
