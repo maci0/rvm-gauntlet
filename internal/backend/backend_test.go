@@ -124,6 +124,31 @@ func TestCloudPrompt(t *testing.T) {
 	}
 }
 
+func TestCloudPromptRejectsInjectedBaseAndTopic(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
+	for _, base := range []string{
+		"https://ntfy.sh/; rm -rf ~ #",
+		"https://ntfy.sh/$(touch pwned)/",
+		"https://ntfy.sh/ x",
+		"http://ntfy.sh/",
+		"https://user@ntfy.sh/",
+		"https://ntfy.sh/?x=1",
+		"",
+	} {
+		if _, err := cloudPrompt(base, "rvm-abc", key, 540); err == nil {
+			t.Errorf("cloudPrompt base %q succeeded, want error", base)
+		}
+	}
+	for _, topic := range []string{"rvm-abc; rm -rf ~", "rvm-a/b", "rvm-a?x=1", "evil", "rvm-a b", ""} {
+		if _, err := cloudPrompt("https://ntfy.sh/", topic, key, 540); err == nil {
+			t.Errorf("cloudPrompt topic %q succeeded, want error", topic)
+		}
+	}
+	if _, err := cloudPrompt("http://127.0.0.1:1234/", "rvm-abc", key, 540); err != nil {
+		t.Errorf("cloudPrompt loopback http base rejected: %v", err)
+	}
+}
+
 func TestValidatePubKey(t *testing.T) {
 	t.Parallel()
 	good := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me@host"

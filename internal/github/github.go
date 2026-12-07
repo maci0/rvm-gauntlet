@@ -266,7 +266,7 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		if out == nil {
 			return nil
 		}
-		return json.NewDecoder(resp.Body).Decode(out)
+		return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 	})
 }
 
@@ -506,9 +506,37 @@ type Release struct {
 // repo. The tag contract (present, plain release tag) is FetchLatest's:
 // a traversal tag must be rejected on every path that joins it into a
 // cache path or logs/compares it (update).
+// repoEscaped returns owner/name as two escaped URL path segments, or an
+// error for anything that is not exactly one slash joining two non-empty
+// segments free of traversal, controls and URL-structural characters.
+// Every /repos/ path is built from it: a repo string carrying ../, ?,
+// #, %2f or a newline must fail closed here instead of escaping the
+// intended GitHub endpoint (or smuggling a query) via concatenation.
+func repoEscaped(repo string) (string, error) {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") ||
+		owner == "." || owner == ".." || name == "." || name == ".." {
+		return "", fmt.Errorf("invalid repo %q", repo)
+	}
+	for _, seg := range [2]string{owner, name} {
+		for _, r := range seg {
+			ok := 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' ||
+				r == '.' || r == '_' || r == '-'
+			if !ok {
+				return "", fmt.Errorf("invalid repo %q", repo)
+			}
+		}
+	}
+	return neturl.PathEscape(owner) + "/" + neturl.PathEscape(name), nil
+}
+
 func (c *Client) latestRelease(ctx context.Context, repo string) (Release, error) {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return Release{}, err
+	}
 	var rel Release
-	if err := c.api(ctx, http.MethodGet, "/repos/"+repo+"/releases/latest", nil, &rel); err != nil {
+	if err := c.api(ctx, http.MethodGet, "/repos/"+esc+"/releases/latest", nil, &rel); err != nil {
 		return Release{}, err
 	}
 	if rel.Tag == "" {
@@ -835,10 +863,14 @@ type deployKey struct {
 // matching title+key, or 0 when none does. Callers reconciling a lost-response create
 // (see AddDeployKey) adopt the key the first attempt created instead of leaking it.
 func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) (int64, error) {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return 0, err
+	}
 	titleNFC, keyMaterial := norm.NFC.String(title), deployKeyMaterial(pubkey)
 	for page := 1; page <= 100; page++ {
 		var keys []deployKey
-		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", repo, page)
+		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", esc, page)
 		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
 			return 0, err
 		}
@@ -872,8 +904,12 @@ func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (
 	var out struct {
 		ID int64 `json:"id"`
 	}
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return 0, err
+	}
 	body := map[string]any{"title": title, "key": pubkey, "read_only": false}
-	err := c.api(ctx, http.MethodPost, "/repos/"+repo+"/keys", body, &out)
+	err = c.api(ctx, http.MethodPost, "/repos/"+esc+"/keys", body, &out)
 	if err == nil {
 		return out.ID, nil
 	}
@@ -903,11 +939,15 @@ func retrySafeDelete(method, path string) bool {
 // sweep finds none left, so it converges on "no key with this title".
 // IDs vanishing mid-sweep count as deleted (404).
 func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string) (int, error) {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return 0, err
+	}
 	titleNFC := norm.NFC.String(title)
 	var ids []int64
 	for page := 1; page <= 100; page++ {
 		var keys []deployKey
-		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", repo, page)
+		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", esc, page)
 		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
 			return 0, err
 		}
@@ -935,7 +975,11 @@ func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string
 
 // DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.
 func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) error {
-	err := c.api(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/keys/%d", repo, id), nil, nil)
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return err
+	}
+	err = c.api(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/keys/%d", esc, id), nil, nil)
 	var se *statusError
 	if errors.As(err, &se) && se.Code == http.StatusNotFound {
 		return nil
