@@ -30,11 +30,7 @@ go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # equivalent without m
 
 ## Before a pull request
 
-Run `make check` — it is exactly what `.github/workflows/ci.yml` runs, so a green local run means green CI. Notes:
-
-- A new flag or command lands in `usage` (`internal/cli/cli.go`) and the README in the same change.
-- Changes to `internal/remote/*.sh` are embedded (`//go:embed`); rebuild after editing them (`make build` or `make check` covers it via the tests).
-- Releases: tag `vX.Y.Z` on main with a matching `## X.Y.Z` section in `CHANGELOG.md`; `.github/workflows/release.yml` fails without it.
+Run `make check` — it is exactly what `.github/workflows/ci.yml` runs, so a green local run means green CI. Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
 
 ## Layout
 
