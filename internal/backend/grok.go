@@ -496,7 +496,29 @@ func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 	rpcSleep = sleep
 }
 
-// rpc calls an undocumented but CLI-shipped Connect method with the CLI's own login.
+// rpcStatusError is a non-200 Connect response, mirroring github's
+// statusError: callers and tests match the numeric Code (errors.As)
+// instead of substring-matching the rendered status text, whose wording
+// is the peer's, not ours. HTTPCode is the same code under the name the
+// ntfy poll error also exposes.
+type rpcStatusError struct {
+	Method string
+	Code   int
+	Status string // e.g. "404 Not Found"
+	Body   string // trimmed response body, already capped by the caller
+}
+
+func (e *rpcStatusError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("%s: %s: %s", e.Method, e.Status, e.Body)
+	}
+	return fmt.Sprintf("%s: %s", e.Method, e.Status)
+}
+
+// HTTPCode returns the numeric HTTP status code.
+func (e *rpcStatusError) HTTPCode() int { return e.Code }
+
+// rpc invokes an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
 	token, err := rpcToken()
 	if err != nil {
@@ -526,7 +548,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			msg := textbound.ReadSnippet(resp.Body, 512)
-			err := fmt.Errorf("%s: %s: %s", method, resp.Status, textbound.TruncateBytes(msg, 512))
+			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}

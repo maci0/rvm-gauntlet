@@ -759,6 +759,12 @@ func (c *Client) LatestTag(ctx context.Context, repo string) (string, error) {
 	if rel.Tag == "" {
 		return "", fmt.Errorf("%s: release response has no tag_name", repo)
 	}
+	// Same contract check as FetchLatest: the tag names a release (and
+	// reaches logs and version comparison in update); a tag that is not
+	// a plain token is rejected here, not only on the download path.
+	if !validReleaseTag(rel.Tag) {
+		return "", fmt.Errorf("%s: bad release tag %q", repo, rel.Tag)
+	}
 	return rel.Tag, nil
 }
 

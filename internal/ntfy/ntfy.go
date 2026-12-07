@@ -35,6 +35,29 @@ const (
 // else posted to the topic. Terminal: retrying cannot un-post either message.
 var ErrConflict = errors.New("conflicting tailcat addresses")
 
+// pollStatusError is a non-200 poll response, mirroring github's
+// statusError and backend's rpcStatusError: the numeric Code stays
+// matchable (errors.As) instead of living only in the rendered text.
+// RetryAfter carries the server's Retry-After hint (429/503), 0 when
+// absent; WaitAddress waits at least that long between polls, like the
+// github and grok clients between retries.
+type pollStatusError struct {
+	Code       int
+	Status     string // e.g. "429 Too Many Requests"
+	Body       string // trimmed response body, already capped by the caller
+	RetryAfter time.Duration
+}
+
+func (e *pollStatusError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("ntfy: %s: %s", e.Status, e.Body)
+	}
+	return fmt.Sprintf("ntfy: %s", e.Status)
+}
+
+// HTTPCode returns the numeric HTTP status code.
+func (e *pollStatusError) HTTPCode() int { return e.Code }
+
 // NewTopicFrom returns a random topic from r; it is the only secret protecting the address
 // report, and the address alone grants nothing without the SSH key. Production passes
 // crypto/rand: a predictable topic would let anyone post a fake tailcat address ahead of
@@ -105,13 +128,21 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if errors.Is(err, ErrConflict) {
 			return "", err // permanent: another poster owns this topic; waiting cannot resolve it
 		}
+		wait := every
 		if err != nil {
 			lastErr = err
+			// Honor the server's Retry-After (429 rate limits, 503):
+			// re-polling at the fixed interval ignores what it asked
+			// for, like the github/grok clients between retries.
+			var se *pollStatusError
+			if errors.As(err, &se) && se.RetryAfter > wait {
+				wait = se.RetryAfter
+			}
 		}
 		if err := alive(); err != nil {
 			return "", err
 		}
-		if err := c.sleep(ctx, every); err != nil {
+		if err := c.sleep(ctx, wait); err != nil {
 			// Caller cancellation/deadline must stay errors.Is-visible so
 			// Main maps Ctrl-C to 130, not a generic timeout exit 1.
 			if perr := parent.Err(); perr != nil {
@@ -157,15 +188,20 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		// Same shape as the GitHub and Connect clients: status plus a capped,
-		// trimmed body snippet, so a 400/404/429 from the server is actionable
-		// instead of a bare status line. WaitAddress retries every poll error
-		// until its timeout, so the detail lands in the timeout message.
+		// Same shape as the GitHub and Connect clients: a coded status
+		// error plus a capped, trimmed body snippet, so a 400/404/429
+		// from the server is actionable instead of a bare status line.
+		// WaitAddress retries every poll error until its timeout, so the
+		// detail lands in the timeout message; its Retry-After hint (on
+		// 429/503 only) sets the next wait, like the sibling clients.
+		// ReadSnippet drains up to 1 MiB for connection reuse; an empty
+		// snippet leaves Body empty and renders the status alone.
 		msg := textbound.ReadSnippet(resp.Body, 512)
-		if s := textbound.TruncateBytes(msg, 512); s != "" {
-			return "", fmt.Errorf("ntfy: %s: %s", resp.Status, s)
+		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.TruncateBytes(msg, 512)}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, time.Now())
 		}
-		return "", fmt.Errorf("ntfy: %s", resp.Status)
+		return "", pe
 	}
 	var addr string
 	cr := &countingReader{r: resp.Body}
