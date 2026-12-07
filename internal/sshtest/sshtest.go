@@ -133,15 +133,17 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		err := cmd.Start()
 		if err == nil {
 			done := make(chan struct{})
-			go func() {
+			var wg sync.WaitGroup
+			wg.Go(func() {
 				select {
 				case <-reqs:
 					_ = cmd.Process.Kill()
 				case <-done:
 				}
-			}()
+			})
 			err = cmd.Wait()
 			close(done)
+			wg.Wait()
 		}
 		if err != nil {
 			status = 255

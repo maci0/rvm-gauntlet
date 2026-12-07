@@ -426,15 +426,21 @@ func (v *VM) keepalive() {
 			_, _, err := v.ssh.SendRequest("keepalive@openssh.com", true, nil)
 			reply <- err
 		}()
+		// Per-iteration timer, stopped on every exit: time.After here would
+		// leave a live runtime timer per keepalive until it fires even when
+		// the reply arrives first (long-lived attach: one per 15s).
+		kt := time.NewTimer(keepaliveEvery)
 		select {
 		case <-v.done: // Close while a keepalive is in flight: exit with the SSH conn, do not linger
+			kt.Stop()
 			return
 		case err := <-reply:
+			kt.Stop()
 			if err == nil {
 				misses = 0
 				continue
 			}
-		case <-time.After(keepaliveEvery):
+		case <-kt.C:
 		}
 		if misses++; misses >= keepaliveMisses {
 			v.Close() // unblocks every session and releases the WG tunnel; a bare ssh.Close left it up
@@ -739,10 +745,12 @@ func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting fu
 			return err
 		}
 		reconnecting(err)
+		rt := time.NewTimer(time.Second)
 		select {
 		case <-ctx.Done():
+			rt.Stop()
 			return ctx.Err()
-		case <-time.After(time.Second):
+		case <-rt.C:
 		}
 	}
 }
