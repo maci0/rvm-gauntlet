@@ -66,6 +66,7 @@ ENVIRONMENT
                        unencrypted (its public half is derived from it), for ssh, ssh-agent keys
                        (SSH_AUTH_SOCK) are offered too
   SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
+                       (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's

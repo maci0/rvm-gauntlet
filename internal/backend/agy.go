@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -66,6 +67,30 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 
 func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
 
+// userCacheDir mirrors cli.cacheDir's platform fallback without its
+// XDG handling (agyLog already handled XDG above): os.UserCacheDir on
+// the normal path, and on the blank-XDG path the same HomeDir-based
+// defaults cacheDir uses (~/Library/Caches on darwin, $LocalAppData
+// on windows when absolute, else ~/.cache).
+func userCacheDir() (string, error) {
+	if v, err := os.UserCacheDir(); err == nil && v != "" {
+		return v, nil
+	}
+	home, err := textbound.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Caches"), nil
+	case "windows":
+		if d := strings.Trim(os.Getenv("LocalAppData"), " \t\r\n"); d != "" && filepath.IsAbs(d) {
+			return d, nil
+		}
+	}
+	return filepath.Join(home, ".cache"), nil
+}
+
 // agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
 // error lines, so the pane does not. The cache root mirrors cli.cacheDir's
 // trimmed XDG_CACHE_HOME rule (blank counts as unset); os.UserCacheDir alone
@@ -76,10 +101,13 @@ func agyLog(s *session.Session) string {
 	if v := textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")); v != "" && filepath.IsAbs(v) {
 		d = v
 	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && textbound.TrimEnvToken(os.Getenv("XDG_CACHE_HOME")) == "" {
-		if home, err := textbound.HomeDir(); err == nil {
-			d = filepath.Join(home, ".cache")
+		// Blank counts as unset: use the platform cache dir (like
+		// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
+		// that would split this log from every other cache file.
+		if v, err := userCacheDir(); err == nil {
+			d = v
 		}
-	} else if v, err := os.UserCacheDir(); err == nil {
+	} else if v, err := userCacheDir(); err == nil {
 		d = v
 	}
 	if d == "" {

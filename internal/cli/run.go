@@ -103,6 +103,11 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if err := vm.KeyPathErr(); err != nil {
 		return nil, err
 	}
+	if !l.backend.Cloud() {
+		if err := vm.AgentSockErr(); err != nil {
+			return nil, err
+		}
+	}
 	if l.backend.Cloud() {
 		// The VM authorizes only this key's public half. Derive it from the
 		// private key (vm.FilePubKey) instead of trusting the sibling .pub:

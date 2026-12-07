@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -181,13 +180,13 @@ func replaceFile(src, dst string) (bool, error) {
 	if err := os.Link(dst, dst+".prev"); err != nil {
 		return false, fmt.Errorf("keep previous binary %s: %w", textbound.DisplayPath(dst+".prev"), textbound.RedactFSErr(err))
 	}
-	if err := session.SyncDir(filepath.Dir(dst)); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(dst)); err != nil {
 		return true, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return true, err
 	}
-	if err := session.SyncDir(filepath.Dir(dst)); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(dst)); err != nil {
 		return true, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	return true, nil

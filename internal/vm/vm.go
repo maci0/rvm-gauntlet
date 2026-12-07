@@ -92,6 +92,19 @@ func KeyPathErr() error {
 	return nil
 }
 
+// AgentSockErr reports a set-but-relative SSH_AUTH_SOCK: like
+// RVM_SSH_KEY, a relative socket resolves against the launch cwd, so
+// the same command from another directory would dial a different (or
+// planted) agent. Blank counts as unset. auth() itself stays total;
+// callers that dial the agent must check this first (doctor folds it
+// into its SSH-key line, prepare via HasUsableKey).
+func AgentSockErr() error {
+	if p := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); p != "" && !filepath.IsAbs(p) {
+		return fmt.Errorf("path in $SSH_AUTH_SOCK is relative (set an absolute path or unset it)")
+	}
+	return nil
+}
+
 // redactedFS wraps a filesystem error without its username-bearing path:
 // os errors embed the full path ("open /home/<user>/…: no such file"), and
 // these errors reach shareable doctor/launch output on stderr.
@@ -186,7 +199,9 @@ func auth() (ssh.AuthMethod, func(), error) {
 		reasons = append(reasons, fmt.Sprintf("%s: %v", dispPath(), err))
 	}
 	var closeAgent func()
-	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" {
+	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" && !filepath.IsAbs(sock) {
+		reasons = append(reasons, "ssh-agent: path in $SSH_AUTH_SOCK is relative (set an absolute path or unset it)")
+	} else if sock != "" {
 		// Bound the agent call: auth() runs before dial's retry loop, so an
 		// agent socket that accepts but never replies would hang every
 		// command (doctor's HasUsableKey included) with no timeout anywhere.

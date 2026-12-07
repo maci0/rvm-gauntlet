@@ -114,3 +114,24 @@ func TestDoctorReportsRelativeSSHKey(t *testing.T) {
 		t.Errorf("doctor with relative RVM_SSH_KEY lacks key FAIL line:\n%s", out)
 	}
 }
+
+// A relative SSH_AUTH_SOCK dialed cwd-relative, unlike every sibling
+// path env: doctor must FAIL the key line for the ssh backend, while
+// cloud backends ignore the agent socket entirely.
+func TestDoctorReportsRelativeAgentSock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GH_TOKEN", "unused")
+	t.Setenv("SSH_AUTH_SOCK", "rel.sock")
+	out := &bytes.Buffer{}
+	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
+	_ = app.doctor(context.Background(), []string{"--rvm-backend=ssh", "--rvm-host=localhost"})
+	if !strings.Contains(out.String(), "FAIL  SSH key") || !strings.Contains(out.String(), "SSH_AUTH_SOCK is relative") {
+		t.Errorf("doctor ssh with relative SSH_AUTH_SOCK lacks key FAIL line:\n%s", out)
+	}
+	out.Reset()
+	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
+	if strings.Contains(out.String(), "SSH_AUTH_SOCK is relative") {
+		t.Errorf("doctor grok must ignore SSH_AUTH_SOCK:\n%s", out)
+	}
+}

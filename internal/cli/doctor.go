@@ -100,6 +100,15 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		derivedErr = kerr
 		derivedPub = ""
 	}
+	// A relative SSH_AUTH_SOCK is dialed cwd-relative by auth(), the
+	// same silent cwd dependence KeyPathErr refuses for RVM_SSH_KEY:
+	// fold it into the key line for the ssh backend (cloud backends
+	// ignore the agent socket entirely).
+	if !cloud {
+		if serr := vm.AgentSockErr(); serr != nil && keyErr == nil {
+			keyErr = serr
+		}
+	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
