@@ -136,26 +136,27 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// Created is persisted and later compared with time.Since; store the UTC instant (no monotonic
 	// reading, no host zone) so the value is identical whatever TZ the host or a later run has.
 	now := time.Now().UTC().Round(0)
-	id := session.NewID(now)
-	// Bounded: NewID has second resolution, so a collision means same-second (or clock-stepped-back)
+	// Bounded: NewID has second resolution, so collisions mean same-second (or clock-stepped-back)
 	// runs; advancing one second per try would otherwise spin for up to a repeated DST hour.
+	// SaveNew links atomically, so a concurrent process that wins the same ID is retried, not clobbered.
 	for range 3600 {
-		if !a.Store.Exists(id) {
+		s = &session.Session{
+			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: now,
+		}
+		s.Workdir = backend.Workdir(l.backend, s)
+		err := a.Store.SaveNew(s)
+		if err == nil {
 			break
 		}
+		if !errors.Is(err, session.ErrExists) {
+			return nil, err
+		}
 		now = now.Add(time.Second)
-		id = session.NewID(now)
+		s = nil
 	}
-	if a.Store.Exists(id) {
-		return nil, fmt.Errorf("session id %s already exists after 3600 attempts (clock stuck?)", id)
-	}
-	s = &session.Session{
-		ID: id, Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-		Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: now,
-	}
-	s.Workdir = backend.Workdir(l.backend, s)
-	if err := a.Store.Save(s); err != nil {
-		return nil, err
+	if s == nil {
+		return nil, errors.New("no free session id after 3600 attempts (clock stuck?)")
 	}
 	defer func() {
 		if err != nil {

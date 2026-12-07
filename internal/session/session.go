@@ -130,8 +130,11 @@ func ValidUTF8(field, v string) error {
 	return nil
 }
 
-// Save writes s atomically, so a crash never leaves a half-written session behind.
-func (st Store) Save(s *Session) error {
+// ErrExists reports a session file already present; SaveNew fails rather than clobbering it.
+var ErrExists = errors.New("session already exists")
+
+// save writes s to a unique temp in the store dir and invokes publish(tmpName) to install it.
+func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err := ValidateID(s.ID); err != nil {
 		return err
 	}
@@ -163,7 +166,7 @@ func (st Store) Save(s *Session) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // no-op after the rename succeeds
+	defer os.Remove(tmp.Name()) // no-op after a successful publish
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
 		return err
@@ -171,7 +174,27 @@ func (st Store) Save(s *Session) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), st.path(s.ID))
+	return publish(tmp.Name())
+}
+
+// Save writes s atomically, so a crash never leaves a half-written session behind.
+func (st Store) Save(s *Session) error {
+	return st.save(s, func(tmp string) error { return os.Rename(tmp, st.path(s.ID)) })
+}
+
+// SaveNew is Save that fails with ErrExists instead of overwriting an existing file. It closes
+// the Exists-then-create TOCTOU between concurrent processes starting a session in the same second:
+// the link is atomic, so exactly one racer installs its file.
+func (st Store) SaveNew(s *Session) error {
+	return st.save(s, func(tmp string) error {
+		if err := os.Link(tmp, st.path(s.ID)); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return ErrExists
+			}
+			return err
+		}
+		return nil
+	})
 }
 
 // Remove deletes the session file; a missing file is not an error.

@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -129,11 +130,12 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	}, algos, nil
 }
 
-// VM is a live SSH connection to a session's machine.
+// VM is a live SSH connection to a session's machine. Close is safe to call concurrently and repeatedly.
 type VM struct {
 	tc   *tailcat.Client // nil for TransportSSH
 	ssh  *ssh.Client
 	done chan struct{}
+	once sync.Once
 }
 
 // DialRetry is Dial's retry policy; tests shrink it so an unreachable server fails fast.
@@ -269,15 +271,13 @@ func (v *VM) keepalive() {
 
 // Close ends the connection and the tunnel.
 func (v *VM) Close() {
-	select {
-	case <-v.done:
-	default:
+	v.once.Do(func() {
 		close(v.done)
-	}
-	v.ssh.Close()
-	if v.tc != nil {
-		v.tc.Close()
-	}
+		v.ssh.Close()
+		if v.tc != nil {
+			v.tc.Close()
+		}
+	})
 }
 
 // Run runs cmd through the remote login shell.

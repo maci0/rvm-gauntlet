@@ -48,7 +48,8 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	})
 }
 
-// streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C).
+// streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
+// the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
 func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) error {
 	v, err := vm.Dial(ctx, s)
 	if err != nil {
@@ -60,6 +61,8 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 	case err = <-done:
 	case <-ctx.Done():
 		err = ctx.Err()
+		v.Close()
+		<-done // Run errors once the connection closes; join before touching callers' writers again
 	}
 	v.Close()
 	return err
@@ -197,11 +200,11 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return fmt.Errorf("local repo %s: %w", s.Dir, err)
 	}
-	path := filepath.Join(gitDir, "rvm-"+s.ID+".bundle")
-	f, err := os.Create(path)
+	f, err := os.CreateTemp(gitDir, "rvm-"+s.ID+"-*.bundle")
 	if err != nil {
 		return err
 	}
+	path := f.Name()
 	defer os.Remove(path)
 	v, err := vm.Dial(ctx, s)
 	if err != nil {
