@@ -195,7 +195,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		if rerr := os.Rename(tmpPath, path); rerr != nil {
 			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(rerr))
 		}
-		if err := session.SyncDir(filepath.Dir(path)); err != nil {
+		if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 			return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 		}
 		b = fixed
@@ -222,7 +222,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))
 	}
-	if err := session.SyncDir(filepath.Dir(path)); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
 	}
 	return nil

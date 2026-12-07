@@ -23,6 +23,8 @@ fails rather than publishing a tag with no section here.
 ### Changed
 
 - `rm`'s unpushed-work check now accepts uppercase hex SHAs from the machine listing (shared `textbound.IsHex`); lowercase-only before. Session `base` validation likewise accepts mixed case within the existing 7–64 length bound — no previously loadable file becomes unloadable.
+- `SyncDir` moved from `session` back to `textbound` (its home before `60df808`), joining `HomeDir`/`RedactFSErr` as the shared low-layer fsync/path helper: `github` no longer imports `session` just to sync its release-cache directory. No behavior change.
+- The control/invisible-format refusal for shell-bound fields now lives once as `textbound.HasControl`, shared by session validation, the git-branch gate and `vm`'s TERM check; the TERM check now also refuses format runes (e.g. a zero-width space inside `TERM`) instead of passing them to the pty request.
 
 ## 0.2.0
 

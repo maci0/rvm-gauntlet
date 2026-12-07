@@ -54,6 +54,26 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // input class, two different encodings depending on an unrelated byte.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
+// HasControl reports whether s carries a C0/C1 control or an invisible
+// format rune (isFormat minus variation selectors: a legit emoji branch/user
+// token can carry U+FE0F). One home for the rule session field validation,
+// gitrepo's branch gate and vm's TERM check all apply to operator-chosen
+// values that reach remote shell commands, paths, or a pty request: a
+// crafted value smuggling bidi/zero-width/format runes past display and log
+// review into those sinks must be refused identically everywhere, or the
+// copies drift (vm's TERM check once lacked the format half entirely).
+// U+2028/U+2029, U+034F, U+115F/U+1160, U+17B4/U+17B5 and the annotation
+// controls are included (isFormat); callers that also refuse whitespace
+// check unicode.IsSpace separately.
+func HasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !(r >= 0xfe00 && r <= 0xfe0f) && !(r >= 0xe0100 && r <= 0xe01ef) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsHex reports whether s is nonempty and all hex digits: the one hex test
 // session.Base (7..64 digits) and cmds' SHA filter (exactly 40) share.
 func IsHex(s string) bool {

@@ -16,16 +16,7 @@ import (
 	"context"
 	"os/exec"
 	"syscall"
-	"time"
 )
-
-// waitBound caps how long Run waits for captured-output pipes to reach
-// EOF after the child exits or ctx cancels. Without it, a descendant
-// that escaped the process group (setsid, a daemonizing helper) keeps
-// the inherited pipes open and Run blocks until that descendant exits
-// on its own — past the caller's ctx deadline, which was supposed to
-// bound the call. A var so tests can shrink it.
-var waitBound = 5 * time.Second
 
 // Command is exec.CommandContext with process-group cancellation: the child
 // starts in a new process group, and cancelling ctx (or the deadline)

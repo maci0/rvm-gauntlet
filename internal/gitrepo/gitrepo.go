@@ -403,18 +403,15 @@ func ValidBranch(name string) bool {
 	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
 		return false
 	}
+	// textbound.HasControl refuses C1 controls and invisible format runes
+	// (variation selectors stay accepted — a legit emoji branch carries
+	// U+FE0F): Check is the early, named gate, and a branch it accepts must
+	// be able to Save.
+	if textbound.HasControl(name) {
+		return false
+	}
 	for _, r := range name {
-		// C1 controls (0x80-0x9f, incl. NEL U+0085) and the invisible
-		// format runes session.hasControl refuses must refuse here too:
-		// Check is the early, named gate, and a branch it accepts must
-		// be able to Save. Variation selectors stay accepted — a legit
-		// emoji branch carries U+FE0F and session allows it.
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad || r == 0x061c || r == 0x180e ||
-			r == 0x034f || r == 0x115f || r == 0x1160 || r == 0x17b4 || r == 0x17b5 ||
-			(r >= 0x200b && r <= 0x200f) || (r >= 0x2028 && r <= 0x202e) ||
-			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff ||
-			(r >= 0xfff9 && r <= 0xfffb) ||
-			strings.ContainsRune(" ~^:?*[\\", r) {
+		if strings.ContainsRune(" ~^:?*[\\", r) {
 			return false
 		}
 	}

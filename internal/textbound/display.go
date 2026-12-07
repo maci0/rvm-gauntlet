@@ -100,6 +100,25 @@ func HomeDir() (string, error) {
 	return home, err
 }
 
+// SyncDir fsyncs dir so a create/rename/link inside it survives power
+// loss. One home for the open+Sync+Close sequence every durable publish
+// needs (session store, release cache, CLI logs, backend trust files);
+// callers wrap the returned error with their own context. Callers surface
+// a failure instead of reporting durable success: a rejected directory
+// sync must not pass as saved.
+func SyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	serr := d.Sync()
+	cerr := d.Close()
+	if serr != nil {
+		return serr
+	}
+	return cerr
+}
+
 // RedactFSErr strips the path-carrying layer from a filesystem error for
 // shareable messages, keeping the errno text; ErrNotExist reads as
 // "no such file". It is the one home for the wrapped-error rendering the

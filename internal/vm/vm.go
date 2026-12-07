@@ -783,23 +783,27 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8, any control rune, or any whitespace rune. Whitespace is the
-// full Unicode set (unicode.IsSpace), not just ASCII space/tab/CR/LF:
-// the help promise is "containing whitespace/controls", and a TERM like
-// "xterm<NBSP>foo" is no more a terminfo name than "xterm foo" — sending
-// it verbatim only fails the pty request with a cryptic remote error.
-// Mirrors session.hasControl's rule for shell-bound fields, kept local
-// so vm need not export it.
+// UTF-8, any control or invisible format rune (textbound.HasControl, the
+// one home for that rule — a TERM carrying a bidi/format rune is no more a
+// terminfo name than one carrying a control), or any whitespace rune.
+// Whitespace is the full Unicode set (unicode.IsSpace), not just ASCII
+// space/tab/CR/LF: the help promise is "containing whitespace/controls",
+// and a TERM like "xterm<NBSP>foo" is no more a terminfo name than
+// "xterm foo" — sending it verbatim only fails the pty request with a
+// cryptic remote error.
 func hasBadTermChars(s string) bool {
 	if !utf8.ValidString(s) {
 		return true
 	}
+	// unicode.IsSpace covers NBSP/U+202F/U+3000/U+0085 etc. that
+	// ContainsAny(" \t\r\n") at the call site misses: a TERM with an
+	// interior Unicode space ("vt<U+00A0>100") is not a terminfo
+	// name and must fall back like the ASCII-space spelling.
+	if textbound.HasControl(s) {
+		return true
+	}
 	for _, r := range s {
-		// unicode.IsSpace covers NBSP/U+202F/U+3000/U+0085 etc. that
-		// ContainsAny(" \t\r\n") at the call site misses: a TERM with an
-		// interior Unicode space ("vt<U+00A0>100") is not a terminfo
-		// name and must fall back like the ASCII-space spelling.
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.IsControl(r) || unicode.IsSpace(r) {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
 			return true
 		}
 	}

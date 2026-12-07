@@ -26,7 +26,6 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -658,7 +657,7 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 	// path as the cache copy (launch uploads it by checksum), so the
 	// failure must surface, not be discarded. Prune only after the sync
 	// succeeds: a failed sync keeps every cached tag for the retry.
-	if err := session.SyncDir(filepath.Dir(path)); err != nil {
+	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
 		return "", "", "", err
 	}
 	pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)

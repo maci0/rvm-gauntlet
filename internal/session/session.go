@@ -64,35 +64,6 @@ var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
 // bounds List's per-file allocation against a planted oversized file.
 const maxSessionFileBytes = 1 << 20
 
-func hasControl(s string) bool {
-	for _, r := range s {
-		// C0/C1 controls (incl. NEL U+0085) plus invisible format chars that
-		// have no business in ids, paths, branches or shell-bound fields:
-		// bidi controls, zero-width/format chars, soft hyphen, and the
-		// interlinear annotation controls. Without this a crafted session
-		// file smuggles look-alike text past display and log review into
-		// remote shell commands. U+2028/U+2029 (line/paragraph separators)
-		// and the other invisible runes textbound.isFormat drops (U+034F,
-		// U+115F/U+1160, U+17B4/U+17B5, variation selectors) belong here
-		// too: a branch or dir carrying one looks identical in `ls` to the
-		// plain spelling but is a different string on the remote shell.
-		// Variation selectors stay allowed here (a legit emoji branch such
-		// as "✈️" carries U+FE0F; see TestValidateRejectsFormatChars) —
-		// session fields are operator-chosen identifiers, not hosts, and
-		// textbound still drops VS from peer display text.
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad || r == 0x061c || r == 0x180e ||
-			r == 0x034f || r == 0x115f || r == 0x1160 || r == 0x17b4 || r == 0x17b5 ||
-			(r >= 0x200b && r <= 0x200f) || (r >= 0x2028 && r <= 0x2029) ||
-			(r >= 0x202a && r <= 0x202e) ||
-			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff ||
-			r == 0xfff9 ||
-			r == 0xfffa || r == 0xfffb {
-			return true
-		}
-	}
-	return false
-}
-
 // hasVariationSelector reports whether s carries a variation selector
 // (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
 // distinct code point, so "bo" + U+FE0F is not the login "bo".
@@ -194,11 +165,11 @@ func (s *Session) validate() error {
 		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
-		if hasControl(f.val) {
+		if textbound.HasControl(f.val) {
 			return fmt.Errorf("%s contains control characters", f.name)
 		}
 	}
-	if slices.ContainsFunc(s.Args, hasControl) {
+	if slices.ContainsFunc(s.Args, textbound.HasControl) {
 		return errors.New("args contain control characters")
 	}
 	if s.Base != "" && !isHex(s.Base) {
@@ -259,7 +230,7 @@ func (s *Session) validate() error {
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
 		// Variation selectors (U+FE0F in "bo️", U+FE00–U+FE0F/U+E0100–U+E01EF
 		// generally) are allowed in branches/dirs (legit emoji VS15/VS16)
-		// but not in a login user or agent name: hasControl lets them
+		// but not in a login user or agent name: textbound.HasControl lets them
 		// through for emoji branches, yet backend.parseHost refuses a
 		// VS-bearing user, so a persisted "bo️" would load here and fail
 		// cryptically at dial time. Reject at ingestion, matching
@@ -462,29 +433,8 @@ func missingDirs(dir string) []string {
 	return missing
 }
 
-// SyncDir fsyncs dir so a create/rename inside it survives power loss.
-// One home for the open+Sync+Close sequence every durable publish needs;
-// callers wrap the returned error with their own context. Without it a
-// crash can leave the directory entry absent or stale even though the
-// file data was flushed: the session record (agent id, deploy key id,
-// addr) would be lost and its machine/key leaked with no handle left to
-// release them. Callers surface a failure instead of reporting durable
-// success: a rejected directory sync must not pass as saved.
-func SyncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	serr := d.Sync()
-	cerr := d.Close()
-	if serr != nil {
-		return serr
-	}
-	return cerr
-}
-
 func syncDir(dir string) error {
-	if err := SyncDir(dir); err != nil {
+	if err := textbound.SyncDir(dir); err != nil {
 		return fmt.Errorf("session store %s: sync dir: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}
 	return nil
