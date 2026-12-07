@@ -47,6 +47,35 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	}
 }
 
+// TestReplaceFileRerunSameBinary: re-running replaceFile with the same src
+// bytes (double-invoked update, or a retry after a lost response) must
+// converge: dst stays installed and .prev keeps the pre-update binary.
+// Without the same-bytes guard the rerun hard-links the just-installed
+// binary over .prev, destroying the only rollback copy.
+func TestReplaceFileRerunSameBinary(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	dst := filepath.Join(dir, "rvm-gauntlet")
+	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {
+		t.Errorf("dst after rerun = %q, %v; want new-binary", b, err)
+	}
+	if b, err := os.ReadFile(dst + ".prev"); err != nil || string(b) != "old-binary" {
+		t.Errorf("prev after same-src rerun = %q, %v; want old-binary (rerun must not clobber rollback copy)", b, err)
+	}
+}
+
 // TestEnsureLogDir pins the logs-dir contract both rm paths share: created
 // 0700 nested under a missing store dir, and a pre-existing wider dir
 // tightened. Durability (parent fsync) is the code's job; this pins the

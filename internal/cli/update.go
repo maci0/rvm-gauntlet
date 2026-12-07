@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -79,6 +81,32 @@ func (a *App) update(ctx context.Context, args []string) error {
 
 func joinErr(err, cerr error) error { return errors.Join(err, cerr) }
 
+// sameFileBytes reports whether a and b hold identical bytes, comparing
+// SHA-256 hashes. Either error (missing, unreadable) reads as not-same:
+// the caller then takes the normal install path, which surfaces its own
+// error, while a hash match is the only proof a rerun already converged.
+func sameFileBytes(a, b string) bool {
+	ha, err := fileHash(a)
+	if err != nil {
+		return false
+	}
+	hb, err := fileHash(b)
+	return err == nil && ha == hb
+}
+
+func fileHash(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 // replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
 // The replaced binary is kept at dst+".prev" for local rollback (see below);
 // the returned bool reports whether that rollback copy exists, so the caller
@@ -127,7 +155,18 @@ func replaceFile(src, dst string) (bool, error) {
 	// new binary: if the link fails (cross-device is impossible here
 	// -- same dir), the update proceeds without a rollback copy rather
 	// than failing a verified install. The stale .prev from an earlier
-	// update must not survive as a false promise, so remove it first.
+	// update must not survive as a false promise, so remove it first —
+	// unless dst already holds exactly tmp's (src's) bytes: a rerun of
+	// the same update converged on the first run, and re-linking would
+	// overwrite .prev (the pre-update rollback copy) with the new binary
+	// itself. The verbatim temp is then discarded by the deferred Remove,
+	// leaving dst and .prev untouched.
+	if sameFileBytes(dst, tmp.Name()) {
+		if _, err := os.Stat(dst + ".prev"); err == nil {
+			return true, nil
+		}
+		return false, nil
+	}
 	// A Remove failure other than "already gone" is not best-effort: the
 	// stale .prev would survive beside the new binary and later read as
 	// the rollback for this update (it holds an older generation), so
