@@ -71,7 +71,8 @@ next tag ships that section). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
 are picked up by `rvm-gauntlet update`, which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,
-`isOlder`); older releases are not patched after a successor ships, so
-staying on the latest release is the support policy. While the project
+`internal/cli/version_compare.go` `isOlder`); older releases are not
+patched after a successor ships, so staying on the latest release is
+the support policy. While the project
 is 0.x, SemVer permits breaking changes in a minor release; any such
 change is flagged under "Breaking" in CHANGELOG.md.
