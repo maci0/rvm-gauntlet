@@ -435,15 +435,37 @@ func (v *VM) keepalive() {
 	if v.kaDone != nil {
 		defer close(v.kaDone)
 	}
-
-	t := time.NewTicker(keepaliveEvery)
-	defer t.Stop()
+	var tick <-chan time.Time
+	sleepFn := DialSleep
+	if sleepFn == nil {
+		tk := time.NewTicker(keepaliveEvery)
+		defer tk.Stop()
+		tick = tk.C
+	}
 	misses := 0
 	for {
-		select {
-		case <-v.done:
-			return
-		case <-t.C:
+		if sleepFn != nil {
+			// Virtual cadence: a simulator steps keepalive time through
+			// DialSleep (mirrored from cli.App.Sleep) instead of the host
+			// ticker, so the miss-count teardown replays by count, not
+			// wall-clock arrival. The sleep runs on its own goroutine so
+			// Close (done) still interrupts a blocking injected wait.
+			waited := make(chan struct{})
+			go func() {
+				_ = sleepFn(context.Background(), keepaliveEvery)
+				close(waited)
+			}()
+			select {
+			case <-v.done:
+				return
+			case <-waited:
+			}
+		} else {
+			select {
+			case <-v.done:
+				return
+			case <-tick:
+			}
 		}
 		reply := make(chan error, 1)
 		go func() {
@@ -452,25 +474,49 @@ func (v *VM) keepalive() {
 		}()
 		// Per-iteration timer, stopped on every exit: time.After here would
 		// leave a live runtime timer per keepalive until it fires even when
-		// the reply arrives first (long-lived attach: one per 15s).
-		kt := time.NewTimer(keepaliveEvery)
+		// the reply arrives first (long-lived attach: one per 15s). In
+		// virtual mode the same bound is a DialSleep wait raced against
+		// the reply, so a hung peer times out on simulated time too.
+		var kt *time.Timer
+		var timeout <-chan struct{}
+		if sleepFn == nil {
+			kt = time.NewTimer(keepaliveEvery)
+			timeout = func() <-chan struct{} {
+				ch := make(chan struct{})
+				go func() { <-kt.C; close(ch) }()
+				return ch
+			}()
+		} else {
+			timedOut := make(chan struct{})
+			go func() {
+				_ = sleepFn(context.Background(), keepaliveEvery)
+				close(timedOut)
+			}()
+			timeout = timedOut
+		}
 		select {
 		case <-v.done: // Close while a keepalive is in flight: exit with the SSH conn, do not linger
-			kt.Stop()
+			if kt != nil {
+				kt.Stop()
+			}
 			return
 		case err := <-reply:
-			kt.Stop()
+			if kt != nil {
+				kt.Stop()
+			}
 			if err == nil {
 				misses = 0
 				continue
 			}
-		case <-kt.C:
+		case <-timeout:
 		}
 		if misses++; misses >= keepaliveMisses {
 			// Teardown only, not Close: Close joins this goroutine, and a
 			// goroutine joining itself deadlocks. Returning here closes
 			// kaDone (deferred above), releasing any external Close join.
-			v.teardown()
+			// Via once: a racing Close's once.Do(teardown) must not close
+			// done a second time (virtual cadence makes the race certain).
+			v.once.Do(v.teardown)
 			return
 		}
 	}

@@ -135,14 +135,36 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 // (ErrConflict), which refuses at once rather than after the full timeout.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	// With an injected Sleep the timeout is a virtual budget (sum of waits),
+	// not a real context deadline: a fake that steps an hour per poll must
+	// time out on virtual time, not spin in real time until the host
+	// deadline fires. Polls still receive the parent ctx so caller
+	// cancellation stays visible in both modes.
+	virtual := c.Sleep != nil
+	if !virtual {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	every := c.PollEvery
 	if every <= 0 {
 		every = pollEvery
 	}
 	var lastErr error
+	var elapsed time.Duration // virtual time spent waiting (Sleep-injected mode)
 	for {
+		// Virtual budget: accumulated waits past `timeout` stop further
+		// polling without any real clock firing. Checked at loop top so
+		// the initial poll (elapsed=0) always runs.
+		if virtual && elapsed >= timeout && elapsed > 0 {
+			if perr := parent.Err(); perr != nil {
+				return "", perr
+			}
+			if lastErr != nil {
+				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
+			}
+			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+		}
 		addr, err := c.poll(ctx, topic)
 		if addr != "" {
 			return addr, nil
@@ -175,19 +197,22 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 			}
 			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
 		}
-		// A Sleep seam that returns nil past ctx's deadline (virtual time
-		// stepping past `timeout`) must not spin polls forever: ctx is
-		// the bound even when the wait itself reports success.
-		select {
-		case <-ctx.Done():
-			if perr := parent.Err(); perr != nil {
-				return "", perr
+		elapsed += wait
+		// Real mode bounds here via ctx's deadline; virtual mode bounds at
+		// the top of the next iteration via `elapsed`. Either way a wait
+		// stepping past `timeout` must not spin polls forever.
+		if !virtual {
+			select {
+			case <-ctx.Done():
+				if perr := parent.Err(); perr != nil {
+					return "", perr
+				}
+				if lastErr != nil {
+					return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
+				}
+				return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+			default:
 			}
-			if lastErr != nil {
-				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
-			}
-			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
-		default:
 		}
 	}
 }
