@@ -98,10 +98,23 @@ func trustAgyWorkspace(dir string) error {
 		f.Close()
 		return err
 	}
+	// Flush before the rename (plus the directory entry after) so a power
+	// loss cannot roll the rename back to a truncated settings file.
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
 
 // tmux runs the local tmux CLI, which has no other interface. ctx bounds the call; it also gets

@@ -106,7 +106,21 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	// Flush before success is reported: otherwise a crash right after a
+	// "trusted" launch can lose the entry and the next launch re-trusts
+	// (or fails) inconsistently. Best-effort directory sync for the create.
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
 
 func grokToken() (string, error) {

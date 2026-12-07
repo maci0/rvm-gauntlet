@@ -336,14 +336,19 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		targets = []*session.Session{s}
 	}
 	var gh *github.Client
+	var ghErr error // one credential failure must not strand the other sessions in --all
 	var errs []error
 	for _, s := range targets {
-		if s.DeployKeyID != 0 && gh == nil {
-			token, err := github.Token()
-			if err != nil {
-				return err
+		if s.DeployKeyID != 0 && gh == nil && ghErr == nil {
+			var token string
+			token, ghErr = github.Token()
+			if ghErr == nil {
+				gh = github.New(token)
 			}
-			gh = github.New(token)
+		}
+		if s.DeployKeyID != 0 && gh == nil {
+			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, ghErr))
+			continue
 		}
 		if err := a.removeOne(ctx, s, gh, *force); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
@@ -420,7 +425,15 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 	} else {
 		// A subcommand run gets no --log from run.sh, so a missing log is normal, not a save failure.
 		rerr := v.Run("cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, f, nil)
-		cerr := f.Close()
+		// Flush the local copy before it is the only copy: drain wipes the
+		// machine right after this, so an unflushed log a power loss
+		// reverts to empty would lose the run's whole record. A sync
+		// failure is a save failure (fail closed below), never silent.
+		var serr error
+		if rerr == nil {
+			serr = f.Sync()
+		}
+		cerr := errors.Join(serr, f.Close())
 		switch {
 		case rerr == nil && cerr == nil:
 			if b, _ := os.Stat(logPath); b == nil || b.Size() > 0 {
@@ -432,17 +445,54 @@ func (a *App) drain(v *vm.VM, s *session.Session, cloud, force bool) error {
 			fmt.Fprintf(a.Err, "==> %s: log not saved (%v); removing anyway (--force)\n", s.ID, errors.Join(rerr, cerr))
 		}
 	}
-	if !force {
-		out, err := v.Output(worktreeCmd(s) + ` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` +
-			"git log --format='%H %s' --branches --not --remotes; }")
-		if err != nil {
-			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", err)
+	out, checkErr := v.Output(worktreeCmd(s) + ` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; ` +
+		"git log --format='%H %s' --branches --not --remotes; }")
+	if checkErr != nil {
+		if !force {
+			return fmt.Errorf("check the machine for work that is neither on GitHub nor pulled: %w (nothing was removed; --force drops it)", checkErr)
 		}
-		if unsaved := notLocal(s.Dir, out); unsaved != "" {
+		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%v); removing anyway (--force)\n", s.ID, checkErr)
+	} else if unsaved := notLocal(s.Dir, out); unsaved != "" {
+		if !force {
 			return fmt.Errorf("the machine has work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it):\n%s", unsaved)
 		}
+		// --force drops the work, but never silently: durable evidence of
+		// exactly what was destroyed (shas + subjects, fsynced) stays in
+		// the state dir after the session file is gone, so the loss is
+		// auditable. A failed evidence write fails closed even under
+		// --force: wiping with no record is the bug this prevents.
+		if err := writeDroppedWork(logDir, s.ID, unsaved); err != nil {
+			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
+		}
+		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); shas recorded in %s\n%s\n", s.ID, filepath.Join(logDir, s.ID+".dropped"), unsaved)
 	}
 	return v.Run(wipeCmd(s, cloud), nil, nil, nil)
+}
+
+// writeDroppedWork fsyncs the list of machine-only commits a --force rm is
+// about to destroy, so the evidence outlives the session file and a crash.
+func writeDroppedWork(logDir, id, unsaved string) error {
+	path := filepath.Join(logDir, id+".dropped")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(unsaved + "\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if d, err := os.Open(logDir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
 
 // notLocal drops the lines ("<sha> <what>") whose object the local repo already has: commits, and the

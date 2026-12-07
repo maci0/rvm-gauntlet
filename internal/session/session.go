@@ -261,6 +261,19 @@ func validBackend(name string) bool {
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
 
+// syncDir fsyncs dir so a rename/link/create inside it survives power loss.
+// Without it a crash can leave the directory entry absent or stale even
+// though the file data was flushed: the session record (agent id, deploy
+// key id, addr) would be lost and its machine/key leaked with no handle
+// left to release them. Best-effort on filesystems that reject directory
+// sync (some networks): durability there is the volume's, not ours.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+}
+
 // validUTF8 reports whether s is valid UTF-8. Session fields holding paths are stored as
 // JSON strings, which cannot represent arbitrary bytes: encoding/json replaces invalid
 // bytes with U+FFFD on marshal and unmarshal, silently corrupting a repo path with
@@ -337,10 +350,22 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 		tmp.Close()
 		return err
 	}
+	// Flush before publishing: an acknowledged session that a power loss
+	// rolls back to empty would be "corrupt", stranding its machine and
+	// deploy key (see syncDir). The temp name is unique, so a failed sync
+	// leaves the previous session file untouched.
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return publish(tmp.Name())
+	if err := publish(tmp.Name()); err != nil {
+		return err
+	}
+	syncDir(st.Dir)
+	return nil
 }
 
 // Save writes s atomically, so a crash never leaves a half-written session behind.
@@ -404,10 +429,16 @@ func (st Store) Claim(s *Session) error {
 		os.Remove(st.path(s.ID))
 		return err
 	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(st.path(s.ID))
+		return err
+	}
 	if err := f.Close(); err != nil {
 		os.Remove(st.path(s.ID)) // a failed close may leave a partial claim behind
 		return err
 	}
+	syncDir(st.Dir)
 	return nil
 }
 
@@ -419,6 +450,7 @@ func (st Store) Remove(id string) error {
 	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	syncDir(st.Dir)
 	return nil
 }
 

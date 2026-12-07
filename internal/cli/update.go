@@ -89,8 +89,23 @@ func replaceFile(src, dst string) error {
 		tmp.Close()
 		return err
 	}
+	// Flush before the rename, and fsync the directory after it: without
+	// both a power loss can roll the rename back to a truncated or absent
+	// binary ("text file busy"-free but unbootable). The temp copy is
+	// expendable; dst only changes once the new bytes are durable.
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), dst)
+	if err := os.Rename(tmp.Name(), dst); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(dst)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
