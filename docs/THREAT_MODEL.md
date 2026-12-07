@@ -23,17 +23,17 @@ recorded as threats with locations, not fixed.
 | # | Threat | Boundary | Impact / exploitability | Evidence |
 |---|---|---|---|---|
 | T1 | Release integrity is same-origin only: binary and its SHA-256 come from the same GitHub release, and `update` replaces the running executable. A compromised release account/workflow ships a matching checksum. No signature is checked anywhere. | Build → local runtime | Critical impact (code execution as the user on next run); needs GitHub/release compromise | `internal/github/github.go` `FetchLatest`, `checksumFor`; `internal/cli/update.go` `replaceFile`; `.github/workflows/release.yml` |
-| T2 | A fake tailcat address posted to the ntfy topic is accepted when it is the only report in a poll, and the SSH host key on that path is not checked (`InsecureIgnoreHostKey`). Two different addresses in one poll are refused (`poll` conflicting-address error), but a lone early fake still wins. Anyone who learns the topic (it travels inside the cloud-agent prompt) can point the client at an attacker VM: dialing it, offering it all SSH keys, and presenting a fake interactive session. | Cloud agent → local client (via ntfy.sh) | High impact; needs topic disclosure. Private keys are never sent, but the client will talk to, and offer signers to, the wrong server | `internal/ntfy/ntfy.go` `WaitAddress`, `poll`, `addrRe`, `NewTopic`; `internal/vm/vm.go` `dialTailcat`; `internal/backend/cloud.go` `cloudPrompt` |
+| T2 | A fake tailcat address posted to the ntfy topic is accepted when it is the only report in a poll, and the SSH host key on that path is not checked (`InsecureIgnoreHostKey`). Two different addresses in one poll are refused (`poll` conflicting-address error), but a lone early fake still wins. Anyone who learns the topic (it travels inside the cloud-agent prompt) can point the client at an attacker VM: dialing it, offering it the key-file signer, and presenting a fake interactive session. | Cloud agent → local client (via ntfy.sh) | High impact; needs topic disclosure. Private keys are never sent, but the client will talk to, and offer the file-key signer to, the wrong server | `internal/ntfy/ntfy.go` `WaitAddress`, `poll`, `addrRe`, `NewTopic`; `internal/vm/vm.go` `dialTailcat`, `authFor`, `fileKeySigner`; `internal/backend/cloud.go` `cloudPrompt` |
 | T3 | Secrets on the machine (`microagent.toml`, `deploy_key`) are usable by every process running as the SSH user there — including gauntlet, microagent, and anything the cloned repo or a prompt-injected agent induces them to run. rvm-gauntlet adds no isolation between the workload and the secrets; `--sandbox-write` is a gauntlet flag it merely forwards or adds, and subcommands get none. | Local client → remote workload | High impact if repo content or the cloud agent is malicious; by-design access is the exposure | `internal/cli/run.go` `install`; `internal/remote/run.sh`; `internal/remote/setup.sh` |
 | T4 | Secrets persist on the machine until wipe: queued behind VM recycling on cloud backends (minutes to 40+ after release), and left in place on an unreachable SSH server when `rm --force` forgets the session without wiping. | Remote machine at rest | High impact (long-lived config; deploy key is dead only after GitHub-side deletion succeeds); needs machine/provider access | `internal/cli/cmds.go` `removeOne`, `drain`, `wipeCmd`; `internal/cli/run.go` `rollback` (cloud rollback does not wipe); README.md Status section |
 | T5 | Per-session deploy key is write-capable (`read_only: false`) for its whole lifetime and stays valid on GitHub until `rm`/rollback deletion succeeds. Lost local state means a live write key nobody remembers. | Remote machine → GitHub | Medium-high: full push rights to one repo | `internal/github/github.go` `AddDeployKey`; `internal/cli/run.go` `newDeployKey`, `rollback`; `internal/cli/cmds.go` `removeOne` |
 | T6 | Launching a backend permanently auto-trusts the local folder in that provider's client (`grok`: appends `trusted = true`; `agy`: adds to `trustedWorkspaces` and launches with `--dangerously-skip-permissions`). Running once in an untrusted clone grants lasting trust. | Local client → provider CLIs | Medium; triggered by the operator's own invocation in a hostile checkout | `internal/backend/grok.go` `trustGrokFolder`, `launch`; `internal/backend/agy.go` `trustAgyWorkspace`, `launch` |
 | T7 | `pull` streams a git bundle from the machine and `git fetch`es it locally. A compromised machine (or a fake one via T2) controls bundle/object content fed to the local git parser and to whatever the operator later checks out. | Remote machine → local repo | Medium; needs a hostile machine | `internal/cli/cmds.go` `pull`, `worktreeCmd` |
-| T8 | All ssh-agent keys plus the key file are offered to every dialed server (cloud tailcat and ssh backend alike), with no per-backend key restriction. | Local client → SSH server | Medium-low: unrelated keys are presented to a disposable cloud VM; signatures are bound to that session, so they are not replayable to another server | `internal/vm/vm.go` `auth`, `KeyPath` |
-| T9 | Local state is shape-validated on load but not authenticated: session JSON fields (dial address, SSH user, workdir, base commit, deploy-key ID) must be well-formed (unknown keys, trailing data, filename/id mismatch, unknown backend/transport, control chars rejected in `Load`; `validate` holds fuller field-shape checks but is currently uncalled) yet a same-user writer can still craft a well-formed file that later commands act on. Gauntlet args (which may contain secrets) are stored in plaintext and printed by `ls`. State dir is chmodded 0700 on every save, tightening a pre-existing wider dir. | Local disk → client logic | Medium-low: mostly same-user attacker | `internal/session/session.go` `Save`, `SaveNew`, `Claim`, `Load`, `List`, `Resolve`, `validate`; `internal/cli/cmds.go` `list`, `drain` |
-| T10 | Zig toolchain is fetched from `ziglang.org` using the URL and SHA-256 from the same index document (same-origin trust), then cached shared across sessions in `~/.rvm/zig/<version>` and reused without re-verification. The version string is parsed from the repo's `build.zig.zon`. | Repo + ziglang.org → remote machine | Medium-low: poisoned index or poisoned shared cache executes on later runs | `internal/remote/setup.sh` (Zig block) |
-| T11 | Resource exhaustion: release binaries stream to disk under a 512 MiB cap (checksum file capped at 16 MiB, held in memory); `ls` spawns one status probe per session concurrently; `attach` reconnects forever until cancelled; `logs` (`tail -F`) streams unboundedly. | All network boundaries | Low: local/self-inflicted or compromised-server driven | `internal/github/github.go` `downloadTo`, `download`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `logs`; `internal/vm/vm.go` `Attach` |
-| T12 | Local tools (`git`, `gh`, `grok`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment and repo working directory; env vars (`RVM_SSH_KEY`, `MICROAGENT_CONFIG`, `GH_TOKEN`, `XDG_STATE_HOME`, `RVM_BACKEND`) redirect key, config, token, and state locations. | Operator environment → CLI | Low for the intended single-user invocation; relevant when scripts/automation wrap the CLI | `internal/gitrepo/gitrepo.go` `Git`; `internal/github/github.go` `Token`; `internal/vm/vm.go` `KeyPath`; `internal/session/session.go` `DefaultStore`; `internal/cli/cli.go` `parseRunFlags` |
+| T8 | SSH key offering is split by transport: the ssh backend offers the key file plus every ssh-agent key (`auth`), while a cloud tailcat server gets only the key-file signer that server authorizes (`authFor`/`fileKeySigner`, no agent). Residual: unrelated agent keys are still presented to your own ssh server, and the single file-key signer is offered to any lone fake tailcat address that wins T2. | Local client → SSH server | Medium-low: signatures are bound to that session, so they are not replayable to another server | `internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`, `KeyPath`; `internal/cli/doctor.go` `HasUsableKey` check |
+| T9 | Local state is shape-validated on load but not authenticated: session JSON fields (dial address, SSH user, workdir, base commit, deploy-key ID) must be well-formed (unknown keys, trailing data, filename/id mismatch, unknown backend/transport rejected in `Load`; fuller field-shape checks in `validate`, called by `Load`/`Save`/`Claim`) yet a same-user writer can still craft a well-formed file that later commands act on. Gauntlet args (which may contain secrets) are stored in plaintext and printed by `ls`. State dir is chmodded 0700 on every save, tightening a pre-existing wider dir. | Local disk → client logic | Medium-low: mostly same-user attacker | `internal/session/session.go` `Save`, `SaveNew`, `Claim`, `Load`, `List`, `Resolve`, `validate`; `internal/cli/cmds.go` `list`, `drain` |
+| T10 | Zig toolchain is fetched from `ziglang.org` using the URL and SHA-256 from the same index document (same-origin trust), then cached shared across sessions in `~/.rvm/zig/<version>` and reused without re-verification (`[ ! -x "$z/zig" ]` guard). The version string is parsed from the repo's `build.zig.zon` but token-validated before use as a path/curl/jq input (plain `[0-9A-Za-z._-]` version, no leading dot or `..`). | Repo + ziglang.org → remote machine | Medium-low: poisoned index or poisoned shared cache executes on later runs | `internal/remote/setup.sh` (Zig block) |
+| T11 | Resource exhaustion: release binaries stream to disk under a 512 MiB cap (checksum file capped at 16 MiB, held in memory); `ls` spawns one probe goroutine per stored session but caps concurrent probes at 8 (`listProbes` semaphore, 1-minute probe timeout each); `attach` reconnects forever until cancelled; `logs` (`tail -F`) streams unboundedly. | All network boundaries | Low: local/self-inflicted or compromised-server driven | `internal/github/github.go` `downloadTo`, `download`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `listProbes`, `logs`; `internal/vm/vm.go` `Attach` |
+| T12 | Local tools (`git`, `gh`, `grok`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment and repo working directory; env vars (`RVM_SSH_KEY`, `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` via `os.UserCacheDir`, `RVM_BACKEND`, `SSH_AUTH_SOCK`) redirect key, config, token, state, and cache locations (blank/whitespace values trimmed and treated as unset, except blank `--rvm-backend=`/`--rvm-host=`). | Operator environment → CLI | Low for the intended single-user invocation; relevant when scripts/automation wrap the CLI | `internal/gitrepo/gitrepo.go` `Git`; `internal/github/github.go` `Token`; `internal/vm/vm.go` `KeyPath`, `auth`; `internal/session/session.go` `DefaultStore`; `internal/cli/cli.go` `parseRunFlags`, `cacheDir` |
 
 ## 2. Attack surface inventory
 
@@ -43,7 +43,10 @@ Local CLI (the only user-facing surface; all in `internal/cli/cli.go`
 `dispatch`/`parseRunFlags`, usage text there and in README.md):
 
 - Subcommands: default run, `attach`, `logs`, `ssh`, `status`, `wait`,
-  `pull`, `ls`, `rm`, `doctor`, `update`, `version`.
+  `pull`, `ls`/`list`, `rm`, `doctor`, `update`/`upgrade`, `version`/
+  `--version`, `help` (`internal/cli/cli.go` `dispatch`). `doctor` is not
+  purely local: for the ssh backend it dials the server and probes remote
+  tools (`internal/cli/doctor.go` `probeServer`).
 - Flags: `--rvm-backend`, `--rvm-host`, `--rvm-detach`, `--rvm-keep`,
   `--rvm-help`; every other flag, and everything after `--`, is forwarded to
   gauntlet as given (`parseRunFlags`).
@@ -51,8 +54,11 @@ Local CLI (the only user-facing surface; all in `internal/cli/cli.go`
   `SSH_AUTH_SOCK` (`internal/vm/vm.go`), `MICROAGENT_CONFIG`
   (`internal/cli/run.go` `microagentConfig`), `GH_TOKEN`/`GITHUB_TOKEN`
   (`internal/github/github.go` `Token`), `XDG_STATE_HOME` (absolute only;
-  relative ignored, `internal/session/session.go` `DefaultStore`), `TERM`
-  (`internal/vm/vm.go` `Interactive`).
+  relative ignored, `internal/session/session.go` `DefaultStore`),
+  `XDG_CACHE_HOME` (via `os.UserCacheDir`; relative is an error,
+  `internal/cli/cli.go` `cacheDir`), `TERM` (`internal/vm/vm.go`
+  `Interactive`). Surrounding whitespace is trimmed from env values; blank
+  counts as unset except blank `--rvm-backend=`/`--rvm-host=` (error).
 
 Outbound network (no listener in the shipped binary):
 
@@ -165,14 +171,17 @@ shipped binary. The only listener in the tree is the test SSH server above.
 5. **CLI → your SSH server.** Server host key verified against
    `~/.ssh/known_hosts`, recorded types pinned per host
    (`internal/vm/vm.go` `knownHosts`); client authenticated by key file
-   and/or ssh-agent (`auth`). The server then runs everything as your SSH
-   user. Directory/permission hygiene on the server is the server's; the
-   client writes under `~/.rvm/<id>/` plus the documented exceptions (§7).
+   plus every ssh-agent key (`authFor` non-tailcat path). The server then
+   runs everything as your SSH user. Directory/permission hygiene on the
+   server is the server's; the client writes under `~/.rvm/<id>/` plus the
+   documented exceptions (§7).
 6. **CLI → cloud VM via tailcat.** The WireGuard node key embedded in the
    tailcat address authenticates the server instead of the SSH host key,
    which is explicitly not checked (`internal/vm/vm.go` `dialTailcat`).
    Sound only if the address arrived authentically — see T2. The VM's SSH
-   server accepts only the public key placed in the prompt.
+   server accepts only the public key placed in the prompt, and the client
+   offers only that key file's signer here (`authFor`/`fileKeySigner`) —
+   no ssh-agent keys cross this boundary.
 7. **CLI → machine filesystem.** Uploads land with `umask 077` and explicit
    modes: `vars`, `microagent.toml`, `deploy_key`, `known_hosts` 0600;
    scripts 0700; binaries 0755 (`internal/vm/vm.go` `Upload`;
@@ -203,7 +212,7 @@ shipped binary. The only listener in the tree is the test SSH server above.
 
 | Secret | Enters | Lives | Leaves |
 |---|---|---|---|
-| SSH private key / agent keys | Local disk / agent, never copied | Local only; signers offered per connection (`internal/vm/vm.go` `auth`) | Never transmitted; only its public half enters the cloud prompt |
+| SSH private key / agent keys | Local disk / agent, never copied | Local only; signers offered per connection — agent + file on the ssh backend, file-only on tailcat (`internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`) | Never transmitted; only its public half enters the cloud prompt |
 | GitHub token | Env or `gh` keyring (`internal/github/github.go` `Token`) | Local process memory only | Never sent to the machine; used for API calls and deploy-key management |
 | Grok session token | `~/.grok/auth.json` (`internal/backend/grok.go` `grokToken`) | Local process memory; `Authorization` header to `api2.cursor.sh` | Never sent to the VM by this code |
 | microagent config | Local file (`MICROAGENT_CONFIG` or `~/.microagent/config.toml`) | Uploaded 0600 to `~/.rvm/<id>/microagent.toml` for the session; deleted only by wipe | Removed by `rm` drain/wipe or launch rollback (non-cloud); cloud: persists until VM recycling |
@@ -254,8 +263,9 @@ Classes below use the boundary numbers from §3.
   server runs your commands as your user (see abuse case A2).
 - **B6 tailcat.** Spoofing resistance rests entirely on address secrecy
   (B4) because the SSH host key is unchecked. Info disclosure: the server
-  learns your public keys by being dialed (`auth`), and sees a session from
-  your key pair.
+  learns your file-key public key by being dialed (`authFor`/
+  `fileKeySigner` — agent keys are not offered here), and sees a session
+  from your key pair.
 - **B7/B9 machine filesystem and workload (T3, T4, T10).** Information
   disclosure: secrets readable by any same-user process; no per-workload
   isolation. Tampering: shared Zig cache and session dir are writable by
@@ -271,9 +281,10 @@ Classes below use the boundary numbers from §3.
   `gauntlet.log` is the one deliberate local copy of remote output
   (0600, `internal/cli/cmds.go` `drain`).
 - **Local state (T9, T12).** Tampering: session JSON fields drive dial
-  targets and remote paths; shape is validated on load
+  targets and remote paths; shape is validated on load and on save
   (`Load` rejects unknown keys, trailing data, id mismatch, unknown
-  backend/transport, control chars; `validate` fuller checks currently uncalled)
+  backend/transport; `validate` fuller field-shape checks are called by
+  `Load`, `save`/`Save`/`SaveNew`, and `Claim`)
   but there is no integrity/authenticity check against a same-user
   writer, and the state dir is chmodded 0700 on every save. A demonstrated instance: an ID-less `rm` once
   removed another repo's session in end-to-end testing; fixed by scoping
@@ -294,7 +305,7 @@ Classes below use the boundary numbers from §3.
 | Control | Covers | Evidence |
 |---|---|---|
 | ssh-backend host key verified against `~/.ssh/known_hosts`; recorded key types only offered; mismatch/unknown is permanent, never retried | Spoofing on B5 | `internal/vm/vm.go` `knownHosts`, `handshake`; `internal/vm/vm_test.go` `TestUnknownHostKeyFailsFast` |
-| tailcat server authorized for exactly one public key, published only inside the agent prompt | Unauthorized SSH to cloud VM | `internal/backend/cloud.go` `cloudPrompt`; `internal/cli/run.go` `prepare` (reads `.pub` only) |
+| tailcat server authorized for exactly one public key, published only inside the agent prompt; client offers only that key-file signer on tailcat (`authFor`/`fileKeySigner` — no ssh-agent keys offered to a cloud VM arrived at over unauthenticated ntfy), while the ssh backend offers file + all agent keys (`auth`) | Unauthorized SSH to cloud VM; unrelated-key disclosure to a disposable/fake VM (residual T8) | `internal/backend/cloud.go` `cloudPrompt`, `validPubkey`; `internal/cli/run.go` `prepare` (reads `.pub` only); `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth` |
 | tailcat download pinned by version and SHA-256, checked on the VM before execution | Tampering of the tunnel binary on B6 | `internal/backend/cloud.go` `tailcatVersion`, `tailcatSHA256` |
 | WireGuard node key in the tailcat address authenticates the server in place of the SSH host key | Spoofing on B6 (conditional on address authenticity, T2) | `internal/vm/vm.go` `dialTailcat` |
 | Secrets only over SSH: deploy key and microagent config uploaded with `umask 077` at 0600; never in prompt, argv, or log lines; GitHub/grok tokens never uploaded | Info disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/vm/vm.go` `Upload`; `internal/backend/cloud.go` `cloudPrompt` params |
@@ -304,9 +315,9 @@ Classes below use the boundary numbers from §3.
 | Remote `vars` values single-quoted; tmux targets quoted (zsh `=` expansion); bundle base commit quoted | Shell injection via repo/branch/arg values on B7 | `internal/remote/remote.go` `Quote`, `Path`; `internal/cli/cli.go` `tmuxTarget`; `internal/cli/cmds.go` `pull` |
 | Session resolution never crosses repos without an explicit ID | Wrong-session destructive actions | `internal/session/session.go` `Resolve` |
 | `rm` saves the log, refuses to wipe machine-only work unless `--force`; failed launch rolls back (wipe non-cloud, release, delete key, forget session) | Data loss on B10/B7 | `internal/cli/cmds.go` `drain`, `notLocal`; `internal/cli/run.go` `rollback` |
-| State dir chmodded 0700 on every save (tightens pre-existing wider dir); session files via temp+rename (`Save`) or atomic claim (`Claim`/`SaveNew`, `O_EXCL`/`Link`); saved logs 0600 in 0700 dir; trust-file writes 0600 | Other-local-user disclosure/tampering (residual same-user crafting remains, T9) | `internal/session/session.go` `Save`, `SaveNew`, `Claim`; `internal/cli/cmds.go` `drain`; `internal/backend/grok.go` `trustGrokFolder`; `internal/backend/agy.go` `trustAgyWorkspace` |
+| State dir chmodded 0700 on every save (tightens pre-existing wider dir); session files via temp+rename (`Save`) or atomic install (`SaveNew` via `Link`, used by launch in `internal/cli/run.go`; `Claim` via `O_EXCL` defined and test-covered but no production caller yet); saved logs 0600 in 0700 dir (chmodded on pre-existing dirs too, `drain`); trust-file writes 0600 | Other-local-user disclosure/tampering and same-second launch races (residual same-user crafting remains, T9) | `internal/session/session.go` `Save`, `save`, `SaveNew`, `Claim`; `internal/cli/run.go`; `internal/cli/cmds.go` `drain`; `internal/backend/grok.go` `trustGrokFolderAt`; `internal/backend/agy.go` `trustAgyWorkspace` |
 | Random 128-bit ntfy topic per launch; address regex; poll/address timeouts; agent-liveness check during the wait; conflicting addresses in one poll refused | Address guessing on B4 (lone first-message spoofing remains, T2) | `internal/ntfy/ntfy.go` `NewTopic`, `WaitAddress`, `poll`; `internal/ntfy/conflict_test.go` |
-| Timeouts on all HTTP/SSH operations; bounded retries; 512 MiB download cap; error bodies truncated to 512 bytes | Slow-loris-style hangs; error-path leakage | `internal/github/github.go`, `internal/backend/grok.go` `rpc`, `internal/vm/vm.go`, `internal/retry/retry.go` |
+| Timeouts on all HTTP/SSH operations; bounded retries; 512 MiB streamed binary cap + 16 MiB checksum cap; `ls` probe concurrency capped at 8 with 1-minute timeouts; error bodies truncated to 512 bytes | Slow-loris-style hangs; error-path leakage | `internal/github/github.go` `downloadTo`, `maxAssetBytes`, `maxSumsBytes`; `internal/cli/cmds.go` `list`, `listProbes`; `internal/backend/grok.go` `rpc`; `internal/vm/vm.go`; `internal/retry/retry.go` |
 | Release workflow: `contents: write` only, checkout without persisted credentials, actions pinned by full commit SHA | CI credential/supply-chain exposure on B11 | `.github/workflows/release.yml` |
 
 Single points of failure: TLS to github.com carries both release
@@ -361,8 +372,9 @@ the operator's own flags.
   download (T3, T10). Enabling path: `internal/remote/setup.sh`,
   `internal/remote/run.sh`, `internal/cli/run.go` `install`.
 - **A2 — Fake or compromised machine.** A server reached via a spoofed
-  tailcat address (T2), or a compromised ssh-backend server, receives the
-  client's offered keys (T8), sees every command typed into the fake tmux
+  tailcat address (T2, offered only the file-key signer), or a compromised
+  ssh-backend server (offered file + agent keys, T8), receives the
+  client's offered keys, sees every command typed into the fake tmux
   session, and answers probes (`exit-code`, logs, bundle) arbitrarily —
   including simply never creating the release file, holding the VM and
   its quota slot. Enabling paths: `internal/vm/vm.go` `dialTailcat`,

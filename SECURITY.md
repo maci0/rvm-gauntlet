@@ -9,11 +9,15 @@ surface, trust boundaries, and risk ranking are in
 What the code actually does, so expectations match reality:
 
 - SSH to your own server is verified against `~/.ssh/known_hosts`, as with
-  `ssh` itself (`internal/vm/vm.go`). SSH to a cloud VM is authenticated by
-  the tailcat (WireGuard) address posted to a random ntfy.sh topic; the SSH
-  host key is not separately checked on that path, because the address
-  itself is the server's key (`internal/vm/vm.go` `dialTailcat`). That
-  makes topic secrecy load-bearing — see threat T2 in the threat model.
+  `ssh` itself, and that backend offers your key file plus ssh-agent keys
+  (`internal/vm/vm.go` `knownHosts`, `auth`). SSH to a cloud VM is
+  authenticated by the tailcat (WireGuard) address posted to a random
+  ntfy.sh topic; the SSH host key is not separately checked on that path,
+  because the address itself is the server's key (`internal/vm/vm.go`
+  `dialTailcat`). On that cloud path only the key file's signer is offered
+  — no ssh-agent keys (`internal/vm/vm.go` `authFor`, `fileKeySigner`).
+  That makes topic secrecy load-bearing — see threats T2 and T8 in the
+  threat model.
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
   prompt (`internal/cli/run.go`). The GitHub token and SSH private key
@@ -22,9 +26,10 @@ What the code actually does, so expectations match reality:
 - Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
   are fetched only from HTTPS URLs on GitHub hosts and SHA-256-checked
   against the checksum file from the same GitHub release (binaries stream
-  to disk under a 512 MiB cap). That detects corruption and mismatched
-  assets; it is not a signature, and it does not protect against a
-  compromised release itself (threat T1 in the threat model).
+  to disk under a 512 MiB cap; the checksum file is capped at 16 MiB).
+  That detects corruption and mismatched assets; it is not a signature,
+  and it does not protect against a compromised release itself (threat
+  T1 in the threat model).
 - On the machine, gauntlet and microagent run as your SSH user with the
   uploaded secrets on the same filesystem. rvm-gauntlet provides no
   isolation between the workload (the repo being worked on) and those
