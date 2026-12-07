@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -110,13 +111,20 @@ func trustAgyWorkspace(dir string) error {
 	if raw, present := settings["trustedWorkspaces"]; present && list == nil && raw != nil {
 		return fmt.Errorf("agy settings %s: trustedWorkspaces is not a list", path)
 	}
+	// JSON cannot store non-UTF-8 bytes: Marshal would turn a legal POSIX
+	// path into U+FFFD and trust a directory that does not exist.
+	if !utf8.ValidString(dir) {
+		return fmt.Errorf("agy trusted workspace %q is not valid UTF-8; rename it to valid UTF-8", dir)
+	}
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
 	for _, d := range list {
 		if s, ok := d.(string); ok && norm.NFC.String(filepath.Clean(s)) == cleanDir {
 			return nil
 		}
 	}
-	settings["trustedWorkspaces"] = append(list, dir)
+	// Store the canonical form dedup compares on, not the raw caller string:
+	// an NFD or trailing-slash entry need not byte-match the path agy opens.
+	settings["trustedWorkspaces"] = append(list, cleanDir)
 	out, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", path, err)

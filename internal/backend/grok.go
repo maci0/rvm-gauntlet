@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -131,6 +132,11 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	// reported NFD (macOS) by git and NFC by config, and byte equality
 	// would append a duplicate section per launch.
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
+	// TOML %q cannot represent non-UTF-8 bytes: Go emits \xff, which is
+	// not a valid TOML escape, so grok would never match the folder.
+	if !utf8.ValidString(dir) {
+		return fmt.Errorf("grok trusted folder %q is not valid UTF-8; rename it to valid UTF-8", dir)
+	}
 	if trustedFolderPresent(b, cleanDir) {
 		return nil
 	}

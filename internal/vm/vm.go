@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 	"golang.org/x/term"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
@@ -76,10 +77,14 @@ func KeyPath() string {
 // a Windows home is C:\Users\…, and CutPrefix(p, home+"/") would never match.
 func DisplayPath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		// Rel, not a home+"/" prefix: separators differ (Windows), a trailing
-		// separator on $HOME would defeat the prefix, and a sibling like
-		// $HOME2 must not collapse. A ".." result means p is outside home.
-		if rel, err := filepath.Rel(home, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		// Compare NFC-normalized: macOS reports $HOME paths in NFD while
+		// git/config may carry NFC (and vice versa); byte matching missed
+		// the home collapse and leaked the username-bearing path. Then
+		// Rel, not a home+"/" prefix: separators differ (Windows), a
+		// trailing separator on $HOME would defeat the prefix, and a
+		// sibling like $HOME2 must not collapse (Rel yields ".." then).
+		np, nh := norm.NFC.String(p), norm.NFC.String(home)
+		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if rel == "." {
 				return "~"
 			}

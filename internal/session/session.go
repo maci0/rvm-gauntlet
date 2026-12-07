@@ -68,14 +68,53 @@ func hasControl(s string) bool {
 		// have no business in ids, paths, branches or shell-bound fields:
 		// bidi controls (U+202A-202E, U+2066-2069), zero-width/format
 		// (U+200B-200F, U+202A-202E, U+2060-2064, U+FEFF), and soft hyphen.
+		// Also U+061C (ALM), U+180E (MVS, formerly a space), and the
+		// interlinear annotation controls U+FFF9-FFFB (already listed) —
+		// same invisible-format class, missed by the earlier ranges.
 		// Without this a crafted session file smuggles look-alike text past
 		// display and log review into remote shell commands.
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad ||
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0xad || r == 0x061c || r == 0x180e ||
 			(r >= 0x200b && r <= 0x200f) || (r >= 0x202a && r <= 0x202e) ||
 			(r >= 0x2060 && r <= 0x206f) || r == 0xfeff || r == 0xfff9 ||
 			r == 0xfffa || r == 0xfffb {
 			return true
 		}
+	}
+	return false
+}
+
+// hasLoneSurrogateEscape reports whether raw JSON bytes contain a \uXXXX
+// escape in D800-DFFF not paired with a following low-surrogate escape.
+// encoding/json decodes a lone surrogate to U+FFFD, silently corrupting
+// the field; a valid pair decodes to its astral rune and is left alone.
+func hasLoneSurrogateEscape(b []byte) bool {
+	for i := 0; i+1 < len(b); i++ {
+		if b[i] != '\\' {
+			continue
+		}
+		if b[i+1] == '\\' {
+			i++ // escaped backslash: following "ud800" is literal text
+			continue
+		}
+		if b[i+1] != 'u' || i+5 >= len(b) {
+			continue
+		}
+		v, err := strconv.ParseUint(string(b[i+2:i+6]), 16, 32)
+		if err != nil || v < 0xd800 || v > 0xdfff {
+			continue
+		}
+		if v >= 0xdc00 {
+			return true // low surrogate with no preceding high
+		}
+		// High surrogate: valid only if immediately followed by \udc00-\udfff.
+		j := i + 6
+		if j+5 < len(b) && b[j] == '\\' && b[j+1] == 'u' {
+			if w, err := strconv.ParseUint(string(b[j+2:j+6]), 16, 32); err == nil && w >= 0xdc00 && w <= 0xdfff {
+				i = j + 5
+				continue
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -172,6 +211,13 @@ func (s *Session) validate() error {
 			if err != nil || host == "" || perr != nil || n < 1 || n > 65535 {
 				return fmt.Errorf("bad addr %q", s.Addr)
 			}
+			// Addr must be in the canonical form parseHost stores —
+			// lowercase/punycode host, canonical port — or the file
+			// loads but dials/validates a different host than
+			// known_hosts recorded. Re-joining must round-trip.
+			if canon := canonicalSSHAddr(host, n); canon == "" || canon != s.Addr {
+				return fmt.Errorf("bad addr %q", s.Addr)
+			}
 		}
 	case TransportTailcat:
 		if s.Addr != "" && !tailcatAddrPattern.MatchString(s.Addr) {
@@ -179,6 +225,25 @@ func (s *Session) validate() error {
 		}
 	}
 	return nil
+}
+
+// canonicalSSHAddr returns host:port as parseHost stores it, or "" if host
+// is not in that form: IP literals via net.IP.String, ASCII hosts already
+// lowercase with no empty labels or leading dot, non-ASCII only as their
+// punycode A-label (so raw Unicode never reaches known_hosts byte equality).
+func canonicalSSHAddr(host string, port int) string {
+	if ip := net.ParseIP(host); ip != nil {
+		return net.JoinHostPort(ip.String(), strconv.Itoa(port))
+	}
+	if !utf8.ValidString(host) || host != strings.ToLower(host) || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") || strings.Contains(host, "..") || host == "" || strings.HasPrefix(host, "-") {
+		return ""
+	}
+	for _, r := range host {
+		if r >= 0x80 {
+			return ""
+		}
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // NewID names a session by its start time in UTC, which also sorts sessions by age.
@@ -536,6 +601,11 @@ func (st Store) Load(id string) (*Session, error) {
 	// (the write side already refuses non-UTF-8 values; see validUTF8).
 	if !utf8.Valid(b) {
 		return nil, fmt.Errorf("session %s is corrupt: file is not valid UTF-8", id)
+	}
+	// Same lossy decode for lone-surrogate escapes: json turns \ud800
+	// into U+FFFD, so the stored field would act on mangled text.
+	if hasLoneSurrogateEscape(b) {
+		return nil, fmt.Errorf("session %s is corrupt: lone surrogate escape", id)
 	}
 	var s Session
 	dec := json.NewDecoder(strings.NewReader(string(b)))
