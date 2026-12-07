@@ -67,8 +67,8 @@ help:
 	@echo "make fmt        gofmt -s -w cmd internal"
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
-	@echo "make race       tests under -race (needs a C compiler; part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go mod tidy, shellcheck, tests, race, SBOM LF"
+	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go mod tidy, shellcheck, tests, SBOM LF"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag)"
 
@@ -86,9 +86,11 @@ fmt:
 # "(cached)", so the slowest/skips summaries below would silently describe an older run.
 # Subtest results are indented (`    --- PASS: TestX/sub (0.00s)`), so the greps must
 # not anchor at line start or they miss subtests — slowest included — and any subtest skip.
-# Gate timing prints wall time and step times (`time` on the cheap checks in `check`)
+# Gate timing prints wall time and step times (per-step `date +%s` deltas in `check`)
 # so a run's duration is kept in the log without a history store; CI job/step times
-# remain the record across runs.
+# remain the record across runs. The skips line separates `[no test files]` packages
+# (printed as `? pkg [no test files]`, not a skipped test) from `--- SKIP` lines, so
+# "no test files" never masquerades as a test skip count.
 test:
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(date +%s); \
@@ -98,8 +100,9 @@ test:
 	echo "test: $$(( $$(date +%s) - start ))s (go test -v -count=1 ./...)"; \
 	echo "--- slowest tests ---"; \
 	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
-	echo "--- skips ---"; \
-	grep -E -- '--- SKIP|no test files' $(SCRATCH)/test-output.txt || echo "(no skips)"; \
+	echo "--- skips (--- SKIP lines; [no test files] packages listed separately) ---"; \
+	grep -E -- '--- SKIP' $(SCRATCH)/test-output.txt || echo "(no --- SKIP lines)"; \
+	grep -E -- 'no test files' $(SCRATCH)/test-output.txt || echo "(every package has tests)"; \
 	exit $$ec
 
 test-one:
@@ -107,11 +110,13 @@ test-one:
 	TMPDIR=$(TEST_TMP) go test $(PKG) -run '$(RUN)' -v -count=1
 
 # race runs the suite under the race detector (requires CGO; the shipped
-# binary stays CGO_ENABLED=0). Separate from `test` so the edit loop stays
-# fast, but part of `check`: concurrent session/upload/pull paths rely on
-# it. Findings are failures, never suppressed. -count=1 keeps it uncached
-# (like `test`) so a cached pass cannot hide a race that only the nightly
-# CI job would otherwise rerun. Like `test` it runs -v into
+# binary stays CGO_ENABLED=0). Not part of the per-push `check` gate: it
+# re-runs the whole suite at ~3x cost, so per-push and nightly CI both run
+# it on a schedule instead (nightly race job in ci.yml, plus `make release`,
+# whose target depends on `check` and adds `race` before building). Locally,
+# run `make race` after changing concurrent code. Findings are failures,
+# never suppressed. -count=1 keeps it uncached (like `test`) so a cached
+# pass cannot hide a race. Like `test` it runs -v into
 # $(SCRATCH)/race-output.txt (CI keeps it as an artifact) and prints its
 # wall time plus any skips: without -v the race run records no per-test
 # times and hides every skip behind one package line.
@@ -123,12 +128,17 @@ race:
 	cat $(SCRATCH)/race-output.txt; \
 	echo "--- gate timing ---"; \
 	echo "race: $$(( $$(date +%s) - start ))s (go test -v -race -count=1 ./...)"; \
-	echo "--- skips (race) ---"; \
-	grep -E -- '--- SKIP|no test files' $(SCRATCH)/race-output.txt || echo "(no skips)"; \
+	echo "--- skips (race; --- SKIP lines; [no test files] packages separately) ---"; \
+	grep -E -- '--- SKIP' $(SCRATCH)/race-output.txt || echo "(no --- SKIP lines)"; \
+	grep -E -- 'no test files' $(SCRATCH)/race-output.txt || echo "(every package has tests)"; \
 	exit $$ec
 
 # check runs the cheap checks first (gofmt, vet, shellcheck), then the tests, so a
 # formatting or lint failure stops the gate in seconds instead of after the test run.
+# The race suite is deliberately not in this per-push gate (see `race` above):
+# measured on this host the plain suite is ~6s and the race re-run ~14s, so
+# every push paid ~3x for a second full pass; the nightly job and `make
+# release` still run it, so a race still fails the release and the schedule.
 # gofmt -s (simplifications the tree already satisfies) is scoped to cmd/ and internal/:
 # `gofmt -s -l .` also lists generated files elsewhere in the tree, so a second
 # `make check` could fail on a clean tree. Tests also keep TMPDIR outside the
@@ -152,16 +162,18 @@ check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
-	@echo "--- gate timing ---"
-	@start=$$(date +%s); test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; exit 1; }; echo "gofmt: $$(( $$(date +%s) - start ))s"
-	@start=$$(date +%s); ( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"
-	@start=$$(date +%s); ( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"
-	@start=$$(date +%s); ( shellcheck internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"
-	$(MAKE) test
-	$(MAKE) race
-	@start=$$(date +%s); PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; exit $$ec
-	PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1
-	@echo "check total: (sum of the step times above; make re-invocation overhead excluded)"
+	@check_start=$$(date +%s); start=$$check_start; \
+	echo "--- gate timing ---"; \
+	test -z "$$(gofmt -s -l cmd internal)" || { gofmt -s -l cmd internal; echo "gofmt: $$(( $$(date +%s) - start ))s"; exit 1; }; \
+	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( shellcheck internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; \
+	$(MAKE) test || exit 1; start=$$(date +%s); \
+	PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py; ec=$$?; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; \
+	if [ $$ec -ne 0 ]; then exit $$ec; fi; \
+	PYTHONWARNINGS=error python3 scripts/check_changelog.py 0.1.1 || exit 1; \
+	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
 # cross reproduces the ci.yml cross job locally: vet and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.
@@ -183,7 +195,10 @@ cross:
 # lines, which `update` parses by name.
 # The glob is sorted explicitly (LC_ALL=C above makes it bytewise on every libc): checksum
 # order must not depend on shell locale or filesystem enumeration order.
+# release runs the race suite explicitly (`release` recipe below, first line):
+# `check` no longer runs it per-push, but a release must still fail on a race.
 release: check
+	$(MAKE) race
 	rm -rf dist && mkdir -p dist
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
 	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \

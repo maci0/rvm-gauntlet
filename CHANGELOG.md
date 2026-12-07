@@ -27,6 +27,7 @@ fails rather than publishing a tag with no section here.
 
 ### Fixed
 
+- Gate time no longer pays for the same suite twice on every push: `make check` drops its second full pass under the race detector (measured ~6s plain vs ~14s race on this host), and the nightly scheduled race job and `make release` run it instead, so a race still fails the schedule and the release. `make check` now prints a measured wall-clock total, and its skips summary lists `--- SKIP` lines separately from `[no test files]` packages instead of conflating them. `make cross` no longer fails its windows vet leg on `syscall.Kill` in a unix-only test helper (split behind `killPID` unix/windows test files).
 - Cloud launches now derive the SSH public key from the private key instead of reading the sibling `.pub`: a missing, stale or mismatched `.pub` previously passed launch validation and provisioned a VM that authorized a key the client never offered (auth failure only after agent launch and VM boot). `doctor` warns when a sibling `.pub` disagrees with the derived half. Help and README now also list `SSH_AUTH_SOCK`, `LocalAppData` (Windows cache fallback) and `TERM`, and state that cloud backends require an unencrypted file key.
 - `ls` ages can no longer go hugely negative when the clock steps back between runs.
 - `update` no longer downgrades a build that is ahead of the latest release (it previously only compared for equality), and `update` replaces the binary durably (fsynced file, then directory, after the rename).

@@ -6,7 +6,7 @@
 - `shellcheck` on PATH (`apt install shellcheck`, `brew install shellcheck`). `make check` names it if missing.
 - `git` (tests shell out to it).
 - `python3` on PATH — for `make check` (SBOM LF test) and `make release` (`scripts/make-sbom.py` emits the CycloneDX SBOM; stdlib only, no pip installs). The release target names it if missing; the Go unit tests do not need it.
-- A C compiler for `make race` (part of `make check`; the shipped binary stays `CGO_ENABLED=0`).
+- A C compiler for `make race` (nightly CI and `make release`, not the per-push `make check`; the shipped binary stays `CGO_ENABLED=0`).
 
 No other services, code generation, or network access needed for the unit tests.
 
@@ -18,8 +18,8 @@ Supported platforms (the claim CI and releases are judged against): local runs o
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
-make check         # full gate CI runs on this host: gofmt -s, vet, go mod tidy, shellcheck, tests, race, SBOM LF (PYTHONWARNINGS=error)
-make race          # tests under the race detector (needs a C compiler; part of `make check`)
+make check         # full gate CI runs on this host: gofmt -s, vet, go mod tidy, shellcheck, tests, SBOM LF (PYTHONWARNINGS=error)
+make race          # tests under the race detector (needs a C compiler; nightly CI + `make release`, not in `make check`)
 make cross         # vet+build the CI cross matrix (release targets + windows/amd64); `make check` alone vets only the host GOOS
 make fmt           # gofmt -s -w cmd internal
 ```

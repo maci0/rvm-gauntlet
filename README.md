@@ -87,7 +87,7 @@ Secrets travel only over SSH, never through an agent's prompt. Nothing outside `
 
 ## Status
 
-Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). The agy backend has not been run since the Go rewrite; the bash prototype ran it. `make check` runs gofmt, vet, shellcheck, the unit tests (including run.sh executed with a stub gauntlet), the race detector and the SBOM LF test.
+Verified 2026-12-07 with the ssh backend against localhost (launch, detach, `status`, `wait`, `ssh`, `pull`, `rm` refusing unpushed work, `rm --force`, attach and Ctrl-b d through a pty, deploy key cleanup) and with the grok backend (launch, `wait`, `status`, `rm`). The agy backend has not been run since the Go rewrite; the bash prototype ran it. `make check` runs gofmt, vet, shellcheck, the unit tests (including run.sh executed with a stub gauntlet) and the SBOM LF test; the race-detector suite runs nightly in CI and at release time (`make race`).
 
 Limits:
 

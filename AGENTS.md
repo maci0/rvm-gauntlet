@@ -4,7 +4,7 @@ Go CLI that runs gauntlet on a remote machine. Layout and design: [docs/architec
 
 ## Gates
 
-- `make check`: gofmt -s, go vet, `go mod tidy -diff`, shellcheck on `internal/remote/*.sh`, `go test ./...` and the race detector (both with `TMPDIR` outside the tree, see `TEST_TMP` in the Makefile), and `PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py`; requires `shellcheck` and `python3` on PATH (the target names shellcheck if missing) and a C compiler for race.
+- `make check`: gofmt -s, go vet, `go mod tidy -diff`, shellcheck on `internal/remote/*.sh`, `go test ./...` (with `TMPDIR` outside the tree, see `TEST_TMP` in the Makefile), and `PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py`; requires `shellcheck` and `python3` on PATH (the target names shellcheck if missing). The race detector (`make race`, needs a C compiler) is not in the per-push gate: nightly CI and `make release` run it, so every push avoids paying ~3x for a second full suite pass.
 - Single test: `make test-one PKG=./internal/ntfy RUN=TestWaitAddress`.
 - A change to `internal/remote/*.sh` needs a rebuild: the scripts are embedded (`//go:embed` in `internal/remote/remote.go`); `make check`/`make build` rebuilds, a plain `go test` also re-embeds.
 
