@@ -33,7 +33,15 @@ What the code actually does, so expectations match reality:
 - On the machine, gauntlet and microagent run as your SSH user with the
   uploaded secrets on the same filesystem. rvm-gauntlet provides no
   isolation between the workload (the repo being worked on) and those
-  secrets beyond filesystem modes (threat T3).
+  secrets beyond filesystem modes (threat T3). The one-shot `running`
+  marker `run.sh` claims before starting gauntlet only prevents a replay
+  from running gauntlet twice; it lives on the same filesystem as the
+  workload and can be deleted by it — it is not isolation.
+- Captured remote command output is bounded: ctx-less `Output`/`Upload`
+  stop after 2 minutes and captured stdout+stderr share a 32 MiB budget;
+  cancelling a run closes the SSH connection. Interactive `attach`,
+  `logs` (`tail -F`), and the `pull` bundle are streamed, not byte-capped
+  (threat T11 in the threat model).
 
 ## Reporting a vulnerability
 
