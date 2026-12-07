@@ -35,6 +35,14 @@ import (
 
 const dialTimeout = 45 * time.Second
 
+// sshKeyExchanges prefers the hybrid ML-KEM-768/X25519 exchange (harvest-now-
+// decrypt-later resistance for key material and machine secrets in transit)
+// and falls back through the library's other secure exchanges, so a peer that
+// only offers a classical exchange still connects. The supported set is the
+// library default reordered PQ-first; unsupported names are ignored by
+// x/crypto/ssh, so this stays correct across its versions.
+var sshKeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519, ssh.KeyExchangeECDHP256, ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeDH14SHA256, ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDHGEXSHA256}
+
 // dialPolicy returns a session's optional DialRetry override (tests fail an unreachable
 // machine fast); nil means the package default.
 func dialPolicy(s *session.Session) retry.Policy {
@@ -90,15 +98,19 @@ func DisplayPath(p string) string {
 			if rel == "." {
 				return "~"
 			}
-			return "~" + string(filepath.Separator) + rel
+			return "~" + string(filepath.Separator) + textbound.SingleLine(rel)
 		}
 	}
+	// Collapsed like every shareable rendering (DisplayPath pipe): paths are
+	// operator input (RVM_SSH_KEY, .grok/) and doctor output is pasted into
+	// bug reports, so home components and embedded controls must not survive.
 	clean := filepath.Clean(p)
 	parts := strings.Split(clean, string(filepath.Separator))
+	joined := filepath.Base(clean)
 	if len(parts) >= 2 {
-		return strings.Join(parts[len(parts)-2:], string(filepath.Separator))
+		joined = strings.Join(parts[len(parts)-2:], string(filepath.Separator))
 	}
-	return filepath.Base(clean)
+	return textbound.SingleLine(joined)
 }
 
 // HasUsableKey reports whether authFor could offer at least one key for the
@@ -182,7 +194,7 @@ func auth() (ssh.AuthMethod, func(), error) {
 	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
 		signers = append(signers, s)
 	} else {
-		reasons = append(reasons, fmt.Sprintf("%s: %v", KeyPath(), err))
+		reasons = append(reasons, fmt.Sprintf("%s: %v", DisplayPath(KeyPath()), err))
 	}
 	var closeAgent func()
 	if sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n"); sock != "" {
@@ -354,7 +366,8 @@ func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod, hk ssh.
 		return nil, err
 	}
 	return handshake(conn, s.Addr, nil, &ssh.ClientConfig{
-		User: name, Auth: []ssh.AuthMethod{am}, HostKeyCallback: hk, HostKeyAlgorithms: algos,
+		Config: ssh.Config{KeyExchanges: sshKeyExchanges},
+		User:   name, Auth: []ssh.AuthMethod{am}, HostKeyCallback: hk, HostKeyAlgorithms: algos,
 		Timeout: dialTimeout,
 	})
 }
@@ -382,7 +395,8 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address, so
 	// the SSH host key adds nothing; tailcat's own ssh client does the same.
 	return handshake(conn, "tailcat", tc, &ssh.ClientConfig{
-		Auth: []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
+		Config: ssh.Config{KeyExchanges: sshKeyExchanges},
+		Auth:   []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
 	})
 }
 
@@ -399,7 +413,7 @@ func handshake(conn net.Conn, addr string, tc tunnel, cfg *ssh.ClientConfig) (*V
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
 			// the server does not accept these keys; retrying will not change that
-			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", KeyPath(), err))
+			return nil, retry.Permanent(fmt.Errorf("SSH keys rejected (%s, ssh-agent): %w", DisplayPath(KeyPath()), err))
 		}
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/github"
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
@@ -131,9 +132,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		case c.err != nil:
 			mark, failed = "FAIL", true
 		}
-		fmt.Fprintf(a.Out, "%s  %s", mark, c.name)
+		// One shareable line: c.err may wrap os errors carrying the raw
+		// key/config paths, and terminal escapes must not survive into the
+		// pasted output either.
+		fmt.Fprintf(a.Out, "%s  %s", mark, textbound.SingleLine(c.name))
 		if c.err != nil {
-			fmt.Fprintf(a.Out, ": %v", c.err)
+			fmt.Fprintf(a.Out, ": %s", textbound.SingleLine(c.err.Error()))
 		}
 		fmt.Fprintln(a.Out)
 	}

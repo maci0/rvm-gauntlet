@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // update replaces the running binary with the latest release, verified against its checksums.txt.
@@ -37,11 +38,13 @@ func (a *App) update(ctx context.Context, args []string) error {
 	current := "v" + strings.TrimPrefix(a.Version, "v")
 	if tag == current || isOlder(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
-		fmt.Fprintf(a.Out, "rvm-gauntlet %s is the latest release\n", a.Version)
+		fmt.Fprintf(a.Out, "rvm-gauntlet %s is the latest release\n", textbound.SingleLine(a.Version))
 		return nil
 	}
 	if *checkOnly {
-		fmt.Fprintf(a.Out, "rvm-gauntlet %s is available (running %s); run rvm-gauntlet update\n", tag, a.Version)
+		// tag comes from the release API: collapse controls so a hostile
+		// tag cannot forge a second line or repaint the terminal.
+		fmt.Fprintf(a.Out, "rvm-gauntlet %s is available (running %s); run rvm-gauntlet update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
 		return nil
 	}
 	self, err := os.Executable()
@@ -62,7 +65,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err := replaceFile(path, self); err != nil {
 		return fmt.Errorf("replace %s: %w", self, err)
 	}
-	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", a.Version, tag, self)
+	fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.SingleLine(self))
 	return nil
 }
 

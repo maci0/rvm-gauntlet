@@ -60,6 +60,21 @@ func isControl(r rune) bool {
 	return (r < 0x20 && r != '\t' && r != '\n') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
 }
 
+// SingleLine returns s with control/bidi/format runes replaced by U+FFFD and
+// newlines collapsed to spaces, through Snippet. Errors and shareable
+// messages include interior operator-chosen text (env paths, CLI banners,
+// remote subjects) and may be wrapped with %w and printed far from the
+// sink, so the boundary that renders them must not leave a raw embedded
+// newline free to forge a second log line, nor terminal escapes free to
+// repaint the terminal. Snippet alone keeps newlines (callers that split
+// by line need them); this one is only for single-line display.
+func SingleLine(s string) string {
+	last := strings.NewReplacer("\n", " ").Replace(Snippet(s))
+	// Snippet trimmed only the ends before newlines were collapsed, so a
+	// newline at an edge became a stray leading/trailing space.
+	return strings.TrimSpace(last)
+}
+
 // isFormat reports runes that can spoof displayed text without being visible:
 // the same set dropRune drops, shared so Snippet and TruncateBytes cannot
 // diverge. ZWJ (U+200D) inside emoji sequences is dropped here too, as it

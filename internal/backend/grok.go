@@ -102,14 +102,14 @@ func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now
 	// it instead of leaking a running cloud agent that counts against the plan limit.
 	if last := textbound.LastLine(out.String()); last != "" {
 		if uerr := json.Unmarshal([]byte(last), &res); uerr != nil && runErr == nil {
-			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, textbound.Snippet(out.String()))
+			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, textbound.SingleLine(out.String()))
 		}
 		if res.BcID != "" {
 			s.Agent = res.BcID
 		}
 	}
 	if runErr != nil || res.BcID == "" {
-		msg := strings.TrimSpace(errb.String() + "\n" + out.String())
+		msg := textbound.SingleLine(errb.String() + "\n" + out.String())
 		if strings.Contains(msg, "reached the limit") {
 			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
 		}

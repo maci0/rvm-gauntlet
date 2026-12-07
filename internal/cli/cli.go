@@ -20,6 +20,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // defaultBackend is used when neither --rvm-backend nor RVM_BACKEND names one.
@@ -189,14 +190,14 @@ func Main(version string, args []string) int {
 		return int(code)
 	case errors.As(err, &uerr):
 		if uerr.msg != "" {
-			fmt.Fprintln(a.Err, "rvm-gauntlet:", uerr.msg)
+			fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(uerr.msg))
 		}
 		return 2
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
 		return 130
 	}
-	fmt.Fprintln(a.Err, "rvm-gauntlet:", err)
+	fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(err.Error()))
 	return 1
 }
 
@@ -523,5 +524,7 @@ func cacheDir() (string, error) {
 }
 
 func (a *App) step(format string, args ...any) {
-	fmt.Fprintf(a.Err, "==> "+format+"\n", args...)
+	// args include operator/network text (tags, workdirs); a raw embedded
+	// newline/escape must not forge a second log line or repaint the terminal.
+	fmt.Fprintf(a.Err, "%s\n", "==> "+textbound.SingleLine(fmt.Sprintf(format, args...)))
 }
