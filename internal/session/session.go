@@ -58,6 +58,12 @@ const (
 // calls; a crafted file must not reach those sinks unchecked.
 var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
 
+// maxSessionFileBytes caps one session record Load buffers. save() writes
+// a MarshalIndent of Session — args are the only unbounded field and are
+// argv-sized in practice — so 1 MiB is generous headroom that still
+// bounds List's per-file allocation against a planted oversized file.
+const maxSessionFileBytes = 1 << 20
+
 func hasControl(s string) bool {
 	for _, r := range s {
 		// C0/C1 controls (incl. NEL U+0085) plus invisible format chars that
@@ -697,13 +703,32 @@ func (st Store) Load(id string) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(err))
 	}
-	b, err := io.ReadAll(sf)
+	// Bounded read, like every other unbounded-file read in this tree:
+	// Load runs per file in List, so a planted oversized session file
+	// must not buffer whole. The cap is generous over a MarshalIndent
+	// record (a few KiB); over it the file is corrupt, matching the
+	// refusal shape of the checks below. Sizing via the open handle
+	// (fstat) rather than a stat-then-read path keeps the guard's claim
+	// that no swap after the check can change what is read.
+	fi, serr := sf.Stat()
+	if serr != nil {
+		sf.Close()
+		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(serr))
+	}
+	if fi.Size() > maxSessionFileBytes {
+		sf.Close()
+		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
+	}
+	b, err := io.ReadAll(io.LimitReader(sf, maxSessionFileBytes+1))
 	cerr := sf.Close()
 	if err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return nil, fmt.Errorf("session %s: %w", id, textbound.RedactFSErr(err))
+	}
+	if int64(len(b)) > maxSessionFileBytes {
+		return nil, fmt.Errorf("session %s is corrupt: file exceeds %d bytes", id, maxSessionFileBytes)
 	}
 	// encoding/json silently replaces invalid UTF-8 bytes with U+FFFD on
 	// unmarshal: a file whose path bytes are not valid UTF-8 would load
