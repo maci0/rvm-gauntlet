@@ -25,9 +25,11 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 	}
 
 	var hits atomic.Int32
+	var archives atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := hits.Add(1)
 		if strings.HasSuffix(r.URL.Path, "ArchiveBackgroundComposer") {
+			archives.Add(1)
 			w.WriteHeader(http.StatusServiceUnavailable)
 			fmt.Fprint(w, `{"message":"try again"}`)
 			return
@@ -54,11 +56,18 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 	}
 
 	hits.Store(0)
+	archives.Store(0)
 	err := grok{}.Release(ctx, &session.Session{Agent: "a"})
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("Release err = %v, want 503 surfaced", err)
 	}
-	if got := hits.Load(); got != 1 {
+	// Release reads status first (its first Get 503s here, so the read
+	// retries once) then archives exactly once: the mutation still gets
+	// one attempt, never a retry.
+	if got := archives.Load(); got != 1 {
 		t.Errorf("mutating method attempts = %d, want 1", got)
+	}
+	if got := hits.Load(); got != 3 {
+		t.Errorf("Release hits = %d, want 3 (retried status read + one archive)", got)
 	}
 }

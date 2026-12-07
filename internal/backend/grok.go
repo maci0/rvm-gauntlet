@@ -305,8 +305,19 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 }
 
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
+//
+// Idempotent: rm/rollback retry Release after any failure, and Archive
+// itself is never retried (rpcAttempts=1) because a lost-response archive
+// may have landed server-side. So Release first reads status: an already
+// stopped/archived agent needs no second archive, and a retry after a
+// lost-response 503 adopts the archive that applied instead of issuing
+// another. Only a live agent is archived; an unreadable status falls
+// through to the archive attempt, which is the pre-existing behaviour.
 func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
+		return nil
+	}
+	if st := (grok{}).Status(ctx, s); st == Stopped {
 		return nil
 	}
 	return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)

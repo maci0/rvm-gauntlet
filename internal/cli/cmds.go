@@ -270,8 +270,12 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	}
 	var errb bytes.Buffer
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
+	// Fixed committer date: commit-tree otherwise stamps now, so an
+	// unchanged rerun mints a new wip commit every second and the ref
+	// moves under the user. The epoch ident makes the same tree+parent
+	// produce the same commit, so rerunning pull converges on one wip.
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
-		`git update-ref refs/rvm/wip "$(git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
+		`git update-ref refs/rvm/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
 	// Bundle streams to disk (temp file removed below); cap its size with both
 	// the shared bounded writer and cappedFile so a runaway machine cannot

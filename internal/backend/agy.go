@@ -69,6 +69,15 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
 	c.Stdout, c.Stderr = outW, outW
 	if err := c.Run(); err != nil {
+		// A rerun (ambiguous launch failure, double-launch) finds its own
+		// session already live: tmux refuses the duplicate name. That
+		// session carries this run's prompt, so convergence is success —
+		// failing would leak the first agent against the plan limit with
+		// the session file naming a launch that "failed". Verify over
+		// has-session rather than trusting the error text.
+		if _, herr := tmux(lctx, "has-session", "-t", "="+s.Agent); herr == nil {
+			return nil
+		}
 		if oerr := outW.Err(); oerr != nil {
 			err = oerr
 		}
