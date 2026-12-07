@@ -59,6 +59,27 @@ func KeyPath() string {
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
+// DisplayPath renders p for messages meant to be shared (doctor output, bug
+// reports): a path under $HOME collapses to ~/..., anything else keeps only
+// its trailing components, so a username-bearing home directory never leaks.
+// The real path stays available via KeyPath for actual filesystem use.
+func DisplayPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
+			return "~/" + rest
+		}
+		if p == home {
+			return "~"
+		}
+	}
+	clean := filepath.Clean(p)
+	parts := strings.Split(clean, string(filepath.Separator))
+	if len(parts) >= 2 {
+		return strings.Join(parts[len(parts)-2:], "/")
+	}
+	return filepath.Base(clean)
+}
+
 // HasUsableKey reports whether authFor could offer at least one key for the
 // ssh transport: the key file parses as an unencrypted private key, or an
 // ssh-agent answers.
@@ -67,7 +88,7 @@ func HasUsableKey() error {
 		done()
 		return nil
 	}
-	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", KeyPath())
+	return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key)", DisplayPath(KeyPath()))
 }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers

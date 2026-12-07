@@ -277,14 +277,18 @@ func (a *App) list(ctx context.Context) error {
 	}
 	wg.Wait()
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tARGS")
+	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY")
 	for i, s := range all {
 		key := "-"
 		if s.DeployKeyID != 0 {
 			key = "yes"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			a.sessionAge(s.Created), key, strings.Join(s.Args, " "))
+		// No ARGS column: s.Args are free-form gauntlet flags/values and may carry
+		// paths, prompts or other personal data; ls needs only enough to tell
+		// sessions apart, which ID/REPO/AGE already give. The full args stay in
+		// the 0600/0700 session file the operator owns.
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
+			a.sessionAge(s.Created), key)
 	}
 	return w.Flush()
 }

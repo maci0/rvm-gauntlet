@@ -37,15 +37,18 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		return nil
 	}
 	if len(f.gauntlet) > 0 {
-		return usageErrf("doctor takes only --rvm-* flags, got %q", f.gauntlet)
+		// Name the problem, not the values: gauntlet args are free-form and may
+		// carry personal data the operator pasted by mistake; doctor output is
+		// meant to be pasted into bug reports.
+		return usageErrf("doctor takes only --rvm-* flags")
 	}
 	home, _ := os.UserHomeDir()
 	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
 	exists := func(p string) error { _, err := os.Stat(p); return err }
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
-		{name: "SSH key " + vm.KeyPath(), err: vm.HasUsableKey()},
-		{name: "microagent config " + microagentConfig(), err: exists(microagentConfig())},
+		{name: "SSH key " + vm.DisplayPath(vm.KeyPath()), err: vm.HasUsableKey()},
+		{name: "microagent config " + vm.DisplayPath(microagentConfig()), err: exists(microagentConfig())},
 	}
 	_, terr := github.TokenCtx(ctx)
 	checks = append(checks, check{name: "GitHub token", err: terr})
@@ -61,7 +64,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	b, berr := backend.New(f.backend, f.options())
 	checks = append(checks, check{name: "backend " + f.backend, err: berr})
 	if berr == nil && b.Cloud() {
-		checks = append(checks, check{name: "public key " + vm.KeyPath() + ".pub", err: exists(vm.KeyPath() + ".pub")})
+		checks = append(checks, check{name: "public key " + vm.DisplayPath(vm.KeyPath()+".pub"), err: exists(vm.KeyPath() + ".pub")})
 	}
 	switch f.backend {
 	case "grok":
