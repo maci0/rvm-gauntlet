@@ -359,6 +359,13 @@ func (v *VM) Upload(path string, mode os.FileMode, r io.Reader) error {
 	return nil
 }
 
+// sha256Cmd verifies a remote file with whichever tool the machine has: GNU sha256sum
+// (Linux) or BSD shasum -a 256 (stock macOS, which has no sha256sum).
+func sha256Cmd(remote string) string {
+	q := remoteShellPath(remote)
+	return "if command -v sha256sum >/dev/null; then sha256sum " + q + "; else shasum -a 256 " + q + "; fi"
+}
+
 // UploadVerified uploads a local file and checks its SHA-256 on the machine.
 func (v *VM) UploadVerified(local, dst string, mode os.FileMode, sum string) error {
 	f, err := os.Open(local)
@@ -369,7 +376,7 @@ func (v *VM) UploadVerified(local, dst string, mode os.FileMode, sum string) err
 	if err := v.Upload(dst, mode, f); err != nil {
 		return err
 	}
-	got, err := v.Output("sha256sum " + remotePath(dst))
+	got, err := v.Output(sha256Cmd(dst))
 	if err != nil {
 		return err
 	}

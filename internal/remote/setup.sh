@@ -5,9 +5,17 @@ set -euo pipefail
 # shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
 . "$(dirname "$0")/vars"
 
-for t in git tmux curl sha256sum; do
+for t in git tmux curl; do
   command -v "$t" >/dev/null || { echo "missing on this machine: $t" >&2; exit 1; }
 done
+# SHA-256 capability, not name: GNU sha256sum on Linux, BSD `shasum -a 256` on stock macOS.
+if command -v sha256sum >/dev/null; then
+  sha256() { sha256sum "$@"; }
+elif command -v shasum >/dev/null; then
+  sha256() { shasum -a 256 "$@"; }
+else
+  echo "missing on this machine: sha256sum (or shasum)" >&2; exit 1
+fi
 # Re-running setup.sh (a launch retry after an ambiguous failure) must converge, not start
 # gauntlet twice: a live tmux session, or an exit-code from a finished run, means this
 # session already launched. Without this guard a rerun after tmux died would re-run the
@@ -63,11 +71,27 @@ if [ -n "$zig_v" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
     command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
     idx=$(curl -fsS https://ziglang.org/download/index.json)
-    url=$(jq -r --arg v "$zig_v" '.[$v]["x86_64-linux"].tarball' <<<"$idx")
-    sha=$(jq -r --arg v "$zig_v" '.[$v]["x86_64-linux"].shasum' <<<"$idx")
-    [ "$url" != null ] || { echo "ziglang.org has no Zig $zig_v for x86_64-linux" >&2; exit 1; }
+    # Capability probe, not hardcoded x86_64: `uname -m` is x86_64/aarch64 on Linux and macOS;
+    # map it onto ziglang.org's index keys and fail loudly on an unknown arch (e.g. an
+    # arm64 remote for which only linux/amd64 gauntlet/microagent assets exist anyway).
+    case $(uname -m) in
+      x86_64|amd64) zig_arch=x86_64 ;;
+      aarch64|arm64) zig_arch=aarch64 ;;
+      *) echo "unsupported machine architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    zig_os=$(uname -s)
+    case $zig_os in
+      Linux) zig_os=linux ;;
+      Darwin) zig_os=macos ;;
+      *) echo "unsupported machine OS: $zig_os" >&2; exit 1 ;;
+    esac
+    zig_key="$zig_arch-$zig_os"
+    url=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].tarball' <<<"$idx")
+    sha=$(jq -r --arg v "$zig_v" --arg k "$zig_key" '.[$v][$k].shasum' <<<"$idx")
+    [ "$url" != null ] && [ "$url" != "" ] || { echo "ziglang.org has no Zig $zig_v for $zig_key" >&2; exit 1; }
     curl -fsSL -o "$D/zig.tar.xz" "$url"
-    echo "$sha  $D/zig.tar.xz" | sha256sum -c --quiet -
+    # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
+    echo "$sha  $D/zig.tar.xz" | sha256 -c --quiet -
     rm -rf "$z.tmp" && mkdir -p "$z.tmp"
     tar -xJf "$D/zig.tar.xz" -C "$z.tmp" --strip-components=1
     rm -rf "$z" && mv "$z.tmp" "$z" && rm "$D/zig.tar.xz"

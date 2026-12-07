@@ -67,9 +67,16 @@ jobs:
           # Explicit, so the module cache does not silently vanish if a future action version flips its default.
           cache: true
           cache-dependency-path: go.sum
-      - run: |
+      # Releases ship darwin/amd64+arm64 and linux/arm64 binaries (see Makefile
+      # `release`) but this job otherwise only builds for the ubuntu host, so
+      # a darwin-only compile break (e.g. a syscall symbol that exists on
+      # linux but not darwin) would first surface at release time. Vet and
+      # build every shipped target; tests stay on linux.
+      - name: Cross-compile every release target
+        run: |
           set -eu
           for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             echo "GOOS=${p%/*} GOARCH=${p#*/}"
-            GOOS=${p%/*} GOARCH=${p#*/} go vet ./...
+            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go vet ./...
+            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build -o /dev/null ./cmd/rvm-gauntlet
           done

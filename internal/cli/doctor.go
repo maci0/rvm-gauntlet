@@ -100,20 +100,25 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	return nil
 }
 
+// sha256Tool accepts either GNU sha256sum (Linux, coreutils) or BSD shasum -a 256
+// (stock macOS, where `sha256sum` does not exist): the remote probe uses the
+// capability, not the command name, so a macOS ssh server is not falsely refused.
+const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/null) || printf 'sha256sum/shasum '`
+
 // probeServer connects to an ssh backend's server and checks the tools the remote scripts need.
 func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
 	s := &session.Session{ID: "doctor"}
 	if err := b.Provision(ctx, s, backend.Env{}); err != nil {
 		return check{name: "server", err: err}
 	}
-	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl sha256sum"}
+	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl and a SHA-256 tool (sha256sum or shasum)"}
 	v, err := vm.Dial(ctx, s)
 	if err != nil {
 		c.err = err
 		return c
 	}
 	defer v.Close()
-	missing, err := v.Output(`for t in bash git tmux curl sha256sum; do command -v "$t" >/dev/null || printf '%s ' "$t"; done`)
+	missing, err := v.Output(`for t in bash git tmux curl; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; ` + sha256Tool)
 	switch {
 	case err != nil:
 		c.err = err

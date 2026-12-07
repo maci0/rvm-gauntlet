@@ -57,7 +57,7 @@ rvm-gauntlet version                           print the version
 --rvm-help           show help
 ```
 
-Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset or relative — a relative value is ignored); `rm` saves the run log to `logs/ID.log` there. Release downloads cache under `$XDG_CACHE_HOME/rvm-gauntlet/` (`~/.cache/rvm-gauntlet/` via `os.UserCacheDir` otherwise). Environment values are trimmed of surrounding whitespace; a blank value counts as unset except for `--rvm-backend=`/`--rvm-host=`, which is an error.
+Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset or relative — a relative value is ignored); `rm` saves the run log to `logs/ID.log` there. Release downloads cache under `$XDG_CACHE_HOME/rvm-gauntlet/` (via `os.UserCacheDir` otherwise: `~/.cache/rvm-gauntlet/` on Linux, `~/Library/Caches/rvm-gauntlet/` on macOS; a relative `XDG_CACHE_HOME` is an error). Environment values are trimmed of surrounding whitespace; a blank value counts as unset except for `--rvm-backend=`/`--rvm-host=`, which is an error.
 
 Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a failed check), 2 a usage error (a bad flag or argument, before anything ran), 130 interrupted. Any other code comes only from `wait`, mirroring gauntlet's exit status. Data goes to stdout, progress and errors to stderr; `attach`, an interactive `ssh` shell, and a launch without `--rvm-detach` need a terminal and refuse without one.
 
@@ -67,13 +67,13 @@ Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a fa
 |---|---|---|---|
 | `grok` | Grok Build cloud VM: 4 vCPU, 16 GB, repo at `/workspace` | `grok` CLI, signed in | 10 running agents on Premium; the 11th is refused |
 | `agy` | Antigravity remote environment: 2 CPU, repo cloned to `~/.rvm/ID/` | `agy` CLI, signed in; `tmux` | 15 running environments |
-| `ssh` | any Linux x86_64 server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl, sha256sum on it (plus `jq` and `xz` for Zig projects) | none |
+| `ssh` | any Linux x86_64 server you own; repo cloned to `~/.rvm/ID/` | `--rvm-host`, its host key in `~/.ssh/known_hosts`, and bash, git, tmux, curl and a SHA-256 tool (`sha256sum`, or `shasum` on macOS) on it (plus `jq` and `xz` for Zig projects) | machine must run linux/amd64 gauntlet/microagent assets (an arm64 remote cannot run them) |
 
 A backend is one file in `internal/backend/` that registers itself; see [docs/architecture.md](docs/architecture.md).
 
 ## How a run works
 
-1. Checks the repo (clean tree, branch pushed, GitHub origin) and fetches the latest gauntlet and microagent releases, checksum-verified and cached in `~/.cache/rvm-gauntlet`. Nothing has started yet, so a mistake costs nothing.
+1. Checks the repo (clean tree, branch pushed, GitHub origin) and fetches the latest gauntlet and microagent releases, checksum-verified and cached under the cache dir (see Usage). Nothing has started yet, so a mistake costs nothing.
 2. Tries to add a fresh write deploy key for this session to the GitHub repo (when the token lacks admin rights it warns and continues without one). A Grok VM's own GitHub token expires an hour after boot.
 3. Gets a machine. A cloud backend starts an agent whose prompt starts a key-only [tailcat](https://github.com/tailscale/tailcat) SSH server and posts its address to a random [ntfy.sh](https://ntfy.sh) topic, then keeps the turn open. The ssh backend just connects.
 4. Over SSH, uploads into `~/.rvm/ID/`: the binaries, your microagent config, the deploy key (if one was created), your git name and email, and two scripts. Setup clones or updates the repo, installs the Zig version `build.zig.zon` asks for, and starts `gauntlet <your flags>` in tmux session `rvm-ID`. For a review run (no subcommand, or `review`) it adds `--sandbox-write ~/.cache --log ~/.rvm/ID/gauntlet.log` unless you already pass `--no-sandbox` or `--log`; subcommands get neither flag.

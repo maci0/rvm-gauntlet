@@ -57,8 +57,8 @@ ENVIRONMENT
                        GitHub token, else the gh CLI's
   XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/rvm-gauntlet (default
                        ~/.local/state/rvm-gauntlet; a relative value is ignored)
-  XDG_CACHE_HOME       release downloads cache (default ~/.cache/rvm-gauntlet, via
-                       os.UserCacheDir)
+  XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /rvm-gauntlet,
+                       i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS)
 
 EXIT STATUS
   0    success; wait also exits 0 when gauntlet exits 0
