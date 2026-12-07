@@ -26,6 +26,17 @@ func (p permanent) Unwrap() error { return p.err }
 // Permanent marks err as not worth retrying; Do returns it at once, unwrapped.
 func Permanent(err error) error { return permanent{err} }
 
+// sleep waits d or until ctx ends. It is a var so tests and a simulator can advance virtual
+// time instead of burning real backoff; production wiring always leaves it as the real timer.
+var sleep = func(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
 // Do calls fn until it succeeds, returns a Permanent error, the attempts run out, or ctx ends.
 func Do(ctx context.Context, p Policy, fn func() error) error {
 	wait := p.Base
@@ -41,10 +52,8 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		if i >= max(p.Attempts, 1)-1 {
 			break
 		}
-		select {
-		case <-ctx.Done():
-			return errors.Join(err, ctx.Err())
-		case <-time.After(wait):
+		if serr := sleep(ctx, wait); serr != nil {
+			return errors.Join(err, serr)
 		}
 		wait = min(wait*2, p.Max)
 	}

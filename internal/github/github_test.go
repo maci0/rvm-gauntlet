@@ -315,6 +315,7 @@ func TestLatestTagAndAddDeployKey(t *testing.T) {
 		case http.MethodGet:
 			// AddDeployKey lists first (findDeployKey) to adopt a key a lost
 			// POST response already created; empty list means create it.
+			// It expects an array, like the real API.
 			if sawBody != nil {
 				t.Errorf("list after create")
 			}

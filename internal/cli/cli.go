@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/backend"
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
@@ -87,6 +88,18 @@ type App struct {
 	Out     io.Writer
 	Err     io.Writer
 	Store   session.Store
+	// Now is the wall clock for session timestamps and ages; nil uses time.Now.
+	// A simulator fixes it so a whole run replays from one instant; the monotonic
+	// timers (retry, poll, keepalive) still use real time unless their own seam is set.
+	Now func() time.Time
+}
+
+// now returns the App clock, defaulting to the real wall clock.
+func (a *App) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
 }
 
 // Main runs one command line and returns the process exit status.

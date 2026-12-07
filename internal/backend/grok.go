@@ -49,7 +49,7 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	if _, err := exec.LookPath("grok"); err != nil {
 		return fmt.Errorf("grok CLI not found: %w", err)
 	}
-	if err := trustGrokFolder(s.Dir); err != nil {
+	if err := trustGrokFolderAt(s.Dir, time.Now()); err != nil {
 		return err
 	}
 	c := exec.CommandContext(ctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
@@ -80,7 +80,11 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 }
 
 // trustGrokFolder appends dir to grok's trusted folders; grok cloud send refuses untrusted folders.
-func trustGrokFolder(dir string) error {
+func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, time.Now()) }
+
+// trustGrokFolderAt is trustGrokFolder with the decided_at instant injected, so a
+// simulated run writes a reproducible trust file instead of the host wall clock.
+func trustGrokFolderAt(dir string, now time.Time) error {
 	home, _ := os.UserHomeDir()
 	path := filepath.Join(home, ".grok", "trusted_folders.toml")
 	b, err := os.ReadFile(path)
@@ -98,7 +102,7 @@ func trustGrokFolder(dir string) error {
 		return err
 	}
 	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
-	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", dir, time.Now().UTC().Unix()); err != nil {
+	if _, err := fmt.Fprintf(f, "\n[folders.%q]\ntrusted = true\ndecided_at = %d\n", dir, now.UTC().Unix()); err != nil {
 		f.Close()
 		return err
 	}

@@ -36,6 +36,9 @@ type Env struct {
 	// Persist, when set, records s (including a just-started cloud Agent) before
 	// provisionCloud's long address wait, so a kill there cannot orphan the VM.
 	Persist func(*session.Session) error
+	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (production).
+	// A simulator passes a seeded reader here instead of weakening NewTopic globally.
+	TopicReader io.Reader
 }
 
 // Backend is one kind of machine.

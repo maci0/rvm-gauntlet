@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -49,6 +51,17 @@ func TestTrustGrokFolderAppendsOnce(t *testing.T) {
 	}
 	if err := trustGrokFolder("/other"); err != nil {
 		t.Fatalf("trust with no file: %v", err)
+	}
+	// Injected instant: decided_at is exactly the supplied time, byte-for-byte replayable.
+	t.Setenv("HOME", t.TempDir())
+	when := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	if err := trustGrokFolderAt("/sim/repo", when); err != nil {
+		t.Fatal(err)
+	}
+	b3, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".grok/trusted_folders.toml"))
+	want := "decided_at = " + strconv.FormatInt(when.Unix(), 10)
+	if !strings.Contains(string(b3), want) {
+		t.Errorf("injected trust = %q, want %q", b3, want)
 	}
 }
 

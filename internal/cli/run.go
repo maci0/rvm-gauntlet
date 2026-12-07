@@ -135,7 +135,7 @@ func microagentConfig() string {
 func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err error) {
 	// Created is persisted and later compared with time.Since; store the UTC instant (no monotonic
 	// reading, no host zone) so the value is identical whatever TZ the host or a later run has.
-	now := time.Now().UTC().Round(0)
+	now := a.now().UTC().Round(0)
 	// Bounded: NewID has second resolution, so collisions mean same-second (or clock-stepped-back)
 	// runs; advancing one second per try would otherwise spin for up to a repeated DST hour.
 	// SaveNew links atomically, so a concurrent process that wins the same ID is retried, not clobbered.

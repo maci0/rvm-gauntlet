@@ -284,7 +284,7 @@ func (a *App) list(ctx context.Context) error {
 			key = "yes"
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			sessionAge(s.Created), key, strings.Join(s.Args, " "))
+			a.sessionAge(s.Created), key, strings.Join(s.Args, " "))
 	}
 	return w.Flush()
 }
@@ -293,9 +293,13 @@ func (a *App) list(ctx context.Context) error {
 // monotonic reading (it was marshalled to JSON), so a backward clock step between runs would
 // otherwise show a huge negative age; clamp at zero. Within one run, timeouts and retries use
 // monotonic timers (context deadlines, time.After), never this value.
-func sessionAge(created time.Time) time.Duration {
-	return max(time.Since(created), 0).Round(time.Minute)
+func sessionAgeAt(now, created time.Time) time.Duration {
+	return max(now.Sub(created), 0).Round(time.Minute)
 }
+
+func sessionAge(created time.Time) time.Duration { return sessionAgeAt(time.Now(), created) }
+
+func (a *App) sessionAge(created time.Time) time.Duration { return sessionAgeAt(a.now(), created) }
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)

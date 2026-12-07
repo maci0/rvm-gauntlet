@@ -491,7 +491,14 @@ func (st Store) List() ([]*Session, error) {
 	}
 	// Created is an absolute instant (UTC when written by new runs); After compares instants
 	// regardless of the zone inside each value, so old local-offset values still order correctly.
-	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
+	// Equal Created (same-second launches, legacy files) tie-break on ID: ReadDir order is
+	// filesystem-dependent, so without it Resolve/ls could pick different sessions per run.
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Created.Equal(out[j].Created) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Created.After(out[j].Created)
+	})
 	return out, nil
 }
 
