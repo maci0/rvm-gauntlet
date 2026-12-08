@@ -2,9 +2,12 @@
 
 Exported empty GOAMD64/GOPROXY/etc. do not beat the per-user `go env -w`
 file (GOENV), and an ambient GOROOT/GOTMPDIR/GO111MODULE otherwise breaks
-or redirects `make build`. Each case builds with a poisoned ambient env
-and requires the same binary hash as the clean build. Run:
-python3 scripts/makefile_pins_test.py  (or under pytest, via make check).
+or redirects `make build`. An ambient GOMODCACHE pointing at tampered
+pre-seeded module source would compile unverified code despite the
+go.sum pins, so the Makefile re-derives it. Each case builds with a
+poisoned ambient env and requires the same binary hash as the clean
+build. Run: python3 scripts/makefile_pins_test.py  (or under pytest,
+via make check).
 """
 
 import hashlib
@@ -46,6 +49,17 @@ def test_make_ignores_poisoned_goenv_file() -> None:
     assert got == want, "GOENV file changed the binary (GOENV=off pin lost?)"
 
 
+def test_make_ignores_poisoned_gomodcache() -> None:
+    want = _clean_hash()
+    # A pre-seeded cache with tampered module source: go trusts an existing
+    # GOMODCACHE entry without re-hashing against go.sum, so honoring the
+    # ambient path would silently compile the tampered source. The Makefile
+    # must re-derive GOMODCACHE and build the verified binary.
+    with tempfile.TemporaryDirectory() as d:
+        got = _build({"GOMODCACHE": d}, os.path.join(ROOT, ".scratch", "rvm-gauntlet"))
+    assert got == want, "ambient GOMODCACHE changed the binary (GOMODCACHE pin lost?)"
+
+
 def test_make_ignores_bogus_goroot_gotmpdir_gopath_mode() -> None:
     want = _clean_hash()
     got = _build(
@@ -61,5 +75,6 @@ def test_make_ignores_bogus_goroot_gotmpdir_gopath_mode() -> None:
 
 if __name__ == "__main__":
     test_make_ignores_poisoned_goenv_file()
+    test_make_ignores_poisoned_gomodcache()
     test_make_ignores_bogus_goroot_gotmpdir_gopath_mode()
     print("ok")

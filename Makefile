@@ -12,6 +12,14 @@
 # defaults, GOFIPS140 switches the crypto backend, and an ambient GOWORK (or a stray
 # go.work in a parent directory) pulls `use`/`replace` directives the committed go.mod
 # never had (including a module whose hashes are absent from go.sum, bypassing the lock).
+# GOMODCACHE is pinned to the toolchain-derived default below (blank it to derive:
+# `go env GOMODCACHE` with it unset and GOENV=off): an ambient GOMODCACHE — e.g. a
+# pre-seeded cache whoever set the environment planted — is trusted without a
+# go.sum re-hash, so tampered module source in it compiles silently into the binary
+# while GOPROXY/GOSUMDB pins only govern fresh downloads. A deliberate cache
+# location stays available as `make build GOMODCACHE=/path` (command line beats
+# `:=`), never as ambient environment. GOPATH alone cannot redirect modules
+# once GO111MODULE=on and GOMODCACHE is pinned.
 # VERSION is the release version: the environment must not set it (`?=` would let
 # VERSION=x leak into `make build`), so it comes only from the command line (`make release
 # VERSION=x`); LDFLAGS is likewise command-line only — `override` would be needed to beat
@@ -68,6 +76,19 @@ export GOFLAGS := -mod=readonly -tags=$(TAILCAT_TAGS)
 # which is mutable content for the same version string.
 export GOPROXY := https://proxy.golang.org
 export GOSUMDB := sum.golang.org
+# Derived, not hardcoded: blank GOMODCACHE (with GOENV=off) makes `go env` report
+# the toolchain default ($GOPATH/pkg/mod), so the pin follows the user's GOPATH
+# derivation without honoring an ambient GOMODCACHE. Read before it is exported.
+# GOROOT/GOWORK are likewise cleared for this probe only, and GOTOOLCHAIN is set
+# to the same go.mod-derived pin recipes use: an ambient GOROOT=/bogus (unexported
+# for recipes below) would otherwise fail the probe itself, an ambient GOWORK
+# workspace could re-pin the cache, and GOTOOLCHAIN=local would refuse an older
+# local go that the pinned toolchain would otherwise download.
+GOMODCACHE := $(shell GOMODCACHE= GOROOT= GOTOOLCHAIN=go$(GO_VERSION) GOWORK=off GOENV=off go env GOMODCACHE 2>/dev/null)
+ifeq ($(GOMODCACHE),)
+$(error cannot derive GOMODCACHE from `go env` (is go on PATH?))
+endif
+export GOMODCACHE := $(GOMODCACHE)
 export GOPRIVATE :=
 export GONOPROXY :=
 export GONOSUMDB :=

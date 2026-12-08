@@ -16,6 +16,7 @@ fails rather than publishing a tag with no section here.
 
 ### Changed
 
+- The Makefile now re-derives `GOMODCACHE` (blank it, `GOENV=off`, read `go env`) instead of honoring ambient environment: go trusts a pre-seeded module cache without re-hashing against `go.sum`, so an ambient `GOMODCACHE` pointing at tampered module source previously compiled unverified code into `make build` despite the proxy/sumdb pins (fresh downloads were verified the same whole time). A deliberate cache stays available as `make build GOMODCACHE=/path`.
 - `doctor`'s `git user.name` / `git user.email` rows now answer from one `git config --get-regexp` call instead of two, and name a missing value (`git user.name is not set`) instead of echoing git's exit error; a failed call still fails both rows. The microagent config is now streamed to the machine through the upload byte budget instead of being buffered whole locally first, and a Grok launch whose personal environment already holds the same JSON no longer pays a redundant write-and-readback (`deployGrokEnv` skips it, so such a launch now issues no `SetPersonalEnvironmentJson` call at all). Backend provisioning warnings now redact home paths and flatten embedded newlines, so a warning line can be pasted whole and cannot forge a second log line.
 
 ### Fixed
