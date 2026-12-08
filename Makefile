@@ -355,7 +355,7 @@ vuln:
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
-	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || { echo "make check: python3 is older than 3.9 (this repo's gate scripts require 3.9+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
+	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make check: python3 is older than 3.10 (this repo's gate scripts require 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@check_start=$$(python3 -c 'import time; print(int(time.monotonic()))'); start=$$check_start; \
 	echo "--- gate timing ---"; \
@@ -454,6 +454,6 @@ release: check
 	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
 	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
-	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || { echo "make release: python3 is older than 3.9 (scripts/make-sbom.py requires 3.9+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
+	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; fi

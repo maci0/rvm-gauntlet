@@ -33,6 +33,13 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if fs.NArg() > 0 {
 		return usageErrf("update takes no arguments")
 	}
+	// Windows ships no release binary (README: compile-only) and replaceFile
+	// refuses it too, but only after the API check and a full download of a
+	// windows asset that never exists. Refuse up front; --check stays
+	// available there since it only reads the latest tag.
+	if runtime.GOOS == "windows" && !*checkOnly {
+		return fmt.Errorf("self-update is not supported on Windows; download the release manually")
+	}
 	// Optional: a public release downloads anonymously — but a token
 	// error (broken gh, unreadable credential store) must not read as
 	// "no token configured": the anonymous fallback is rate-limited, so

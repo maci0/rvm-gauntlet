@@ -46,6 +46,7 @@ fails rather than publishing a tag with no section here.
 - Restored sessions are reachable again: when a state dir is restored from backup on a machine where the recorded repo path no longer exists, `Resolve` falls back to the newest session for the same GitHub repo (read from the current repo's origin) instead of reporting no session — only when every candidate's recorded dir is gone, never across repos.
 - The GitHub API and Grok RPC clients now refuse cross-host and https-to-http redirects instead of following them with the token attached: a redirect off the initial host (or a downgrade) fails permanently. Same-host redirects still work.
 - An overflowing `Retry-After` delta no longer wraps to a misleading wait: the parsed delay is capped instead of overflowing duration arithmetic.
+- `update` on Windows now refuses before any network call or download instead of failing on a missing windows asset after contacting the release API; `update --check` still reports the latest tag there. The declared Python floor for `make check`/`make release` is corrected to 3.10 (`scripts/check_test_collection.py` uses unquoted `list[str]`/`dict[str]` annotations evaluated at definition time, which fail on 3.9 despite the documented 3.9 floor).
 
 ## 0.10.2
 
