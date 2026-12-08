@@ -27,9 +27,9 @@ func TestParseGitHubRemoteInternal(t *testing.T) {
 		"github.com/maci0/zos.git":                               "maci0/zos",
 		"git@github.com:maci0/zos.git\nhttps://evil.example/x/y": "",
 	} {
-		got, ok := parseGitHubRemote(url)
+		got, ok := ParseGitHubRemote(url)
 		if got != want || ok != (want != "") {
-			t.Errorf("parseGitHubRemote(%q) = %q, %v; want %q", url, got, ok, want)
+			t.Errorf("ParseGitHubRemote(%q) = %q, %v; want %q", url, got, ok, want)
 		}
 	}
 }

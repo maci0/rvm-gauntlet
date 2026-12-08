@@ -40,10 +40,10 @@ func FuzzParseGitHubRemote(f *testing.F) {
 		if len(url) > 512 {
 			return
 		}
-		got, ok := parseGitHubRemote(url)
+		got, ok := ParseGitHubRemote(url)
 		if !ok {
 			if got != "" {
-				t.Fatalf("parseGitHubRemote(%q) = %q,false; want empty on reject", url, got)
+				t.Fatalf("ParseGitHubRemote(%q) = %q,false; want empty on reject", url, got)
 			}
 			return
 		}
@@ -51,19 +51,19 @@ func FuzzParseGitHubRemote(f *testing.F) {
 		owner, name, cut := strings.Cut(got, "/")
 		if !cut || owner == "" || name == "" || strings.Contains(name, "/") ||
 			owner == "." || owner == ".." || name == "." || name == ".." {
-			t.Fatalf("parseGitHubRemote(%q) = %q; not owner/name", url, got)
+			t.Fatalf("ParseGitHubRemote(%q) = %q; not owner/name", url, got)
 		}
 		for _, r := range got {
 			if r != '/' && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '_' || r == '-') {
-				t.Fatalf("parseGitHubRemote(%q) = %q; char %q outside session repo charset", url, got, r)
+				t.Fatalf("ParseGitHubRemote(%q) = %q; char %q outside session repo charset", url, got, r)
 			}
 		}
 		// The accepted repo must be reachable from the same URL spelling:
 		// re-running the parser on a canonical spelling returns it unchanged
 		// (no hidden prefix/suffix the regex swallowed).
 		canonical := "https://github.com/" + got + ".git"
-		if again, ok := parseGitHubRemote(canonical); !ok || again != got {
-			t.Fatalf("parseGitHubRemote(%q) = %q; canonical %q re-parses as %q,%v", url, got, canonical, again, ok)
+		if again, ok := ParseGitHubRemote(canonical); !ok || again != got {
+			t.Fatalf("ParseGitHubRemote(%q) = %q; canonical %q re-parses as %q,%v", url, got, canonical, again, ok)
 		}
 	})
 }

@@ -210,7 +210,7 @@ func (sshServer) Status(ctx context.Context, s *session.Session) Status {
 func (sshServer) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	v, err := vm.Probe(ctx, s)
+	v, err := vm.Probe(ctx, vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User})
 	if err != nil {
 		return Unknown, fmt.Errorf("probe %s: %w", s.Addr, err)
 	}

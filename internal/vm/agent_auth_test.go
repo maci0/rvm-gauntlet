@@ -10,8 +10,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
-
-	"github.com/maci0/rvm-gauntlet/internal/session"
 )
 
 // TestDialViaAgentOnlyKey proves the agent path end to end: with no usable key file, auth()
@@ -63,7 +61,7 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 	if err := HasUsableKey(); err != nil {
 		t.Fatalf("HasUsableKey via agent: %v", err)
 	}
-	v, err := Dial(context.Background(), &session.Session{ID: "t", Transport: session.TransportSSH, Addr: s.Addr, User: "tester"})
+	v, err := Dial(context.Background(), Conn{ID: "t", Transport: transportSSH, Addr: s.Addr, User: "tester"})
 	if err != nil {
 		t.Fatalf("Dial via agent-only key: %v", err)
 	}

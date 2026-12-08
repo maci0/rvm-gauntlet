@@ -22,6 +22,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/rvm-gauntlet/internal/execctx"
+	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
+	"github.com/maci0/rvm-gauntlet/internal/ntfy"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -197,20 +199,13 @@ func (s *Session) validate() error {
 			}
 		}
 	}
-	// Mirror gitrepo.ValidBranch's shapes (session cannot import gitrepo
-	// without pulling exec into this low layer): a crafted session file
-	// must not smuggle a branch git refuses — leading '-', '/', trailing
-	// '/', '.', ".lock", "//", "@{" or lone "@" — past this gate into the
-	// remote clone/checkout argv (remote.Vars Branch -> setup.sh). Valid
-	// Unicode branches (NBSP-led, combining marks) stay accepted, as
-	// ValidBranch accepts them. The ASCII space in ContainsAny is the
-	// one git bans; NBSP-led names pass both gates alike.
-	if s.Branch != "" && (strings.HasPrefix(s.Branch, "-") || strings.HasPrefix(s.Branch, "/") ||
-		strings.HasSuffix(s.Branch, "/") || strings.HasSuffix(s.Branch, ".") ||
-		strings.HasSuffix(s.Branch, ".lock") ||
-		strings.Contains(s.Branch, "..") || strings.Contains(s.Branch, "//") ||
-		strings.Contains(s.Branch, "@{") || s.Branch == "@" ||
-		strings.ContainsAny(s.Branch, " ~^:?*[") || strings.Contains(s.Branch, "\\")) {
+	// Delegate to gitrepo.ValidBranch (the one branch rule): a crafted
+	// session file must not smuggle a branch git refuses past this gate
+	// into the remote clone/checkout argv (remote.Vars Branch ->
+	// setup.sh). Empty stays loadable for minimal/legacy files, which
+	// ValidBranch would refuse; the HasControl loop above already
+	// refused a present-but-controlled branch the same way.
+	if s.Branch != "" && !gitrepo.ValidBranch(s.Branch) {
 		return fmt.Errorf("bad branch")
 	}
 	// A repo path may legally start with a space (see gitrepo.Git), which IsAbs
@@ -285,20 +280,10 @@ func (s *Session) validate() error {
 }
 
 // validTopic reports whether topic has the shape ntfy.NewTopicFrom produces:
-// "rvm-" plus 32 lowercase hex chars (16 random bytes). session cannot import
-// ntfy (ntfy does not import session today, but session is the lower layer),
-// so the shape is restated here; keep the two in step.
-func validTopic(topic string) bool {
-	if len(topic) != 36 || !strings.HasPrefix(topic, "rvm-") {
-		return false
-	}
-	for _, r := range topic[4:] {
-		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
-			return false
-		}
-	}
-	return true
-}
+// "rvm-" plus 32 lowercase hex chars (16 random bytes). Delegates to
+// ntfy.ValidTopic so the minted shape and the persisted-file gate cannot
+// drift apart.
+func validTopic(topic string) bool { return ntfy.ValidTopic(topic) }
 
 // canonicalSSHAddr returns host:port as parseHost stores it, or "" if host
 // is not in that form: IP literals via net.IP.String, ASCII hosts already
@@ -895,7 +880,7 @@ func repoOfDir(dir string) string {
 		if err != nil || out == "" {
 			continue
 		}
-		if repo, ok := parseGitHubRemote(out); ok {
+		if repo, ok := gitrepo.ParseGitHubRemote(out); ok {
 			return repo
 		}
 	}
@@ -909,31 +894,16 @@ func repoOfDir(dir string) string {
 const maxGitConfigBytes = 64 << 10
 
 // runGitConfig runs `git -C dir config --get key` bounded, returning the
-// trimmed value or an error. A minimal local helper: session must not
-// import gitrepo (cli imports both; the store layer stays free of exec
-// plumbing), and a config read executes nothing. It takes the same
-// precautions as gitrepo's readers: the full safe-config pins (not just
-// fsmonitor/pager), planted GIT_CONFIG_* env stripped so it cannot
-// redefine the remote this read reports, process-group kill via execctx
-// + WaitDelay on timeout (a plain CommandContext leaves a helper
-// grandchild holding the captured pipes past the 10s deadline), and
-// capped output so a crafted config value cannot grow this process
-// without limit. A config read executes no drivers, so the static
-// pins suffice.
+// trimmed value or an error. It reuses gitrepo's safe-config pins and
+// sanitized env (a config read executes no drivers, so the static pins
+// suffice) instead of restating them, and keeps its own small output cap
+// and 10s deadline: Resolve's restore fallback must not buffer a planted
+// config value without limit, nor wait out gitrepo's 1-minute gitTimeout.
 func runGitConfig(dir, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	args := []string{"-C", dir,
-		"-c", "core.fsmonitor=false",
-		"-c", "core.pager=cat",
-		"-c", "core.hooksPath=" + os.DevNull,
-		"-c", "core.sshCommand=ssh -oBatchMode=yes",
-		"-c", "credential.helper=",
-		"-c", "protocol.allow=user",
-		"-c", "diff.external=",
-		"-c", "core.attributesFile=" + os.DevNull,
-		"config", "--get", key,
-	}
+	args := append([]string{"-C", dir}, gitrepo.SafeConfigArgs()...)
+	args = append(args, "config", "--get", key)
 	cmd := execctx.Command(ctx, "git", args...)
 	cmd.Env = textbound.SanitizedGitEnv()
 	// Bounded writer, not cmd.Output: git could print an unbounded
@@ -949,23 +919,6 @@ func runGitConfig(dir, key string) (string, error) {
 		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxGitConfigBytes, err)
 	}
 	return strings.TrimSpace(out.String()), nil
-}
-
-// parseGitHubRemote extracts owner/name from a GitHub remote URL (ssh or
-// https), mirroring gitrepo's parser and regex exactly (session cannot
-// import gitrepo without the store layer depending on exec plumbing).
-var githubRemoteRe = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
-
-func parseGitHubRemote(url string) (string, bool) {
-	m := githubRemoteRe.FindStringSubmatch(strings.TrimSpace(url))
-	if m == nil {
-		return "", false
-	}
-	owner, name, _ := strings.Cut(m[1], "/")
-	if owner == "." || owner == ".." || name == "." || name == ".." {
-		return "", false
-	}
-	return m[1], true
 }
 
 // samePath compares two directory paths for equality. When both exist,

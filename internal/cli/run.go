@@ -351,7 +351,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 
 	a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return s, err
 	}
@@ -444,7 +444,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	defer cancel()
 	var errs []error
 	if s.Addr != "" && !l.backend.Cloud() {
-		v, err := vm.Dial(ctx, s)
+		v, err := vm.Dial(ctx, connOf(s))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {

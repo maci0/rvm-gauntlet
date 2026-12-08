@@ -72,6 +72,21 @@ func NewTopicFrom(r io.Reader) (string, error) {
 	return "rvm-" + hex.EncodeToString(b), nil
 }
 
+// ValidTopic reports whether topic has the shape NewTopicFrom produces:
+// "rvm-" plus 32 lowercase hex chars (16 random bytes). session's
+// persisted-file gate delegates here so the two cannot drift apart.
+func ValidTopic(topic string) bool {
+	if len(topic) != 36 || topic[:4] != "rvm-" {
+		return false
+	}
+	for _, c := range []byte(topic[4:]) {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 
 // Client reads messages from an ntfy server.

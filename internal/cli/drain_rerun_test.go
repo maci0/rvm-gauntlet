@@ -29,7 +29,7 @@ func TestDrainRerunKeepsLogOnFailedSave(t *testing.T) {
 	// cancel the context so the remote cat fails immediately.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	v, err := vm.Dial(context.Background(), f.s)
+	v, err := vm.Dial(context.Background(), connOf(f.s))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,11 +40,19 @@ const maxGitOutputBytes = 32 << 20
 // diff.<name>.textconv on diff. GitCtx enumerates those driver names from
 // the target repo's config (driverOverrides) and appends a concrete
 // override per name. SafeConfigArgs returns a copy of the static prefix
-// for the one caller that runs git directly (cli.localObjectsCtx needs a
-// stdin pipe GitCtx cannot thread); that caller only runs
-// cat-file --batch-check, which executes no drivers, so the static prefix
+// for callers that run git directly (cli.localObjectsCtx needs a
+// stdin pipe GitCtx cannot thread; session needs a plain config read
+// with a small output cap); those callers only run cat-file --batch-check
+// or config --get, which execute no drivers, so the static prefix
 // suffices there. A copy, so no caller can mutate the shared pin.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
+
+// SanitizedEnv returns the process env with GIT_CONFIG_* env config
+// stripped, for those same direct-git callers: env config would
+// otherwise outrank the static SafeConfigArgs pins (GIT_CONFIG_COUNT/
+// KEY/VALUE/PARAMETERS) or redefine the value a read reports.
+// GIT_CONFIG_GLOBAL/SYSTEM and repo-selection vars stay, as in GitCtx.
+func SanitizedEnv() []string { return sanitizedGitEnv() }
 
 // safeGitConfig pins command-bearing keys off. The hooksPath/attributesFile
 // values name the platform null device (os.DevNull: /dev/null on Linux/macOS,
@@ -356,8 +364,8 @@ func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse
 
 var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
-// parseGitHubRemote returns owner/name for a github.com remote URL.
-func parseGitHubRemote(url string) (string, bool) {
+// ParseGitHubRemote returns owner/name for a github.com remote URL.
+func ParseGitHubRemote(url string) (string, bool) {
 	m := githubRemote.FindStringSubmatch(url)
 	if m == nil {
 		return "", false
@@ -450,7 +458,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if err != nil {
 		return r, fmt.Errorf("no origin remote: %w", err)
 	}
-	repo, ok := parseGitHubRemote(origin)
+	repo, ok := ParseGitHubRemote(origin)
 	if !ok {
 		return r, errors.New("origin is not a GitHub repo")
 	}

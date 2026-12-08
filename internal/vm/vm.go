@@ -30,11 +30,30 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const dialTimeout = 45 * time.Second
+
+// Transport values on session records. Restated as literals so vm
+// imports no session package: a dial needs only these fields, and
+// session sits below vm in the layering (session <- vm <- backend <-
+// cli). Callers project a session onto Conn; keep the literals in step
+// with session's transport constants.
+const (
+	transportSSH     = "ssh"
+	transportTailcat = "tailcat"
+)
+
+// Conn is everything a dial needs from a session record. Callers project
+// it (cli: vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr,
+// User: s.User}) so vm depends on no session type.
+type Conn struct {
+	Transport string // transportSSH, transportTailcat, or "" (legacy tailcat)
+	ID        string // for the unknown-transport error only
+	Addr      string // tailcat address, or host:port for ssh
+	User      string // ssh login; empty means the local user name
+}
 
 // sshKeyExchanges prefers the hybrid ML-KEM-768/X25519 exchange (harvest-now-
 // decrypt-later resistance for key material and machine secrets in transit)
@@ -116,7 +135,7 @@ func redactedFS(err error, disp string) error {
 // ssh transport: the key file parses as an unencrypted private key, or an
 // ssh-agent answers.
 func HasUsableKey() error {
-	if _, done, err := authFor(session.TransportSSH); err == nil {
+	if _, done, err := authFor(transportSSH); err == nil {
 		done()
 		return nil
 	} else {
@@ -187,14 +206,14 @@ func readCappedKey(path string) ([]byte, error) {
 // ssh-agent keys for the operator's own ssh server.
 func authFor(transport string) (ssh.AuthMethod, func(), error) {
 	switch transport {
-	case session.TransportTailcat, "":
+	case transportTailcat, "":
 		s, err := fileKeySigner()
 		if err != nil {
 			disp := textbound.DisplayPath(KeyPath())
 			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
 		}
 		return ssh.PublicKeys(s), func() {}, nil
-	case session.TransportSSH:
+	case transportSSH:
 		return auth()
 	default:
 		return nil, nil, fmt.Errorf("unknown transport")
@@ -375,8 +394,8 @@ func DialSleepFn() func(ctx context.Context, d time.Duration) error {
 	return dialSleepFn()
 }
 
-// Dial connects to the session's machine, retrying while the network or tunnel comes up.
-func Dial(ctx context.Context, s *session.Session) (*VM, error) {
+// Dial connects to the machine Conn describes, retrying while the network or tunnel comes up.
+func Dial(ctx context.Context, s Conn) (*VM, error) {
 	p := DialRetry
 	if p.Sleep == nil {
 		p.Sleep = dialSleepFn()
@@ -388,11 +407,11 @@ func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 // checks. The caller owns any repeated polling (wait already polls), so a dead machine is reported
 // after one failed dial instead of after the full retry backoff. The explicit
 // retry.Policy{Attempts: 1} keeps a test override of DialRetry from silently applying here.
-func Probe(ctx context.Context, s *session.Session) (*VM, error) {
+func Probe(ctx context.Context, s Conn) (*VM, error) {
 	return dial(ctx, s, retry.Policy{Attempts: 1})
 }
 
-func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, error) {
+func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 	am, done, err := authFor(s.Transport)
 	if err != nil {
 		return nil, err
@@ -403,7 +422,7 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, er
 	// per attempt (up to retry.Network's 5 tries) is pure repeated I/O.
 	var hk ssh.HostKeyCallback
 	var algos []string
-	if s.Transport == session.TransportSSH {
+	if s.Transport == transportSSH {
 		var herr error
 		hk, algos, herr = knownHosts(s.Addr)
 		if herr != nil {
@@ -417,9 +436,9 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, er
 	err = retry.Do(ctx, policy, func() error {
 		var err error
 		switch s.Transport {
-		case session.TransportSSH:
+		case transportSSH:
 			v, err = dialSSH(ctx, s, am, hk, algos)
-		case session.TransportTailcat, "":
+		case transportTailcat, "":
 			v, err = dialTailcat(ctx, s.Addr, am)
 		default:
 			err = retry.Permanent(fmt.Errorf("session %s: unknown transport", s.ID))
@@ -446,7 +465,7 @@ func sshLoginName(username string) string {
 	return username
 }
 
-func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod, hk ssh.HostKeyCallback, algos []string) (*VM, error) {
+func dialSSH(ctx context.Context, s Conn, am ssh.AuthMethod, hk ssh.HostKeyCallback, algos []string) (*VM, error) {
 	name := s.User
 	if name == "" {
 		u, err := user.Current()
@@ -1017,7 +1036,7 @@ func attachWait(ctx context.Context) error {
 // Attach runs cmd interactively and reconnects while the connection keeps dropping, so a flaky network
 // behaves like a slow one. reconnecting is called before each new attempt. A nonzero remote exit
 // (*ssh.ExitError from Interactive) is returned as-is, not retried: the command ended.
-func Attach(ctx context.Context, s *session.Session, cmd string, reconnecting func(err error)) error {
+func Attach(ctx context.Context, s Conn, cmd string, reconnecting func(err error)) error {
 	for {
 		v, err := Dial(ctx, s)
 		if err != nil {

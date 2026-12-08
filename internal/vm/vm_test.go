@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/sshtest"
 )
 
@@ -20,14 +19,14 @@ func sha256HexForTest(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-func setup(t *testing.T) (*sshtest.Server, *session.Session) {
+func setup(t *testing.T) (*sshtest.Server, Conn) {
 	t.Helper()
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
 	t.Setenv("RVM_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	srv := sshtest.Start(t, client, server)
-	return srv, &session.Session{ID: "t", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
+	return srv, Conn{ID: "t", Transport: transportSSH, Addr: srv.Addr, User: "tester"}
 }
 
 func TestRunAndUpload(t *testing.T) {

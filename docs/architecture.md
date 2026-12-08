@@ -22,7 +22,8 @@ flowchart LR
   backend --> ntfy
   grok --> ntfy
   agy --> ntfy
-  vm --> session
+  session --> gitrepo[internal/gitrepo<br/>repo checks]
+  session --> ntfy[internal/ntfy<br/>address report]
   github --> textbound[internal/textbound<br/>display bounding + DisplayPath]
   github --> version[internal/version<br/>release-tag parse/order]
   cli --> version
@@ -30,7 +31,9 @@ flowchart LR
   gitrepo --> execctx
   grok --> execctx
   session --> textbound
+  session --> execctx
   vm --> textbound
+  vm --> remote
   backend --> textbound
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
   classDef optional fill:#f3e8ff,stroke:#9333ea,color:#581c87
@@ -45,12 +48,12 @@ flowchart LR
 | `cmd/rvm-gauntlet` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
 | `internal/cli` | command dispatch, `--rvm-*` flag parsing, launch with rollback, every subcommand |
 | `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
-| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect |
+| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user), never a session record, so it imports no `session` package |
 | `internal/remote` | the embedded scripts that run on the machine and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs`/`SanitizedEnv` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh`/`grok` calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both ride it, so a tag means the same in both layers |

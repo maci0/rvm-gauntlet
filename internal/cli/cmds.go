@@ -86,6 +86,13 @@ func (c *cappedFile) Write(p []byte) (int, error) {
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
 // terminfo for this terminal (dumb, kitty, ghostty), so TERM falls back to xterm-256color there.
+// connOf projects a session onto the dial fields vm needs; vm imports
+// no session package (session sits below vm), so every cli dial goes
+// through here.
+func connOf(s *session.Session) vm.Conn {
+	return vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User}
+}
+
 func (a *App) attach(ctx context.Context, s *session.Session) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return fmt.Errorf("attach needs a terminal; use 'rvm-gauntlet logs %s' or 'rvm-gauntlet ssh %s COMMAND'", s.ID, s.ID)
@@ -98,7 +105,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	defer a.resumeWhile(ctx, s)()
-	return vm.Attach(ctx, s, cmd, a.reconnecting)
+	return vm.Attach(ctx, connOf(s), cmd, a.reconnecting)
 }
 
 // reconnecting reports a dropped attach/ssh connection before Attach
@@ -112,7 +119,7 @@ func (a *App) reconnecting(err error) {
 // streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
 // the session, then the goroutine is joined: it must not write to a.Out/a.Err after returning.
 func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) error {
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return err
 	}
@@ -182,11 +189,11 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
 		}
 		defer a.resumeWhile(ctx, s)()
-		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
+		return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
 	}
 	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
-		v, err := vm.Dial(ctx, s)
+		v, err := vm.Dial(ctx, connOf(s))
 		if err != nil {
 			return err
 		}
@@ -220,7 +227,7 @@ func exitCodeForRemote(err error) error {
 func runState(ctx context.Context, s *session.Session) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	v, err := vm.Probe(ctx, s)
+	v, err := vm.Probe(ctx, connOf(s))
 	if err != nil {
 		return "", err
 	}
@@ -364,7 +371,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	}
 	path := f.Name()
 	defer os.Remove(path)
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		f.Close()
 		return err
@@ -742,7 +749,7 @@ feed:
 func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
-	v, err := vm.Dial(ctx, s)
+	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return
 	}
@@ -943,7 +950,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	}
 	if s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		v, err := vm.Probe(pctx, s)
+		v, err := vm.Probe(pctx, connOf(s))
 		cancel()
 		switch {
 		case err != nil && !b.Cloud() && !force:
