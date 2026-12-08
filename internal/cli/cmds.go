@@ -769,14 +769,16 @@ func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
 	*s = c
 }
 
-// releaseTag turns line n of `--version` output ("gauntlet 1.55.0") into the release tag
-// recorded at launch ("v1.55.0"). Store.Save validates the result as remote input.
-func releaseTag(out string, n int, name string) (string, bool) {
+// releaseTag turns line lineIndex of `--version` output ("gauntlet 1.55.0") into the release tag
+// recorded at launch ("v1.55.0"). The only valid lineIndex values are 0 and 1
+// (the two `--version` lines); any other index is rejected, not indexed.
+// Store.Save validates the result as remote input.
+func releaseTag(out string, lineIndex int, name string) (string, bool) {
 	lines := strings.Split(out, "\n")
-	if len(lines) != 2 {
+	if len(lines) != 2 || lineIndex < 0 || lineIndex >= len(lines) {
 		return "", false
 	}
-	f := strings.Fields(lines[n])
+	f := strings.Fields(lines[lineIndex])
 	if len(f) != 2 || f[0] != name {
 		return "", false
 	}

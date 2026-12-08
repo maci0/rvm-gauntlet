@@ -908,12 +908,8 @@ func (c *Client) listDeployKeys(ctx context.Context, esc, repo string, match fun
 			return nil, err
 		}
 		all = append(all, keys...)
-		if match != nil {
-			for _, k := range keys {
-				if match(k) {
-					return all, nil
-				}
-			}
+		if match != nil && slices.ContainsFunc(keys, match) {
+			return all, nil
 		}
 		if len(keys) < deployKeyPageSize {
 			return all, nil

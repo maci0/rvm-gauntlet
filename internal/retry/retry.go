@@ -107,15 +107,16 @@ const maxDuration = time.Duration(1<<63 - 1)
 // Do calls fn until it succeeds, returns a Permanent error, the attempts run out, or ctx ends.
 func Do(ctx context.Context, p Policy, fn func() error) error {
 	wait := p.Base
+	attempts := max(p.Attempts, 1)
 	var err error
-	for i := 0; i < max(p.Attempts, 1); i++ {
+	for attemptIndex := range attempts {
 		if err = fn(); err == nil {
 			return nil
 		}
 		if perm, ok := errors.AsType[permanent](err); ok {
 			return perm.err
 		}
-		if i >= max(p.Attempts, 1)-1 {
+		if attemptIndex >= attempts-1 {
 			break
 		}
 		w := wait
