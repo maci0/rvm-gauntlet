@@ -3,17 +3,37 @@ package backend
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
+
+var grokEnvMarkCounter atomic.Uint64
+
+// grokEnvMark returns a whitespace-only nonce line whose text is new on
+// every call: a process counter plus random bytes. A wall-clock stamp
+// (the old UnixNano binary mark) repeats after a backward clock step or
+// a replayed fixed App.Now (simulator), and Grok drops a write whose
+// text matches an earlier version — the boot terminal never deploys.
+func grokEnvMark() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	n := grokEnvMarkCounter.Add(1)
+	bits := strconv.FormatUint(n, 2) +
+		strconv.FormatUint(uint64(binary.BigEndian.Uint32(b[:4])), 2) +
+		strconv.FormatUint(uint64(binary.BigEndian.Uint32(b[4:])), 2)
+	return strings.NewReplacer("0", " ", "1", "\t").Replace(bits)
+}
 
 const (
 	// bootTerminal names the terminal rvm-gauntlet adds to a repo's Grok environment. Grok runs every
@@ -54,13 +74,13 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	if err != nil {
 		return nil, err
 	}
-	if err := deployGrokEnv(ctx, repo, withBoot, env.now()); err != nil {
+	if err := deployGrokEnv(ctx, repo, withBoot); err != nil {
 		return nil, err
 	}
 	return func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grokEnvTimeout)
 		defer cancel()
-		if err := deployGrokEnv(rctx, repo, back, env.now()); err != nil && env.Log != nil {
+		if err := deployGrokEnv(rctx, repo, back); err != nil && env.Log != nil {
 			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		}
 	}, nil
@@ -135,9 +155,8 @@ func grokEnvJSON(ctx context.Context, repo string) (string, error) {
 // deployOneGrokEnv is deployGrokEnv's write+readback, split so the caller can
 // skip it entirely when nothing changes: a write whose JSON value already is
 // the current environment changes nothing, and Grok drops it anyway.
-func deployOneGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) error {
-	mark := strings.NewReplacer("0", " ", "1", "\t").Replace(strconv.FormatInt(now.UnixNano(), 2))
-	envJSON = strings.TrimRight(envJSON, "\n") + "\n" + mark + "\n"
+func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
+	envJSON = strings.TrimRight(envJSON, "\n") + "\n" + grokEnvMark() + "\n"
 	if err := rpc(ctx, "SetPersonalEnvironmentJson", map[string]string{"repoUrl": repo, "environmentJson": envJSON}, nil); err != nil {
 		return fmt.Errorf("write the Grok environment of %s: %w", repo, err)
 	}
@@ -159,10 +178,10 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) 
 // value: restore then deploys the pre-boot environment it just replaced, so
 // a second identical deploy would pay a set+readback round trip to write
 // what is already there. Grok acknowledges, then skips, a write whose text
-// matches an earlier version of the environment, so a whitespace line
-// encoding now makes every actual write's text new without changing its
-// JSON value (deployOneGrokEnv).
-func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) error {
+// matches an earlier version of the environment, so a whitespace nonce
+// makes every actual write's text new without changing its JSON value
+// (deployOneGrokEnv).
+func deployGrokEnv(ctx context.Context, repo, envJSON string) error {
 	current, err := grokEnvJSON(ctx, repo)
 	if err != nil {
 		return err
@@ -170,7 +189,7 @@ func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) err
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
 		return nil
 	}
-	return deployOneGrokEnv(ctx, repo, envJSON, now)
+	return deployOneGrokEnv(ctx, repo, envJSON)
 }
 
 // sameJSON reports whether a and b hold equal JSON values, whatever their formatting.

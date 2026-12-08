@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // A server that stores the JSON value but returns it reformatted
@@ -51,7 +50,7 @@ func TestDeployOneGrokEnvReformattedReadback(t *testing.T) {
 	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
 
 	envJSON := "{\"install\":\"café <deps>\",\"terminals\":[]}"
-	if err := deployOneGrokEnv(context.Background(), "github.com/o/r", envJSON, time.Now()); err != nil {
+	if err := deployOneGrokEnv(context.Background(), "github.com/o/r", envJSON); err != nil {
 		t.Errorf("reformatted readback rejected: %v", err)
 	}
 }

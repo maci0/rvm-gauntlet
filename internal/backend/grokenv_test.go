@@ -215,7 +215,7 @@ func TestGrokProvisionWithoutBootLeavesEnvironment(t *testing.T) {
 // boot terminal.
 func TestDeployGrokEnvVerifies(t *testing.T) {
 	log := fakeGrok(t, "{}", true)
-	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"terminals":[]}`, time.Now()); err == nil {
+	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"terminals":[]}`); err == nil {
 		t.Fatal("write that did not apply returned nil")
 	}
 	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
@@ -231,7 +231,7 @@ func TestDeployGrokEnvVerifies(t *testing.T) {
 // second identical deploy changes nothing.
 func TestDeployGrokEnvSkipsUnchanged(t *testing.T) {
 	log := fakeGrok(t, `{"install":"make deps","terminals":[]}`, false)
-	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"install":"make deps","terminals":[]}`, time.Now()); err != nil {
+	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"install":"make deps","terminals":[]}`); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(log)

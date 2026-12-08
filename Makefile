@@ -213,18 +213,20 @@ fmt:
 # "(cached)", so the slowest/skips summaries below would silently describe an older run.
 # Subtest results are indented (`    --- PASS: TestX/sub (0.00s)`), so the greps must
 # not anchor at line start or they miss subtests — slowest included — and any subtest skip.
-# Gate timing prints wall time and step times (per-step `date +%s` deltas in `check`)
+# Gate timing prints elapsed time and step times (per-step monotonic-clock deltas:
+# `python3 time.monotonic()` integer seconds — `date +%s` wall deltas go negative
+# or huge on an NTP step / manual clock change mid-gate; monotonic cannot)
 # so a run's duration is kept in the log without a history store; CI job/step times
 # remain the record across runs. The skips line separates `[no test files]` packages
 # (printed as `? pkg [no test files]`, not a skipped test) from `--- SKIP` lines, so
 # "no test files" never masquerades as a test skip count.
 test:
 	mkdir -p $(SCRATCH) $(TEST_TMP)
-	@start=$$(date +%s); \
+	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
 	TMPDIR=$(TEST_TMP) go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
 	echo "--- gate timing ---"; \
-	if [ $$ec -ne 0 ]; then echo "test: $$(( $$(date +%s) - start ))s (FAILED) (go test -v -count=1 ./...)"; else echo "test: $$(( $$(date +%s) - start ))s (go test -v -count=1 ./...)"; fi; \
+	if [ $$ec -ne 0 ]; then echo "test: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (FAILED) (go test -v -count=1 ./...)"; else echo "test: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (go test -v -count=1 ./...)"; fi; \
 	echo "--- slowest tests ---"; \
 	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
 	grep -qE -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/test-output.txt || echo "(no per-test result lines; suite produced no test times)"; \
@@ -253,18 +255,18 @@ test-one:
 # never suppressed. -count=1 keeps it uncached (like `test`) so a cached
 # pass cannot hide a race. Like `test` it runs -v into
 # $(SCRATCH)/race-output.txt (CI keeps it as an artifact) and prints its
-# wall time, slowest tests (same empty-note guard as `test`, so a crash
+# elapsed time, slowest tests (same empty-note guard as `test`, so a crash
 # before any test reports no times instead of a blank section) and any
 # skips: without -v the race run records no per-test
 # times and hides every skip behind one package line.
 race:
 	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
-	@start=$$(date +%s); \
+	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
 	TMPDIR=$(TEST_TMP) CGO_ENABLED=1 go test -v -race -count=1 ./... > $(SCRATCH)/race-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/race-output.txt; \
 	echo "--- gate timing ---"; \
-	if [ $$ec -ne 0 ]; then echo "race: $$(( $$(date +%s) - start ))s (FAILED) (go test -v -race -count=1 ./...)"; else echo "race: $$(( $$(date +%s) - start ))s (go test -v -race -count=1 ./...)"; fi; \
+	if [ $$ec -ne 0 ]; then echo "race: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (FAILED) (go test -v -race -count=1 ./...)"; else echo "race: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (go test -v -race -count=1 ./...)"; fi; \
 	echo "--- slowest tests (race) ---"; \
 	grep -E -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/race-output.txt | sed 's/.*(\([0-9.]*\)s).*/\1 &/' | sort -nr | head -n 10 | cut -d' ' -f2-; \
 	grep -qE -- '--- (PASS|FAIL|SKIP):' $(SCRATCH)/race-output.txt || echo "(no per-test result lines; suite produced no test times)"; \
@@ -343,11 +345,11 @@ vuln:
 # Steps run in parallel batches (gofmt alone first, then the lint/tool batch,
 # then the tests, then the python-gate batch): every step in a batch runs to
 # completion with its output buffered to its own file, prints in fixed step
-# order with its own wall time, and any step failure fails the gate before
+# order with its own elapsed time, and any step failure fails the gate before
 # the next batch starts -- a pass still means every check passed. Buffering
 # keeps the log un-interleaved; the batch members share no output path and
 # write nothing the others read (all are read-only diff/lint modes).
-# Every step prints its wall time (and (FAILED) on failure), py-compile and
+# Every step prints its elapsed (monotonic) time (and (FAILED) on failure), py-compile and
 # changelog included, so the kept log shows where the gate spent its time
 # and which step failed without reconstructing it from other steps' deltas.
 check:
@@ -355,12 +357,12 @@ check:
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || { echo "make check: python3 is older than 3.9 (this repo's gate scripts require 3.9+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
-	@check_start=$$(date +%s); start=$$check_start; \
+	@check_start=$$(python3 -c 'import time; print(int(time.monotonic()))'); start=$$check_start; \
 	echo "--- gate timing ---"; \
-	fmtout=$$(gofmt -s -l cmd internal 2>&1); fmt_ec=$$?; if [ $$fmt_ec -ne 0 ] || [ -n "$$fmtout" ]; then printf '%s\n' "$$fmtout"; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; fi; \
-	echo "gofmt: $$(( $$(date +%s) - start ))s"; \
+	fmtout=$$(gofmt -s -l cmd internal 2>&1); fmt_ec=$$?; if [ $$fmt_ec -ne 0 ] || [ -n "$$fmtout" ]; then printf '%s\n' "$$fmtout"; echo "gofmt: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (FAILED)"; exit 1; fi; \
+	echo "gofmt: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s"; \
 	mkdir -p $(SCRATCH); gd=$(SCRATCH)/.gate.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
-	gate_run() { _n=$$1; shift; _s=$$(date +%s); "$$@" >"$$gd/$$_n.out" 2>&1; _e=$$?; echo "$$(( $$(date +%s) - _s )) $$_e" >"$$gd/$$_n.res"; }; \
+	gate_run() { _n=$$1; shift; _s=$$(python3 -c 'import time; print(int(time.monotonic()))'); "$$@" >"$$gd/$$_n.out" 2>&1; _e=$$?; echo "$$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - _s )) $$_e" >"$$gd/$$_n.res"; }; \
 	gate_wait() { failed=0; for spec in $$1; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; cat "$$gd/$$_n.out"; if [ $$_e -ne 0 ]; then echo "$$_n: $${_d}s (FAILED)"; failed=1; else echo "$$_n: $${_d}s"; fi; done; [ $$failed -eq 0 ]; }; \
 	pids=""; \
 	( gate_run vet go vet ./... ) & pids="$$pids vet:$$!"; \
@@ -379,7 +381,7 @@ check:
 	( gate_run makefile-pins env PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py ) & pids="$$pids makefile-pins:$$!"; \
 	( gate_run changelog env PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) & pids="$$pids changelog:$$!"; \
 	gate_wait "$$pids" || exit 1; \
-	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
+	echo "check total: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - check_start ))s (measured monotonic clock, first step to last, including the test re-invocation)"
 
 # cross reproduces the ci.yml cross job locally: vet, fix-diff and build every release
 # target plus windows/amd64 compilation, without running foreign binaries.
@@ -396,11 +398,11 @@ cross:
 	pids=""; \
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
 	  n=$$(printf '%s' "$$p" | tr '/' '_'); \
-	  ( _s=$$(date +%s); \
+	  ( _s=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
 	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... >"$$gd/$$n.out" 2>&1 && \
 	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... >>"$$gd/$$n.out" 2>&1 && \
 	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o "$$gd/bin.$$n" ./cmd/rvm-gauntlet >>"$$gd/$$n.out" 2>&1; \
-	    _e=$$?; echo "$$(( $$(date +%s) - _s )) $$_e" >"$$gd/$$n.res" ) & \
+	    _e=$$?; echo "$$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - _s )) $$_e" >"$$gd/$$n.res" ) & \
 	  pids="$$pids $$n:$$!"; \
 	done; \
 	failed=0; \
