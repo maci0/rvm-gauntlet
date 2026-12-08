@@ -12,6 +12,17 @@
 set -eu
 real_git=$(command -v git) || { echo "rvm-git-safe: git not found on PATH" >&2; exit 127; }
 
+# Platform null device + temp root: a hardcoded /dev/null is a relative
+# path on Windows (git would hunt a hooks dir literally named dev/null
+# under a crafted repo), and /tmp does not exist there either. Mirrors
+# internal/gitrepo's os.DevNull pin; TMPDIR/TEMP/TMP fall through on POSIX
+# where TEMP/TMP are usually unset.
+case "$(uname -s 2>/dev/null || echo unknown)" in
+  MINGW*|MSYS*|CYGWIN*) devnull=NUL ;;
+  *) devnull=/dev/null ;;
+esac
+tmp_root=${TMPDIR:-${TEMP:-${TMP:-/tmp}}}
+
 # Strip caller GIT_CONFIG_* env config (same rule as
 # gitrepo.sanitizedGitEnv): an env-defined driver would otherwise escape
 # the listing below, and a caller GIT_CONFIG_COUNT would collide with the
@@ -39,9 +50,9 @@ for a in "$@"; do
   prev=$a
 done
 if [ -n "$repo_dir" ]; then
-  listing=$("$real_git" -C "$repo_dir" -c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=/dev/null -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c core.attributesFile=/dev/null config --list --show-scope 2>/dev/null || true)
+  listing=$("$real_git" -C "$repo_dir" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config --list --show-scope 2>/dev/null || true)
 else
-  listing=$("$real_git" -c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=/dev/null -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c core.attributesFile=/dev/null config --list --show-scope 2>/dev/null || true)
+  listing=$("$real_git" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" config --list --show-scope 2>/dev/null || true)
 fi
 
 # Pin every local-scope driver the repo config names, mirroring
@@ -76,8 +87,8 @@ printf '%s\n' "$listing" | while IFS= read -r line; do
   esac
   [ -n "$pin" ] || continue
   printf '%s\n' "$pin"
-done > "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins" || true
-trap 'rm -f "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins"' EXIT HUP INT TERM
+done > "$tmp_root/rvm-git-safe-$$.pins" || true
+trap 'rm -f "$tmp_root/rvm-git-safe-$$.pins"' EXIT HUP INT TERM
 while IFS= read -r pin; do
   [ -n "$pin" ] || continue
   # shellcheck disable=SC2034 # k/v consumed by the eval assignments below
@@ -88,12 +99,12 @@ while IFS= read -r pin; do
   eval "GIT_CONFIG_VALUE_$i=\$v"
   eval "export GIT_CONFIG_KEY_$i GIT_CONFIG_VALUE_$i"
   i=$((i + 1))
-done < "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins"
-rm -f "${TMPDIR:-/tmp}/rvm-git-safe-$$.pins"
+done < "$tmp_root/rvm-git-safe-$$.pins"
+rm -f "$tmp_root/rvm-git-safe-$$.pins"
 trap - EXIT HUP INT TERM
 if [ "$i" -gt 0 ]; then
   GIT_CONFIG_COUNT=$i
   export GIT_CONFIG_COUNT
 fi
 
-exec "$real_git" -c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=/dev/null -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c core.attributesFile=/dev/null "$@"
+exec "$real_git" -c core.fsmonitor=false -c core.pager=cat -c "core.hooksPath=$devnull" -c 'core.sshCommand=ssh -oBatchMode=yes' -c credential.helper= -c protocol.allow=user -c diff.external= -c "core.attributesFile=$devnull" "$@"

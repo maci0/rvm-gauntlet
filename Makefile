@@ -118,8 +118,16 @@ endif
 SCRATCH := $(CURDIR)/.scratch
 # Test tempdirs must live outside the tree: with TMPDIR under .scratch/ inside this repo, a test
 # that chdirs to its tempdir is still inside the checkout, so git discovery finds this repo instead
-# of "outside a repo" (and a dirty tree here also fails repo checks). /tmp leaks nothing into git.
-TEST_TMP := $(if $(TMPDIR),$(TMPDIR),/tmp)/rvm-gauntlet-test-tmp
+# of "outside a repo" (and a dirty tree here also fails repo checks). The fallback is the
+# platform temp root (go env directory via TMPDIR/TEMP/TMP, else /tmp on POSIX hosts), never a
+# hardcoded /tmp on Windows where it does not exist.
+TEST_TMP := $(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp)))/rvm-gauntlet-test-tmp
+# go build -o sink for `cross`: /dev/null does not exist on Windows cmd/PowerShell hosts.
+ifeq ($(OS),Windows_NT)
+NULL_BIN := NUL
+else
+NULL_BIN := /dev/null
+endif
 PKG ?=
 # Empty by default: `make test-one` without PKG must fail with guidance, not
 # silently run the whole suite (go test's ./... default) — `make test` is that.
@@ -315,7 +323,7 @@ cross:
 	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
 	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o /dev/null ./cmd/rvm-gauntlet || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
+	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o $(NULL_BIN) ./cmd/rvm-gauntlet || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
 	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
 	done
 

@@ -105,13 +105,14 @@ func HomeDir() (string, error) {
 // needs (session store, release cache, CLI logs, backend trust files);
 // callers wrap the returned error with their own context. Callers surface
 // a failure instead of reporting durable success: a rejected directory
-// sync must not pass as saved.
+// sync must not pass as saved. Windows has no directory Sync via os.File;
+// syncDirHandle (syncdir_windows.go) uses FlushFileBuffers there.
 func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	serr := d.Sync()
+	serr := syncDirHandle(d)
 	cerr := d.Close()
 	if serr != nil {
 		return serr

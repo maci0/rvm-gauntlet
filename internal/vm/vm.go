@@ -415,6 +415,17 @@ func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectS
 	return v, nil
 }
 
+// sshLoginName strips a Windows domain qualifier: user.Current on
+// Windows returns DOMAIN\user (or MACHINE\user), which is not a login
+// name on the Linux ssh servers this dials. No-op on POSIX usernames
+// (no backslash). UNC-style DOMAIN\MACHINE\user keeps the last component.
+func sshLoginName(username string) string {
+	if i := strings.LastIndex(username, `\`); i >= 0 {
+		return username[i+1:]
+	}
+	return username
+}
+
 func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod, hk ssh.HostKeyCallback, algos []string) (*VM, error) {
 	name := s.User
 	if name == "" {
@@ -422,7 +433,7 @@ func dialSSH(ctx context.Context, s *session.Session, am ssh.AuthMethod, hk ssh.
 		if err != nil {
 			return nil, retry.Permanent(err)
 		}
-		name = u.Username
+		name = sshLoginName(u.Username)
 	}
 	d := net.Dialer{Timeout: dialTimeout}
 	conn, err := d.DialContext(ctx, "tcp", s.Addr)
