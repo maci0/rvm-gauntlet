@@ -98,17 +98,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 		"exec tmux -u attach -t " + tmuxTarget(s)
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
-	if canResume(s) {
-		actx, stop := context.WithCancel(ctx)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			for a.sleep(actx, resumeEvery) == nil {
-				a.resumeAgent(actx, s, true)
-			}
-		})
-		defer wg.Wait()
-		defer stop()
-	}
+	defer a.resumeWhile(ctx, s)()
 	return vm.Attach(ctx, s, cmd, func(err error) {
 		fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	})
@@ -183,6 +173,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
 		}
+		defer a.resumeWhile(ctx, s)()
 		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, func(err error) {
 			fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 		})
@@ -194,6 +185,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 			return err
 		}
 		defer v.Close()
+		defer a.resumeWhile(ctx, s)()
 		// Interactive preserves the remote exit status as *ssh.ExitError; map
 		// it to a silent exitCode so Main exits with the remote command's code
 		// (its output already went to the terminal), identically to the
@@ -1061,6 +1053,27 @@ func orNA(v string) string {
 // resumer is a backend whose agent can end its turn early and be asked to hold its VM again (grok).
 type resumer interface {
 	Resume(context.Context, *session.Session) (bool, error)
+}
+
+// resumeWhile starts the background agent-hold loop attach runs in raw
+// mode and returns the join func (defer it): every resumeEvery it asks a
+// resumable backend's agent to keep holding its VM while the interactive
+// session goes. No loop for other backends; the join is still safe.
+func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
+	if !canResume(s) {
+		return func() {}
+	}
+	actx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for a.sleep(actx, resumeEvery) == nil {
+			a.resumeAgent(actx, s, true)
+		}
+	})
+	return func() {
+		stop()
+		wg.Wait()
+	}
 }
 
 // canResume reports whether s's backend has agents resumeAgent can re-open.
