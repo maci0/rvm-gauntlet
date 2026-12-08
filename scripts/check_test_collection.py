@@ -21,11 +21,22 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Declared but deliberately uncollected, one entry per test name. Empty:
+# Declared but deliberately uncollected, one entry per package-qualified
+# test name (`<import-path-with-dashes>.<Name>`; see `_collected`). Empty:
 # `internal/version` gained tests when this guard landed, so no package
 # needs an exception. Add an entry only with a reason a reviewer can
 # re-derive from the tree (e.g. a test that needs a platform no gate runs).
 ALLOWLIST: dict[str, str] = {}
+
+
+def _qualified(pkg: str, name: str) -> str:
+    # Qualified key: every non-identifier byte of the package path becomes
+    # a dot, so `github.com/maci0/rvm-gauntlet/internal/cli.TestX` (go list,
+    # dashes kept) and the nm symbol form agree after the same
+    # normalization in `_collected`. Keying by bare name let one package's
+    # collected test (FuzzReleaseTag exists in both internal/github and
+    # internal/cli) mask another package's uncollected declaration.
+    return re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "." + name
 
 _DECL = re.compile(
     r"^func\s+(Test[A-Za-z0-9_]*|Fuzz[A-Za-z0-9_]*|Benchmark[A-Za-z0-9_]*|Example[A-Za-z0-9_]*)\s*\(",
@@ -128,7 +139,31 @@ def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
     return constraints, _DECL.findall(text)
 
 
+def _pkg_import_paths() -> dict[str, str]:
+    # Map each directory (relative to ROOT) to its import path via one
+    # `go list` on the whole module; the directory is the only stable key
+    # for a declared test, the import path matches the nm symbols.
+    pkgs = subprocess.run(
+        ["go", "list", "-f", "{{.ImportPath}}|{{.Dir}}", "./..."],
+        capture_output=True, text=True, cwd=ROOT, timeout=300,
+    )
+    if pkgs.returncode != 0:
+        raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
+    out: dict[str, str] = {}
+    root_real = os.path.realpath(ROOT)
+    for line in pkgs.stdout.splitlines():
+        if "|" not in line:
+            continue
+        pkg, d = line.split("|", 1)
+        # realpath both sides: `go list` reports the symlink-resolved Dir
+        # (/workspace/...) while os.walk(ROOT) walks the logical path
+        # (/agent/repos/...), so a plain relpath keys every package wrong.
+        out[os.path.relpath(os.path.realpath(d.strip()), root_real)] = pkg.strip()
+    return out
+
+
 def _declared() -> dict[str, list[str]]:
+    pkg_by_dir = _pkg_import_paths()
     out: dict[str, list[str]] = {}
     for base, dirs, files in os.walk(ROOT):
         if ".git" in dirs:
@@ -143,13 +178,21 @@ def _declared() -> dict[str, list[str]]:
             if not names:
                 continue
             rel = os.path.relpath(path, ROOT)
+            pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), os.path.realpath(ROOT)))
+            if pkg is None:
+                # A test file in a directory no `go list ./...` reaches
+                # (nested module, excluded dir) is collected nowhere; key
+                # it by its path so no bare name can mask it.
+                for n in names:
+                    out.setdefault(_qualified(rel, n), []).append(f"{rel} (no package in the main module admits it)")
+                continue
             admitted = [g for g in GOOSES if _admitted(constraints, g)]
             if not admitted:
                 for n in names:
-                    out.setdefault(n, []).append(f"{rel} (no gated GOOS admits it)")
+                    out.setdefault(_qualified(pkg, n), []).append(f"{rel} (no gated GOOS admits it)")
             else:
                 for n in names:
-                    out.setdefault(n, []).append(rel)
+                    out.setdefault(_qualified(pkg, n), []).append(rel)
     return out
 
 
@@ -164,15 +207,22 @@ def _collected() -> set[str]:
     import tempfile
 
     collected: set[str] = set()
+    # Compile with the same build tags the gate builds with: `make check`
+    # exports GOFLAGS=-mod=readonly -tags=<TAILCAT_TAGS> (Makefile), so the
+    # ambient GOFLAGS must flow through. Dropping it would parse the
+    # untagged tailcat superset the shipped binary omits (ts_omit_* in
+    # TAILCAT_TAGS) — a different compiled set from every gated `go test`,
+    # where a build-tagged file could parse one way here and build
+    # another (or nowhere) in the gate.
+    env = dict(os.environ)
+    env["CGO_ENABLED"] = "0"
     pkgs = subprocess.run(
         ["go", "list", "-f", "{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}", "./..."],
-        capture_output=True, text=True, cwd=ROOT, timeout=300,
+        capture_output=True, text=True, cwd=ROOT, env=env, timeout=300,
     )
     if pkgs.returncode != 0:
         raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
     pkglist = [ln.strip() for ln in pkgs.stdout.splitlines() if ln.strip()]
-    env = dict(os.environ)
-    env["CGO_ENABLED"] = "0"
     with tempfile.TemporaryDirectory() as td:
         for goos in GOOSES:
             e = dict(env)
@@ -194,12 +244,21 @@ def _collected() -> set[str]:
                 for line in nm.stdout.splitlines():
                     sym = line.rsplit(None, 1)[-1] if line.split() else ""
                     # Testing mains register names as `pkg.TestX` symbols
-                    # (and `...TestX.func1` closures); keep the base name.
-                    for prefix in (pkg + ".",):
-                        if sym.startswith(prefix):
-                            base = sym[len(prefix):].split(".")[0]
-                            if base and (base.startswith(("Test", "Fuzz", "Benchmark", "Example"))):
-                                collected.add(base)
+                    # (and `...TestX.func1` closures); keep the base name
+                    # under this package's qualified key, never bare: the
+                    # same name in another package must not mask it.
+                    # Normalize the whole symbol the same way `_declared`
+                    # normalizes the import path: nm keeps `-` in package
+                    # paths (`rvm-gauntlet/internal/cli.TestX`), but a
+                    # prefix built from the qualified key never matches it
+                    # raw, and `_qualified(pkg, "")` adds a trailing dot
+                    # that shifts the name by one segment.
+                    norm = re.sub(r"[^A-Za-z0-9_]", ".", sym)
+                    prefix = re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "."
+                    if norm.startswith(prefix):
+                        base = norm[len(prefix):].split(".")[0]
+                        if base and (base.startswith(("Test", "Fuzz", "Benchmark", "Example"))):
+                            collected.add(_qualified(pkg, base))
     return collected
 
 

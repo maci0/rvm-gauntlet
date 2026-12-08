@@ -344,6 +344,7 @@ check:
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/check_test_collection.py ) || { echo "test-collection: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "test-collection: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/check_test_collection_test.py ) || { echo "test-collection-test: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "test-collection-test: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) || { echo "sbom-lf: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py ) || { echo "makefile-pins: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
