@@ -50,10 +50,6 @@ func TestPollAllowsSameHostRedirect(t *testing.T) {
 	})
 	srv = httptest.NewServer(mux)
 	defer srv.Close()
-	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
-	// poll builds Base+topic+"/json?poll=1"; point Base at the moved path by
-	// using a topic that redirects: serve via /moved segment check instead.
-	// Simpler: direct redirect target is same-host, exercised through pollClient.
 	hc := pollClient(srv.Client())
 	resp, err := hc.Get(srv.URL + "/moved")
 	if err != nil {
@@ -63,5 +59,4 @@ func TestPollAllowsSameHostRedirect(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("same-host redirect status = %s, want 200", resp.Status)
 	}
-	_ = c
 }

@@ -13,8 +13,7 @@ import (
 // as unset (home cache), like cli.cacheDir; os.UserCacheDir errors on both
 // and the old TempDir fallback silently split the agy log from the cache.
 func TestAgyLogCacheDirRules(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	t.Setenv("HOME", t.TempDir())
 	s := &session.Session{ID: "1207-150000"}
 
 	abs := filepath.Join(t.TempDir(), "cache")
@@ -49,7 +48,6 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 	if v, ok := os.LookupEnv("XDG_CACHE_HOME"); !ok || v == "" {
 		t.Fatal("test setup lost XDG_CACHE_HOME")
 	}
-	_ = home
 }
 
 // agyLogPath is agyLog for tests that must plant/read the log file: a

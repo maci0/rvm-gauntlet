@@ -69,8 +69,6 @@ func FuzzCappedWriterBudget(f *testing.F) {
 		} else {
 			sink = io.Discard
 		}
-		var buf strings.Builder
-		_ = buf
 		// Wrap the sink in a counting recorder so accepted bytes are
 		// observable independently of the budget accounting.
 		rec := &recordingWriter{inner: sink}
@@ -82,8 +80,8 @@ func FuzzCappedWriterBudget(f *testing.F) {
 		// Two writes: SSH copies in arbitrary chunk sizes, so the cap
 		// boundary must hold across writes, not just within one.
 		half := len(in) / 2
-		n1, err1 := w.Write(in[:half])
-		n2, err2 := w.Write(in[half:])
+		n1, _ := w.Write(in[:half])
+		n2, _ := w.Write(in[half:])
 
 		// Returned counts are the sink-accepted prefix lengths: each
 		// must fit in the offered chunk (checked below via the
@@ -115,8 +113,6 @@ func FuzzCappedWriterBudget(f *testing.F) {
 					t.Fatalf("budget rem = %d, want initial-accepted = %d", b.rem.Load(), want)
 				}
 			}
-			_ = err1
-			_ = err2
 		} else {
 			// Refunding sink: rem == initial - accepted still holds
 			// when the initial budget was non-negative, because the

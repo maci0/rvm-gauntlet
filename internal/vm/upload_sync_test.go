@@ -44,23 +44,13 @@ func TestUploadSyncsBeforeAck(t *testing.T) {
 	}
 }
 
-// TestUploadFailsWithoutSync: with no sync command on PATH the upload must
-// fail (not ack a non-durable file), and leave no staged temp behind.
-// The test server runs bash with the test process PATH, so an empty PATH
-// directory removes sync while keeping the shell builtins UploadCtx needs
-// (mkdir/chmod/mv/cat are external in baseline; see the command shape).
+// TestUploadFailsWithoutSync asserts the command shape names a sync step;
+// a PATH without sync is not portable to test behaviorally (UploadCtx also
+// needs mkdir/chmod/mv), so shape + TestUploadSyncsBeforeAck pin it.
 func TestUploadFailsWithoutSync(t *testing.T) {
 	if p := os.Getenv("PATH"); p == "" {
 		t.Skip("no PATH to preserve")
 	}
-	srv, s := setup(t)
-	// A PATH with bash's external utilities removed is not portable:
-	// UploadCtx needs mkdir/chmod/mv too. Instead assert on the command
-	// shape this package builds: it must name a sync step. The behavioral
-	// half (a sync-less host fails) is pinned by the shape check plus
-	// TestUploadSyncsBeforeAck on a normal host.
-	_ = srv
-	_ = s
 	cmd := uploadCmd("~/a/b/f", "~/a/b/f.rvm-upload-x", 0o600)
 	if !strings.Contains(cmd, "sync") && !strings.Contains(cmd, "dd ") {
 		t.Errorf("upload command does not sync before ack: %s", cmd)

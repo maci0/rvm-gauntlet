@@ -27,7 +27,7 @@ func TestTrustLockWaiterDoesNotBreakReusedInodeSuccessor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Crashed holder: file stays, review-loop never released.
+	// Crashed holder: file stays, never released.
 
 	var successor *trustLock
 	var swapped bool
@@ -73,5 +73,4 @@ func TestTrustLockWaiterDoesNotBreakReusedInodeSuccessor(t *testing.T) {
 			t.Fatalf("successor lock file removed by waiter: %v", err)
 		}
 	}
-	_ = crashed
 }

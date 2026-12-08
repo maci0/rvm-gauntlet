@@ -145,7 +145,6 @@ func oracleExpOK(s string) bool {
 		return true
 	}
 	e := s[i+1:]
-	neg := strings.HasPrefix(e, "-")
 	e = strings.TrimPrefix(e, "+")
 	e = strings.TrimPrefix(e, "-")
 	if len(e) > 7 {
@@ -155,6 +154,5 @@ func oracleExpOK(s string) bool {
 	for _, c := range e {
 		v = v*10 + int64(c-'0')
 	}
-	_ = neg
 	return v <= 1000000
 }
