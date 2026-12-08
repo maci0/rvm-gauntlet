@@ -680,7 +680,7 @@ func (a *App) list(ctx context.Context) error {
 					// backend's own Status bound this dial at 20s, and the
 					// shared probe must not silently widen it to a minute.
 					pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)
-					v, perr := vm.Probe(pctx, all[i])
+					v, perr := vm.Probe(pctx, connOf(all[i]))
 					pcancel()
 					if perr != nil {
 						probeErrs[i] = fmt.Errorf("probe %s: %w", all[i].Addr, perr)

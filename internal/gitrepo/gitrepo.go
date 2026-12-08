@@ -52,7 +52,7 @@ func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 // otherwise outrank the static SafeConfigArgs pins (GIT_CONFIG_COUNT/
 // KEY/VALUE/PARAMETERS) or redefine the value a read reports.
 // GIT_CONFIG_GLOBAL/SYSTEM and repo-selection vars stay, as in GitCtx.
-func SanitizedEnv() []string { return sanitizedGitEnv() }
+func SanitizedEnv() []string { return textbound.SanitizedGitEnv() }
 
 // safeGitConfig pins command-bearing keys off. The hooksPath/attributesFile
 // values name the platform null device (os.DevNull: /dev/null on Linux/macOS,
