@@ -122,6 +122,22 @@ func TestGrokToken(t *testing.T) {
 	if _, err := grokToken(); err == nil || !strings.Contains(err.Error(), "parse") {
 		t.Errorf("grokToken over corrupt auth err = %v, want parse context", err)
 	}
+	// A planted symlink at auth.json must not steer the credential read:
+	// OpenNoFollowRegular refuses it, like the private-key and microagent
+	// config reads. The wrapped cause is the open failure, never data.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	victim := filepath.Join(home, "victim.json")
+	writeHomeFile(t, "victim.json", `{"cursor::session":{"key":"planted-target"}}`)
+	if err := os.MkdirAll(filepath.Join(home, ".grok"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(home, ".grok", "auth.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := grokToken(); err == nil || got != "" || !strings.Contains(err.Error(), "grok login") {
+		t.Errorf("grokToken through symlink = %q, %v; want refused", got, err)
+	}
 }
 
 func TestGrokStatusAndReleaseWithoutAgent(t *testing.T) {

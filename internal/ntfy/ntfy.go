@@ -252,10 +252,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = defaultHTTPClient
-	}
+	hc := pollClient(c.HTTP)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return "", err
@@ -323,6 +320,39 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	// the next poll reuses this connection instead of paying a handshake.
 	textbound.DrainBody(resp.Body)
 	return addr, nil
+}
+
+// pollClient is the poll client with redirects held to the initial
+// host: the base is operator-configured, and a redirect to another host
+// (or an https->http downgrade on the same host) must not bounce the
+// poll at an internal/metadata endpoint, mirroring the github/grok
+// clients. The shared client is copied, never mutated; a test-set
+// CheckRedirect still runs first.
+func pollClient(base *http.Client) *http.Client {
+	if base == nil {
+		base = defaultHTTPClient
+	}
+	hc := *base
+	prev := base.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if prev != nil {
+			if err := prev(req, via); err != nil {
+				return err
+			}
+		}
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		first := via[0].URL
+		if req.URL.Host != first.Host {
+			return fmt.Errorf("refusing poll redirect to different host %q", req.URL.Host)
+		}
+		if first.Scheme == "https" && req.URL.Scheme != "https" {
+			return fmt.Errorf("refusing poll redirect downgrade to %q", req.URL.Scheme)
+		}
+		return nil
+	}
+	return &hc
 }
 
 type countingReader struct {

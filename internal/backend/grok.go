@@ -499,7 +499,7 @@ func grokToken() (string, error) {
 	if herr != nil {
 		return "", fmt.Errorf("grok login: home directory: %w", herr)
 	}
-	f, err := os.Open(filepath.Join(home, ".grok", "auth.json"))
+	f, err := textbound.OpenNoFollowRegular(filepath.Join(home, ".grok", "auth.json"))
 	if err != nil {
 		return "", fmt.Errorf("grok login: %w", err)
 	}
