@@ -110,12 +110,12 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	}
 	if l.backend.Cloud() {
 		// The VM authorizes only this key's public half. Derive it from the
-		// private key (vm.FilePubKey) instead of trusting the sibling .pub:
+		// private key (vm.FileKeyPubAndErr) instead of trusting the sibling .pub:
 		// a mismatched .pub would provision a VM no dial can authenticate to,
 		// failing only after agent launch + VM boot. Derivation fails fast
 		// here, before anything starts. ValidatePubKey still gates the line
 		// for prompt embedding.
-		pub, err := vm.FilePubKey()
+		pub, err := vm.FileKeyPubAndErr()
 		if err != nil {
 			return nil, err
 		}

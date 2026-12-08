@@ -461,8 +461,8 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 	return sum, nil
 }
 
-// fileSHA256 hashes a cached binary by streaming it, not by loading it whole.
-func fileSHA256(path string) (string, error) {
+// FileSHA256 hashes a file by streaming it, not by loading it whole.
+func FileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -621,7 +621,7 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 		return "", "", "", fmt.Errorf("%s %s: %w", a.Repo, rel.Tag, err)
 	}
 	path = filepath.Join(cacheDir, "releases", a.Repo, rel.Tag, bin)
-	if got, err := fileSHA256(path); err == nil && got == want {
+	if got, err := FileSHA256(path); err == nil && got == want {
 		pruneReleaseCache(filepath.Join(cacheDir, "releases", a.Repo), rel.Tag)
 		return path, rel.Tag, want, nil
 	}

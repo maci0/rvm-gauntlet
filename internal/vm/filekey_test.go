@@ -12,11 +12,11 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func TestFilePubKey(t *testing.T) {
+func TestFileKeyPubAndErr(t *testing.T) {
 	// Missing file: cloud dial would fail with this same error, so doctor/prepare say it now.
 	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
-	if _, err := FilePubKey(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
-		t.Errorf("FilePubKey(missing) = %v, want cloud-VM guidance", err)
+	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
+		t.Errorf("FileKeyPubAndErr(missing) = %v, want cloud-VM guidance", err)
 	}
 	// Passphrase-protected key: ParsePrivateKey refuses it, and an agent holding it
 	// does not help a cloud VM (authFor offers the file only) — still a failure here.
@@ -33,8 +33,8 @@ func TestFilePubKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RVM_SSH_KEY", protected)
-	if _, err := FilePubKey(); err == nil {
-		t.Error("FilePubKey(passphrase-protected) succeeded, want error")
+	if _, err := FileKeyPubAndErr(); err == nil {
+		t.Error("FileKeyPubAndErr(passphrase-protected) succeeded, want error")
 	}
 	// Unencrypted key file: passes (the agent-only test covers HasUsableKey via agent).
 	plain, err := ssh.MarshalPrivateKey(sk, "")
@@ -46,26 +46,26 @@ func TestFilePubKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RVM_SSH_KEY", unprotected)
-	if _, err := FilePubKey(); err != nil {
-		t.Errorf("FilePubKey(unencrypted) = %v, want nil", err)
+	if _, err := FileKeyPubAndErr(); err != nil {
+		t.Errorf("FileKeyPubAndErr(unencrypted) = %v, want nil", err)
 	}
-	// FilePubKey derives the authorized line from the private key alone:
+	// FileKeyPubAndErr derives the authorized line from the private key alone:
 	// no sibling .pub is read, so a stale/mismatched .pub can never make
 	// the VM authorize a different key than the client offers.
-	pub, err := FilePubKey()
+	pub, err := FileKeyPubAndErr()
 	if err != nil {
-		t.Fatalf("FilePubKey = %v", err)
+		t.Fatalf("FileKeyPubAndErr = %v", err)
 	}
 	sp, err := ssh.NewPublicKey(sk.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))); pub != want {
-		t.Errorf("FilePubKey = %q, want %q", pub, want)
+		t.Errorf("FileKeyPubAndErr = %q, want %q", pub, want)
 	}
 	// Missing key: same cloud guidance, collapsed path, no raw home leak shape.
 	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
-	if _, err := FilePubKey(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
-		t.Errorf("FilePubKey(missing) = %v, want cloud-VM guidance", err)
+	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
+		t.Errorf("FileKeyPubAndErr(missing) = %v, want cloud-VM guidance", err)
 	}
 }

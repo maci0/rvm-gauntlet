@@ -39,7 +39,7 @@ func TestPruneLogTempsSweepsStaleSameIDOnly(t *testing.T) {
 	if err := os.Chtimes(log, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	pruneLogTemps(dir, id)
+	pruneLogTempsOnApp(&App{}, dir, id)
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale same-ID temp kept (stat err %v)", err)
 	}

@@ -60,7 +60,7 @@ func TestAgentsFileReferences(t *testing.T) {
 	// changelog step and gofmt scope in its `make check` list, `make cross`
 	// for GOOS-specific code, and public-half derivation (never the sibling
 	// `.pub`) for cloud backends.
-	for _, anchor := range []string{"scripts/check_changelog.py", "scripts/makefile_pins_test.py", "gofmt -s -l cmd internal", "make cross", "vm.FilePubKey"} {
+	for _, anchor := range []string{"scripts/check_changelog.py", "scripts/makefile_pins_test.py", "gofmt -s -l cmd internal", "make cross", "vm.FileKeyPubAndErr"} {
 		if !strings.Contains(text, anchor) {
 			t.Errorf("AGENTS.md lost the gate/secret anchor %q", anchor)
 		}

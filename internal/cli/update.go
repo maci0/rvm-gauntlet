@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -87,25 +85,12 @@ func (a *App) update(ctx context.Context, args []string) error {
 // the caller then takes the normal install path, which surfaces its own
 // error, while a hash match is the only proof a rerun already converged.
 func sameFileBytes(a, b string) bool {
-	ha, err := fileHash(a)
+	ha, err := github.FileSHA256(a)
 	if err != nil {
 		return false
 	}
-	hb, err := fileHash(b)
+	hb, err := github.FileSHA256(b)
 	return err == nil && ha == hb
-}
-
-func fileHash(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // replaceFile copies src next to dst and renames it over dst, so dst is never half-written.

@@ -14,7 +14,7 @@ import (
 // TestKeyAndKnownHostsErrorsCollapseHome pins that every key-path failure
 // rendering (doctor output is shareable bug-report text) collapses $HOME
 // to ~/, including via %w-wrapped os errors — as FileKeyPubAndErr already does
-// (privacy_paths_test.go). FilePubKey/FileKeyPubAndErr wrapped the raw
+// (privacy_paths_test.go). FileKeyPubAndErr wrapped the raw
 // *PathError, and knownHosts' mismatch branch formatted the raw path.
 func TestKeyAndKnownHostsErrorsCollapseHome(t *testing.T) {
 	home := t.TempDir()
@@ -23,7 +23,6 @@ func TestKeyAndKnownHostsErrorsCollapseHome(t *testing.T) {
 	key := filepath.Join(home, ".ssh", "id_ed25519")
 	t.Setenv("RVM_SSH_KEY", key)
 	for name, err := range map[string]error{
-		"FilePubKey":       func() error { _, e := FilePubKey(); return e }(),
 		"FileKeyPubAndErr": func() error { _, e := FileKeyPubAndErr(); return e }(),
 		"HasUsableKey":     HasUsableKey(),
 	} {

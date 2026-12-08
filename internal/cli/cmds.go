@@ -892,10 +892,6 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 // --force rm runs (or a rerun racing itself) truncating one path in place
 // interleave at separate offsets and leave a torn evidence file; the rename
 // publishes one whole record or the other.
-func writeDroppedWork(logDir, id, unsaved string) error {
-	return writeDroppedWorkAt(logDir, id, unsaved, time.Time{})
-}
-
 func writeDroppedWorkAt(logDir, id, unsaved string, now time.Time) error {
 	path := filepath.Join(logDir, id+".dropped")
 	textbound.PruneStaleTempsAt(logDir, id+".*.tmp", textbound.StaleTempMaxAge, now)

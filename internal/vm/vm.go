@@ -125,8 +125,11 @@ func HasUsableKey() error {
 	}
 }
 
-// FileKeyPubAndErr derives the public half and the file-key usability in
-// one signer load, for callers (doctor) that need both.
+// FileKeyPubAndErr derives the public half (the authorized_keys line the
+// cloud VM must authorize; the line carries no comment/personal data) and
+// the file-key usability in one signer load. Deriving it (never reading
+// the sibling .pub) makes a mismatched/unparseable .pub impossible to act
+// on silently.
 func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
@@ -135,12 +138,6 @@ func FileKeyPubAndErr() (pub string, err error) {
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
-
-// FilePubKey returns the authorized_keys line derived from the key file's
-// signer — the public half the cloud VM must authorize. Deriving it (never
-// reading the sibling .pub) makes a mismatched/unparseable .pub impossible
-// to act on silently. The line carries no comment/personal data.
-func FilePubKey() (string, error) { return FileKeyPubAndErr() }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
 // authorize exactly this key's public half (see cloudPrompt), so offering

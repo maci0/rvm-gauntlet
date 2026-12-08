@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestWriteDroppedWorkConcurrentWhole: two concurrent --force evidence
@@ -18,12 +19,12 @@ func TestWriteDroppedWorkConcurrentWhole(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if err := writeDroppedWork(dir, "20261207-150405", a); err != nil {
+			if err := writeDroppedWorkAt(dir, "20261207-150405", a, time.Time{}); err != nil {
 				t.Error(err)
 			}
 		})
 		wg.Go(func() {
-			if err := writeDroppedWork(dir, "20261207-150405", b); err != nil {
+			if err := writeDroppedWorkAt(dir, "20261207-150405", b, time.Time{}); err != nil {
 				t.Error(err)
 			}
 		})
