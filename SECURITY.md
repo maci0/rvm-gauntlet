@@ -28,7 +28,7 @@ What the code actually does, so expectations match reality:
   `internal/vm/vm.go` `sshKeyExchanges`). Topic entropy is fail-closed: a short `crypto/rand` read
   errors (returned by `NewTopic`, no panic path) rather than minting a guessable topic
   (`internal/ntfy/ntfy.go` `NewTopicFrom`, `NewTopic`), and two different
-  tailcat addresses in one poll are refused immediately (`ErrConflict`).
+  tailcat addresses in one poll are refused immediately (`ErrConflict`), and poll redirects are held to the initial host — a cross-host or https-downgrade hop is refused (`pollClient`), so a ntfy-side redirect cannot bounce the poll at an internal host.
   The ntfy base URL and topic spliced into the cloud prompt's shell
   block are validated first (`internal/backend/cloud.go`
   `validPromptBase`, `validPromptTopic`), so shell syntax cannot be
@@ -73,9 +73,9 @@ What the code actually does, so expectations match reality:
   `checksumFor`; repo `owner/name` strings are likewise validated and
   escaped as two URL path segments on every `/repos/` call
   (`repoEscaped`), API JSON bodies are capped at 4 MiB (`api`), and the
-  symlinked key/config paths are refused on read (`OpenNoFollowRegular`
+  symlinked key/config/grok-token paths are refused on read (`OpenNoFollowRegular`
   in `internal/vm/vm.go` `readCappedKey`, `internal/cli/run.go`;
-  `update` also refuses a symlinked install target, `refuseSymlinkDst`).
+  `update` also refuses a symlinked install target, `refuseSymlinkDst`); backend statuses are enum-checked at the seam (`Status.Valid`/`StatusErrOf` coerces a foreign status to `Unknown`), session saves enforce the same 1 MiB bound `Load` checks, and the agy trusted-workspaces list is capped at 1024 entries (`maxTrustedWorkspaces`) instead of growing without bound.
   That detects corruption and mismatched assets; it is not a signature,
   and it does not protect against a compromised release itself (threat
   T1 in the threat model). The release workflow publishes SLSA
