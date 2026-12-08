@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -43,11 +44,11 @@ USAGE
   rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
   rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
   rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-  rvm-gauntlet ls|list                         list sessions, machine state and launch versions
+  rvm-gauntlet ls|list                           list sessions, machine state and installed versions
   rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
   rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
   rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
-  rvm-gauntlet version|--version|-version         print the version
+  rvm-gauntlet version|--version|-version        print the version
   rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
 
 RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
@@ -59,7 +60,7 @@ RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
   --rvm-message=TEXT   extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before gauntlet starts (no secrets: the
                        provider CLI receives it as an argument)
-  --rvm-help          show this help
+  --rvm-help           show this help
 
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
@@ -103,8 +104,8 @@ var cmdUsage = map[string]string{
 	"status":  "Usage: rvm-gauntlet status [ID]\n\nMachine state and whether gauntlet still runs. ID defaults as for attach.\n",
 	"pull":    "Usage: rvm-gauntlet pull [ID]\n\nFetch the run's commits and uncommitted work (rvm-ID/wip). ID defaults as for attach.\n",
 	"ssh":     "Usage: rvm-gauntlet ssh [ID] [COMMAND...]\n\nShell, or one command, in the checkout. The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
-	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and the rvm-gauntlet, gauntlet and microagent versions each was launched with (n/a for sessions from before 0.6.0).\n",
-	"list":    "Usage: rvm-gauntlet list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and the rvm-gauntlet, gauntlet and microagent versions each was launched with (n/a for sessions from before 0.6.0).\n",
+	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the rvm-gauntlet that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
+	"list":    "Usage: rvm-gauntlet list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the rvm-gauntlet that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
 	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
 	"version": "Usage: rvm-gauntlet version|--version|-version\n\nPrint the version.\n",
 }
@@ -353,7 +354,23 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		a.help()
 		return nil
 	}
+	if sub, ok := dashedCommand(cmd); ok {
+		return usageErrf("%s is not a flag; did you mean rvm-gauntlet %s?", cmd, sub)
+	}
 	return a.run(ctx, args)
+}
+
+// dashedCommands are the subcommands gauntlet has no flag for (it has --list,
+// --version and --help), so a leading --rm or -status is a mistyped command
+// and must not launch a machine with it as a gauntlet flag.
+var dashedCommands = []string{"attach", "logs", "ssh", "status", "wait", "pull", "ls", "rm", "doctor", "update", "upgrade"}
+
+func dashedCommand(arg string) (string, bool) {
+	name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+	if name == arg || !slices.Contains(dashedCommands, name) {
+		return "", false
+	}
+	return name, true
 }
 
 // setUsage gives fs a Usage printing the command's usage line, its flag

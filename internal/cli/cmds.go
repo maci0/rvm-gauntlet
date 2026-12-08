@@ -44,6 +44,9 @@ const (
 	resumeEvery = 2 * time.Minute
 	// listProbes caps concurrent Status probes (and probe workers) in ls.
 	listProbes = 8
+	// versionProbeTimeout bounds ls's read of the versions installed on one running machine;
+	// a machine that does not answer in time keeps the versions it last reported.
+	versionProbeTimeout = 20 * time.Second
 	// maxBundleBytes caps one pull bundle streamed to a temp file: a compromised
 	// or runaway machine must not fill the local disk without bound. Deliberate
 	// ceiling (upgrade path: raise only with a reason a run's new commits could
@@ -473,6 +476,9 @@ func (a *App) list(ctx context.Context) error {
 				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 				states[i] = b.Status(pctx, all[i])
 				cancel()
+				if states[i] == backend.Running {
+					a.refreshVersions(ctx, all[i])
+				}
 			}
 		})
 	}
@@ -506,6 +512,52 @@ feed:
 			sessionAgeAt(now, s.Created), key, orNA(s.RvmVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
 	}
 	return w.Flush()
+}
+
+// refreshVersions reads the gauntlet and microagent versions installed in a running session's
+// directory and saves them when they differ from the recorded ones: an update on the machine
+// (bin/gauntlet update, then a hot reload) changes them after launch. A machine that does not
+// answer, or answers with anything but two version lines, keeps what was recorded.
+func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
+	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
+	defer cancel()
+	v, err := vm.Dial(ctx, s)
+	if err != nil {
+		return
+	}
+	defer v.Close()
+	d := qSessionDir(s)
+	out, err := v.OutputCtx(ctx, d+"/bin/gauntlet --version && "+d+"/bin/microagent --version")
+	if err != nil {
+		return
+	}
+	g, gok := releaseTag(out, 0, "gauntlet")
+	m, mok := releaseTag(out, 1, "microagent")
+	if !gok || !mok || (g == s.GauntletVersion && m == s.MicroagentVersion) {
+		return
+	}
+	c := *s
+	c.GauntletVersion, c.MicroagentVersion = g, m
+	if err := a.Store.Save(&c); err != nil {
+		fmt.Fprintf(a.Err, "warning: %s: cannot record installed versions: %s\n", s.ID,
+			textbound.SingleLine(textbound.RedactHome(err.Error())))
+		return
+	}
+	*s = c
+}
+
+// releaseTag turns line n of `--version` output ("gauntlet 1.55.0") into the release tag
+// recorded at launch ("v1.55.0"). Store.Save validates the result as remote input.
+func releaseTag(out string, n int, name string) (string, bool) {
+	lines := strings.Split(out, "\n")
+	if len(lines) != 2 {
+		return "", false
+	}
+	f := strings.Fields(lines[n])
+	if len(f) != 2 || f[0] != name {
+		return "", false
+	}
+	return "v" + strings.TrimPrefix(f[1], "v"), true
 }
 
 // sessionAgeAt is the wall-clock age of a persisted instant for display only. Created carries no

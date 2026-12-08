@@ -8,6 +8,17 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.10.0
+
+### Changed
+
+- `ls` reads the gauntlet and microagent versions installed on each running machine and saves them, so a session updated in place (`bin/gauntlet update`, `bin/microagent update`) shows what it runs. A stopped machine shows the last versions read. A machine that does not answer within 20 s keeps the recorded ones.
+
+### Fixed
+
+- `rvm-gauntlet --rm ID` (and `--status`, `--attach` and the other subcommands gauntlet has no flag for) was taken as a gauntlet flag for a new launch. It is now a usage error naming the subcommand.
+- The `ls|list`, `version|--version|-version` and `--rvm-help` lines of `--help` were out of line with the rest.
+
 ## 0.9.1
 
 ### Fixed

@@ -203,3 +203,49 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 		}
 	}
 }
+
+// Every command and flag line with a description on it starts that description
+// in the same column as its section's first line.
+func TestHelpColumnsAlign(t *testing.T) {
+	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	app.help()
+	want := map[string]int{}
+	for line := range strings.SplitSeq(app.Out.(*bytes.Buffer).String(), "\n") {
+		var section string
+		switch {
+		case strings.HasPrefix(line, "  rvm-gauntlet "):
+			section = "usage"
+		case strings.HasPrefix(line, "  --rvm-"):
+			section = "flags"
+		default:
+			continue
+		}
+		gap := strings.Index(line[2:], "  ")
+		if gap < 0 {
+			continue // the name alone; its description is on the next line
+		}
+		col := 2 + gap + len(line[2+gap:]) - len(strings.TrimLeft(line[2+gap:], " "))
+		if first, ok := want[section]; !ok {
+			want[section] = col
+		} else if col != first {
+			t.Errorf("description at column %d, want %d: %q", col, first, line)
+		}
+	}
+	if len(want) != 2 {
+		t.Fatalf("found sections %v, want usage and flags", want)
+	}
+}
+
+// A subcommand spelled as a flag is a usage error, never a launch with it as a
+// gauntlet flag; gauntlet's own --list passes through.
+func TestDashedCommandIsUsageError(t *testing.T) {
+	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	err := app.dispatch(context.Background(), []string{"--rm", "20261207-132529"})
+	var ue usageError
+	if !errors.As(err, &ue) || !strings.Contains(err.Error(), "rvm-gauntlet rm") {
+		t.Fatalf("--rm ID: got %v, want a usage error naming rvm-gauntlet rm", err)
+	}
+	if _, ok := dashedCommand("--list"); ok {
+		t.Error("--list is a gauntlet flag and must reach gauntlet")
+	}
+}

@@ -250,3 +250,47 @@ func TestPullUncommittedWork(t *testing.T) {
 		t.Errorf("rm after the second pull: %v", err)
 	}
 }
+
+// ls shows the versions installed on a running machine, not only the ones it
+// launched with, and records them so the session keeps them once the machine stops.
+// Output that is not two version lines leaves the recorded versions alone.
+func TestListReadsInstalledVersions(t *testing.T) {
+	f := newFixture(t)
+	f.s.GauntletVersion, f.s.MicroagentVersion = "v1.54.1", "v0.34.1"
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(f.remoteD, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("gauntlet", "echo 'gauntlet 1.55.0'")
+	write("microagent", "echo 'microagent 0.35.0'")
+	if err := f.run("ls"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.out.String(), "v1.55.0") || !strings.Contains(f.out.String(), "v0.35.0") {
+		t.Fatalf("ls did not show the installed versions:\n%s", f.out)
+	}
+	got, err := f.app.Store.Load(f.s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GauntletVersion != "v1.55.0" || got.MicroagentVersion != "v0.35.0" {
+		t.Fatalf("recorded %s %s, want v1.55.0 v0.35.0", got.GauntletVersion, got.MicroagentVersion)
+	}
+
+	write("gauntlet", "echo 'gauntlet 1.56.0;rm'")
+	if err := f.run("ls"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.app.Store.Load(f.s.ID); got.GauntletVersion != "v1.55.0" {
+		t.Fatalf("a malformed version replaced the recorded one: %s", got.GauntletVersion)
+	}
+}
