@@ -154,7 +154,12 @@ const maxKeyBytes = 1 << 20
 // readCappedKey reads at most maxKeyBytes+1 bytes of path; longer reads
 // as an error. The fd closes on every path.
 func readCappedKey(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	// No-follow: a symlinked key path must not silently substitute an
+	// attacker-planted key (shared $HOME/.ssh or a swapped RVM_SSH_KEY
+	// target) for the operator's own; ssh(1) likewise refuses a key
+	// it cannot prove is a plain file. Regular-file-only, via the
+	// shared handle the read then uses.
+	f, err := textbound.OpenNoFollowRegular(path)
 	if err != nil {
 		return nil, err
 	}

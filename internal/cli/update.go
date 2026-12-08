@@ -113,9 +113,33 @@ func replaceFile(src, dst string) (bool, error) {
 	return replaceFileAt(src, dst, time.Time{})
 }
 
+// refuseSymlinkDst refuses when dst or dst+".prev" is a symlink: the
+// update runs from a user-writable install dir, and a planted link there
+// must not steer the .prev hardlink (os.Link follows a symlinked dst to
+// its target inode, aliasing the victim as the rollback copy) or the
+// same-bytes probe. dst itself is already EvalSymlinks-resolved for the
+// running binary; a dst that became a link since (or a foreign dst in
+// tests/other callers) is refused rather than followed. A symlinked dir
+// component is the operator's own install layout and stays allowed;
+// only the final components are judged.
+func refuseSymlinkDst(dst string) error {
+	for _, p := range []string{dst, dst + ".prev"} {
+		li, err := os.Lstat(p)
+		if err == nil && li.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink; refusing self-update through it (replace the link with the real binary)", textbound.DisplayPath(p))
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")
+	}
+	if err := refuseSymlinkDst(dst); err != nil {
+		return false, err
 	}
 	in, err := os.Open(src)
 	if err != nil {

@@ -378,7 +378,11 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 		jobs = append(jobs, func() error { return v.UploadCtx(ctx, f.path, f.mode, bytes.NewReader(f.data)) })
 	}
 	uploadCfg := func() error {
-		cf, err := os.Open(l.microagentConfig)
+		// No-follow: the config carries secrets; a symlinked
+		// MICROAGENT_CONFIG target must not substitute a planted file
+		// for the operator's own config (checkMicroagentConfig only
+		// proves readability at prepare time, not the final component).
+		cf, err := textbound.OpenNoFollowRegular(l.microagentConfig)
 		if err != nil {
 			return err
 		}

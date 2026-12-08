@@ -191,7 +191,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 // miss the live session. Bounded (3 tries, tmuxTimeout each via tmux());
 // a proven absence (exit 1) stops early instead of burning all tries.
 func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		actx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 		_, err := tmux(actx, "has-session", "-t", "="+s.Agent)
 		cancel()
