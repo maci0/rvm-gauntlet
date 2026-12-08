@@ -45,10 +45,13 @@ LDFLAGS := -s -w -bindnow -X main.version=$(VERSION)
 # Preflight before any `go` shell-out below (HOST_OS/HOST_ARCH, LOCAL_GO): on
 # a machine without Go those $(shell ...) calls would otherwise fail with a
 # bare `go: not found` and then the misleading `cannot parse go version`
-# below, burying the real problem. `help` is the only goal allowed to run
-# go-less; every other goal errors here with the pinned version named. Runs
-# before GO_VERSION is derived, so the message reads it straight from go.mod.
-ifneq ($(MAKECMDGOALS),help)
+# below, burying the real problem. `help` (explicit, or bare `make` via the
+# .DEFAULT_GOAL below) is the only goal allowed to run go-less; every other
+# goal errors here with the pinned version named. Runs before GO_VERSION is
+# derived, so the message reads it straight from go.mod.
+ifeq ($(filter-out help,$(MAKECMDGOALS)),)
+# help-only: skip the missing-go error (the block below is its inverse).
+else
 # `command -v` exits 127 (not 1) when the command is missing in dash/sh and
 # some shells, so accept any non-zero exit as missing — the original
 # `==0` success test at the older-Go check below is the real gate.
@@ -87,7 +90,11 @@ export GOSUMDB := sum.golang.org
 # workspace could re-pin the cache, and GOTOOLCHAIN=local would refuse an older
 # local go that the pinned toolchain would otherwise download.
 GOMODCACHE := $(shell GOMODCACHE= GOROOT= GOTOOLCHAIN=go$(GO_VERSION) GOWORK=off GOENV=off go env GOMODCACHE 2>/dev/null)
-ifeq ($(GOMODCACHE),)
+# `help` (and the bare-`make` default goal, also `help` below) must survive
+# a go-less PATH: the preflight above already exempts it, so do not error
+# here either — an empty pin is harmless when no recipe shells out to go.
+ifeq ($(filter-out help,$(MAKECMDGOALS)),)
+else ifeq ($(GOMODCACHE),)
 $(error cannot derive GOMODCACHE from `go env` (is go on PATH?))
 endif
 export GOMODCACHE := $(GOMODCACHE)
@@ -100,8 +107,9 @@ export GOINSECURE :=
 # ambient cross-compile env cannot silently change what `make build` produces. Derived
 # from `go env` with GOOS/GOARCH blanked (blank means host), so it follows the toolchain
 # rather than host `uname` spellings. `cross`/`release` override per target explicitly.
-HOST_OS := $(shell GOOS= GOARCH= go env GOHOSTOS)
-HOST_ARCH := $(shell GOOS= GOARCH= go env GOHOSTARCH)
+# 2>/dev/null: the help-only goal runs go-less and must not leak `go: not found`.
+HOST_OS := $(shell GOOS= GOARCH= go env GOHOSTOS 2>/dev/null)
+HOST_ARCH := $(shell GOOS= GOARCH= go env GOHOSTARCH 2>/dev/null)
 export GOOS := $(HOST_OS)
 export GOARCH := $(HOST_ARCH)
 export CGO_ENABLED := 0
@@ -129,10 +137,11 @@ $(error cannot parse go version from go.mod (no `go X.Y.Z` line found; is go.mod
 endif
 # Older-local-Go hint for the clean-clone case: name the pin instead of
 # leaving `go.mod requires go >= X` as the first error. The missing-Go
-# error itself fires earlier (above GO_VERSION); `help` is the only goal
-# allowed to run go-less. The command -v guard stays as belt-and-braces
-# for the help goal and exotic shells whose command -v differs.
-ifneq ($(MAKECMDGOALS),help)
+# error itself fires earlier (above GO_VERSION); `help` (explicit or the
+# bare-`make` default) is the only goal allowed to run go-less. The
+# command -v guard stays as belt-and-braces for the help goal and exotic
+# shells whose command -v differs.
+ifneq ($(filter-out help,$(MAKECMDGOALS)),)
 ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
 LOCAL_GO := $(shell GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
 ifneq ($(LOCAL_GO),)
@@ -171,6 +180,13 @@ PKG ?=
 RUN ?=
 
 .PHONY: build check cross fmt help race test test-one release vuln
+
+# Bare `make` lists the targets instead of silently building: the first
+# thing a fresh clone runs is `make`, and discovering `make help` (or the
+# single-test loop) should not require knowing it exists. `help` is the
+# only goal allowed to run go-less (preflight above), so the default also
+# works before Go is installed — where it names the pin to install.
+.DEFAULT_GOAL := help
 
 help:
 	@echo "make build      build binary to .scratch/rvm-gauntlet"
@@ -330,6 +346,7 @@ vuln:
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
+	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || { echo "make check: python3 is older than 3.9 (this repo's gate scripts require 3.9+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	@command -v git >/dev/null || { echo "make check: git not found on PATH; install it (apt install git, or brew install git) and re-run (tests shell out to it)"; exit 1; }
 	@check_start=$$(date +%s); start=$$check_start; \
 	echo "--- gate timing ---"; \
@@ -414,5 +431,6 @@ release: check
 	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
 	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
+	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || { echo "make release: python3 is older than 3.9 (scripts/make-sbom.py requires 3.9+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; fi
