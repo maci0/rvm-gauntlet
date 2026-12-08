@@ -74,10 +74,15 @@ func TokenCtx(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("no GitHub token: set GH_TOKEN or run gh auth login (gh auth token: %w)", err)
 	}
-	if len(bytes.TrimSpace(out)) == 0 {
+	// Trim like the env branch above (TrimEnvToken), not TrimSpace: a
+	// BOM/format-prefixed gh output would otherwise reach the
+	// Authorization header verbatim and fail as a cryptic 401, while the
+	// same token via GH_TOKEN works.
+	tok := textbound.TrimEnvToken(string(out))
+	if tok == "" {
 		return "", errors.New("no GitHub token: set GH_TOKEN or run gh auth login")
 	}
-	return strings.TrimSpace(string(out)), nil
+	return tok, nil
 }
 
 // Client is an authenticated GitHub API client.

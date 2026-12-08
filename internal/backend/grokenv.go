@@ -144,7 +144,10 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) 
 	if err != nil {
 		return err
 	}
-	if got != envJSON {
+	// Compare JSON values, not text: the server may reformat its stored
+	// copy (whitespace, key order, \uXXXX escapes for non-ASCII) on the
+	// way back, and a byte compare then reports a taken write as lost.
+	if !sameJSON(got, envJSON) {
 		return fmt.Errorf("the Grok environment of %s did not take the write", repo)
 	}
 	return nil

@@ -202,7 +202,11 @@ func parseGitIdentity(cfg string) (name, email string) {
 }
 
 func microagentConfig() string {
-	if p := textbound.TrimEnvToken(os.Getenv("MICROAGENT_CONFIG")); p != "" {
+	// A path env, so ASCII trim only like RVM_SSH_KEY/XDG_CACHE_HOME
+	// (vm.KeyPath): TrimEnvToken's Unicode trim would silently rewrite
+	// a leading-NBSP path onto the different file past it, instead of
+	// naming it (checkMicroagentConfig then refuses it as relative).
+	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
 		return p
 	}
 	home, herr := textbound.HomeDir()

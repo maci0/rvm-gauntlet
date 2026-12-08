@@ -189,6 +189,17 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 	if got := microagentConfig(); !strings.HasSuffix(got, filepath.Join(".microagent", "config.toml")) {
 		t.Errorf("microagentConfig default = %q", got)
 	}
+	// Path env: ASCII trim only (like RVM_SSH_KEY). A leading NBSP is a
+	// real path character, not padding: trimming it would silently
+	// point at the different file past it.
+	t.Setenv("MICROAGENT_CONFIG", "\u00a0/somewhere/custom.toml")
+	if got := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
+		t.Errorf("microagentConfig NBSP-led = %q, want the NBSP kept", got)
+	}
+	t.Setenv("MICROAGENT_CONFIG", "  /somewhere/custom.toml ")
+	if got := microagentConfig(); got != "/somewhere/custom.toml" {
+		t.Errorf("microagentConfig ASCII-padded = %q, want trimmed", got)
+	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	d, err := cacheDir()
 	if err != nil || !strings.HasSuffix(d, "rvm-gauntlet") {
