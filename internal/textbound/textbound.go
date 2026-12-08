@@ -209,7 +209,12 @@ func isBlankRune(r rune) bool {
 // combining marks (Mn/Me/Mc), Hangul Jamo vowel/trailing consonants, and
 // emoji skin-tone modifiers. ZWJ/variation selectors never reach here
 // (stripControls dropped them), so a cut ZWJ sequence is already split by
-// design and this only avoids stranding a base half-rune.
+// design and this only avoids stranding a base half-rune. Known ceiling:
+// a cut landing after an Indic virama (linker) keeps the dangling
+// base+virama half-conjunct (UAX #29 GB9c would drop it); fixing that
+// needs the Indic_Conjunct_Break=Linker table, which neither the stdlib
+// unicode tables nor x/text expose, so it waits for an authoritative
+// table source rather than a hand-copied one.
 func isGraphemeTailRune(r rune) bool {
 	// Hangul vowel/trailing jamo, emoji skin-tone modifiers.
 	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) ||

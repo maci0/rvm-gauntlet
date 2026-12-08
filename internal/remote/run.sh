@@ -44,7 +44,18 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
   done
   if [ -e "$READY" ]; then
     echo "rvm-gauntlet: the agent reports:"
-    summary=$(head -c 4000 "$READY")
+    # head -c counts bytes: a multi-byte rune straddling byte 4000
+    # (3999 ASCII + a 4-byte emoji) would print a lone lead byte.
+    # iconv -c drops the split tail (and any other invalid byte) so
+    # the summary stays valid UTF-8. Its exit status is 1 on exactly
+    # that incomplete tail, so it cannot gate the fallback: probe
+    # for iconv first, and only fall back to the raw head when it is
+    # absent (a VM without iconv shows the split byte, as before).
+    if command -v iconv >/dev/null 2>&1; then
+      summary=$(head -c 4000 "$READY" | iconv -f UTF-8 -t UTF-8 -c 2>/dev/null || true)
+    else
+      summary=$(head -c 4000 "$READY")
+    fi
     tr -d '\000-\010\013-\037\177' <<< "$summary"
   else
     echo "rvm-gauntlet: no report from the agent after $((READY_WAIT / 60)) min; starting gauntlet anyway"
