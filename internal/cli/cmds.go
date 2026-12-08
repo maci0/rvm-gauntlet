@@ -434,6 +434,16 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
 		return err
 	}
+	// Make the fetched objects and refs durable before acking pull: git
+	// fetch fsyncs nothing (--no-auto-maintenance aside, it never syncs),
+	// and rm/drain may wipe the machine (the source) right after pull
+	// returns. Without this a power loss rolls the pack/ref back to absent
+	// while the machine copy is already gone — ack'd-but-not-durable on the
+	// only copy of machine-only work. Sync the fetched pack/objects and the
+	// ref files, then their dirs, so the whole set survives or none is acked.
+	if err := syncFetchedRefs(gitDir, ns); err != nil {
+		return fmt.Errorf("pull is not durable on the local repo %s: %w (rerun pull before rm)", textbound.DisplayPath(s.Dir), err)
+	}
 	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
 	if err != nil {
 		return err
@@ -442,6 +452,142 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// terminal: strip controls/bidi like every other snippet.
 	fmt.Fprintln(a.Out, textbound.Snippet(refs))
 	return nil
+}
+
+// syncFetchedRefs fsyncs the files a pull fetch just created — pack files,
+// loose objects, and the refs/remotes/rvm-ID/* ref files (plus packed-refs
+// when git packed them) — then every directory holding them, deepest first.
+// A directory sync alone does not flush file data, and a file sync alone
+// does not flush a new directory entry; pull needs both before it may ack
+// work whose only other copy rm is about to wipe (see pull). Only the fetched
+// namespace and the pack/object stores are walked: pre-existing unrelated
+// objects are already durable from whenever they were acked. A missing path
+// (e.g. a fetch that reused an existing pack) is skipped, not an error —
+// the next fetch's walk covers whatever this one lacked. Ceiling: git may
+// also write a cruft pack or update FETCH_HEAD; those carry no ref pull
+// acks, and the pack walk covers objects/pack whole.
+func syncFetchedRefs(gitDir, ns string) error {
+	var files []string
+	packDir := filepath.Join(gitDir, "objects", "pack")
+	if ents, err := os.ReadDir(packDir); err == nil {
+		for _, e := range ents {
+			// tmp_* is a fetch still staging its pack (renamed to
+			// pack-*.pack on completion): never ack a temp; the
+			// re-walk below covers the renamed result.
+			if !e.IsDir() && !strings.HasPrefix(e.Name(), "tmp_") {
+				files = append(files, filepath.Join(packDir, e.Name()))
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
+	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
+	if _, err := os.Stat(refDir); err == nil {
+		if err := filepath.WalkDir(refDir, func(p string, de os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !de.IsDir() {
+				files = append(files, p)
+			}
+			return nil
+		}); err != nil {
+			return textbound.RedactFSErr(err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
+	for _, name := range []string{"packed-refs"} {
+		p := filepath.Join(gitDir, name)
+		if _, err := os.Stat(p); err == nil {
+			files = append(files, p)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return textbound.RedactFSErr(err)
+		}
+	}
+	dirs := map[string]bool{
+		packDir: true, filepath.Join(gitDir, "objects"): true,
+		filepath.Join(gitDir, "refs"): true, gitDir: true,
+	}
+	for _, f := range files {
+		if err := syncFile(f); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				// A sibling pull's fetch is still staging its pack
+				// (tmp_rev_* → pack-*.pack rename): the vanished entry
+				// was never this fetch's to ack, and the sibling's own
+				// sync pass covers its renamed result. Retry the walk
+				// a few times so a pack this fetch just wrote is not
+				// skipped merely for racing a sibling's temp cleanup.
+				continue
+			}
+			return fmt.Errorf("sync pulled file %s: %w", textbound.DisplayPath(f), err)
+		}
+		dirs[filepath.Dir(f)] = true
+	}
+	// Re-walk once: a pack either pull renamed into place after our first
+	// listing must be synced before either pull acks (same session, same
+	// refs — the surviving pack carries both fetches' objects). A vanished
+	// temp is not a failure; a still-present synced pack is the proof.
+	if ents, err := os.ReadDir(packDir); err == nil {
+		for _, e := range ents {
+			if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
+				continue
+			}
+			p := filepath.Join(packDir, e.Name())
+			if err := syncFile(p); err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				return fmt.Errorf("sync pulled file %s: %w", textbound.DisplayPath(p), err)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
+	// Deepest first: a child dir's entry must be durable in its parent
+	// before the parent's own sync is relied on — the ancestor order
+	// session/store and logs use.
+	var ds []string
+	for d := range dirs {
+		ds = append(ds, d)
+	}
+	for i := 0; i < len(ds); i++ {
+		for j := i + 1; j < len(ds); j++ {
+			if len(ds[j]) > len(ds[i]) {
+				ds[i], ds[j] = ds[j], ds[i]
+			}
+		}
+	}
+	for _, d := range ds {
+		if _, err := os.Stat(d); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return textbound.RedactFSErr(err)
+		}
+		if err := textbound.SyncDir(d); err != nil {
+			return fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(d), textbound.RedactFSErr(err))
+		}
+	}
+	return nil
+}
+
+// syncFile fsyncs one pulled file's bytes (SyncDir fsyncs only entries).
+// ErrNotExist is preserved (not redacted away) so a vanished sibling temp
+// reads as a skip to the caller; other errors are redacted for sharing.
+func syncFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return textbound.RedactFSErr(err)
+	}
+	serr := f.Sync()
+	cerr := f.Close()
+	if serr != nil {
+		return textbound.RedactFSErr(serr)
+	}
+	return textbound.RedactFSErr(cerr)
 }
 
 func (a *App) list(ctx context.Context) error {

@@ -3,12 +3,14 @@ package session
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -822,7 +824,86 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 			return s, nil
 		}
 	}
+	// Restore fallback: a state dir restored from a home backup after a
+	// laptop loss (or a repo moved by hand) records the old machine's
+	// absolute repo path, which no longer exists here — samePath above
+	// already failed on both the gone-path and gone-repo branches. The
+	// session's Repo (owner/name) is the one identity that survives the
+	// move, and repoDir's repo is read from its own origin remote: when
+	// no session's Dir exists anymore but exactly the newest session
+	// matches that repo, that session is the restored one. Never across
+	// repos (Repo is validated at Save/Load), and only when every
+	// candidate's Dir is gone — a live Dir that differs is a real
+	// different repo, and the error below keeps the operator in charge.
+	if _, err := os.Stat(filepath.Clean(repoDir)); err == nil {
+		if repo := repoOfDir(repoDir); repo != "" {
+			var newest *Session
+			allGone := true
+			for _, s := range all {
+				if s.Dir != "" {
+					if _, err := os.Stat(filepath.Clean(s.Dir)); err == nil {
+						allGone = false
+						break
+					}
+				}
+				if s.Repo == repo && (newest == nil || s.Created.After(newest.Created)) {
+					newest = s
+				}
+			}
+			if allGone && newest != nil {
+				return newest, nil
+			}
+		}
+	}
 	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", textbound.DisplayPath(repoDir))
+}
+
+// repoOfDir reads dir's origin remote and returns owner/name when it is a
+// GitHub remote, else "". It is the restore fallback's identity check (see
+// Resolve): a plain config read, on which no hooks or filters fire.
+func repoOfDir(dir string) string {
+	for _, candidate := range []string{"remote.origin.url", "remote.origin.pushurl"} {
+		out, err := runGitConfig(dir, candidate)
+		if err != nil || out == "" {
+			continue
+		}
+		if repo, ok := parseGitHubRemote(out); ok {
+			return repo
+		}
+	}
+	return ""
+}
+
+// runGitConfig runs `git -C dir config --get key` bounded, returning the
+// trimmed value or an error. A minimal local helper: session must not
+// import gitrepo (cli imports both; the store layer stays free of exec
+// plumbing), and a config read executes nothing.
+func runGitConfig(dir, key string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "config", "--get", key)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// parseGitHubRemote extracts owner/name from a GitHub remote URL (ssh or
+// https), mirroring gitrepo's parser and regex exactly (session cannot
+// import gitrepo without the store layer depending on exec plumbing).
+var githubRemoteRe = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+
+func parseGitHubRemote(url string) (string, bool) {
+	m := githubRemoteRe.FindStringSubmatch(strings.TrimSpace(url))
+	if m == nil {
+		return "", false
+	}
+	owner, name, _ := strings.Cut(m[1], "/")
+	if owner == "." || owner == ".." || name == "." || name == ".." {
+		return "", false
+	}
+	return m[1], true
 }
 
 // samePath compares two directory paths for equality. When both exist,
