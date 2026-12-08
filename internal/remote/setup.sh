@@ -87,6 +87,10 @@ git fetch -q origin "$BRANCH"
 git checkout -q "$BRANCH"
 git config user.name "$GN"
 git config user.email "$GE"
+# Cloud VMs sign every commit with the provider's own key (global commit.gpgsign), which
+# GitHub shows as Unverified under the user's name: commits from the run go out unsigned.
+git config commit.gpgsign false
+git config tag.gpgsign false
 
 # Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions.
 zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)

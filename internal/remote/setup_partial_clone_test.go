@@ -76,4 +76,10 @@ esac
 	if !strings.Contains(string(b), "new-session") {
 		t.Fatalf("rerun never launched:\n%s", b)
 	}
+	// The provider's global config signs with its own key; GitHub shows that as Unverified.
+	for _, want := range []string{"git config commit.gpgsign false", "git config tag.gpgsign false"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("setup did not run %q:\n%s", want, b)
+		}
+	}
 }

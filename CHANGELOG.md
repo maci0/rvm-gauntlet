@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.9.1
+
+### Fixed
+
+- Commits from a cloud run showed as Unverified on GitHub. The Grok VM's global git config signs every commit with the provider's own SSH key (`commit.gpgsign`, `gpg.format ssh`), which no key on the user's account can match. `setup.sh` now sets `commit.gpgsign` and `tag.gpgsign` to false in the checkout, so the run's commits go out unsigned.
+
 ## 0.9.0
 
 ### Added
