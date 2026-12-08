@@ -34,6 +34,26 @@ func TestParseHostRejectsUnicodeSpaceUser(t *testing.T) {
 			t.Errorf("parseHost(%q) accepted IDNA-droppable invisible rune", spec)
 		}
 	}
+	// Mongolian free variation selectors (Mn, U+180B-U+180D/U+180F)
+	// are IDNA-droppable exactly like the Cf set: bo+U+180B+cher.example
+	// maps to bocher.example, and a user carrying one passed
+	// hasHostControl unchecked while the host spelling was refused
+	// only by the A-label round-trip. Refuse them in user and host.
+	for _, spec := range []string{
+		"bo᠋cher.example", "bo᠏cher.example",
+		"us᠋er@box", "us᠏er@box",
+	} {
+		if _, _, err := parseHost(spec); err == nil {
+			t.Errorf("parseHost(%q) accepted Mongolian FVS invisible rune", spec)
+		}
+	}
+	// An NFD-spelled user (macOS input) must persist NFC like the host
+	// (known_hosts compares the NFC form byte-for-byte): SSH user names
+	// are byte-compared, so the NFD and NFC spellings dialed different
+	// logins, and only the host half was folded.
+	if u, addr, err := parseHost("café@box"); err != nil || u != "café" || addr != "box:22" {
+		t.Errorf("parseHost(NFD user) = %q %q %v, want NFC user", u, addr, err)
+	}
 	// A legitimate combining mark still passes (NFD é), and the
 	// compatibility fold K→k is the only fold the round-trip allows:
 	// ToUnicode(Kelvin) is "kelvin", EqualFold-equal to the input.

@@ -167,6 +167,19 @@ func TrimEnvToken(s string) string {
 // not preserve), and the line/paragraph separators U+2028/U+2029 (Zl/Zp):
 // interior ones forge a second visual/log line exactly like LF, so
 // SingleLine must replace them rather than TrimSpace only at the ends.
+//
+// Remaining Cf ranges the older set missed are included whole: Arabic
+// number/head marks (U+0600–U+0605, U+06DD, U+070F, U+0890–U+0891,
+// U+08E2), shorthand/musical format (U+1BCA0–U+1BCA3, U+1D173–U+1D182),
+// and the tag characters (U+E0001, U+E0020–U+E007F) — all invisible in
+// identifiers and error text, and all dropped by IDNA mapping (so a host
+// or user carrying one aliases onto the spelling without it). Mongolian
+// free variation selectors (U+180B–U+180D, U+180F, Mn) are included for
+// the same reason: IDNA drops them ("bo\u180bcher" maps to
+// "bocher.example"), so two spellings collapse onto one A-label. Callers
+// that keep variation selectors for emoji (HasControl's exception) only
+// exempt FE00–FE0F/E0100–E01EF, so the Mongolian selectors are refused
+// there too — no legit emoji sequence uses them.
 func isFormat(r rune) bool {
 	return r == 0xad || r == 0x061c || r == 0x034f || r == 0x115f || r == 0x1160 ||
 		r == 0x17b4 || r == 0x17b5 || r == 0x180e ||
@@ -175,7 +188,12 @@ func isFormat(r rune) bool {
 		(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f) ||
 		(r >= 0xfe00 && r <= 0xfe0f) ||
 		r == 0xfeff || (r >= 0xe0100 && r <= 0xe01ef) ||
-		(r >= 0xfff9 && r <= 0xfffb)
+		(r >= 0xfff9 && r <= 0xfffb) ||
+		(r >= 0x0600 && r <= 0x0605) || r == 0x06dd || r == 0x070f ||
+		(r >= 0x0890 && r <= 0x0891) || r == 0x08e2 ||
+		(r >= 0x180b && r <= 0x180d) || r == 0x180f ||
+		(r >= 0x1bca0 && r <= 0x1bca3) || (r >= 0x1d173 && r <= 0x1d182) ||
+		r == 0xe0001 || (r >= 0xe0020 && r <= 0xe007f)
 }
 
 // isBlankRune reports runes that contribute no visible text for LastLine's

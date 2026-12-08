@@ -239,6 +239,17 @@ func TestValidateMessage(t *testing.T) {
 			t.Errorf("ValidateMessage(%q) = %v", ok, err)
 		}
 	}
+	// Loopback http bases fold the hostname (net/url lowercases the
+	// scheme only): LOCALHOST is loopback, the Kelvin-sign spelling
+	// must not alias onto it under a Unicode fold.
+	for _, okBase := range []string{"http://LOCALHOST:8080/", "http://LocalHost/"} {
+		if err := validPromptBase(okBase); err != nil {
+			t.Errorf("validPromptBase(%q) = %v, want loopback accepted", okBase, err)
+		}
+	}
+	if err := validPromptBase("http://\u212aocalhost/"); err == nil {
+		t.Error("validPromptBase accepted Kelvin-sign loopback alias")
+	}
 	for _, bad := range []string{"a\x1b[31mred", "nul\x00", "cr\r", "\xff", strings.Repeat("x", MaxMessage+1)} {
 		if err := ValidateMessage(bad); err == nil {
 			t.Errorf("ValidateMessage(%.20q) accepted", bad)

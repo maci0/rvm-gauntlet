@@ -233,7 +233,12 @@ func validPromptBase(base string) error {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		h := u.Hostname()
+		// net/url lowercases the scheme but not the host, so compare the
+		// hostname case-folded (ASCII-only: hostnames here are protocol
+		// tokens, and strings.ToLower folds e.g. U+212A to k — an
+		// ASCII fold refuses the Kelvin spelling instead of aliasing it
+		// onto loopback).
+		h := asciiLowerHost(u.Hostname())
 		if h != "127.0.0.1" && h != "::1" && h != "localhost" {
 			return errors.New("invalid ntfy base URL for cloud prompt")
 		}
@@ -244,6 +249,20 @@ func validPromptBase(base string) error {
 		return errors.New("invalid ntfy base URL for cloud prompt")
 	}
 	return nil
+}
+
+// asciiLowerHost lowercases ASCII letters only: the loopback-host
+// comparison above is a protocol-token check, and a Unicode fold
+// (strings.ToLower maps U+212A KELVIN SIGN to k) must not alias a
+// non-ASCII spelling onto "localhost".
+func asciiLowerHost(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // validPromptTopic reports whether topic may be spliced into the cloud

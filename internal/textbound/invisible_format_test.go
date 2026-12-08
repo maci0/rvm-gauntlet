@@ -1,0 +1,50 @@
+package textbound
+
+import (
+	"strings"
+	"testing"
+)
+
+// Invisible Cf/Mn runes older sets missed must not survive display
+// sanitizers or pass HasControl: Arabic number/head marks, shorthand/
+// musical format, tag characters, and Mongolian free variation
+// selectors are all dropped by IDNA mapping (two spellings collapse
+// onto one A-label) and invisible in identifiers, so HasControl —
+// the one session/branch/TERM gate — must refuse them and
+// Snippet/TruncateBytes must not pass them to the terminal.
+func TestInvisibleFormatRunesRefusedAndDropped(t *testing.T) {
+	t.Parallel()
+	for _, r := range []rune{
+		0x0600, 0x0605, 0x06dd, 0x070f, 0x0890, 0x0891, 0x08e2,
+		0x180b, 0x180c, 0x180d, 0x180f,
+		0x1bca0, 0x1bca3, 0x1d173, 0x1d182,
+		0xe0001, 0xe0020, 0xe0041, 0xe007f,
+	} {
+		s := "bo" + string(r) + "x"
+		if !HasControl(s) {
+			t.Errorf("HasControl(%q U+%04X) = false, want true", s, r)
+		}
+		if got := Snippet(s); strings.ContainsRune(got, r) {
+			t.Errorf("Snippet kept U+%04X: %q", r, got)
+		}
+		if got := SingleLine(s); strings.ContainsRune(got, r) {
+			t.Errorf("SingleLine kept U+%04X: %q", r, got)
+		}
+		if got := TruncateBytes([]byte(s), 512); strings.ContainsRune(got, r) {
+			t.Errorf("TruncateBytes kept U+%04X: %q", r, got)
+		}
+		if got := TrimEnvToken(string(r) + "tok" + string(r)); strings.ContainsRune(got, r) {
+			t.Errorf("TrimEnvToken kept edge U+%04X: %q", r, got)
+		}
+	}
+	// A legitimate combining mark and an emoji variation selector are
+	// not format runes for these gates: NFD é passes HasControl, and
+	// U+FE0F in an emoji branch stays accepted (HasControl's VS
+	// exception).
+	if HasControl("café") {
+		t.Error("HasControl refused legitimate NFD combining mark")
+	}
+	if HasControl("✈️-fix") {
+		t.Error("HasControl refused emoji VS-bearing branch")
+	}
+}

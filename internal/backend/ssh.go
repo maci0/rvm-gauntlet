@@ -40,9 +40,19 @@ func parseHost(spec string) (user, addr string, err error) {
 	if spec == "" {
 		return "", "", fmt.Errorf("the ssh backend needs --rvm-host=[user@]host[:port]")
 	}
+	// NFC the whole spec once, before splitting: the host is NFC-folded
+	// below (known_hosts/DNS compare the NFC/A-label form byte-for-byte),
+	// but the user was stored verbatim — an NFD-spelled login (e + U+0301
+	// from macOS input) persisted NFD while every other identity path
+	// here is NFC, and SSH compares user names byte-for-byte, so the
+	// dialed login differed from the account the NFC spelling names.
+	// Normalizing the spec up front folds both halves identically (no
+	// '@' or ':' decomposition exists, so the split points cannot move).
+	spec = norm.NFC.String(spec)
 	host := spec
 	if i := strings.LastIndex(spec, "@"); i >= 0 {
-		user, host = spec[:i], spec[i+1:]
+		user = spec[:i]
+		host = spec[i+1:]
 		if user == "" || strings.Contains(user, "@") {
 			// A second '@' would land in the user: session validation rejects
 			// '@' in users, so accepting "a@b@box" here would strand the
@@ -141,7 +151,15 @@ func parseHost(spec string) (user, addr string, err error) {
 // (verified: "bo<U+034F>x.example" and "bo<U+FE00>x.example" both mapped
 // to box.example). They are rejected here for the same reason Cf is. A
 // legitimate combining mark (NFD é = e+U+0301) is none of these and still
-// passes; U+180E/U+061C are Cf and already covered.
+// passes; U+180E/U+061C are Cf and already covered. The remaining
+// IDNA-droppable invisibles — Mongolian free variation selectors
+// (U+180B–U+180D, U+180F; verified: "bo<U+180B>cher.example" maps to
+// "bocher.example", so a user carrying one passed here unchecked while
+// the host spelling was refused by the A-label round-trip) and the
+// shorthand/musical Cf blocks — take the same refusal. Sharing this
+// set with textbound (which now drops the same runes from display
+// snippets, and refuses them in session fields via HasControl) keeps
+// one definition of "invisible" across the layers.
 func hasHostControl(r rune) bool {
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 		return true
@@ -150,10 +168,12 @@ func hasHostControl(r rune) bool {
 		return true
 	}
 	switch r {
-	case 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2028, 0x2029:
+	case 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2028, 0x2029,
+		0x180b, 0x180c, 0x180d, 0x180f:
 		return true
 	}
-	return (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef)
+	return (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) ||
+		(r >= 0x1bca0 && r <= 0x1bca3) || (r >= 0x1d173 && r <= 0x1d182)
 }
 
 // isASCIIHost reports whether host is pure ASCII (the common case, where
