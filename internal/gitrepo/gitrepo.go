@@ -294,7 +294,8 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 }
 
 // GitCtx runs the git CLI; there is no git API to call instead without vendoring a git implementation.
-// Only the trailing newline git appends is removed: a repo path or branch may legally start or
+// Only the trailing newline git appends is removed (LF, or CRLF from a
+// Windows-line-ending git): a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
 // GitCtx is bounded by ctx (and gitTimeout when ctx has no deadline sooner).
@@ -335,7 +336,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	if oerr := outW.Err(); oerr != nil {
 		return "", fmt.Errorf("git %s: %w", label, oerr)
 	}
-	return strings.TrimSuffix(out.String(), "\n"), nil
+	return strings.TrimSuffix(strings.TrimSuffix(out.String(), "\n"), "\r"), nil
 }
 
 // gitSubcommand returns the first non-flag arg, skipping "-C <dir>" /

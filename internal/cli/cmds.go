@@ -983,7 +983,7 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	// Any other trailing word is still a miss-safe "not present" (only a bare hex40 line counts).
 	var replies []string
 	for line := range strings.Lines(out.String()) {
-		replies = append(replies, strings.TrimRight(line, "\n"))
+		replies = append(replies, strings.TrimSuffix(strings.TrimRight(line, "\n"), "\r"))
 	}
 	if len(replies) != len(shas) {
 		return nil // a short or long reply would guess existence for the rest; keep every line
