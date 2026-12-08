@@ -784,8 +784,11 @@ func editDistance(a, b string) int {
 	for j := range prev {
 		prev[j] = j
 	}
+	// One reused row instead of one allocation per input rune: cur[j] is
+	// fully overwritten for j>=1 and cur[0] per i, and prev/cur swap roles
+	// each row, so the result is identical to allocating per row.
+	cur := make([]int, len(rb)+1)
 	for i := 1; i <= len(ra); i++ {
-		cur := make([]int, len(rb)+1)
 		cur[0] = i
 		for j := 1; j <= len(rb); j++ {
 			cost := 1
@@ -794,7 +797,7 @@ func editDistance(a, b string) int {
 			}
 			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
 		}
-		prev = cur
+		prev, cur = cur, prev
 	}
 	return prev[len(rb)]
 }
@@ -807,6 +810,22 @@ func editDistance(a, b string) int {
 // collapses NFD spellings. No NFKC: fullwidth forms stay unknown, a
 // different token, not a case variant.
 func foldBackendName(s string) string {
+	// ASCII fast path: NFC is identity on ASCII and cases.Fold is plain
+	// lower-casing there (no long-s/ß/Kelvin expansions — those are
+	// non-ASCII), identical to the general path below. Backend names
+	// are ASCII in every real invocation, and nearRvmFlag folds every
+	// gauntlet arg, so avoiding Fold's per-call caser allocation here
+	// matters; the general path still handles the confusable spellings.
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return strings.ToLower(s)
+	}
 	return cases.Fold().String(norm.NFC.String(s))
 }
 

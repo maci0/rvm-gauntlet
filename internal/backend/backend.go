@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
@@ -114,14 +115,23 @@ func Register(name string, f Factory) {
 	registry[name] = f
 }
 
-// Names lists the registered backends.
+// Names lists the registered backends. The registry is append-only in
+// init (Register panics on duplicates, never deletes), so the sorted
+// list is built once — after init, on first use — instead of allocating
+// and sorting on every call (unknown-backend errors, help). A copy is
+// returned so a caller cannot mutate the cached slice.
+var namesOnce sync.Once
+var namesCache []string
+
 func Names() []string {
-	names := make([]string, 0, len(registry))
-	for n := range registry {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	return names
+	namesOnce.Do(func() {
+		namesCache = make([]string, 0, len(registry))
+		for n := range registry {
+			namesCache = append(namesCache, n)
+		}
+		slices.Sort(namesCache)
+	})
+	return append([]string(nil), namesCache...)
 }
 
 // New builds the backend called name. The rejected spelling is named
