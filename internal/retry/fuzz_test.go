@@ -64,6 +64,20 @@ func FuzzParseRetryAfter(f *testing.F) {
 			}
 			return
 		}
+		if neg, digits := isDeltaSeconds(trimmed); digits {
+			// A pure-digit (optionally signed) delta past int range
+			// is still a delta: positive caps at the duration
+			// ceiling, negative is 0.
+			const maxSecs = int64(1<<63-1) / int64(time.Second)
+			want := time.Duration(maxSecs) * time.Second
+			if neg {
+				want = 0
+			}
+			if got != want {
+				t.Fatalf("ParseRetryAfter(%q) = %v, want %v for overflowing delta", v, got, want)
+			}
+			return
+		}
 		if dt, err := http.ParseTime(trimmed); err == nil {
 			want := max(dt.Sub(now), 0)
 			if got != want {

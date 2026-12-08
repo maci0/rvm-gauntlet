@@ -16,18 +16,22 @@ func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 	if v == "" {
 		return 0
 	}
-	if secs, err := strconv.Atoi(v); err == nil {
-		if secs <= 0 {
+	// A hostile header must not overflow time.Duration into a
+	// negative/wrapped wait: cap at the largest representable
+	// whole seconds, so any positive delta stays positive.
+	const maxSecs = int64(1<<63-1) / int64(time.Second)
+	if negative, digits := isDeltaSeconds(v); digits {
+		if negative {
 			return 0
 		}
-		// A hostile header must not overflow time.Duration into a
-		// negative/wrapped wait: cap at the largest representable
-		// whole seconds, so any positive delta stays positive.
-		const maxSecs = int64(1<<63-1) / int64(time.Second)
-		if int64(secs) > maxSecs {
-			return time.Duration(maxSecs) * time.Second
+		secs, err := strconv.Atoi(v)
+		if err == nil && int64(secs) <= maxSecs {
+			return time.Duration(secs) * time.Second
 		}
-		return time.Duration(secs) * time.Second
+		// A pure-digit delta past int range: Atoi reports ErrRange
+		// (and a clamped value), so cap instead of falling through
+		// to 0 — 0 reads as "no hint", retrying sooner than asked.
+		return time.Duration(maxSecs) * time.Second
 	}
 	if t, err := http.ParseTime(v); err == nil {
 		if d := t.Sub(now); d > 0 {
@@ -35,6 +39,30 @@ func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 		}
 	}
 	return 0
+}
+
+// isDeltaSeconds reports whether v is a delta-seconds token (optional
+// sign, then digits only) and whether it is negative. A signed or
+// digit-shaped value that overflows int stays a delta; a date or
+// garbage token does not.
+func isDeltaSeconds(v string) (negative, digits bool) {
+	s := v
+	if s == "" {
+		return false, false
+	}
+	if s[0] == '-' || s[0] == '+' {
+		negative = s[0] == '-'
+		s = s[1:]
+		if s == "" {
+			return false, false
+		}
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false, false
+		}
+	}
+	return negative, true
 }
 
 // After marks err retryable after at least d (the server's Retry-After):
