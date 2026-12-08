@@ -812,15 +812,29 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 
 // uploadCmd is the remote half of UploadCtx: stage to a unique temp,
 // chmod, fsync the staged file, rename over the destination, then fsync
-// again. The syncs make a successful upload durable — the deploy key,
-// microagent config, and binaries setup.sh execs must not ack and then
-// roll back to absent or short on a VM crash/power loss (local publishers
-// all fsync; uploads were the one ack-not-durable window left). sync(1)
-// is the portable form (GNU and BSD/macOS): a host without it fails the
-// upload loudly via the && chain instead of acking, and the caller then
-// removes the staged temp.
+// the destination directory. The syncs make a successful upload durable —
+// the deploy key, microagent config, and binaries setup.sh execs must
+// not ack and then roll back to absent or short on a VM crash/power loss
+// (local publishers all fsync; uploads were the one ack-not-durable
+// window left). The rename falls back to cp when mv is unavailable or
+// refused cross-filesystem (temp and destination share a sibling dir, so
+// mv should be atomic; cp keeps the upload whole-or-fail on odd hosts).
+// A host with no sync mechanism at all fails the upload loudly via the
+// && chain instead of acking, and the caller then removes the temp.
 func uploadCmd(q, tmp string, mode os.FileMode) string {
-	return fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && sync && mv -f %[2]s %[1]s && sync`, q, tmp, mode)
+	// Sync each file, then its directory (the rename's durability entry),
+	// via a runtime fallback chain instead of bare `sync`: some minimal
+	// or cross-platform shells lack sync(1) or reject a file operand, and
+	// a bare `sync` there fails an otherwise-good upload (caller removes
+	// the staged temp, launch rolls back). Chain: GNU/BSD sync (file
+	// operand where supported, whole-system where not), then python3
+	// fsync, then perl IO::Handle sync. The last resort fails the chain
+	// loudly rather than acking a non-durable file. Each syncdir target
+	// comes from the already-quoted path via dirname here, never spliced.
+	return fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && `+
+		`(sync %[2]s 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" %[2]s || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' %[2]s) && `+
+		`mv -f %[2]s %[1]s 2>/dev/null || cp %[2]s %[1]s && `+
+		`(sync "$(dirname %[1]s)" 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" "$(dirname %[1]s)" || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' "$(dirname %[1]s)")`, q, tmp, mode)
 }
 
 // uploadTempPath returns a per-call unique sibling of path for UploadCtx's

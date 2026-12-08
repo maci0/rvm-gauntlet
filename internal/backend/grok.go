@@ -802,7 +802,10 @@ const holdFollowup = "My run on this VM is still going. Go back to step 3 now: r
 // waiter re-reads status inside the lock, so it sends nothing once the
 // first caller's follow-up has flipped the agent to RUNNING. The lock file
 // lives in the cache dir beside the per-session log, one per session,
-// removed on release.
+// removed on release. A lost-response send (POST landed, reply dropped)
+// reconciles: the RPC error path re-reads status once and, only on a
+// proven non-Finished state, adopts the landed follow-up as this call's
+// resume instead of erroring into a duplicate send on the next poll.
 func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
 	if s.Agent == "" {
 		return false, nil
@@ -838,6 +841,16 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 		return false, nil
 	}
 	if err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": holdFollowup}, nil); err != nil {
+		// Lost-response reconcile: the POST may have landed server-side
+		// before its reply was dropped. If a fresh status read proves the
+		// agent left Finished, this call's follow-up already landed —
+		// adopt it (resumed=true) instead of erroring, because the next
+		// poll would re-read Finished (status flip lag) and send a second
+		// identical follow-up the provider cannot dedup. Only a proven
+		// non-Finished adopts; Finished or unreadable keeps the error.
+		if st, serr := (grok{}).StatusErr(ctx, s); serr == nil && st != Finished {
+			return true, nil
+		}
 		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
 	}
 	return true, nil

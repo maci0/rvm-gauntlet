@@ -157,8 +157,13 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 		// session carries this run's prompt, so convergence is success —
 		// failing would leak the first agent against the plan limit with
 		// the session file naming a launch that "failed". Verify over
-		// has-session rather than trusting the error text.
-		if _, herr := tmux(lctx, "has-session", "-t", "="+s.Agent); herr == nil {
+		// has-session rather than trusting the error text. A cold tmux
+		// server can also fail the first has-session while new-session
+		// creates the session racily (server still starting), so the
+		// adopt check retries briefly on a fresh context — the launch
+		// ctx may already be spent, and re-running has-session on it
+		// would miss the live session and report a spurious failure.
+		if adoptLaunchedSession(ctx, s) {
 			return nil
 		}
 		if oerr := outW.Err(); oerr != nil {
@@ -176,6 +181,28 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 		return fmt.Errorf("tmux: %w", oerr)
 	}
 	return nil
+}
+
+// adoptLaunchedSession reports whether tmux already holds this launch's
+// session after new-session failed. It retries has-session briefly on
+// fresh timeout contexts: a first launch against a cold tmux server can
+// fail new-session (server starting) yet have created the session racily,
+// and the launch ctx deadline may already be spent — reusing it would
+// miss the live session. Bounded (3 tries, tmuxTimeout each via tmux());
+// a proven absence (exit 1) stops early instead of burning all tries.
+func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
+	for i := 0; i < 3; i++ {
+		actx, cancel := context.WithTimeout(ctx, tmuxTimeout)
+		_, err := tmux(actx, "has-session", "-t", "="+s.Agent)
+		cancel()
+		if err == nil {
+			return true
+		}
+		if tmuxAbsent(err) {
+			return false
+		}
+	}
+	return false
 }
 
 // trustAgyWorkspace adds dir to agy's trusted workspaces, so the CLI starts without a trust prompt.
