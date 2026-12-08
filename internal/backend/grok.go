@@ -696,7 +696,13 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 	switch {
 	case c.IsArchived:
 		return Stopped
-	case strings.HasSuffix(c.Status, "_RUNNING"), strings.HasSuffix(c.Status, "_CREATING"):
+	// QUEUED is a live agent the provider has not started yet: mapping it
+	// Unknown would block Release forever (its default fails closed) and
+	// strand a queued VM with no handle. PAUSED is the mirror: accepted
+	// then suspended, its turn over, so Release archives without asking
+	// the provider to resume it first.
+	case strings.HasSuffix(c.Status, "_RUNNING"), strings.HasSuffix(c.Status, "_CREATING"),
+		strings.HasSuffix(c.Status, "_QUEUED"):
 		return Running
 	case strings.HasSuffix(c.Status, "_ERROR"):
 		return Failed
@@ -705,7 +711,8 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 	case c.Status == "":
 		return Unknown
 	case strings.HasSuffix(c.Status, "_COMPLETED"), strings.HasSuffix(c.Status, "_CANCELLED"),
-		strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_SUCCEEDED"):
+		strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_SUCCEEDED"),
+		strings.HasSuffix(c.Status, "_PAUSED"):
 		return Stopped
 	}
 	// Unrecognized provider status (new enum value, renamed field): fail

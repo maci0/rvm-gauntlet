@@ -548,12 +548,9 @@ func marshalEd25519PrivateKey(sk ed25519.PrivateKey, pk ed25519.PublicKey, comme
 	return &pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: raw}, nil
 }
 
-// bootWindow is how long a launch that has no address yet may still be waiting for one: longer than
-// the backend's 10-minute address wait. Older addressless sessions are crashed launches.
-const bootWindow = 15 * time.Minute
-
 // soleLaunch reports whether s is the only launch for its repo still waiting for an address. A Grok
-// environment is per repo, so only then may provisioning put s's tailcat start in it.
+// environment is per repo, so only then may provisioning put s's tailcat start in it. The window is
+// backend.BootWindow (AddressTimeout + 5m), so the two bounds cannot drift apart.
 func (a *App) soleLaunch(s *session.Session) bool {
 	all, err := a.Store.List()
 	if err != nil {
@@ -561,7 +558,16 @@ func (a *App) soleLaunch(s *session.Session) bool {
 	}
 	now := a.now()
 	for _, o := range all {
-		if o.ID != s.ID && o.Repo == s.Repo && o.Backend == s.Backend && o.Addr == "" && now.Sub(o.Created) < bootWindow {
+		if o.ID == s.ID || o.Repo != s.Repo || o.Backend != s.Backend || o.Addr != "" {
+			continue
+		}
+		// A zero Created (legacy/minimal) has no instant to judge: treat
+		// it as crashed, never as pending forever. A future Created
+		// (clock step) clamps like sessionAgeAt: negative age is pending.
+		if o.Created.IsZero() {
+			continue
+		}
+		if now.Sub(o.Created) < backend.BootWindow() {
 			return false
 		}
 	}

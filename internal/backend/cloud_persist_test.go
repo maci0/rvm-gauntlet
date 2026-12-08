@@ -41,9 +41,9 @@ func TestProvisionPersistsAgentBeforeWait(t *testing.T) {
 		return nil
 	}
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
-	old := addressTimeout
-	addressTimeout = 20 * time.Millisecond
-	defer func() { addressTimeout = old }()
+	old := AddressTimeout
+	AddressTimeout = 20 * time.Millisecond
+	defer func() { AddressTimeout = old }()
 	env := Env{PubKey: key, Notify: client, Log: io.Discard, Persist: persist}
 	err := provisionCloud(context.Background(), fakeCloud{}, s, env, 540, launch)
 	if err == nil {

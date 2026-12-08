@@ -147,9 +147,9 @@ func provisionNoAddress(t *testing.T, s *session.Session, boot bool) (Env, error
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	t.Cleanup(srv.Close)
-	old := addressTimeout
-	addressTimeout = 20 * time.Millisecond
-	t.Cleanup(func() { addressTimeout = old })
+	old := AddressTimeout
+	AddressTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { AddressTimeout = old })
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
 		Log: &bytes.Buffer{}, BootTailcat: func() bool { return boot },
 		Notify: &ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}

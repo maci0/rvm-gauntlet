@@ -43,7 +43,7 @@ type trustLock struct {
 	key fileKey
 }
 
-// Test seams (like addressTimeout): production keeps these bounds; a test
+// Test seams (like AddressTimeout): production keeps these bounds; a test
 // that must wait out lockTimeout shrinks it instead of burning real seconds
 // (staleAfter stays far above the shrunk timeout, so the stale-break this
 // package guards against still cannot fire first).

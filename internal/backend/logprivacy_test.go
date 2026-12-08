@@ -45,9 +45,9 @@ func TestGrokBootWarningRedactsLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	oldTimeout := addressTimeout
-	addressTimeout = 20 * time.Millisecond
-	t.Cleanup(func() { addressTimeout = oldTimeout })
+	oldTimeout := AddressTimeout
+	AddressTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { AddressTimeout = oldTimeout })
 
 	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	t.Cleanup(ntfySrv.Close)

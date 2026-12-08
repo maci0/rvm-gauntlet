@@ -36,9 +36,16 @@ const (
 	MaxMessage = 4000
 )
 
-// addressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
+// AddressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
 // A var so tests can shrink it (like vm.DialRetry).
-var addressTimeout = 10 * time.Minute
+var AddressTimeout = 10 * time.Minute
+
+// BootWindow is how long a launch that has no address yet may still be waiting
+// for one, for cli's soleLaunch (per-repo boot-terminal gating): longer than
+// AddressTimeout, so a still-waiting launch still blocks, while an older
+// addressless session is a crashed launch. Owned here so the two bounds
+// cannot drift apart (cli's copy had to stay manually in step with a literal).
+func BootWindow() time.Duration { return AddressTimeout + 5*time.Minute }
 
 // ValidatePubKey is validPubkey with the key's path named on failure, for the
 // launch-time check in cli.prepare that rejects a bad public-key line before any
@@ -307,16 +314,38 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		}
 	}
 	fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
+	resumed := false // one re-open per wait: polling must not spam followups
 	alive := func() error {
 		switch st := b.Status(ctx, s); st {
 		case Refused:
 			return fmt.Errorf("agent %s was refused: the provider's limit of running agents is reached (grok: 10, agy: 15); stop one first", s.Agent)
-		case Failed, Stopped, Finished:
+		case Failed, Stopped:
 			return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
+		case Finished:
+			// The agent ended its turn before posting its address (step 1
+			// done, or refused, but no hold): Grok recycles a finished
+			// agent's VM, run and all. Re-open the turn once instead of
+			// aborting a launch Resume could save. A backend with no
+			// Resume, a failed re-open, or a state that moved on fails
+			// as before.
+			r, ok := b.(interface {
+				Resume(context.Context, *session.Session) (bool, error)
+			})
+			if !ok || resumed {
+				return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
+			}
+			did, err := r.Resume(ctx, s)
+			if err != nil {
+				return fmt.Errorf("agent %s ended its turn before its VM came up: %w", s.Agent, err)
+			}
+			resumed = true
+			if !did {
+				return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
+			}
 		}
 		return nil
 	}
-	addr, err := env.Notify.WaitAddress(ctx, topic, addressTimeout, alive)
+	addr, err := env.Notify.WaitAddress(ctx, topic, AddressTimeout, alive)
 	if err != nil {
 		return err
 	}
