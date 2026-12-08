@@ -249,3 +249,24 @@ func TestDashedCommandIsUsageError(t *testing.T) {
 		t.Error("--list is a gauntlet flag and must reach gauntlet")
 	}
 }
+
+// A mistyped --rvm- flag is a usage error naming the right one: passed on, gauntlet
+// refused it only after the machine was up and its dependencies were installed.
+func TestRvmFlagTypoIsUsageError(t *testing.T) {
+	for _, args := range [][]string{
+		{"--revm-message=install foo", "-r", "doc"},
+		{"--rvm-mesage", "x"},
+		{"-rvm-detach"},
+	} {
+		_, err := parseRunFlags(args)
+		var ue usageError
+		if !errors.As(err, &ue) || !strings.Contains(err.Error(), "did you mean --rvm-") {
+			t.Errorf("%v: got %v, want a usage error suggesting an --rvm- flag", args, err)
+		}
+	}
+	for _, args := range [][]string{{"--reviews", "doc"}, {"-r", "doc", "--once"}, {"--push"}, {"--yolo", "--jobs", "4"}} {
+		if _, err := parseRunFlags(args); err != nil {
+			t.Errorf("%v: gauntlet flags must pass through, got %v", args, err)
+		}
+	}
+}

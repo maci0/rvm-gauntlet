@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.10.1
+
+### Fixed
+
+- A mistyped `--rvm-` flag (`--revm-message`, `-rvm-detach`) went to gauntlet, which refused it only after the machine was up and the agent had spent up to 45 minutes installing dependencies. A flag within two edits of an `--rvm-` flag is now a usage error before anything starts, naming the flag it resembles; an unknown `--rvm-` flag names its nearest match too.
+
 ## 0.10.0
 
 ### Changed

@@ -547,6 +547,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 		}
 		name, ok := strings.CutPrefix(arg, "--rvm-")
 		if !ok {
+			if near := nearRvmFlag(arg); near != "" {
+				return f, usageErrf("%s is not a flag; did you mean --%s?", strings.SplitN(arg, "=", 2)[0], near)
+			}
 			f.gauntlet = append(f.gauntlet, arg)
 			continue
 		}
@@ -600,7 +603,11 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "help":
 			err = boolean(&f.help)
 		default:
-			err = usageErrf("unknown --rvm- flag (see rvm-gauntlet --rvm-help)")
+			if near := nearRvmFlag("--rvm-" + name); near != "" {
+				err = usageErrf("unknown --rvm- flag; did you mean --%s?", near)
+			} else {
+				err = usageErrf("unknown --rvm- flag (see rvm-gauntlet --rvm-help)")
+			}
 		}
 		if err != nil {
 			return f, err
@@ -616,6 +623,50 @@ func parseRunFlags(args []string) (runFlags, error) {
 		return f, usageErrf("--rvm-message is for cloud backends; the ssh backend has no agent to read it")
 	}
 	return f, nil
+}
+
+// rvmFlags are the --rvm- flag names, for catching a mistyped one before it reaches gauntlet,
+// which rejects it only after the machine is up and its dependencies are installed.
+var rvmFlags = []string{"rvm-backend", "rvm-host", "rvm-detach", "rvm-keep", "rvm-message", "rvm-help"}
+
+// rvmTypoDistance is how many single-character edits from an --rvm- flag name still read
+// as a typo of it. No gauntlet flag is within 3 edits of one (checked against gauntlet's
+// goldenFlagNames, 95 flags, 2026-12-08).
+const rvmTypoDistance = 2
+
+// nearRvmFlag returns the --rvm- flag arg is a typo of, "" when it is not one.
+func nearRvmFlag(arg string) string {
+	name := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
+	if name == strings.SplitN(arg, "=", 2)[0] {
+		return "" // not a flag
+	}
+	for _, f := range rvmFlags {
+		if editDistance(name, f) <= rvmTypoDistance {
+			return f
+		}
+	}
+	return ""
+}
+
+// editDistance is the Levenshtein distance between a and b, by byte.
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 func (f runFlags) options() map[string]string { return map[string]string{"host": f.host} }
