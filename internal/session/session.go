@@ -543,6 +543,12 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	if err != nil {
 		return fmt.Errorf("session %s: marshal: %w", s.ID, err)
 	}
+	// Load refuses a record over maxSessionFileBytes as corrupt; the
+	// writer must refuse it too, or a launch with oversized Args (the
+	// only unbounded field) acks a session no later command can load.
+	if len(b) > maxSessionFileBytes {
+		return fmt.Errorf("session %s exceeds %d bytes; shorten args", s.ID, maxSessionFileBytes)
+	}
 	// Sweep this ID's temps stranded by a killed save (the deferred
 	// Remove below never ran); one such temp per crash would otherwise
 	// sit in the store forever, invisible to List (it reads .json only).

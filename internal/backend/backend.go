@@ -29,6 +29,19 @@ const (
 	Unknown  Status = "unknown" // the provider or host could not be asked
 )
 
+// Valid reports whether s is one of the statuses above. Backends return
+// only these; a foreign value (a test double, a future variant misspelled)
+// must not flow into the fail-closed switches in Release/provisionCloud
+// as an unexamined default — those already treat anything unrecognized
+// as Unknown's safe direction, and Valid names that judgment at the seam.
+func (s Status) Valid() bool {
+	switch s {
+	case Running, Stopped, Refused, Finished, Failed, Unknown:
+		return true
+	}
+	return false
+}
+
 // Env is what a backend may use while provisioning.
 type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
@@ -126,12 +139,22 @@ func New(name string, opts map[string]string) (Backend, error) {
 // backend without StatusErr (test doubles, future kinds) reports the
 // plain Status classification with no cause, never a guessed one.
 func StatusErrOf(ctx context.Context, b Backend, s *session.Session) (Status, error) {
+	var st Status
+	var err error
 	if se, ok := b.(interface {
 		StatusErr(context.Context, *session.Session) (Status, error)
 	}); ok {
-		return se.StatusErr(ctx, s)
+		st, err = se.StatusErr(ctx, s)
+	} else {
+		st = b.Status(ctx, s)
 	}
-	return b.Status(ctx, s), nil
+	if !st.Valid() {
+		if err == nil {
+			err = fmt.Errorf("backend returned unrecognized status %q", string(st))
+		}
+		return Unknown, err
+	}
+	return st, err
 }
 
 // Workdir resolves b's checkout path for a session.
