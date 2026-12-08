@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,6 +21,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -877,11 +877,15 @@ func repoOfDir(dir string) string {
 // runGitConfig runs `git -C dir config --get key` bounded, returning the
 // trimmed value or an error. A minimal local helper: session must not
 // import gitrepo (cli imports both; the store layer stays free of exec
-// plumbing), and a config read executes nothing.
+// plumbing), and a config read executes nothing. It goes through
+// execctx (process-group kill + WaitDelay) like every other local git
+// call: a plain CommandContext leaves a helper grandchild (a credential
+// or fsmonitor process git spawns) holding Output's pipe past the 10s
+// deadline, pinning this goroutine and the fd until it exits on its own.
 func runGitConfig(dir, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "config", "--get", key)
+	cmd := execctx.Command(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "config", "--get", key)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err

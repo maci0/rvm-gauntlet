@@ -495,6 +495,19 @@ func (v *VM) keepalive() {
 		defer tk.Stop()
 		tick = tk.C
 	}
+	// Virtual-mode helper sleeps run on sleepCtx, cancelled when this
+	// goroutine exits (Close's teardown, or the miss path's own return):
+	// the helpers are raced against done and otherwise abandoned mid-sleep,
+	// so a Background ctx would leave one goroutine per abandoned wait
+	// parked until its full virtual wait fires — a leak per Close in a
+	// simulator stepping many connections. Production retry.Sleep
+	// honours ctx, so cancellation ends the helper with the connection.
+	var sleepCtx context.Context = context.Background()
+	if sleepFn != nil {
+		var cancel context.CancelFunc
+		sleepCtx, cancel = context.WithCancel(sleepCtx)
+		defer cancel()
+	}
 	misses := 0
 	for {
 		if sleepFn != nil {
@@ -505,7 +518,7 @@ func (v *VM) keepalive() {
 			// Close (done) still interrupts a blocking injected wait.
 			waited := make(chan struct{})
 			go func() {
-				_ = sleepFn(context.Background(), every)
+				_ = sleepFn(sleepCtx, every)
 				close(waited)
 			}()
 			select {
@@ -535,13 +548,21 @@ func (v *VM) keepalive() {
 		// hung peer times out on simulated time too.
 		var kt *time.Timer
 		var timeout <-chan time.Time
+		// tickCancel ends this iteration's virtual timeout helper when the
+		// reply wins, not only at goroutine exit: without it every
+		// successful keepalive leaves one helper parked in its leftover
+		// virtual wait (bounded only by sleepCtx at exit).
+		var tickCancel context.CancelFunc
 		if sleepFn == nil {
 			kt = time.NewTimer(every)
 			timeout = kt.C
+			tickCancel = func() {}
 		} else {
 			timedOut := make(chan time.Time)
+			tctx, tcancel := context.WithCancel(sleepCtx)
+			tickCancel = tcancel
 			go func() {
-				_ = sleepFn(context.Background(), every)
+				_ = sleepFn(tctx, every)
 				close(timedOut) // value never read; both timeout channels only gate the select
 			}()
 			timeout = timedOut
@@ -551,16 +572,19 @@ func (v *VM) keepalive() {
 			if kt != nil {
 				kt.Stop()
 			}
+			tickCancel()
 			return
 		case err := <-reply:
 			if kt != nil {
 				kt.Stop()
 			}
+			tickCancel()
 			if err == nil {
 				misses = 0
 				continue
 			}
 		case <-timeout:
+			tickCancel()
 		}
 		if misses++; misses >= maxMisses {
 			// Teardown only, not Close: Close joins this goroutine, and a
