@@ -384,7 +384,7 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	addr, err := env.Notify.WaitAddress(ctx, topic, AddressTimeout, alive)
 	if err != nil {
 		if lastStatusErr != nil {
-			return fmt.Errorf("%w (last status check of agent %s: %v)", err, s.Agent, lastStatusErr)
+			return fmt.Errorf("%w (last status check of agent %s: %w)", err, s.Agent, lastStatusErr)
 		}
 		return err
 	}

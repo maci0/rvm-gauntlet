@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -58,5 +60,44 @@ func TestGitIdentityRoundTripNewline(t *testing.T) {
 	}
 	if strings.Contains(cfg, "\x00") == false {
 		t.Fatalf("expected NUL framing in %q", cfg)
+	}
+}
+
+// A failed identity read (ctx done, git missing) must not masquerade as
+// "user.name is not set": only git's exit-1 no-match is an absence.
+func TestGitConfigNoMatch(t *testing.T) {
+	for _, tc := range []struct {
+		code int
+		want bool
+	}{
+		{1, true},
+		{128, false},
+	} {
+		err := exec.Command("sh", "-c", fmt.Sprintf("exit %d", tc.code)).Run()
+		if got := gitConfigNoMatch(err); got != tc.want {
+			t.Errorf("gitConfigNoMatch(exit %d) = %v, want %v", tc.code, got, tc.want)
+		}
+		if got := gitConfigNoMatch(fmt.Errorf("read git identity: %w", err)); got != tc.want {
+			t.Errorf("gitConfigNoMatch(wrapped exit %d) = %v, want %v", tc.code, got, tc.want)
+		}
+	}
+	if gitConfigNoMatch(context.Canceled) || gitConfigNoMatch(errors.New("boom")) || gitConfigNoMatch(nil) {
+		t.Error("gitConfigNoMatch(non-exit error) = true, want false")
+	}
+}
+
+// Both keys unset in a real repo: the --get-regexp read fails exit-1, so
+// prepare lands on the named missing-key error, not "read git identity".
+func TestGitIdentityUnsetRepo(t *testing.T) {
+	dir := t.TempDir()
+	c := exec.Command("git", "-C", dir, "init", "-q")
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	_, err := gitrepo.GitCtx(context.Background(), "-C", dir, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
+	if err == nil || !gitConfigNoMatch(err) {
+		t.Fatalf("unset identity read = %v, want exit-1 no-match", err)
 	}
 }

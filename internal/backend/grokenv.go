@@ -29,9 +29,19 @@ var grokEnvMarkCounter atomic.Uint64
 // (the old UnixNano binary mark) repeats after a backward clock step or
 // a replayed fixed App.Now (simulator), and Grok drops a write whose
 // text matches an earlier version — the boot terminal never deploys.
+// The counter alone repeats across processes (every launch starts at
+// 1), so the random half must actually fill: loop until it does; on a
+// persistent rand failure the counter alone still guarantees
+// in-process novelty — never a discarded short read as random.
 func grokEnvMark() string {
 	var b [8]byte
-	_, _ = rand.Read(b[:])
+	for filled := 0; filled < len(b); {
+		n, err := rand.Read(b[filled:])
+		filled += n
+		if err != nil {
+			break
+		}
+	}
 	n := grokEnvMarkCounter.Add(1)
 	bits := strconv.FormatUint(n, 2) +
 		strconv.FormatUint(uint64(binary.BigEndian.Uint32(b[:4])), 2) +

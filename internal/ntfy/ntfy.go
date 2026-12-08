@@ -164,7 +164,7 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 			return "", perr
 		}
 		if lastErr != nil {
-			return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
+			return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %w)", timeout, lastErr)
 		}
 		return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
 	}

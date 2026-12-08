@@ -816,7 +816,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		cleanupCancel()
 		snip := textbound.RedactHome(textbound.Snippet(errb.String()))
 		if cerr != nil {
-			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %v)", textbound.DisplayPath(path), err, snip, textbound.DisplayPath(rawTmp), cerr)
+			return fmt.Errorf("upload %s: %w: %s (also: remove temp upload %s: %w)", textbound.DisplayPath(path), err, snip, textbound.DisplayPath(rawTmp), cerr)
 		}
 		return fmt.Errorf("upload %s: %w: %s", textbound.DisplayPath(path), err, snip)
 	}

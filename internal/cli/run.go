@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -155,22 +156,16 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	// newline (legal git config, e.g. user.name "a\nb") is truncated at
 	// the first line break and the rest silently dropped, so the machine
 	// commits under a different identity than the local repo resolves.
-	if cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`); cerr == nil {
-		l.gitName, l.gitEmail = parseGitIdentity(cfg)
+	cfg, cerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
+	if cerr != nil && !gitConfigNoMatch(cerr) {
+		return nil, fmt.Errorf("read git identity: %w", cerr)
 	}
+	l.gitName, l.gitEmail = parseGitIdentity(cfg)
 	if l.gitName == "" {
-		if _, gerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.name"); gerr != nil {
-			return nil, fmt.Errorf("git user.name is not set; commits on the machine need it: %w", gerr)
-		} else {
-			return nil, fmt.Errorf("git user.name is not set; commits on the machine need it")
-		}
+		return nil, errors.New("git user.name is not set; commits on the machine need it")
 	}
 	if l.gitEmail == "" {
-		if _, gerr := gitrepo.GitCtx(ctx, "-C", l.info.Top, "config", "user.email"); gerr != nil {
-			return nil, fmt.Errorf("git user.email is not set; commits on the machine need it: %w", gerr)
-		} else {
-			return nil, fmt.Errorf("git user.email is not set; commits on the machine need it")
-		}
+		return nil, errors.New("git user.email is not set; commits on the machine need it")
 	}
 	token, err := github.TokenCtx(ctx)
 	if err != nil {
@@ -199,6 +194,15 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 // system→global→local order). A valueless key arrives as a bare key with
 // no newline: skip it, leaving the "" missing-key path below to report.
 // Malformed trailing fragments likewise leave earlier values intact.
+// gitConfigNoMatch reports whether err is git's exit-1 "no entries matched"
+// from a --get-regexp config read (both keys unset): a real absence, not a
+// read failure. Anything else (ctx done, git missing, bad config) is a
+// failure the caller must see, not a missing identity.
+func gitConfigNoMatch(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == 1
+}
+
 func parseGitIdentity(cfg string) (name, email string) {
 	for entry := range strings.SplitSeq(cfg, "\x00") {
 		key, val, ok := strings.Cut(entry, "\n")

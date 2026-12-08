@@ -1135,7 +1135,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		return nil
 	}
 	if err := os.Rename(tmpPath, logPath); err != nil {
-		return fmt.Errorf("%w: rename: %v", errLogUnchanged, err)
+		return fmt.Errorf("%w: rename: %w", errLogUnchanged, err)
 	}
 	if err := textbound.SyncDir(logDir); err != nil {
 		return fmt.Errorf("sync log dir %s: %w", textbound.DisplayPath(logDir), textbound.RedactFSErr(err))
