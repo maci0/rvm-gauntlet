@@ -43,8 +43,9 @@ jobs:
           PYTHONWARNINGS=error python3 scripts/check_changelog.py "$v" || exit 1
       # `make release` runs `make check`, which requires shellcheck on PATH: the ubuntu
       # runner image ships it, but install it guarded so a future image without it cannot
-      # fail the release after the tag check has passed.
-      - run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+      # fail the release after the tag check has passed. Pinned to the noble (24.04)
+      # candidate so a floating install cannot silently change the gate's version.
+      - run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck=0.9.0-1; }
       - name: Build
         id: build
         run: |

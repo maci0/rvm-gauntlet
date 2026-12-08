@@ -88,9 +88,11 @@ jobs:
         run: command -v shellcheck >/dev/null || brew install shellcheck
       # ubuntu-24.04 ships shellcheck; install it guarded so a future image without it
       # still runs `make check` instead of failing on the Makefile's PATH guard.
+      # Pinned to the noble (24.04) candidate so a floating install cannot
+      # silently change the gate's shellcheck version; bump deliberately.
       - name: Install shellcheck (linux)
         if: runner.os == 'Linux'
-        run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+        run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck=0.9.0-1; }
       - run: make check
       # Per-OS name: a fixed name from both matrix legs collides, and the
       # macOS leg's skips/times were previously kept nowhere.

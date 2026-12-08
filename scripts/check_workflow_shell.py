@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shellcheck every `run:` block in .github/workflows/*.yml.
+"""Shellcheck every `run:` block in .github/workflows/*.yml and *.yaml.
 
 Run scripts in workflows are shell code with no other lint coverage:
 internal/remote/*.sh are shellchecked by make check, workflow run blocks
@@ -20,7 +20,7 @@ of being skipped, so a future workflow style cannot silently drop
 coverage. (A `run: | # comment` once fell into the plain arm and its body
 was silently dropped — shellcheck saw only the comment.)
 
-Usage: check_workflow_shell.py [workflow.yml ...]  (default .github/workflows/*.yml)
+Usage: check_workflow_shell.py [workflow.yml ...]  (default .github/workflows/*.yml + *.yaml)
 Exit: 0 = every run block clean, 1 = shellcheck finding or extraction gap.
 """
 
@@ -173,14 +173,18 @@ def _assert_flags_match_makefile() -> None:
 
 
 def _jobs_without_timeout(text: str) -> "list[str]":
-    """Job ids under `jobs:` with no `timeout-minutes:` before the next job.
+    """Job ids under `jobs:` with no job-level `timeout-minutes:`.
 
     Every job in this repo carries one (15m CI, 20m release): a job without
     it runs to the 6h default, and release.yml's SLSA provenance job once
     had none — a hung generator would hold the release concurrency group
     for hours, blocking any rerun of the tag. Line scan only (no YAML
-    dependency, like the extraction above); misses only a job id that is
-    not a plain `  <id>:` key, which no workflow here uses.
+    dependency, like the extraction above). A job id is a plain
+    two-space-indented `  <id>:` key, optionally followed by a trailing
+    comment (`  build: # main build`); a `timeout-minutes:` counts only
+    at job level (four-space indent, the depth of `runs-on:`/`steps:`),
+    so a nested key of the same name under `strategy:` cannot false-pass
+    a job that has none. Comment-only lines never count.
     """
     missing: "list[str]" = []
     current: "str | None" = None
@@ -195,17 +199,16 @@ def _jobs_without_timeout(text: str) -> "list[str]":
         if not in_jobs:
             continue
         stripped = line.lstrip()
-        if (
-            line.startswith("  ")
-            and not line.startswith("   ")
-            and stripped.endswith(":")
-            and not stripped.startswith("-")
-        ):
+        if stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        code = stripped.split("#", 1)[0].rstrip()
+        if indent == 2 and code.endswith(":") and not stripped.startswith("-"):
             if current is not None and not has_timeout:
                 missing.append(current)
-            current = stripped[:-1].strip()
+            current = code[:-1].strip()
             has_timeout = False
-        elif stripped.startswith("timeout-minutes:"):
+        elif indent == 4 and stripped.startswith("timeout-minutes:"):
             has_timeout = True
     if current is not None and not has_timeout:
         missing.append(current)
@@ -260,6 +263,17 @@ def _run_tests() -> None:
     assert _jobs_without_timeout(timed) == []
     untimed = "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    runs-on: x\n"
     assert _jobs_without_timeout(untimed) == ["b"]
+    # A trailing comment on the job-id line must not hide the job from
+    # the scan, and a nested `timeout-minutes:` (e.g. under `strategy:`)
+    # must not false-pass a job that has no job-level timeout.
+    assert _jobs_without_timeout(
+        "jobs:\n  a: # main build\n    runs-on: x\n"
+        "  b:\n    timeout-minutes: 5\n"
+    ) == ["a"]
+    assert _jobs_without_timeout(
+        "jobs:\n  a:\n    runs-on: x\n    strategy:\n"
+        "      timeout-minutes: 5\n"
+    ) == ["a"]
     _assert_flags_match_makefile()
 
 
@@ -267,7 +281,10 @@ def main() -> int:
     if len(sys.argv) > 1:
         paths = sys.argv[1:]
     else:
-        paths = sorted(glob.glob(".github/workflows/*.yml"))
+        paths = sorted(
+            glob.glob(".github/workflows/*.yml")
+            + glob.glob(".github/workflows/*.yaml")
+        )
     if not paths:
         print("check_workflow_shell: no workflow files", file=sys.stderr)
         return 1
