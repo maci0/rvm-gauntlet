@@ -896,7 +896,10 @@ const deployKeyMaxPages = 100
 // followed by an empty one — ends the scan without error; only a
 // (deployKeyMaxPages+1)th page of a full run reports overflow, so a repo
 // with exactly deployKeyMaxPages*deployKeyPageSize keys lists cleanly.
-func (c *Client) listDeployKeys(ctx context.Context, esc, repo string) ([]deployKey, error) {
+// match, when non-nil, is consulted per page: a true return stops the
+// scan (the page is still appended) so a caller hunting one key does
+// not page through every remaining key on the repo.
+func (c *Client) listDeployKeys(ctx context.Context, esc, repo string, match func(deployKey) bool) ([]deployKey, error) {
 	var all []deployKey
 	for page := 1; page <= deployKeyMaxPages; page++ {
 		var keys []deployKey
@@ -905,6 +908,13 @@ func (c *Client) listDeployKeys(ctx context.Context, esc, repo string) ([]deploy
 			return nil, err
 		}
 		all = append(all, keys...)
+		if match != nil {
+			for _, k := range keys {
+				if match(k) {
+					return all, nil
+				}
+			}
+		}
 		if len(keys) < deployKeyPageSize {
 			return all, nil
 		}
@@ -932,7 +942,11 @@ func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) 
 		return 0, err
 	}
 	titleNFC, keyMaterial := norm.NFC.String(title), deployKeyMaterial(pubkey)
-	keys, err := c.listDeployKeys(ctx, esc, repo)
+	// Early exit on the matching page: a repo whose key sits on page 1
+	// must not pay a round trip per remaining page.
+	keys, err := c.listDeployKeys(ctx, esc, repo, func(k deployKey) bool {
+		return sameDeployKey(titleNFC, keyMaterial, k)
+	})
 	if err != nil {
 		return 0, err
 	}
@@ -1002,7 +1016,7 @@ func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string
 		return 0, err
 	}
 	titleNFC := norm.NFC.String(title)
-	keys, err := c.listDeployKeys(ctx, esc, repo)
+	keys, err := c.listDeployKeys(ctx, esc, repo, nil)
 	if err != nil {
 		return 0, err
 	}

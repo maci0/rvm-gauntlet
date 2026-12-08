@@ -260,37 +260,65 @@ func configListArgs(args []string) []string {
 // remote lookup legitimately applies — not per-call command definitions.
 // The repo-selection vars (GIT_DIR and peers) stay too: a caller that set
 // them asked git to operate there, and driverOverrides lists that same repo.
+// Collision-safe comparison without allocating an uppercased copy per
+// entry: matches only ASCII-folded equality with want.
+func asciiFoldEq(s, want string) bool {
+	if len(s) != len(want) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if c != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiFoldHasPrefix(s, want string) bool {
+	if len(s) < len(want) {
+		return false
+	}
+	return asciiFoldEq(s[:len(want)], want)
+}
+
 func sanitizedGitEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
+	env := os.Environ()
+	// Fast path: nothing to strip (the common case) — hand back the
+	// environ copy without a second filtered allocation. Callers set
+	// c.Env only; nothing mutates the slice in place (GitCtx appends
+	// envPins, which grows a fresh backing array when cap==len from
+	// os.Environ, and runGit only assigns).
+	strip := false
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if asciiFoldEq(k, "GIT_CONFIG_COUNT") || asciiFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
+			asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_") {
+			strip = true
+			break
+		}
+	}
+	if !strip {
+		return env
+	}
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
 		// ASCII-only fold: env names are protocol tokens, and
 		// strings.ToUpper folds İ/ß into sequences git's own name
 		// matching never produces.
-		upper := asciiUpper(k)
-		switch upper {
-		case "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
+		switch {
+		case asciiFoldEq(k, "GIT_CONFIG_COUNT"), asciiFoldEq(k, "GIT_CONFIG_PARAMETERS"):
+			continue
+		case asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_"):
 			continue
 		}
-		if strings.HasPrefix(upper, "GIT_CONFIG_KEY_") ||
-			strings.HasPrefix(upper, "GIT_CONFIG_VALUE_") {
-			continue
-		}
-		env = append(env, kv)
+		out = append(out, kv)
 	}
-	return env
-}
-
-// asciiUpper uppercases ASCII letters only, leaving every other byte
-// untouched — the fold git itself applies to config/env names.
-func asciiUpper(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'a' <= c && c <= 'z' {
-			b[i] = c - ('a' - 'A')
-		}
-	}
-	return string(b)
+	return out
 }
 
 // runGit runs git with argv (already safe-prefixed) and returns stdout capped

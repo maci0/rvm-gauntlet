@@ -551,6 +551,7 @@ func syncFetchedRefs(gitDir, ns string) error {
 			return textbound.RedactFSErr(err)
 		}
 	}
+	synced := make(map[string]bool, len(files))
 	for _, f := range files {
 		if err := syncFile(f); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -564,18 +565,26 @@ func syncFetchedRefs(gitDir, ns string) error {
 			}
 			return fmt.Errorf("sync pulled file %s: %w", textbound.DisplayPath(f), err)
 		}
+		synced[f] = true
 		dirs[filepath.Dir(f)] = true
 	}
 	// Re-walk once: a pack either pull renamed into place after our first
 	// listing must be synced before either pull acks (same session, same
 	// refs — the surviving pack carries both fetches' objects). A vanished
 	// temp is not a failure; a still-present synced pack is the proof.
+	// Packs the first pass already synced are skipped: fsyncing the
+	// largest files in the repo twice per pull is the second sync's whole
+	// cost with no durability gain (a renamed-in pack is a new path, so
+	// it is never in synced).
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
 			if e.IsDir() || strings.HasPrefix(e.Name(), "tmp_") {
 				continue
 			}
 			p := filepath.Join(packDir, e.Name())
+			if synced[p] {
+				continue
+			}
 			if err := syncFile(p); err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					continue

@@ -940,31 +940,55 @@ func runGitConfig(dir, key string) (string, error) {
 // config, mirroring gitrepo.sanitizedGitEnv: env config outranks repo
 // config, so a planted env could redefine remote.origin.url (the value
 // this read reports) to spoof the repo Resolve falls back on.
-func sanitizedConfigEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		upper := asciiUpperEnv(k)
-		switch upper {
-		case "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
-			continue
-		}
-		if strings.HasPrefix(upper, "GIT_CONFIG_KEY_") || strings.HasPrefix(upper, "GIT_CONFIG_VALUE_") {
-			continue
-		}
-		env = append(env, kv)
+func asciiFoldEqEnv(s, want string) bool {
+	if len(s) != len(want) {
+		return false
 	}
-	return env
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if c != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
-func asciiUpperEnv(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'a' <= c && c <= 'z' {
-			b[i] = c - ('a' - 'A')
+func asciiFoldHasPrefixEnv(s, want string) bool {
+	if len(s) < len(want) {
+		return false
+	}
+	return asciiFoldEqEnv(s[:len(want)], want)
+}
+
+func sanitizedConfigEnv() []string {
+	env := os.Environ()
+	strip := false
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if asciiFoldEqEnv(k, "GIT_CONFIG_COUNT") || asciiFoldEqEnv(k, "GIT_CONFIG_PARAMETERS") ||
+			asciiFoldHasPrefixEnv(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefixEnv(k, "GIT_CONFIG_VALUE_") {
+			strip = true
+			break
 		}
 	}
-	return string(b)
+	if !strip {
+		return env
+	}
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		switch {
+		case asciiFoldEqEnv(k, "GIT_CONFIG_COUNT"), asciiFoldEqEnv(k, "GIT_CONFIG_PARAMETERS"):
+			continue
+		case asciiFoldHasPrefixEnv(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefixEnv(k, "GIT_CONFIG_VALUE_"):
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // parseGitHubRemote extracts owner/name from a GitHub remote URL (ssh or
