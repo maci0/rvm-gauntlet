@@ -1602,8 +1602,9 @@ server authenticity for the ssh backend (`knownHosts`).
   deadline-only poll failure no longer overwrites the real last error
   (`internal/ntfy/ntfy.go` `WaitAddress`). `SECURITY.md` supported-version
   claim corrected in this pass: it named `## 0.2.0` as newest/latest
-  tagged while `CHANGELOG.md` heads at `## 0.10.2` and tags reach
-  `v0.10.2` — the false-mitigation class §7 exists to remove; the
+  tagged while `CHANGELOG.md`'s newest released section is `## 0.10.2`
+  (below a live `## Unreleased`) and tags reach `v0.10.2` — the
+  false-mitigation class §7 exists to remove; the
   relative-`RVM_SSH_KEY` dial guard above is now also stated there.
 
 ## 8. Abuse cases

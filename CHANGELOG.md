@@ -10,6 +10,14 @@ fails rather than publishing a tag with no section here.
 
 ## Unreleased
 
+### Breaking
+
+- A `~/.grok/auth.json` larger than 1 MiB now fails to parse instead of loading: `grokToken` decodes through a 1 MiB limit so a runaway or corrupt file cannot be buffered whole on every RPC call. A well-formed login file is far smaller; if yours exceeds the cap, trim or regenerate it with `grok login`.
+
+### Changed
+
+- `doctor`'s `git user.name` / `git user.email` rows now answer from one `git config --get-regexp` call instead of two, and name a missing value (`git user.name is not set`) instead of echoing git's exit error; a failed call still fails both rows. The microagent config is now streamed to the machine through the upload byte budget instead of being buffered whole locally first, and a Grok launch whose personal environment already holds the same JSON no longer pays a redundant write-and-readback (`deployGrokEnv` skips it, so such a launch now issues no `SetPersonalEnvironmentJson` call at all). Backend provisioning warnings now redact home paths and flatten embedded newlines, so a warning line can be pasted whole and cannot forge a second log line.
+
 ### Fixed
 
 - Remote uploads and run markers now sync before they are acked: `UploadCtx` fsyncs the staged file and the destination directory (the deploy key, microagent config, and the gauntlet/microagent binaries a launch installs), `run.sh` syncs the one-shot `running` claim, the `exit-code` record on both sides of its rename, and the cloud release touch, and the cloud wipe/`connected` touches sync likewise — a VM crash or power loss can no longer roll an acked install back to absent/short, resurrect a finished run for a duplicate relaunch, or lose the release signal after `rm` already deleted the session. `docs/recovery.md` now inventories the pulled-work salvage copy (`refs/remotes/rvm-ID/*` in the local repo, which rides the repo backup including `.git`) and states the logical-corruption recovery path (previous home-backup generation; no tool-kept PITR of the state dir).
