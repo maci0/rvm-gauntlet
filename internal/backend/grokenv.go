@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const (
@@ -59,7 +60,7 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grokEnvTimeout)
 		defer cancel()
 		if err := deployGrokEnv(rctx, repo, back, env.now()); err != nil && env.Log != nil {
-			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %v\n", repo, err)
+			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		}
 	}, nil
 }

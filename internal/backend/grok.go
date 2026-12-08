@@ -59,7 +59,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 			r, err := bootTailcat(ctx, s, env)
 			if err != nil {
 				if env.Log != nil {
-					fmt.Fprintf(env.Log, "warning: tailcat will not start at boot, the agent starts it: %v\n", err)
+					fmt.Fprintf(env.Log, "warning: tailcat will not start at boot, the agent starts it: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 				}
 			} else {
 				restore = r
@@ -75,7 +75,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	// After the address, so the provider has already titled the agent from its prompt and does not
 	// overwrite this name. A failed rename costs only the label.
 	if err := nameAgent(ctx, s); err != nil && env.Log != nil {
-		fmt.Fprintf(env.Log, "warning: could not name agent %s: %v\n", s.Agent, err)
+		fmt.Fprintf(env.Log, "warning: could not name agent %s: %s\n", s.Agent, textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 	return nil
 }
