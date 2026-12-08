@@ -38,7 +38,7 @@ var ErrConflict = errors.New("conflicting tailcat addresses")
 // pollStatusError is a non-200 poll response, mirroring github's
 // statusError and backend's rpcStatusError: the numeric Code stays
 // matchable (errors.As) instead of living only in the rendered text.
-// RetryAfter carries the server's Retry-After hint (429/503), 0 when
+// RetryAfter carries the server's Retry-After hint (429/5xx), 0 when
 // absent; WaitAddress waits at least that long between polls, like the
 // github and grok clients between retries.
 type pollStatusError struct {
@@ -137,8 +137,9 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 
 // WaitAddress polls topic until a message carries "tailcat=<address>", the timeout passes, or alive
 // returns an error. alive runs every poll so a refused or failed agent ends the wait at once. Failed
-// polls (network errors, 429s) are retried until the timeout, except a conflicting-address poll
-// (ErrConflict), which refuses at once rather than after the full timeout.
+// polls (network errors, 429s, 5xx) are retried until the timeout, except a conflicting-address poll
+// (ErrConflict) and a permanent status (other 4xx), which return at once rather than after the
+// full timeout.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
 	parent := ctx
 	// With an injected Sleep the timeout is a virtual budget (sum of waits),
@@ -178,6 +179,14 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if errors.Is(err, ErrConflict) {
 			return "", err // permanent: another poster owns this topic; waiting cannot resolve it
 		}
+		var pse *pollStatusError
+		if errors.As(err, &pse) && pse.Code != http.StatusTooManyRequests && pse.Code < 500 {
+			// Permanent status (400 bad topic, 404, 401/403 on a custom
+			// server): waiting cannot resolve it, like the github/grok
+			// clients' Permanent classification. Surface the coded error
+			// at once instead of polling to the full address timeout.
+			return "", err
+		}
 		wait := every
 		if err != nil {
 			// A poll that starts with the budget nearly spent fails in the
@@ -190,7 +199,7 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 			if lastErr == nil || parent.Err() != nil || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 				lastErr = err
 			}
-			// Honor the server's Retry-After (429 rate limits, 503) as a
+			// Honor the server's Retry-After (429 rate limits, 5xx) as a
 			// floor over the poll interval, like the github/grok clients
 			// between retries — but never past the wait budget: the
 			// hint is server-controlled (an HTTP-date a year out, or a
@@ -265,14 +274,15 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		// Same shape as the GitHub and Connect clients: a coded status
 		// error plus a capped, trimmed body snippet, so a 400/404/429
 		// from the server is actionable instead of a bare status line.
-		// WaitAddress retries every poll error until its timeout, so the
-		// detail lands in the timeout message; its Retry-After hint (on
-		// 429/503 only) sets the next wait, like the sibling clients.
+		// WaitAddress retries transient poll errors (429/5xx, network)
+		// until its timeout, so the detail lands in the timeout message;
+		// its Retry-After hint sets the next wait, like the sibling
+		// clients. A permanent status (other 4xx) returns at once.
 		// ReadSnippet drains up to 1 MiB for connection reuse; an empty
 		// snippet leaves Body empty and renders the status alone.
 		msg, rerr := textbound.ReadSnippet(resp.Body, 512)
 		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, c.nowTime())
 		}
 		return "", pe

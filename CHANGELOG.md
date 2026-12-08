@@ -13,6 +13,7 @@ fails rather than publishing a tag with no section here.
 ### Fixed
 
 - Remote uploads and run markers now sync before they are acked: `UploadCtx` fsyncs the staged file and the destination directory (the deploy key, microagent config, and the gauntlet/microagent binaries a launch installs), `run.sh` syncs the one-shot `running` claim, the `exit-code` record on both sides of its rename, and the cloud release touch, and the cloud wipe/`connected` touches sync likewise — a VM crash or power loss can no longer roll an acked install back to absent/short, resurrect a finished run for a duplicate relaunch, or lose the release signal after `rm` already deleted the session. `docs/recovery.md` now inventories the pulled-work salvage copy (`refs/remotes/rvm-ID/*` in the local repo, which rides the repo backup including `.git`) and states the logical-corruption recovery path (previous home-backup generation; no tool-kept PITR of the state dir).
+- The ntfy address wait no longer polls a permanent status (400/401/403/404 from a custom server) until the full address timeout: it returns the coded poll error at once, like the GitHub and Grok clients. `Retry-After` is now honored on every transient status (429 or any 5xx), not only 429/503.
 
 ## 0.10.2
 
