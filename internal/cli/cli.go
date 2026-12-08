@@ -218,6 +218,14 @@ func Main(version string, args []string) int {
 			fmt.Fprintln(a.Err, "rvm-gauntlet: write stdout:", textbound.SingleLine(textbound.RedactFSErr(werr).Error()))
 			return 1
 		}
+		// A command that swallowed cancellation into success (status/ls
+		// render their cancelled probes as "unknown" and return nil) must
+		// still read as interrupted, per the EXIT STATUS contract above:
+		// 130 on Ctrl-C/SIGTERM, never a plain 0.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
+			return 130
+		}
 		return 0
 	case errors.As(err, &code):
 		return int(code)
@@ -684,6 +692,13 @@ func nearRvmFlag(arg string) string {
 	if name == strings.SplitN(arg, "=", 2)[0] {
 		return "" // not a flag
 	}
+	// Case-fold before measuring: "--RVM-BACKEND" is the same mistyped flag
+	// as "--rvm-bakend", but rune Levenshtein counted 8 case edits for it
+	// and forwarded it to gauntlet, which rejects it only after the
+	// machine is up (the failure this check exists to prevent). Folding
+	// keeps every gauntlet flag the case-sensitive distance already
+	// cleared: none folds within the threshold either.
+	name = foldBackendName(name)
 	for _, f := range rvmFlags {
 		if editDistance(name, f) <= rvmTypoDistance {
 			return f

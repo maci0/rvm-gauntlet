@@ -216,6 +216,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(a.Out)
 	}
+	// An interrupt during the checks (the token lookup, the git probe, or
+	// the bounded server probe above) is not a failed check: report it as
+	// interrupted (Main maps it to 130), like every other command, instead
+	// of folding the cancelled probe into a FAIL line and exiting 1.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if failed {
 		return exitCode(1)
 	}
