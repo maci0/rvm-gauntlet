@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"math/big"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -174,10 +174,14 @@ func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) err
 }
 
 // sameJSON reports whether a and b hold equal JSON values, whatever their formatting.
-// Numbers decode with UseNumber and compare as exact rationals: plain
-// float64 decoding equates distinct integers past 2^53
-// (9007199254740993 == 9007199254740992 as float64), which would read a
-// changed grok environment back as unchanged and skip the write.
+// Each side must be exactly one JSON document: a trailing second document
+// or garbage ("{} garbage") is not the same value as "{}". Numbers decode
+// with UseNumber and compare in normalized decimal form: plain float64
+// equates distinct integers past 2^53 (9007199254740993 == 9007199254740992),
+// which would read a changed grok environment back as unchanged and skip
+// the write, while big.Rat materializes 10^exp and refuses absurd
+// exponents (1e10000000 != itself, after seconds of work) — a hostile or
+// corrupt env document must compare cheaply and exactly instead.
 func sameJSON(a, b string) bool {
 	va, oka := decodeJSONValue(a)
 	vb, okb := decodeJSONValue(b)
@@ -189,6 +193,10 @@ func decodeJSONValue(s string) (any, bool) {
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
+		return nil, false
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, false
 	}
 	return v, true
@@ -224,9 +232,9 @@ func jsonValuesEqual(a, b any) bool {
 		if !ok {
 			return false
 		}
-		ar, aok := new(big.Rat).SetString(string(av))
-		br, bok := new(big.Rat).SetString(string(bv))
-		return aok && bok && ar.Cmp(br) == 0
+		ka, oka := normalizeJSONNumber(string(av))
+		kb, okb := normalizeJSONNumber(string(bv))
+		return oka && okb && ka == kb
 	default:
 		return a == b
 	}
