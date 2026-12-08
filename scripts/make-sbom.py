@@ -101,9 +101,28 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
     # ambient (or Makefile-exported host) target must not narrow the
     # inventory to one OS, and `go list` for a foreign target still
     # resolves Module.Dir from the shared module cache.
+    # GOFLAGS is rebuilt, not inherited: ambient tags/flags (e.g. a plain
+    # `go test` without ts_omit_*) would claim modules the shipped binary
+    # omits (tailscale.com/client/web + web-client-prebuilt JS assets) or
+    # drop modules it ships. The Makefile exports the shipped -tags set,
+    # so preserve any -tags= value it (or the caller) supplied verbatim
+    # and pin -mod=readonly; no ambient tag set means no tags, matching a
+    # plain `go list`. GOWORK/GOENV likewise pinned off so a stray
+    # workspace or `go env -w` cannot add/replace modules.
+    tags = ""
+    m = re.search(r"(?:^|\s)-tags=([^\s]+)", os.environ.get("GOFLAGS", ""))
+    if m:
+        tags = " -tags=" + m.group(1)
     mods = {}
     for goos, goarch in PLATFORMS:
-        env = dict(os.environ, GOOS=goos, GOARCH=goarch)
+        env = dict(
+            os.environ,
+            GOOS=goos,
+            GOARCH=goarch,
+            GOFLAGS="-mod=readonly" + tags,
+            GOWORK="off",
+            GOENV="off",
+        )
         out = subprocess.run(
             ["go", "list", "-deps", "-f",
              "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
