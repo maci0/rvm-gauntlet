@@ -37,11 +37,10 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	if !called {
 		t.Error("vm.DialSleep did not dispatch to App.Sleep")
 	}
-	// backend.rpcSleep is package-private; probe it through the mirror:
-	// SetRPCSleep(nil) in a nil-Sleep dispatch must clear it, and grok's
-	// rpcNowTime/trust path must not panic. The exported proof is the
-	// dial seam above plus TestRPCSleepAndTrustClockSeams in backend.
-	backend.SetRPCSleep(nil)
+	// backend.rpcSleep has no exported reader, so its clearing proof
+	// lives in TestRPCSleepAndTrustClockSeams (backend); the dial seam
+	// above is the exported proof for this dispatch path. No manual
+	// SetRPCSleep(nil) here: that would prove the setter, not dispatch.
 	app2 := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
 	// --bogus is an unknown command/flag: dispatch returns its usageError
 	// before the mirror's clearing would be observable through output, so
@@ -58,22 +57,29 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 
 // TestDispatchMirrorsNowIntoRPCClock pins App.Now reaching backend's
 // rpcNow (grok HTTP-date Retry-After and decided_at stamps on the
-// Status/Release paths that carry no Env). rpcNowTime is package-private
-// to backend, so the byte-exact proof lives in backend's
-// TestRPCNowTime; here we pin that dispatch mirrors without panicking
-// and that a nil App.Now restores the time.Now default (the setter
-// contract the backend test exercises).
+// Status/Release paths that carry no Env), read back through RPCNowFn
+// (the locked reader, like vm.DialSleepFn): deleting the SetRPCNow
+// mirror in dispatch must fail here, not pass. A nil App.Now must then
+// restore the real wall clock — the seam reads back nil (rpcNowTime
+// falls back to time.Now), never the stale fixed instant.
 func TestDispatchMirrorsNowIntoRPCClock(t *testing.T) {
+	defer backend.SetRPCNow(nil)
 	fixed := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
-	app := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{},
-		Now: func() time.Time { return fixed }}
+	nowFn := func() time.Time { return fixed }
+	app := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: nowFn}
 	if err := app.dispatch(context.Background(), []string{"version"}); err != nil {
 		t.Fatal(err)
 	}
-	backend.SetRPCNow(app.Now)
-	defer backend.SetRPCNow(nil)
+	if got := backend.RPCNowFn(); got == nil {
+		t.Fatal("dispatch left rpcNow nil with App.Now set (mirror missing)")
+	} else if !got().Equal(fixed) {
+		t.Errorf("rpcNow() = %v, want App.Now instant %v", got(), fixed)
+	}
 	app2 := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
 	if err := app2.dispatch(context.Background(), []string{"version"}); err != nil {
 		t.Fatal(err)
+	}
+	if backend.RPCNowFn() != nil {
+		t.Error("nil App.Now must restore real clock (nil rpcNow), got a stale seam")
 	}
 }
