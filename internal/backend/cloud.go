@@ -320,8 +320,18 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	}
 	fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
 	resumed := false // one re-open per wait: polling must not spam followups
+	// lastStatusErr keeps the cause of the latest unreadable status
+	// (Unknown): polling tolerates it — an agent that just started may
+	// read Unknown transiently — but discarding it left the eventual
+	// timeout naming neither the agent nor why its status was unreadable
+	// (a dead login reads exactly like a slow VM for the full wait).
+	var lastStatusErr error
 	alive := func() error {
-		switch st := b.Status(ctx, s); st {
+		st, serr := StatusErrOf(ctx, b, s)
+		if serr != nil {
+			lastStatusErr = serr
+		}
+		switch st {
 		case Refused:
 			return fmt.Errorf("agent %s was refused: the provider's limit of running agents is reached (grok: 10, agy: 15); stop one first", s.Agent)
 		case Failed, Stopped:
@@ -352,6 +362,9 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	}
 	addr, err := env.Notify.WaitAddress(ctx, topic, AddressTimeout, alive)
 	if err != nil {
+		if lastStatusErr != nil {
+			return fmt.Errorf("%w (last status check of agent %s: %v)", err, s.Agent, lastStatusErr)
+		}
 		return err
 	}
 	s.Transport, s.Addr, s.User = session.TransportTailcat, addr, ""

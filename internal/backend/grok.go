@@ -786,8 +786,12 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 	}
 	defer lock.release()
 	// Re-check under the lock: the caller ahead of us may already have
-	// sent this turn's follow-up.
-	if (grok{}).Status(ctx, s) != Finished {
+	// sent this turn's follow-up. Propagate an unreadable recheck like
+	// the first check above: folding it into (false, nil) via Status
+	// hid a transient RPC failure behind a silent "not finished".
+	if st, serr := (grok{}).StatusErr(ctx, s); serr != nil {
+		return false, fmt.Errorf("recheck agent %s before resume: %w", s.Agent, serr)
+	} else if st != Finished {
 		return false, nil
 	}
 	if err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": holdFollowup}, nil); err != nil {

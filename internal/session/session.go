@@ -874,6 +874,12 @@ func repoOfDir(dir string) string {
 	return ""
 }
 
+// maxGitConfigBytes caps one config value runGitConfig buffers: a remote
+// URL is a few hundred bytes, and the .git/config it reads is repo-
+// controlled (a restored/moved clone), so an unbounded capture lets a
+// planted config value allocate without limit on the Resolve path.
+const maxGitConfigBytes = 64 << 10
+
 // runGitConfig runs `git -C dir config --get key` bounded, returning the
 // trimmed value or an error. A minimal local helper: session must not
 // import gitrepo (cli imports both; the store layer stays free of exec
@@ -895,13 +901,13 @@ func runGitConfig(dir, key string) (string, error) {
 	// from growing (a pager/helper is not needed to grow it, just a long
 	// value). A remote URL is far under this cap.
 	var out bytes.Buffer
-	outW := textbound.NewBoundedWriter(&out, 64<<10)
+	outW := textbound.NewBoundedWriter(&out, maxGitConfigBytes)
 	cmd.Stdout = outW
 	if err := cmd.Run(); err != nil {
-		return "", err
+		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
 	}
 	if err := outW.Err(); err != nil {
-		return "", err
+		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxGitConfigBytes, err)
 	}
 	return strings.TrimSpace(out.String()), nil
 }
