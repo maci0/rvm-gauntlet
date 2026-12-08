@@ -255,21 +255,17 @@ func microagentConfigErr() error {
 // provisioned and an agent started, so a directory (or other non-file, or
 // an unreadable file) at the configured path must fail here — before
 // anything starts — not after the machine is up. doctor runs the same
-// check, so its "microagent config" line predicts prepare() exactly.
+// check, so its "microagent config" line predicts prepare() exactly. It
+// opens no-follow like install's uploadCfg: a symlinked config passed here
+// but failed at install, after provisioning, the exact late failure this
+// check exists to prevent.
 func checkMicroagentConfig(p string) error {
 	if !filepath.IsAbs(p) {
 		return fmt.Errorf("microagent config at %s is relative (set an absolute path in MICROAGENT_CONFIG or unset it)", textbound.DisplayPath(p))
 	}
-	fi, err := os.Stat(p)
+	f, err := textbound.OpenNoFollowRegular(p)
 	if err != nil {
 		return fmt.Errorf("microagent config at %s: %w (run microagent setup, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
-	}
-	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("microagent config at %s is not a regular file (run microagent setup, or set MICROAGENT_CONFIG to a file)", textbound.DisplayPath(p))
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return fmt.Errorf("microagent config at %s: %w (make it readable, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("microagent config at %s: %w (make it readable, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))

@@ -111,11 +111,13 @@ func Names() []string {
 	return names
 }
 
-// New builds the backend called name.
+// New builds the backend called name. The rejected spelling is named
+// (single-line via %q on the folded token): a typo'd RVM_BACKEND must be
+// identifiable from the error alone, not guessed from the env.
 func New(name string, opts map[string]string) (Backend, error) {
 	f, ok := registry[name]
 	if !ok {
-		return nil, fmt.Errorf("unknown backend (one of: %s)", strings.Join(Names(), ", "))
+		return nil, fmt.Errorf("unknown backend %q (one of: %s)", name, strings.Join(Names(), ", "))
 	}
 	return f(opts)
 }

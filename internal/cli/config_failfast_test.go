@@ -20,8 +20,8 @@ func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	t.Setenv("RVM_BACKEND", "bogus")
 	app := &App{Out: os.Stdout, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.run(context.Background(), nil)
-	if err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "bogus") {
-		t.Errorf("run with bogus RVM_BACKEND = %v, want unknown-backend naming", err)
+	if err == nil || !strings.Contains(err.Error(), "unknown backend") || !strings.Contains(err.Error(), `"bogus"`) {
+		t.Errorf("run with bogus RVM_BACKEND = %v, want unknown-backend naming the value", err)
 	}
 	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Errorf("run bogus backend err = %T, want usageError (exit 2)", err)
@@ -85,6 +85,16 @@ func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	}
 	if err := os.Chmod(cfg, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	// A symlinked config passed this check (Stat/Open follow links) but
+	// install's no-follow upload refused it — after a VM was provisioned.
+	// The check must predict install exactly.
+	link := filepath.Join(dir, "link.toml")
+	if err := os.Symlink(cfg, link); err != nil {
+		t.Skip(err)
+	}
+	if err := checkMicroagentConfig(link); err == nil || !strings.Contains(err.Error(), "microagent config at") {
+		t.Errorf("checkMicroagentConfig(symlink) = %v, want refusal", err)
 	}
 }
 
