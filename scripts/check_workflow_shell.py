@@ -158,11 +158,11 @@ def check_file(path: str) -> int:
 
 def _assert_flags_match_makefile() -> None:
     # Makefile gate line is source of truth; run identical enable list.
-    try:
-        with open("Makefile", encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError:
-        return
+    # An unreadable Makefile must fail the drift check, never pass it:
+    # returning here silently dropped the flag-drift assertion whenever
+    # the script ran outside the checkout root.
+    with open("Makefile", encoding="utf-8") as fh:
+        text = fh.read()
     want = None
     for line in text.splitlines():
         if "--enable=" in line and "internal/remote" in line:

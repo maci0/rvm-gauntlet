@@ -340,6 +340,13 @@ vuln:
 # vet/shellcheck run in a subshell whose exit status is the check's, so a vet or
 # shellcheck failure stops the gate (each recipe line otherwise ends with the timing
 # echo, which would mask the failure and report success on a partial gate).
+# Steps run in parallel batches (gofmt alone first, then the lint/tool batch,
+# then the tests, then the python-gate batch): every step in a batch runs to
+# completion with its output buffered to its own file, prints in fixed step
+# order with its own wall time, and any step failure fails the gate before
+# the next batch starts -- a pass still means every check passed. Buffering
+# keeps the log un-interleaved; the batch members share no output path and
+# write nothing the others read (all are read-only diff/lint modes).
 # Every step prints its wall time (and (FAILED) on failure), py-compile and
 # changelog included, so the kept log shows where the gate spent its time
 # and which step failed without reconstructing it from other steps' deltas.
@@ -351,21 +358,27 @@ check:
 	@check_start=$$(date +%s); start=$$check_start; \
 	echo "--- gate timing ---"; \
 	fmtout=$$(gofmt -s -l cmd internal 2>&1); fmt_ec=$$?; if [ $$fmt_ec -ne 0 ] || [ -n "$$fmtout" ]; then printf '%s\n' "$$fmtout"; echo "gofmt: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; fi; \
-	echo "gofmt: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/rvm-git-safe.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) || { echo "workflow-shell: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "workflow-shell: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-unassigned-uppercase scripts/rvm-git-safe.sh ) || { echo "shellcheck-unassigned: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck-unassigned: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
-	$(MAKE) test || exit 1; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/check_test_collection.py ) || { echo "test-collection: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "test-collection: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/check_test_collection_test.py ) || { echo "test-collection-test: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "test-collection-test: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) || { echo "sbom-lf: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py ) || { echo "makefile-pins: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
-	( PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) || { echo "changelog: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "changelog: $$(( $$(date +%s) - start ))s"; \
+	echo "gofmt: $$(( $$(date +%s) - start ))s"; \
+	mkdir -p $(SCRATCH); gd=$(SCRATCH)/.gate.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
+	gate_run() { _n=$$1; shift; _s=$$(date +%s); "$$@" >"$$gd/$$_n.out" 2>&1; _e=$$?; echo "$$(( $$(date +%s) - _s )) $$_e" >"$$gd/$$_n.res"; }; \
+	gate_wait() { failed=0; for spec in $$1; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; cat "$$gd/$$_n.out"; if [ $$_e -ne 0 ]; then echo "$$_n: $${_d}s (FAILED)"; failed=1; else echo "$$_n: $${_d}s"; fi; done; [ $$failed -eq 0 ]; }; \
+	pids=""; \
+	( gate_run vet go vet ./... ) & pids="$$pids vet:$$!"; \
+	( gate_run go-fix go fix -diff ./... ) & pids="$$pids go-fix:$$!"; \
+	( gate_run mod-tidy go mod tidy -diff ) & pids="$$pids mod-tidy:$$!"; \
+	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
+	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
+	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
+	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) & pids="$$pids py-compile:$$!"; \
+	gate_wait "$$pids" || exit 1; \
+	$(MAKE) test || exit 1; \
+	pids=""; clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
+	( gate_run test-collection env PYTHONWARNINGS=error python3 scripts/check_test_collection.py ) & pids="$$pids test-collection:$$!"; \
+	( gate_run test-collection-test env PYTHONWARNINGS=error python3 scripts/check_test_collection_test.py ) & pids="$$pids test-collection-test:$$!"; \
+	( gate_run sbom-lf env PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) & pids="$$pids sbom-lf:$$!"; \
+	( gate_run makefile-pins env PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py ) & pids="$$pids makefile-pins:$$!"; \
+	( gate_run changelog env PYTHONWARNINGS=error python3 scripts/check_changelog.py "$$clver" ) & pids="$$pids changelog:$$!"; \
+	gate_wait "$$pids" || exit 1; \
 	echo "check total: $$(( $$(date +%s) - check_start ))s (measured wall clock, first step to last, including the test re-invocation)"
 
 # cross reproduces the ci.yml cross job locally: vet, fix-diff and build every release
@@ -373,18 +386,26 @@ check:
 # `make check` alone vets only the host GOOS, so a darwin-only break would
 # otherwise surface only after push (or at release time). Each target prints
 # its wall time so a slow GOOS is visible in the log, not just in the job total.
+# Targets run concurrently, each building to its own scratch binary (never one
+# shared output path); a failed target dumps its buffered log at its own line.
 # The build carries the release LDFLAGS (-s -w -X main.version) like `release`
 # does, so cross compiles the exact shipped link (a -ldflags parse error or a
 # stripped-symbol issue surfaces here, not only at tag time); VERSION=dev stays.
 cross:
-	@for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
-	  start=$$(date +%s); \
-	  echo "GOOS=$${p%/*} GOARCH=$${p#*/}"; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
-	  CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o $(NULL_BIN) ./cmd/rvm-gauntlet || { echo "cross $${p}: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; \
-	  echo "cross $${p}: $$(( $$(date +%s) - start ))s"; \
-	done
+	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.cross.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
+	pids=""; \
+	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
+	  n=$$(printf '%s' "$$p" | tr '/' '_'); \
+	  ( _s=$$(date +%s); \
+	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... >"$$gd/$$n.out" 2>&1 && \
+	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... >>"$$gd/$$n.out" 2>&1 && \
+	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o "$$gd/bin.$$n" ./cmd/rvm-gauntlet >>"$$gd/$$n.out" 2>&1; \
+	    _e=$$?; echo "$$(( $$(date +%s) - _s )) $$_e" >"$$gd/$$n.res" ) & \
+	  pids="$$pids $$n:$$!"; \
+	done; \
+	failed=0; \
+	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "cross $$_n: $${_d}s (FAILED)"; failed=1; else echo "cross $$_n: $${_d}s"; fi; done; \
+	[ $$failed -eq 0 ]
 
 # dist/: one binary per platform plus checksums.txt, named as update expects.
 # Checksums must be reproducible on macOS too: sha256sum is GNU coreutils, absent on stock

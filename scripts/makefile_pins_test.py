@@ -80,6 +80,12 @@ def test_make_builds_full_relro_pie() -> None:
     import shutil as _sh
     import sys as _sys
     if _sys.platform != "linux" or not _sh.which("readelf"):
+        # Never skip silently: the gate output must show this check did
+        # not run here (it runs on the linux CI leg, where readelf exists).
+        print(
+            "makefile-pins: SKIP full-RELRO check "
+            f"(platform={_sys.platform}, readelf={_sh.which('readelf')})"
+        )
         return
     _clean_hash()
     scratch = os.path.join(ROOT, ".scratch", "rvm-gauntlet")
