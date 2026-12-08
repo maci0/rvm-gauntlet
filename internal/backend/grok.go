@@ -729,14 +729,56 @@ const holdFollowup = "My run on this VM is still going. Go back to step 3 now: r
 // Resume re-opens the turn of an agent that ended it early (Finished), so it holds the VM again;
 // Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
 // Callers use it only while the run still goes: after the run, step 3 prints RELEASE at once.
+//
+// The status check and the follow-up POST are one read-modify-write across
+// processes: wait and attach poll Resume on independent timers (and an
+// operator can run status beside attach), so without serialization two
+// callers both read Finished before either POST lands and the agent gets
+// the same follow-up twice — a non-idempotent append the provider has no
+// deduplication key for. The per-session trust lock (O_EXCL file, stale-break
+// for a crashed holder) serializes check-and-send across processes; the
+// waiter re-reads status inside the lock, so it sends nothing once the
+// first caller's follow-up has flipped the agent to RUNNING. The lock file
+// lives in the cache dir beside the per-session log, one per session,
+// removed on release.
 func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
 	if s.Agent == "" || (grok{}).Status(ctx, s) != Finished {
+		return false, nil
+	}
+	lockPath, lerr := resumeLockPath(s)
+	if lerr != nil {
+		return false, lerr
+	}
+	lock, lerr := acquireTrustLock(lockPath)
+	if lerr != nil {
+		// Fail soft like the status check above: a lock that cannot be
+		// taken (held past lockTimeout) must not error the caller's own
+		// work — the next poll retries. (false, nil) claims no resume,
+		// exactly like a non-Finished status.
+		return false, nil
+	}
+	defer lock.release()
+	// Re-check under the lock: the caller ahead of us may already have
+	// sent this turn's follow-up.
+	if (grok{}).Status(ctx, s) != Finished {
 		return false, nil
 	}
 	if err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": holdFollowup}, nil); err != nil {
 		return false, fmt.Errorf("resume agent %s: %w", s.Agent, err)
 	}
 	return true, nil
+}
+
+// resumeLockPath names the per-session lock file Resume serializes on, in
+// the cache dir that holds the per-session log (agyLog) — one of the few
+// local paths a grok session has. s.ID is validated at session load and
+// reaches the file name only through that validation.
+func resumeLockPath(s *session.Session) (string, error) {
+	dir := filepath.Dir(agyLog(s))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("resume lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
+	}
+	return filepath.Join(dir, s.ID+".resume.lock"), nil
 }
 
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
