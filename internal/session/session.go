@@ -885,12 +885,25 @@ func repoOfDir(dir string) string {
 func runGitConfig(dir, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// execctx.Command, not the raw equivalent: cancellation must kill the
+	// process group (git spawns credential/transport helpers holding the
+	// captured pipes), and WaitDelay must bound Run's wait on those pipes
+	// past the deadline — the same bound every other local child here gets.
 	cmd := execctx.Command(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "config", "--get", key)
-	out, err := cmd.Output()
-	if err != nil {
+	// Bounded writer, not cmd.Output: git could print an unbounded config
+	// value, and Output buffers it whole before the 10s ctx can stop it
+	// from growing (a pager/helper is not needed to grow it, just a long
+	// value). A remote URL is far under this cap.
+	var out bytes.Buffer
+	outW := textbound.NewBoundedWriter(&out, 64<<10)
+	cmd.Stdout = outW
+	if err := cmd.Run(); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
+	if err := outW.Err(); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
 }
 
 // parseGitHubRemote extracts owner/name from a GitHub remote URL (ssh or

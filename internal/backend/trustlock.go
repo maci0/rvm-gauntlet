@@ -4,12 +4,38 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
+
+// errFileTooLarge reports a capped read that found more than its cap.
+var errFileTooLarge = errors.New("file exceeds read cap")
+
+// readCappedFile reads at most limit+1 bytes of path, so a file larger
+// than limit reports errFileTooLarge instead of buffering whole.
+// The fd closes on every path.
+func readCappedFile(path string, limit int) ([]byte, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("readCappedFile: negative limit %d", limit)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > limit {
+		return nil, errFileTooLarge
+	}
+	return b, nil
+}
 
 // trustLock serializes trust-file read-modify-write across concurrent
 // launches (double-launched rvm-gauntlet). Without it, two racers both read

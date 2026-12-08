@@ -17,12 +17,17 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const (
+	// maxAgySettingsBytes caps agy settings.json reads in
+	// trustAgyWorkspace: the file is read on every launch, so unbounded
+	// would buffer a runaway/corrupt file whole each time.
+	maxAgySettingsBytes = 1 << 20
 	// maxAgyLogBytes caps the tail of an agy log Status reads: the CLI log
 	// grows for the agent's whole life (a long session's TUI traffic) and
 	// Status only searches it for two refusal markers, so reading it whole
@@ -135,7 +140,11 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	lctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
 	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
-	c := exec.CommandContext(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
+	// execctx.Command, not the raw equivalent: on timeout the group kill
+	// reaps the tmux client with any helper it spawned, and WaitDelay
+	// bounds Run's pipe wait past the deadline (tmuxWaitDelay, set here
+	// because it can differ from execctx's bound).
+	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
 		"--log-file", agyLog(s), "-i", prompt)
 	c.WaitDelay = tmuxWaitDelay
@@ -184,7 +193,10 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
-	b, err := os.ReadFile(path)
+	b, err := readCappedFile(path, maxAgySettingsBytes)
+	if errors.Is(err, errFileTooLarge) {
+		return fmt.Errorf("agy settings %s exceeds %d bytes; trim settings.json", disp, maxAgySettingsBytes)
+	}
 	if err != nil {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
@@ -299,7 +311,7 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	// capture-pane is the only verbose output here (bounded by -S -200);
 	// cap the rest at the same snippet bound so a runaway tmux cannot OOM.
 	var out bytes.Buffer
-	c := exec.CommandContext(ctx, "tmux", args...)
+	c := execctx.Command(ctx, "tmux", args...)
 	c.WaitDelay = tmuxWaitDelay
 	c.Stdout = textbound.NewBoundedWriter(&out, maxTmuxOutputBytes)
 	if err := c.Run(); err != nil {

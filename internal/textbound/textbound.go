@@ -374,6 +374,16 @@ func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 	return b, derr
 }
 
+// DrainBody reads r to EOF (bounded by drainCapBytes) so its connection
+// returns to the pool instead of being closed unread by a bare Close.
+// Callers that decode a capped prefix (a JSON LimitReader) or bail early
+// (an oversized poll, a conflict) leave the tail unread, and Close alone
+// discards that connection: the next retry pays a fresh TCP+TLS handshake.
+// Past the cap the connection closes unread — correct, just not reusable.
+func DrainBody(r io.Reader) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
+}
+
 // StatusSnippetMaxBytes bounds an HTTP status error's display body:
 // StatusSnippet takes these bytes and truncates to the same count (a
 // no-op guard against a bound change), so every status error carries

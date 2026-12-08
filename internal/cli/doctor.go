@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,31 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
+
+// maxPubKeyBytes caps the sibling .pub read in doctor: a public key is one
+// short line, so anything past this is not a key doctor should buffer
+// whole. The read error is ignored by the caller (a missing/unreadable
+// sibling only loses the mismatch warning), so an oversized sibling reads
+// as absent rather than failing doctor.
+const maxPubKeyBytes = 16 << 10
+
+// readSmallPub reads at most maxPubKeyBytes of path; longer reads as an
+// error. The fd closes on every path.
+func readSmallPub(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxPubKeyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxPubKeyBytes {
+		return nil, fmt.Errorf("public key file larger than %d bytes", maxPubKeyBytes)
+	}
+	return b, nil
+}
 
 // check is one doctor line: a failed check makes doctor exit 1, a warning does not.
 type check struct {
@@ -175,7 +201,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// prepare ignores it now, but other tools (ssh-agent, installers)
 		// still read it, and a stale one misleads hand checks. Warn, never fail.
 		if pubErr == nil {
-			if b2, rerr := os.ReadFile(keyPath + ".pub"); rerr == nil {
+			if b2, rerr := readSmallPub(keyPath + ".pub"); rerr == nil {
 				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
 					checks = append(checks, check{name: "public key " + textbound.DisplayPath(keyPath+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + textbound.DisplayPath(keyPath) + " > " + textbound.DisplayPath(keyPath) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
 				}

@@ -101,7 +101,7 @@ func Default() *Client {
 // zero-value fallback in poll share, so one Transport pools connections
 // across the up-to-10-minute address wait instead of a fresh http.Client
 // (and an unreachable Transport idle set) per poll for a zero-value Client.
-var defaultHTTPClient = &http.Client{Timeout: pollTimeout}
+var defaultHTTPClient = &http.Client{Timeout: pollTimeout, Transport: &http.Transport{MaxIdleConns: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: 90 * time.Second}}
 
 // WithSleep sets the poll wait; nil keeps the real timer. Production
 // wiring passes cli.App.Sleep so a simulated run polls on virtual time
@@ -314,8 +314,14 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		return "", err
 	}
 	if cr.n > maxPollBytes {
+		// Bail without draining: the body already overran the poll cap, and
+		// reading the rest only to reuse the connection would let an
+		// unauthenticated peer make every poll pay for its whole body.
 		return "", fmt.Errorf("ntfy: poll body exceeds %d bytes", maxPollBytes)
 	}
+	// Scanner stopped at the first address; drain the rest (bounded) so
+	// the next poll reuses this connection instead of paying a handshake.
+	textbound.DrainBody(resp.Body)
 	return addr, nil
 }
 

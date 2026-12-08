@@ -138,11 +138,35 @@ func fileKeySigner() (ssh.Signer, error) {
 	if err := KeyPathErr(); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(KeyPath())
+	b, err := readCappedKey(KeyPath())
 	if err != nil {
 		return nil, err
 	}
 	return ssh.ParsePrivateKey(b)
+}
+
+// maxKeyBytes caps a private-key read: an encrypted key is a few KB, and
+// the read runs on every Dial (including every ls status probe), so an
+// unbounded ReadFile would buffer a planted/corrupt multi-GB file whole
+// before ParsePrivateKey could reject it. 1 MiB is generous headroom.
+const maxKeyBytes = 1 << 20
+
+// readCappedKey reads at most maxKeyBytes+1 bytes of path; longer reads
+// as an error. The fd closes on every path.
+func readCappedKey(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxKeyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxKeyBytes {
+		return nil, fmt.Errorf("key file larger than %d bytes", maxKeyBytes)
+	}
+	return b, nil
 }
 
 // authFor returns the auth method for a transport and a closer for the
@@ -189,7 +213,7 @@ func auth() (ssh.AuthMethod, func(), error) {
 	// still answer, but the file half must never silently come from cwd.
 	if err := KeyPathErr(); err != nil {
 		reasons = append(reasons, err.Error())
-	} else if b, err := os.ReadFile(keyPath); err != nil {
+	} else if b, err := readCappedKey(keyPath); err != nil {
 		reasons = append(reasons, redactedFS(err, dispPath()).Error())
 	} else if s, err := ssh.ParsePrivateKey(b); err == nil {
 		signers = append(signers, s)

@@ -39,7 +39,7 @@ var apiBase = "https://api.github.com"
 // zero-value fallbacks paid one allocation and one unreachable Transport
 // idle set per request). assetClient copies it before setting
 // CheckRedirect, so the shared value is never mutated.
-var defaultHTTPClient = &http.Client{Timeout: httpTimeout}
+var defaultHTTPClient = &http.Client{Timeout: httpTimeout, Transport: &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
 
 const (
 	// HostKey pins github.com's ed25519 SSH host key for the VM's deploy-key alias.
@@ -278,9 +278,12 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 			return retry.Permanent(err)
 		}
 		if out == nil {
+			textbound.DrainBody(resp.Body) // unread body would close, not pool, this connection
 			return nil
 		}
-		return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+		derr := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+		textbound.DrainBody(resp.Body) // the capped decode stops early; drain the tail for reuse
+		return derr
 	})
 }
 
@@ -369,6 +372,7 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 			return retry.Permanent(err)
 		}
 		b, err = io.ReadAll(io.LimitReader(resp.Body, maxSumsBytes+1))
+		textbound.DrainBody(resp.Body) // when the cap bit, the tail stays unread; drain it for reuse
 		if err == nil && len(b) > maxSumsBytes {
 			return retry.Permanent(fmt.Errorf("asset larger than %d bytes", maxSumsBytes))
 		}

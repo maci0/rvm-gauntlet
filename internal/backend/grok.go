@@ -26,6 +26,12 @@ import (
 )
 
 const (
+	// maxTrustedFoldersBytes caps trusted_folders.toml: grokToken already
+	// caps auth.json at 1 MiB for the same reason — a runaway/corrupt file
+	// here appends one section per workspace, unbounded, and trustGrokFolder
+	// runs on every launch. Past the cap the repair/append path fails
+	// instead of buffering the whole file.
+	maxTrustedFoldersBytes = 1 << 20
 	// grokWaitS is a ~58-minute sleep holding the VM between agent steps. Grok moves a foreground
 	// command to the background after ~54 min; cloudPrompt tells the agent to re-run the release
 	// check immediately when a sleep returns or times out, so the longer wait is safe.
@@ -184,7 +190,10 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
-	b, err := os.ReadFile(path)
+	b, err := readCappedFile(path, maxTrustedFoldersBytes)
+	if errors.Is(err, errFileTooLarge) {
+		return fmt.Errorf("grok trusted folders %s exceeds %d bytes; trim trusted_folders.toml", disp, maxTrustedFoldersBytes)
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
 	}
@@ -540,7 +549,7 @@ var (
 	// handshake per Status poll in ls, and the bodies that were read to EOF
 	// cannot hand their connection to the next call. Tests replace the
 	// whole pointer (srv.Client()).
-	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout}
+	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
 	rpcBackoffBase = retry.Network.Base
 	// rpcSleep waits between Connect retries; production leaves it nil
 	// (retry's real timer). A simulator sets it — mirrored from
@@ -673,9 +682,12 @@ func rpc(ctx context.Context, method string, body, out any) error {
 			return retry.Permanent(err)
 		}
 		if out == nil {
+			textbound.DrainBody(resp.Body) // unread body would close, not pool, this connection
 			return nil
 		}
-		return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+		derr := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+		textbound.DrainBody(resp.Body) // the capped decode stops early; drain the tail for reuse
+		return derr
 	})
 }
 
