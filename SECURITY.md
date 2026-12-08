@@ -35,7 +35,16 @@ What the code actually does, so expectations match reality:
   smuggled onto the VM through them. The tailcat server keeps a saved
   fixed-region key under a restart loop (`cloudPrompt`), so a server
   restart answers on the recorded address instead of stranding the
-  session.
+  session. On a sole Grok launch the same tailcat block is also
+  written, base64-wrapped, as a boot terminal in the repo's personal
+  Grok environment (`internal/backend/grokenv.go` `bootTailcat`), so
+  the VM starts tailcat at boot before the agent acts; it is restored
+  after the address arrives, and a failed restore warns and leaves it
+  armed until a rerun cleans it (threat model §2.1b/§5). It carries
+  no secret value (topic, public key, pinned download only), and the
+  client re-opens a finished Grok agent's turn with a fixed follow-up
+  while the run still reports running (`Resume`), never on an unknown
+  provider status.
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
   prompt (`internal/cli/run.go`). The deploy key is deleted on `rm`/
@@ -81,6 +90,15 @@ What the code actually does, so expectations match reality:
   on Windows only the symlink/non-regular refusal is portable
   (`internal/session/fileguard_unix.go`, `fileguard_windows.go`). A file
   crafted by your own user account is still trusted on shape alone (T9).
+- A relative `RVM_SSH_KEY` is refused on every key-read path (absolute
+  only, `internal/vm/vm.go` `KeyPathErr`, enforced in `fileKeySigner`
+  and the file half of `auth`): it would otherwise read a key from the
+  launch directory. The release cache tree that holds the binaries
+  `update` and launch execute is created mode 0700
+  (`internal/github/github.go` `fetchRelease`); kill-stranded temp
+  files beside their creators are swept once past their age bound
+  (`internal/textbound/prune.go` `PruneStaleTempsAt`, regular files
+  only).
 - On the machine, gauntlet and microagent run as your SSH user with the
   uploaded secrets on the same filesystem. rvm-gauntlet provides no
   isolation between the workload (the repo being worked on) and those
@@ -142,8 +160,8 @@ item (see §9 of the threat model).
 
 Supported versions: only the latest tagged release line is maintained
 (`CHANGELOG.md` currently heads at `## 0.10.2`, carries `## 0.10.2` as its
-newest section, and is the latest tagged release; the next tag ships a
-new section above it). Security fixes land in a new tagged
+newest section, and `v0.10.2` is the latest tagged release; the next tag
+ships a new section above it). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
 are picked up by `rvm-gauntlet update`, which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,

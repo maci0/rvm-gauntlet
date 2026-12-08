@@ -124,7 +124,19 @@ relative `SSH_AUTH_SOCK` refusal (`c6fc993`, `AgentSockErr`: ssh
 `prepare` + `doctor` only, `auth()`/`authFor` stay total), fail-fast
 `make release` without `VERSION` (`45f2f33`), and `TERM`/branch-gate
 alignment (`818048d`/`3fa73d4`: Unicode-space `TERM` fallback,
-`ValidBranch` via `textbound.HasControl`).
+`ValidBranch` via `textbound.HasControl`), the 0.3.0-0.10 releases
+(`e718908`..`c4833c0`, through HEAD `c4833c0`): grok boot-terminal tailcat +
+agent-resume (`eaa886e`, `72988aa`, `internal/backend/grokenv.go`),
+installed-version probes in `ls` (`8cb0a0f`), mistyped `--rvm-` refusal +
+closest-match hint (`bc5100a`), dashed-subcommand refusal (`8cb0a0f`),
+`GIT_SSH_COMMAND` deploy-key export (`82cfd99`), cloud
+`commit.gpgsign`/`tag.gpgsign` off in the checkout (`03eb3ba`), restarted-
+tailcat address-line wait (`4b343f3`), stale-temp sweeps + simulated-clock
+injection (`a8bb637`, `c4833c0`, `internal/textbound/prune.go`),
+release-cache 0700 + `scripts/rvm-git-safe.sh` (`53ceb41`),
+relative-`RVM_SSH_KEY` refusal in dial paths + readable-config check
+(`3a4adc5`), cloud dependency-install step + `--rvm-message` (`a714ec6`),
+finished-agent listing (`b0aaa55`).
 Owner and review cadence are not named in this
 repository; that is an open organizational item (see §9), not invented here.
 
@@ -226,16 +238,22 @@ Outbound network (no listener in the shipped binary):
   (`internal/ntfy/ntfy.go` `poll`, `WaitAddress`).
 - HTTPS Connect RPC to `api2.cursor.sh` with the grok CLI's own login token
   (`internal/backend/grok.go` `rpc`, `grokToken`, `cursorRPC`); only the
-  read-only `GetBackgroundComposerInfo`/`GetPersonalEnvironmentJson` retry
-  (`rpcReadOnly`/`rpcAttempts`), the mutating `ArchiveBackgroundComposer`
-  and `AddAsyncFollowupBackgroundComposer` (`Resume`, `72988aa`) get one
-  attempt. `SetPersonalEnvironmentJson` puts the tailcat boot block into
-  the repo's personal environment and reads it back to confirm
-  (`internal/backend/grokenv.go` `bootTailcat`, `deployGrokEnv`,
-  `grokEnvJSON`), gated to a sole address-waiting launch for the repo
-  (`internal/cli/run.go` `soleLaunch`, `Env.BootTailcat`); the agent's
-  step 1 remains the fallback and `flock` serializes the two paths
-  (`internal/backend/cloud.go` `tailcatBlock`).
+  read-only `GetBackgroundComposerInfo` and `GetPersonalEnvironmentJson`
+  retry (`rpcReadOnly`/`rpcAttempts`), the mutating
+  `ArchiveBackgroundComposer`, `RenameBackgroundComposer`,
+  `SetPersonalEnvironmentJson`, and `AddAsyncFollowupBackgroundComposer`
+  get one attempt. Mutations added after the last sync:
+  `RenameBackgroundComposer` names the agent (`nameAgent`, `b0aaa55`);
+  `SetPersonalEnvironmentJson` writes a boot terminal (`bootTailcat`,
+  `grokenv.go`, `eaa886e`, §2.1b/§5-B3/B4) putting the tailcat boot
+  block into the repo's personal environment, read back to confirm it
+  landed (`deployGrokEnv`, `grokEnvJSON`, `72988aa`) before the agent
+  is trusted to skip step 1, gated to a sole address-waiting launch for
+  the repo (`internal/cli/run.go` `soleLaunch`, `Env.BootTailcat`); the
+  agent's step 1 remains the fallback and `flock` serializes the two
+  paths (`internal/backend/cloud.go` `tailcatBlock`);
+  `AddAsyncFollowupBackgroundComposer` reopens a finished agent's turn
+  (`Resume`, `72988aa`, §2.1b/§5-B3/B4, §6).
   `Release` reconciles first (40ab044, narrowed `0561cd3`): it reads
   status, skips the archive only when the agent is proven stopped, and
   archives only a proven live agent; an unreadable (`Unknown`) status
@@ -424,6 +442,84 @@ unchanged; the release write token is now publish-job-scoped (`22a5ec2`,
 workflow `contents: read`), and tracked build outputs (a committed
 Windows binary, `__pycache__`) were untracked with an ignore rule.
 
+### 2.1b Surfaces added since the 2026-12-07 sync (0.3.0-0.10)
+
+- **Grok per-repo boot environment (`eaa886e`).** On a sole launch
+  (`BootTailcat`, `internal/cli/run.go` `soleLaunch`: no other
+  addressless same-repo/same-backend session younger than 15 min,
+  `bootWindow`), provisioning writes a boot terminal
+  `rvm-gauntlet-tailcat` into the repo's *personal* Grok environment via
+  `GetPersonalEnvironmentJson`/`SetPersonalEnvironmentJson`
+  (`internal/backend/grokenv.go` `bootTailcat`, `deployGrokEnv`): the
+  base64-encoded `tailcatBlock` (`internal/backend/cloud.go`), run at VM
+  boot before the agent acts, plus a no-op `true # rvm-gauntlet` start
+  command if none exists. It restores the prior environment after the
+  address arrives or the launch fails (also dropping a boot terminal a
+  crashed launch left); a failed restore only warns and "rerun a launch
+  to clean it" (`grokEnvTimeout` 1 min, `context.WithoutCancel`). The
+  block is `flock`-serialized (`flock -w 120` on
+  `/tmp/rvm-tailcat-<topic>.lock`) so the boot terminal and the agent's
+  step 1 converge instead of racing. A failed boot write degrades to
+  the agent-run block (warning only, `internal/backend/grok.go`
+  `Provision`). This is a persistent, provider-side write beyond the
+  one-shot prompt: it outlives the launch until restored, and applies
+  to every VM that repo creates while present.
+- **Finished-agent resume (`72988aa`).** `Status` maps `_FINISHED` to
+  the new `Finished` state (`internal/backend/grok.go` `Status`); while
+  the remote run still reports `running`, `status`/`wait` call
+  `Resume` once (`AddAsyncFollowupBackgroundComposer`, fixed
+  `holdFollowup` text) and `attach` re-checks every 2 min
+  (`resumeEvery`, `internal/cli/cmds.go` `resumeAgent`, `canResume`;
+  all under `probeTimeout` 1 min). `Resume` acts only on `Finished`
+  never on `Unknown` so a provider outage cannot manufacture follow-ups.
+- **Installed-version probes in `ls` (`8cb0a0f`).** `ls` dials each
+  running machine (20s `versionProbeTimeout`, worker pool as before),
+  runs `<dir>/bin/gauntlet --version && <dir>/bin/microagent --version`,
+  requires exactly two `name version` lines (`releaseTag`), and saves
+  the pair (`GauntletVersion`/`MicroagentVersion`, shape-checked by
+  `validVersion` on save) for display; a silent machine keeps the
+  recorded pair. `RvmVersion` is recorded at launch
+  (`internal/cli/run.go` `prepare`).
+- **Pre-launch flag refusals (`8cb0a0f`, `bc5100a`).** A leading dashed
+  subcommand gauntlet has no flag for (`--rm`, `-status`, etc.,
+  `dashedCommands`/`dashedCommand`, `internal/cli/cli.go`) is a usage
+  error, and an `--rvm-` flag within Levenshtein distance 2 of a real one
+  (`rvmFlags`, `rvmTypoDistance`, `nearRvmFlag`) or any unknown
+  `--rvm-` flag is refused naming the nearest match, before a machine
+  starts or dependencies install. Availability/operator-error surface,
+  not a trust boundary: gauntlet still sees every other flag verbatim.
+- **Cloud checkout git settings (`82cfd99`, `03eb3ba`).** `run.sh`
+  exports `GIT_SSH_COMMAND` with the checkout's `core.sshCommand` under
+  `umask 077` so gauntlet's pushes use the deploy key
+  (`internal/remote/run.sh`); `setup.sh` sets `commit.gpgsign false` and
+  `tag.gpgsign false` repo-locally because cloud VMs sign with the
+  provider's global key, which would attribute the operator's commits
+  to the provider (`internal/remote/setup.sh`, `03eb3ba`). Both are
+  repo-content-adjacent writes on the machine (T3 class), not new
+  secrets: `GIT_SSH_COMMAND` names the already-uploaded deploy key.
+- **Stale-temp sweeps (`a8bb637`, `c4833c0`).**
+  `textbound.PruneStaleTempsAt` (`internal/textbound/prune.go`: regular
+  files directly in the named dir only, `Lstat`-judged, mtime older
+  than the bound; best-effort) sweeps kill-stranded temps beside their
+  creators: release `.download-*` (1h, `internal/github/github.go`),
+  session `ID.*.tmp` (1h, `internal/session/session.go`), `rm` log
+  temps (1h, `internal/cli/cmds.go` `saveRunLog`, `internal/cli/prunetemps.go`),
+  `pull` bundles `rvm-*.bundle` (2x`pullTimeout`, 30 min,
+  `internal/cli/cmds.go` `pull`). `At` takes the caller's clock
+  (`App.Now`, `c4833c0`) so simulator replays decide staleness
+  deterministically; a zero clock falls back to wall time.
+- **Release-cache permissions (`53ceb41`).** The release cache tree
+  (`cacheDir/releases/<repo>/<tag>/`) is created 0700
+  (`internal/github/github.go` `fetchRelease`), like the session store:
+  it holds binaries `update`/launch execute. (Pre-existing 0755 trees
+  are not tightened in place; the mode applies to newly created dirs.)
+- **`scripts/rvm-git-safe.sh` (`53ceb41`).** The hardened `git` prefix
+  (§6) shipped as an operator-runnable wrapper for interactive git in a
+  crafted checkout: same `-c` pins plus per-driver pins enumerated from
+  the repo the caller's leading `-C` (or cwd) selects, `GIT_CONFIG_*`
+  env stripped. It covers only invocations through the wrapper; plain
+  `git` in the checkout remains the operator's explicit risk (§7).
+
 ### 2.2 Inputs that arrive from outside a trust boundary
 
 - ntfy message body `tailcat=<address>`: unauthenticated, matched by regex
@@ -487,6 +583,17 @@ Windows binary, `__pycache__`) were untracked with an ignore rule.
   `GetPersonalEnvironmentJson` readback confirms the boot-terminal write
   landed (`internal/backend/grokenv.go` `grokEnvJSON`, `deployGrokEnv`,
   `72988aa`) before the agent is trusted to skip step 1.
+- Grok RPC reads added since the sync: `GetPersonalEnvironmentJson`
+  returns the repo's stored environment JSON, parsed leniently into raw
+  terminal objects (`withBootTerminal` in `internal/backend/grokenv.go`:
+  non-object JSON or a non-list `terminals` fails the boot write closed;
+  unrelated keys/terminals are preserved verbatim as `json.RawMessage`
+  and re-marshalled) provider-controlled text the client rewrites and
+  writes back; `RenameBackgroundComposer`/`AddAsyncFollowupBackgroundComposer`
+  are write-only from here (no response body parsed beyond the 4 MiB
+  decode cap in `rpc`). `Finished` is string-matched off
+  `GetBackgroundComposerInfo` (`_FINISHED` suffix, `internal/backend/grok.go`
+  `Status`) before `Resume` can act on it.
 - Grok TOML trust entry: written with a TOML-correct quoted key (`tomlQuote`, 4d2281e — Go `%q` emitted `\xHH`/`\v` forms TOML rejects, which would corrupt the whole `trusted_folders.toml`), read back via `tomlUnquote` (tolerates legacy `%q` escapes); agy settings round-trip preserves unrelated numbers byte-exact (`UseNumber`, 4d2281e). Also: `textbound.SingleLine` (96df260) renders terminal-facing hostile text (tags, versions, remote errors) as one safe line — `internal/textbound/textbound.go` `SingleLine`, `internal/cli/cli.go` `step`.
 - agy CLI log (`--log-file`) scraped for `RESOURCE_EXHAUSTED` / `Failed to send message`
   (`internal/backend/agy.go` `Status`, `agyLog`); the TUI redraws over pane errors.
@@ -544,7 +651,22 @@ shipped binary. The only listener in the tree is the test SSH server above.
    undetectable except through §2.2 inputs. Topic and public key also appear
    in local argv (`grok cloud send -m`, tmux argv in
    `internal/backend/agy.go`), visible to other local processes while
-   running. The prompt's tailcat step is rerun-safe (`d523775`): a
+   running. Two additions since the sync ride this boundary: (a) the sole
+   launch's boot terminal (§2.1b) puts the same `tailcatBlock` now
+   `flock`-serialized into the repo's personal Grok environment, to be
+   run by the provider's shell at boot, outside any agent turn; its
+   restore-after-address is best-effort (§5-B3/B4, §7 a crashed restore
+   leaves a boot terminal that starts tailcat on later VMs of this repo);
+   (b) the prompt's step 2 now tells the agent to install the repo's build
+   dependencies system-wide or via `~/.profile` and write a summary to
+   `ReadyFile` (`a714ec6`, `cloudPrompt`), and an operator `--rvm-message`
+   (`ValidateMessage`: valid UTF-8, at most `MaxMessage`, no controls but
+   newline/tab; prose for the agent, never spliced into a shell block,
+   `internal/backend/cloud.go`) is appended verbatim prompt-injection
+   surface the operator aims at their own agent, bounded by the same
+   unenforced-prompt caveat. `Resume` (§2.1b) is a fourth, later message
+   on this boundary: a fixed follow-up asking a finished agent to re-run
+   step 3. The prompt's tailcat step is rerun-safe (`d523775`): a
    shared `/tmp/rvm-tailcat-<topic>.current` link reaches the per-run
    dir, a live server is reused, and stale-dir removal is
    shape-guarded (`/tmp/rvm-tailcat-??????`) — but the link name in
@@ -610,6 +732,12 @@ shipped binary. The only listener in the tree is the test SSH server above.
    `core.sshCommand` under host alias `rvm-github`, with github.com's
    ed25519 host key pinned in the uploaded `known_hosts`
    (`internal/remote/setup.sh`; `internal/github/github.go` `HostKey`).
+   `run.sh` re-exports that command as `GIT_SSH_COMMAND` under
+   `umask 077` so gauntlet's own pushes use the deploy key without
+   depending on repo config (`82cfd99`, `internal/remote/run.sh`);
+   `setup.sh` turns repo-local `commit.gpgsign`/`tag.gpgsign` off on
+   cloud VMs so the provider's global signing key does not attribute
+   the operator's commits (`03eb3ba`, `internal/remote/setup.sh`).
    Without a deploy key, cloning falls back to HTTPS and, on Grok, to the
    VM's own short-lived token (`internal/cli/run.go` `start` warning).
 9. **Machine workload.** gauntlet/microagent run as the SSH user with the
@@ -652,7 +780,7 @@ only a manual relaunch (`internal/remote/run.sh`, `setup.sh`).
 | Grok session token | `~/.grok/auth.json` (`internal/backend/grok.go` `grokToken`) | Local process memory; `Authorization` header to `api2.cursor.sh` | Never sent to the VM by this code |
 | microagent config | Local file (`MICROAGENT_CONFIG` or `~/.microagent/config.toml`) | Uploaded 0600 to `~/.rvm/<id>/microagent.toml` for the session; deleted only by wipe | Removed by `rm` drain/wipe or launch rollback (non-cloud); cloud: persists until VM recycling |
 | Per-session deploy private key | Generated locally (`internal/cli/run.go` `newDeployKey`) | Uploaded 0600 to `~/.rvm/<id>/deploy_key`; corresponding public key registered on GitHub with ID in session JSON | File wiped with the session dir; GitHub key deleted on `rm`/successful rollback (delete retries transient failures, d523775). Failed cleanup keeps both until retry |
-| ntfy topic | Generated per cloud launch (`internal/ntfy/ntfy.go` `NewTopic`/`NewTopicFrom`) | In the agent prompt and in ntfy.sh polls | Persisted in the 0600 session file before launch so a crash during the address wait resumes on the same topic (no second agent); cleared once the address is recorded, no rotation or second use |
+| ntfy topic | Generated per cloud launch (`internal/ntfy/ntfy.go` `NewTopic`/`NewTopicFrom`) | In the agent prompt, the sole launch's Grok boot terminal (`grokenv.go`, until restored), and in ntfy.sh polls | Persisted in the 0600 session file before launch so a crash during the address wait resumes on the same topic (no second agent); cleared once the address is recorded, no rotation or second use |
 | tailcat address | ntfy message | Stored in session JSON (`Addr`) | Session file deleted on `rm` |
 
 Rotation: the deploy key is fresh per session (the only rotation). The SSH
@@ -677,6 +805,7 @@ year 1 (`internal/cli/cmds.go` `sessionAgeAt`).
 | Local repo and unpushed/unpulled work | `internal/gitrepo/gitrepo.go` `Check`; `internal/cli/cmds.go` `drain` | Loss or tampering of the operator's code; `rm` guards the remote-only copy |
 | Remote compute/quota | Grok/agy provider limits (`internal/backend/grok.go`, `agy.go`) | Exhaustion blocks launches; a held-open agent keeps billing/holding a slot |
 | Session state (addr, user, workdir, args) | `internal/session/session.go` | Misdirection of later commands, including destructive `rm --force` and `wipeCmd` targeting (T9) |
+| Grok per-repo boot environment (session topic + pubkey block, provider-side) | `internal/backend/grokenv.go` `bootTailcat`; restored after address/failure, left armed on a crashed restore | A later VM of the same repo starts tailcat for a stale topic at boot, outside any agent turn (T2 class; no secret value, but persistent until a launch cleans it) |
 | gauntlet/microagent/Zig binaries on the machine | `internal/cli/run.go` `install`; `internal/remote/setup.sh` | Trojan workload running with the secrets in T3 |
 
 ## 5. Threats per boundary (STRIDE, tied to entry points)
@@ -712,6 +841,27 @@ Classes below use the boundary numbers from §3.
   `test -n`, and step 2 runs only if step 1 exited 0 — a dead server
   no longer leaves the agent's turn open posting nothing
   (`internal/backend/cloud.go` `cloudPrompt`).
+  Since `eaa886e` the same block also runs unattended at VM boot from
+  the repo's personal Grok environment ("+S+"2.1b): tampering there is
+  provider-side persistent state the client rewrites (restore is
+  best-effort, no retry beyond the 1-minute `WithoutCancel` window), so
+  a crashed restore leaves the boot terminal armed for every later VM
+  of that repo and re-posting a stale session's topic/address shape
+  (T2 class, now without any agent turn to observe). The boot write
+  itself is gated to sole launches (`soleLaunch`, 15-min window) so two
+  concurrent launches cannot overwrite each other's boot block; a
+  launch that is not sole silently falls back to the agent-run block.
+  `Resume` (`72988aa`) adds a repudiation/availability nuance here:
+  a finished agent is re-opened by a fixed follow-up whenever local
+  probes still see the run as `running` (status/wait once, attach
+  every 2 min) — bounded to `Finished` only, never `Unknown`, one
+  attempt per probe, so a provider flicker cannot spam follow-ups, but
+  a genuinely finished VM is deliberately held again, extending the
+  T3/T4 secret-lifetime window on that VM until the run ends.
+  `tailcatBlock` is now `flock`-serialized so the boot terminal and
+  step 1 cannot race one staging dir (`internal/backend/cloud.go`,
+  `eaa886e`); the restarted-server wait now polls the log for its
+  address line instead of trusting the pid alone (`4b343f3`).
 - **B5 your SSH server.** Spoofing is mitigated by `known_hosts` pinning
   (`internal/vm/vm.go` `knownHosts`, permanent error on mismatch); the
   residual is a server you mis-recorded once with `ssh`, which this code
@@ -824,8 +974,14 @@ Classes below use the boundary numbers from §3.
 | tailcat server authorized for exactly one public key, published only inside the agent prompt; client offers only that key-file signer on tailcat (`authFor`/`fileKeySigner` — no ssh-agent keys offered to a cloud VM arrived at over unauthenticated ntfy), while the ssh backend offers file + all agent keys (`auth`). Since 56e93f3 the split is explicit and fail-closed: `authFor` switches on transport (`TransportTailcat`/empty → file signer, `TransportSSH` → `auth`, anything else → error), and session `validate` rejects backend/transport pairs the backend never provisions (`validTransportForBackend`) | Unauthorized SSH to cloud VM; unrelated-key disclosure to a disposable/fake VM; wrong-kind dial/auth from a mismatched session file (residual T8) | `internal/backend/cloud.go` `cloudPrompt`, `validPubkey`; `internal/cli/run.go` `prepare` (derives the public half via `vm.FilePubKey`, never reads the sibling `.pub`); `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth`; `internal/session/session.go` `validTransportForBackend`; `internal/vm/transport_auth_test.go`, `internal/session/transport_backend_test.go` |
 | tailcat download pinned by version and SHA-256, checked on the VM before execution; server key saved with `genkey --fixed-region` and served under a `while :` restart loop (`sleep 3`), so a crashed tailcat server returns on the same recorded WireGuard address instead of an ephemeral new one (`7ab8fbd`); prompt pieces spliced into the shell block validated before fmt (`validPromptBase` https-only/no-userinfo/no-query/shell-char-free with loopback-http test carve-out, `validPromptTopic` `rvm-`+token shape, `578cf5f`) plus `validPubkey` gating the key line; step 2 in the same prompt re-checks `test -e ReleaseFile` and, if the client never touched `~/.rvm-connected` (`ConnectedFile`, touched by `run.go` on first cloud connect) within `orphanAfter` (20 min), echoes `RELEASE` so an abandoned launch ends its turn instead of holding a quota slot (`e47d8bb`) | Tampering of the tunnel binary on B6; shell injection via a future/env-driven ntfy base or topic; VM/quota-slot exhaustion after an abandoned launch (A4 residual: a connected session still holds its slot until `rm`) | `internal/backend/cloud.go` `tailcatVersion`, `tailcatSHA256`, `cloudPrompt`, `validPromptBase`, `validPromptTopic`, `validPubkey`, `ConnectedFile`, `orphanAfter`, `ReleaseFile`; `internal/cli/run.go` connect path (`touch ConnectedFile`); `internal/backend/cloud_prompt_idem_test.go` |
 | WireGuard node key in the tailcat address authenticates the server in place of the SSH host key | Spoofing on B6 (conditional on address authenticity, T2) | `internal/vm/vm.go` `dialTailcat` |
-| Secrets only over SSH: deploy key and microagent config uploaded with `umask 077` at 0600; never in prompt, argv, or log lines; GitHub/grok tokens never uploaded | Info disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/vm/vm.go` `UploadCtx`; `internal/backend/cloud.go` `cloudPrompt` params |
-| Release downloads SHA-256-verified against the release checksum file; asset URLs allowlisted to https on GitHub hosts (`urlAllowed`/`safeParsedDownloadURL` for both the checksum file and the binary via `download`/`downloadTo`, `trustedDownloadURL` loopback-test carve-out only, `50c6b91`; no `Authorization` header on binary download); every `/repos/` path built from `repoEscaped` (`578cf5f`); cache re-verified on reuse, pruned to the two newest versions per repo (`pruneReleaseCache`), and created 0700 (`fetchRelease`, `53ceb41`); uploads re-hashed on the machine | Corruption in transit/storage, redirect to internal/non-GitHub hosts, endpoint escape via a crafted repo string, and unbounded cache accumulation (consistency, not authenticity — T1) | `internal/github/github.go` `FetchLatest`, `checksumFor`, `download`, `downloadTo`, `urlAllowed`, `safeParsedDownloadURL`, `trustedDownloadURL`, `repoEscaped`, `pruneReleaseCache`; `internal/vm/vm.go` `UploadVerifiedCtx` |
+| Secrets only over SSH: deploy key and microagent config uploaded with `umask 077` at 0600; never in prompt, argv, or log lines; GitHub/grok tokens never uploaded. (The prompt does carry the ntfy topic, the SSH public key, and the tailcat address shape; the boot-terminal copy of `tailcatBlock` carries the same three and no secret, base64-wrapped for Grok's shell round-trip, `internal/backend/grokenv.go` `bootTailcat`.) | Info disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/vm/vm.go` `UploadCtx`; `internal/backend/cloud.go` `cloudPrompt` params |
+| Grok boot terminal written only for a sole launch (no other addressless same-repo session in 15 min, `soleLaunch`/`bootWindow`); prior environment restored after the address or on failure (also clearing a crashed launch's leftover); write verified by read-back (`deployGrokEnv`); prompt pieces validated before splicing (`validPromptBase`/`validPromptTopic`/`validPubkey` in `tailcatBlock`) and the block `flock`-serialized against the agent's step 1 | Stale/overwritten boot block starting tailcat for the wrong session on B3/B4; shell injection via the boot shell | `internal/backend/grokenv.go` `bootTailcat`, `withBootTerminal`, `deployGrokEnv`; `internal/cli/run.go` `soleLaunch`; `internal/backend/cloud.go` `tailcatBlock` |
+| `Resume` reopens only a proven-`Finished` agent (never `Unknown`), with a fixed follow-up string, one attempt per probe (`rpcAttempts` non-read-only = 1), under `probeTimeout`; callers gate on the remote run still reporting `running` (`status`/`wait`) or an active `attach` | Manufactured follow-ups during a provider outage; retaining a finished VM past its run (residual: deliberate hold extends T3/T4 lifetime while the run is live) | `internal/backend/grok.go` `Resume`, `holdFollowup`, `Status`; `internal/cli/cmds.go` `resumeAgent`, `canResume`, `resumeEvery` |
+| Installed-version probe result is shape-gated before it can enter session state: exactly two `name version` lines (`releaseTag`), then `validVersion` on the saved pair; any other output keeps the recorded versions | A hostile/silent machine overwriting `ls` record with arbitrary strings (display/shell sinks downstream re-validate on save) | `internal/cli/cmds.go` `refreshVersions`, `releaseTag`; `internal/session/session.go` `validVersion` |
+| Pre-launch refusals: dashed gauntlet-less subcommands (`--rm` etc.) and unknown/near-miss `--rvm-` flags (Levenshtein <=2 or any unknown `--rvm-`) are usage errors before provisioning | Operator-error launches spending a VM/agent slot and minutes of installs only to be refused by gauntlet (availability, not a trust boundary) | `internal/cli/cli.go` `dashedCommand`, `dashedCommands`, `nearRvmFlag`, `rvmFlags`, `rvmTypoDistance` |
+| Stale-temp sweeps unlink only plain regular files directly inside the creator's dir past the age bound (`Lstat` mode check, never symlinks/dirs), best-effort, beside temp creation so a sweep cannot take the caller's live file; clock injected (`PruneStaleTempsAt`) for replay determinism | Kill-stranded temp accumulation (disk-fill DoS: 2 GiB bundles, 256 MiB logs, whole release binaries) in shared dirs; symlink/dir deletion via a crafted entry | `internal/textbound/prune.go` `PruneStaleTemps`, `PruneStaleTempsAt`; callers in `internal/github/github.go`, `internal/session/session.go`, `internal/cli/cmds.go`, `internal/cli/prunetemps.go` |
+| Release-cache tree created 0700 (`fetchRelease` `MkdirAll` 0o700 like the session store, `53ceb41`); newly downloaded binary stays 0600-until-verified then 0755 as before | Another local user listing/reading the executed binary cache tree (residual: pre-existing 0755 trees not tightened) | `internal/github/github.go` `fetchRelease` |
+| Release downloads SHA-256-verified against the release checksum file; asset URLs allowlisted to https on GitHub hosts (`urlAllowed`/`safeParsedDownloadURL` for both the checksum file and the binary via `download`/`downloadTo`, `trustedDownloadURL` loopback-test carve-out only, `50c6b91`; no `Authorization` header on binary download); every `/repos/` path built from `repoEscaped` (`578cf5f`); cache re-verified on reuse and pruned to the two newest versions per repo (`pruneReleaseCache`); uploads re-hashed on the machine | Corruption in transit/storage, redirect to internal/non-GitHub hosts, endpoint escape via a crafted repo string, and unbounded cache accumulation (consistency, not authenticity — T1) | `internal/github/github.go` `FetchLatest`, `checksumFor`, `download`, `downloadTo`, `urlAllowed`, `safeParsedDownloadURL`, `trustedDownloadURL`, `repoEscaped`, `pruneReleaseCache`; `internal/vm/vm.go` `UploadVerifiedCtx` |
 | github.com ed25519 host key pinned for the deploy-key alias; `IdentitiesOnly=yes` | MITM on B8 from a hostile VM network | `internal/github/github.go` `HostKey`; `internal/remote/setup.sh` |
 | Fresh per-session deploy key, scoped to one repo; add is idempotent (list-then-POST, reconcile on 422/lost response, plus a `FindDeployKey` title+pubkey adopt in `start` when the create reply is lost, so no unrecorded write key leaks); GitHub API calls retry only for safe methods (GET/HEAD plus idempotent `DELETE /repos/*/keys/*`, `retrySafeDelete`, `d523775`), so the mutating `POST /keys` create still gets one attempt, and Grok's mutating `ArchiveBackgroundComposer` likewise gets one attempt while read-only `GetBackgroundComposerInfo` retries, and `Release` reconciles by status first so a lost-response archive retry does not issue a second mutation (40ab044; proven-live only since `0561cd3` — `Unknown` fails closed, session kept); deleted on `rm`/rollback success (a 404 matched by numeric `statusError.Code`, not body text; a lost delete response retries and a rerun 404 counts as success, `d523775`); `rm`/rollback also sweep by unique title (`DeleteDeployKeysByTitle`, `f83e7b4`) for a key whose ID never reached the session file; `ls` marks sessions still holding one | Blast radius of B8 (lifetime risk remains, T5) | `internal/github/github.go` `AddDeployKey`, `FindDeployKey`, `api`, `retrySafeDelete`, `statusError`, `DeleteDeployKey`, `DeleteDeployKeysByTitle` (no `findDeployKey` helper exists — `FindDeployKey` is the one list-and-match entry); `internal/backend/grok.go` `rpcReadOnly`, `rpcAttempts`, `Release`, `Status`; `internal/cli/run.go` `newDeployKey`, `start`, `rollback`; `internal/cli/cmds.go` `list`, `removeOne` |
 | Remote `vars` values single-quoted; tmux targets quoted (zsh `=` expansion); bundle base commit quoted | Shell injection via repo/branch/arg values on B7 | `internal/remote/remote.go` `Quote`, `Path`; `internal/cli/cli.go` `tmuxTarget`; `internal/cli/cmds.go` `pull` |
@@ -908,7 +1064,37 @@ server authenticity for the ssh backend (`knownHosts`).
   survivors; `ls` prints `warning: …` and still lists; `Resolve` by
   repo ignores corrupt files; explicit-id `Load` still fails strict;
   `rm --all` fails closed on the joined error (`internal/session/session.go`
-  `List`; `internal/cli/cmds.go` `list`, `removeOne`). A cloud
+  `List`; `internal/cli/cmds.go` `list`, `removeOne`).
+- **Secrets-in-prompt claim vs boot terminal (checked 2026-12-08).**
+  README/SECURITY ("secrets never through an agent's prompt") still holds
+  for every secret value: the boot terminal (`eaa886e`) carries only the
+  same topic + public key + pinned-download block as step 1, base64-wrapped.
+  The new nuance is persistence, not content: that block now also lives
+  provider-side in the repo's personal Grok environment until restored,
+  outside any single prompt, and runs at boot with no agent turn
+  (§5-B3/B4). A failed restore warns and leaves it armed (§6) the
+  threat model now names rather than the README claim contradicting.
+- **"Nothing outside `~/.rvm/<id>/` on an SSH server" vs cloud settings.**
+  `GIT_SSH_COMMAND` export (`82cfd99`) and `commit.gpgsign`/`tag.gpgsign`
+  off (`03eb3ba`) write repo-local git config inside the checkout and an
+  env var for gauntlet's own pushes; neither widens the named exceptions
+  (Zig cache, `~/.cache`, cloud `/tmp` staging, `~/.rvm-connected`,
+  plus step 2's system-wide/`~/.profile` dependency installs by the
+  *agent*, `a714ec6`). The `~/.profile` install is the one genuinely
+  broader write and it is the deviating-agent surface (A3), not a claim
+  this code makes.
+- **`ls` versions are read, not recorded-at-launch only (`8cb0a0f`).**
+  Any doc implying the GAUNTLET/MICROAGENT columns are the launch-time
+  tags is stale for running sessions: `refreshVersions` overwrites them
+  from the machine's `--version` output (shape-gated, §6) so an
+  in-place `bin/gauntlet update` shows through; a silent machine keeps
+  the launch values. The session file remains the record either way.
+- **Relative key path refusal now enforced in dial paths (`3a4adc5`).**
+  Earlier text said callers "must check `KeyPathErr` first"; the key-read
+  sites (`fileKeySigner`, `auth` file half) now enforce it themselves and
+  skip the file half (agent keys may still answer on ssh), so a
+  cwd-relative `RVM_SSH_KEY` cannot silently read a planted key from the
+  launch directory on any path. `doctor`/`prepare` still check up front. A cloud
   `--force` forget now fsyncs the `unreachable:` evidence record
   before deleting session state, like ssh (`removeOne`); `ls` prints
   `unreachable:` rows in grey for any backend.
@@ -1451,7 +1637,14 @@ the operator's own flags.
   The one-shot `run.sh`/`setup.sh` guards (§6) stop an accidental replay
   from running gauntlet twice; they are same-user filesystem markers, so
   a deviating agent/workload can simply delete `running`/`exit-code` —
-  idempotency guards, not a sandbox.
+  idempotency guards, not a sandbox. Since `eaa886e`/`72988aa` the
+  deviating-agent surface widens in two ways: the boot terminal
+  runs `tailcatBlock` with no agent in the loop at all (a deviating
+  *environment* write is now provider-persistent state, correctable
+  only by the next launch's restore), and `Resume` will re-open a
+  finished turn on a fixed script whenever local probes still see
+  `running` so a hostile repo that keeps the run state lying can hold
+  its VM/agent slot alive probe after probe (quota, A4).
 - **A4 — Quota exhaustion by launches.** Nothing caps local sessions or
   parallel launches; each run consumes a grok (10) or agy (15) slot and a
   VM until release (`internal/backend/grok.go`, `agy.go` launch errors
@@ -1591,7 +1784,18 @@ persisted ntfy topic convergence (`provisionCloud`/`validTopic`,
 `d6c89f7`), shipped-tag vuln scan + derived changelog gate
 (`Makefile` `vuln`/`check`, `4bb6342`), dead-helper removal
 (`textbound.IsHex`, `e98f2f9`), and Unicode-space unification
-(`TrimEnvToken`/`hasVariationSelector`/`hasBadTermChars`, `6036f54`), foreign-session load refusal (`openSessionFile`, `930d643`/`fcb62ca`), ambient build-env pinning (`GOENV`/`GOROOT`, `3412293`), NUL-framed git-config listing (`c6d7557`), stalled-run bounds + `OnceWriter` (`pullTimeout`/`setupTimeout`, `0c1ad07`), durable `update` `.prev` (`replaceFile`, `bcd3297`), intermediate-print sanitization (`a556b27`), workflow-shell gate (`check_workflow_shell.py`, `af103ae`), relative `SSH_AUTH_SOCK` refusal (`AgentSockErr`, `c6fc993`), and `TERM`/branch alignment (`hasBadTermChars`/`ValidBranch`, `818048d`), grok boot-environment tailcat + `Resume` (`bootTailcat`/`soleLaunch`/`Resume`, `72988aa`), cloud `gpgsign` off (`setup.sh`, `03eb3ba`), `ls` installed-version refresh (`refreshVersions`/`releaseTag`, `8cb0a0f`), mistyped-flag refusals (`dashedCommand`/`nearRvmFlag`, `8cb0a0f`/`bc5100a`), relative-key dial guard (`KeyPathErr` in `fileKeySigner`/`auth`, `3a4adc5`), release-cache 0700 (`fetchRelease`, `53ceb41`), stranded-temp sweep (`PruneStaleTemps`, `a8bb637`), and platform null device (`os.DevNull`, `9c4e730`).
+(`TrimEnvToken`/`hasVariationSelector`/`hasBadTermChars`, `6036f54`), foreign-session load refusal (`openSessionFile`, `930d643`/`fcb62ca`), ambient build-env pinning (`GOENV`/`GOROOT`, `3412293`), NUL-framed git-config listing (`c6d7557`), stalled-run bounds + `OnceWriter` (`pullTimeout`/`setupTimeout`, `0c1ad07`), durable `update` `.prev` (`replaceFile`, `bcd3297`), intermediate-print sanitization (`a556b27`), workflow-shell gate (`check_workflow_shell.py`, `af103ae`), relative `SSH_AUTH_SOCK` refusal (`AgentSockErr`, `c6fc993`), and `TERM`/branch alignment (`hasBadTermChars`/`ValidBranch`, `818048d`),
+grok boot-terminal tailcat + finished-agent resume (`eaa886e`/`72988aa`,
+`bootTailcat`/`Resume`/`Finished`/`soleLaunch`, `grokenv.go`), installed-version probes
+in `ls` + dashed-subcommand refusal (`8cb0a0f`, `refreshVersions`/`releaseTag`/
+`dashedCommand`), mistyped `--rvm-` refusal (`bc5100a`, `nearRvmFlag`),
+`GIT_SSH_COMMAND` export + cloud `gpgsign` off (`82cfd99`/`03eb3ba`,
+`internal/remote/run.sh`/`setup.sh`), restarted-tailcat address-line wait
+(`4b343f3`), stale-temp sweeps + simulated-clock injection (`a8bb637`/
+`c4833c0`, `PruneStaleTempsAt`), release-cache 0700 (`fetchRelease`) + `rvm-git-safe.sh`
+(`53ceb41`), relative-key refusal in dial paths (`3a4adc5`, `KeyPathErr`
+enforced in `fileKeySigner`/`auth`), cloud dependency-install step +
+`--rvm-message` (`a714ec6`, `ValidateMessage`), and platform null device (`os.DevNull`, `9c4e730`).
 Handoff: T1–T12 are threats for
 sec-review to confirm and fix; this document should then move fixed items
 to §6 with their evidence.
