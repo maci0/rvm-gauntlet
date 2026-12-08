@@ -472,6 +472,10 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 // acks, and the pack walk covers objects/pack whole.
 func syncFetchedRefs(gitDir, ns string) error {
 	var files []string
+	dirs := map[string]bool{
+		filepath.Join(gitDir, "objects", "pack"): true, filepath.Join(gitDir, "objects"): true,
+		filepath.Join(gitDir, "refs"): true, gitDir: true,
+	}
 	packDir := filepath.Join(gitDir, "objects", "pack")
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
@@ -485,7 +489,45 @@ func syncFetchedRefs(gitDir, ns string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return textbound.RedactFSErr(err)
 	}
+	// Loose objects: a bundle fetch normally writes a pack, but a small
+	// fetch can land loose (transfer.fsckObjects / fetch.negotiationAlgorithm
+	// variants, a future git). The comment above claims them synced;
+	// walk objects/??/* so a loose object this fetch wrote is fsynced too.
+	// Pre-existing loose objects are re-synced harmlessly (idempotent).
+	objDir := filepath.Join(gitDir, "objects")
+	if ents, err := os.ReadDir(objDir); err == nil {
+		for _, e := range ents {
+			if !e.IsDir() || len(e.Name()) != 2 {
+				continue
+			}
+			sub := filepath.Join(objDir, e.Name())
+			if fents, ferr := os.ReadDir(sub); ferr == nil {
+				for _, fe := range fents {
+					if !fe.IsDir() && !strings.HasPrefix(fe.Name(), "tmp_") {
+						files = append(files, filepath.Join(sub, fe.Name()))
+					}
+				}
+			} else if !errors.Is(ferr, os.ErrNotExist) {
+				return textbound.RedactFSErr(ferr)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
+	}
 	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
+	// Ancestor ref dirs: the first pull for a session creates
+	// refs/remotes/ and refs/remotes/rvm-ID/ ; syncing only the leaf
+	// leaves their entries in refs/remotes unsynced, so a power loss can
+	// roll the whole namespace back while rm wipes the machine copy.
+	// Walk every parent from gitDir down to refDir.
+	for d := refDir; ; {
+		dirs[d] = true
+		parent := filepath.Dir(d)
+		if parent == filepath.Clean(gitDir) || parent == d {
+			break
+		}
+		d = parent
+	}
 	if _, err := os.Stat(refDir); err == nil {
 		if err := filepath.WalkDir(refDir, func(p string, de os.DirEntry, err error) error {
 			if err != nil {
@@ -508,10 +550,6 @@ func syncFetchedRefs(gitDir, ns string) error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return textbound.RedactFSErr(err)
 		}
-	}
-	dirs := map[string]bool{
-		packDir: true, filepath.Join(gitDir, "objects"): true,
-		filepath.Join(gitDir, "refs"): true, gitDir: true,
 	}
 	for _, f := range files {
 		if err := syncFile(f); err != nil {
