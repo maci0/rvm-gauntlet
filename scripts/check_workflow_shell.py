@@ -12,10 +12,13 @@ against the Makefile's shellcheck line in _run_tests so the two cannot
 drift (green-local, red-CI or vice versa) silently.
 
 Extraction is deliberately narrow: workflow files use literal block
-scalars (`run: |`) for multi-line scripts and plain scalars for one-liners.
-Folded/plain multiline and anchors are not used in this repo; an
-unrecognized run form fails loudly here instead of being skipped, so a
-future workflow style cannot silently drop coverage.
+scalars (`run: |`, optionally `|-`/`|+` and a trailing comment) for
+multi-line scripts and plain scalars for one-liners. Folded scalars,
+explicit indentation indicators, quoted scalars, and plain multiline are
+not used in this repo; an unrecognized run form fails loudly here instead
+of being skipped, so a future workflow style cannot silently drop
+coverage. (A `run: | # comment` once fell into the plain arm and its body
+was silently dropped — shellcheck saw only the comment.)
 
 Usage: check_workflow_shell.py [workflow.yml ...]  (default .github/workflows/*.yml)
 Exit: 0 = every run block clean, 1 = shellcheck finding or extraction gap.
@@ -54,7 +57,16 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
             continue
         rest = stripped[len("run:"):].strip()
         lineno = i + 1
-        if rest == "|":
+        # Literal-block header: `|`, `|-`, or `|+`, each optionally followed
+        # by a `#` comment; the chomping indicator does not change the lines
+        # shellcheck must see. Anything else starting with `|`/`>` (folded
+        # `>`, explicit indent `|2`) is a form this extractor must not
+        # guess at — the plain arm below would shellcheck the header text
+        # and silently drop the body.
+        head = rest.split("#", 1)[0].strip() if rest.startswith(("|", ">")) else rest
+        if rest[:1] in ("|", ">") and head not in ("|", "|-", "|+"):
+            raise ValueError(f"line {lineno}: unsupported run: block style {rest!r}")
+        if head in ("|", "|-", "|+"):
             # Literal block: following lines indented past `run:`.
             i += 1
             body: "list[str]" = []
@@ -79,11 +91,23 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
             blocks.append((lineno, "\n".join(body) + "\n"))
         elif rest.startswith("#") or rest == "":
             raise ValueError(f"line {lineno}: empty or comment-only run: value")
-        elif rest in (">", ">-", "|+", ">+", "|-"):
-            raise ValueError(f"line {lineno}: unsupported run: block style {rest!r}")
+        elif rest[:1] in ("'", '"'):
+            # Quoted scalar: shellcheck would see the quote characters, not
+            # the script; fail loudly instead of linting the wrong text.
+            raise ValueError(f"line {lineno}: unsupported run: quoted scalar {rest!r}")
         else:
             # Plain one-line run: value (may carry a trailing comment shell
-            # would ignore; shellcheck sees the same text either way).
+            # would ignore; shellcheck sees the same text either way). A
+            # following line indented past the `run:` key is a multiline
+            # plain scalar whose folded tail would execute unchecked.
+            # `indent` above is already the `run:` key column (measured
+            # after the optional `- ` was stripped).
+            key_indent = indent
+            j = i + 1
+            while j < len(lines) and lines[j].strip() == "":
+                j += 1
+            if j < len(lines) and len(lines[j]) - len(lines[j].lstrip()) > key_indent:
+                raise ValueError(f"line {lineno}: unsupported run: plain multiline scalar")
             blocks.append((lineno, rest + "\n"))
             i += 1
     return blocks
@@ -99,6 +123,14 @@ def check_file(path: str) -> int:
         return 1
     if not blocks:
         print(f"{path}: no run: blocks found (extraction gap?)", file=sys.stderr)
+        return 1
+    missing_timeout = _jobs_without_timeout(text)
+    if missing_timeout:
+        for job in missing_timeout:
+            print(
+                f"{path}: job {job} has no timeout-minutes (6h default)",
+                file=sys.stderr,
+            )
         return 1
     failures = 0
     for lineno, script in blocks:
@@ -140,6 +172,46 @@ def _assert_flags_match_makefile() -> None:
     assert want == have, f"shellcheck flags drift: Makefile {want!r} != workflow {have!r}"
 
 
+def _jobs_without_timeout(text: str) -> "list[str]":
+    """Job ids under `jobs:` with no `timeout-minutes:` before the next job.
+
+    Every job in this repo carries one (15m CI, 20m release): a job without
+    it runs to the 6h default, and release.yml's SLSA provenance job once
+    had none — a hung generator would hold the release concurrency group
+    for hours, blocking any rerun of the tag. Line scan only (no YAML
+    dependency, like the extraction above); misses only a job id that is
+    not a plain `  <id>:` key, which no workflow here uses.
+    """
+    missing: "list[str]" = []
+    current: "str | None" = None
+    has_timeout = False
+    in_jobs = False
+    for line in text.splitlines():
+        if line.startswith("jobs:"):
+            in_jobs = True
+            continue
+        if in_jobs and line and not line[0].isspace():
+            break
+        if not in_jobs:
+            continue
+        stripped = line.lstrip()
+        if (
+            line.startswith("  ")
+            and not line.startswith("   ")
+            and stripped.endswith(":")
+            and not stripped.startswith("-")
+        ):
+            if current is not None and not has_timeout:
+                missing.append(current)
+            current = stripped[:-1].strip()
+            has_timeout = False
+        elif stripped.startswith("timeout-minutes:"):
+            has_timeout = True
+    if current is not None and not has_timeout:
+        missing.append(current)
+    return missing
+
+
 def _run_tests() -> None:
     sample = (
         "jobs:\n"
@@ -159,6 +231,35 @@ def _run_tests() -> None:
         (6, "set -eu\necho hi\n"),
         (9, "indented more\n"),
     ], blocks
+    # Block headers with a trailing comment or chomping indicator still
+    # extract their body (see extract_run_blocks).
+    for header in ("| # comment", "|-", "|+ # c"):
+        hdr = (
+            "jobs:\n  j:\n    steps:\n"
+            f"      - run: {header}\n          echo hi\n"
+        )
+        assert extract_run_blocks(hdr) == [(4, "echo hi\n")], header
+    # Forms this extractor does not model fail loudly, never silently
+    # shellcheck the header text and drop the body.
+    for bad in (
+        "      - run: >\n          echo hi\n",
+        "      - run: |2\n          echo hi\n",
+        "      - run: 'echo hi'\n",
+        "      - run: echo hi;\n          echo folded\n",
+    ):
+        try:
+            extract_run_blocks("jobs:\n  j:\n    steps:\n" + bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"unsupported run form extracted silently: {bad!r}")
+    # Every job carries timeout-minutes (release's provenance job lacked it).
+    timed = (
+        "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    timeout-minutes: 5\n"
+    )
+    assert _jobs_without_timeout(timed) == []
+    untimed = "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    runs-on: x\n"
+    assert _jobs_without_timeout(untimed) == ["b"]
     _assert_flags_match_makefile()
 
 
