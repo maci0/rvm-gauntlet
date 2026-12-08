@@ -1,4 +1,4 @@
-live boot run: agent bc-1a5a15ec, told only to reply "ready", had its address posted 15 s after launch, and the environment was restored |# Provenance
+# Provenance
 
 | Date | Change | Why | Evidence | Asked by | Verified |
 |---|---|---|---|---|---|

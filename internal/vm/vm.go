@@ -254,9 +254,9 @@ func auth() (ssh.AuthMethod, func(), error) {
 // errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
 var errHostKey = errors.New("SSH host key check failed")
 
-// knownHosts verifies server host keys against ~/.ssh/known_hosts, like ssh does. It also returns the
-// key algorithms recorded for addr: x/crypto reports a recorded host that offers another key type as a
-// mismatch, so the handshake must ask only for the recorded types, as OpenSSH does.
+// knownHosts verifies server host keys against ~/.ssh/known_hosts, like ssh does (ssh-backend
+// sessions only). It also returns the key algorithms recorded for addr: x/crypto reports a recorded
+// host that offers another key type as a mismatch, so the handshake must ask only for the recorded types, as OpenSSH does.
 func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	home, herr := textbound.HomeDir()
 	if herr != nil {

@@ -229,7 +229,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 // make a macOS/arm64 ssh server runnable — it only means the hash tool exists.
 const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/null) || printf 'sha256sum/shasum '`
 
-// probeServer connects to an ssh backend's server and checks the tools the remote scripts need.
+// probeServer connects to an ssh backend's server and checks the tools the remote scripts need
+// (bash, git, tmux, curl and a SHA-256 tool; jq/xz are checked only when a Zig project needs them).
 // Bounded by probeTimeout like every sibling probe (runState, ls, rm): without
 // it a server that accepts TCP but never completes the SSH handshake (or a
 // remote command that never returns) hangs doctor forever.

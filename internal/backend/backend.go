@@ -70,8 +70,8 @@ type Backend interface {
 	// Provision makes a machine reachable and records how in s.Transport, s.Addr and s.User. It may
 	// record s.Agent before failing, so Release can clean up.
 	Provision(ctx context.Context, s *session.Session, env Env) error
-	// Status reports the machine's state. status, ls and provisionCloud bound it with their own
-	// contexts (one minute for status/ls; the launch context for provisionCloud), so implementations should still return promptly.
+	// Status reports the machine's state. status and ls bound it with a one-minute context
+	// (probeTimeout); provisionCloud passes its own launch context. Implementations should still return promptly.
 	Status(ctx context.Context, s *session.Session) Status
 	// Release gives the machine back: ends the cloud agent, or nothing for a server you own.
 	Release(ctx context.Context, s *session.Session) error

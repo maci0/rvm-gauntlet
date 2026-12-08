@@ -424,8 +424,9 @@ type Info struct {
 	Repo   string // owner/name on GitHub
 }
 
-// CheckCtx enforces what a remote run needs: a clean tree (grok pushes local changes to a cursor/* branch),
-// a non-detached branch with no unpushed commits (the VM clones the remote) and a GitHub origin.
+// CheckCtx enforces what a remote run needs: a clean tree, because the VM clones the remote
+// branch and local uncommitted work would not be there, a non-detached branch with no unpushed
+// commits (same reason) and a GitHub origin.
 // CheckCtx is bounded by ctx.
 func CheckCtx(ctx context.Context) (Info, error) {
 	var r Info
@@ -441,7 +442,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, err
 	}
 	if st != "" {
-		return r, errors.New("uncommitted changes: commit or stash them first (grok cloud send would push them to a cursor/* branch, and the VM clones the remote)")
+		return r, errors.New("uncommitted changes: commit or stash them first (the VM clones the remote, so uncommitted work would not be there)")
 	}
 	if r.Branch, err = GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
 		return r, err
