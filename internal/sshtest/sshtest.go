@@ -139,8 +139,21 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		cmd.Dir = s.Home
 		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
+		setPgid(cmd)
 		// A client that disconnects mid-command must not leave the child running:
 		// kill it when the channel closes, like a real sshd would on hangup.
+		// Group kill: a grandchild inherits ch as its stdout/stderr pipe;
+		// killing only bash leaves it holding the copy goroutines (and
+		// Wait) past the client's hangup — the pin this watcher exists to
+		// prevent.
+		killTree := func() {
+			if cmd.Process == nil {
+				return
+			}
+			if err := killGroup(cmd.Process.Pid); err != nil {
+				_ = cmd.Process.Kill()
+			}
+		}
 		status := uint32(0)
 		err := cmd.Start()
 		if err == nil {
@@ -150,14 +163,14 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 				select {
 				case <-reqs:
 					_ = ch.Close()
-					_ = cmd.Process.Kill()
+					killTree()
 				case <-hangup:
 					// Client gone: close the channel so the child's stdout/stderr
 					// copies fail at once and Wait returns, then kill it (a
 					// killed child whose copy goroutine is still blocked writing
 					// to a dead channel would otherwise pin Wait forever).
 					_ = ch.Close()
-					_ = cmd.Process.Kill()
+					killTree()
 				case <-done:
 				}
 			})

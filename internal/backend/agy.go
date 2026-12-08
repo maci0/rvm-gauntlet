@@ -28,6 +28,12 @@ const (
 	// trustAgyWorkspace: the file is read on every launch, so unbounded
 	// would buffer a runaway/corrupt file whole each time.
 	maxAgySettingsBytes = 1 << 20
+	// maxTrustedWorkspaces bounds the trustedWorkspaces list
+	// trustAgyWorkspace grows by one entry per session dir and never
+	// shrinks (Release leaves entries; the dirs are rm'd but the trust
+	// stays). Past the cap a new trust fails loudly instead of the
+	// settings file growing without bound across launches.
+	maxTrustedWorkspaces = 1024
 	// maxAgyLogBytes caps the tail of an agy log Status reads: the CLI log
 	// grows for the agent's whole life (a long session's TUI traffic) and
 	// Status only searches it for two refusal markers, so reading it whole
@@ -283,6 +289,9 @@ func trustAgyWorkspace(dir string) error {
 		if err := json.Unmarshal(e, &s); err == nil && norm.NFC.String(filepath.Clean(s)) == cleanDir {
 			return nil
 		}
+	}
+	if len(elems) >= maxTrustedWorkspaces {
+		return fmt.Errorf("agy settings %s: trustedWorkspaces at cap %d; remove stale entries", disp, maxTrustedWorkspaces)
 	}
 	// Store the canonical form dedup compares on, not the raw caller string:
 	// an NFD or trailing-slash entry need not byte-match the path agy opens.
