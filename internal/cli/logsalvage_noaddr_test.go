@@ -15,6 +15,7 @@ import (
 func TestRemoveForceNoAddressCloudRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	f.s.Backend = "grok"
+	f.s.Workdir = "/workspace"
 	f.s.Transport = "tailcat"
 	f.s.Agent = "agent-1"
 	f.s.Addr = ""

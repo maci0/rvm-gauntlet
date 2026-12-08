@@ -59,11 +59,11 @@ func TestSetupCloneRaceConverges(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	work := filepath.Join(home, "work")
+	work := filepath.Join(home, ".rvm", "id9", "r")
 	for name, body := range map[string][]byte{
 		"setup.sh": Setup(),
 		"vars": Vars{ID: "id9", Dir: d, Repo: "o/r", Branch: "main",
-			Workdir: work}.Render(),
+			Workdir: "~/.rvm/id9/r"}.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)

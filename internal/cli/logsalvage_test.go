@@ -112,6 +112,7 @@ func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	f.s.Backend = "grok"
+	f.s.Workdir = "/workspace"
 	f.s.Transport = "tailcat"
 	f.s.Agent = ""
 	f.s.Addr = "tc12345678901234567890"

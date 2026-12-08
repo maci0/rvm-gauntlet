@@ -41,6 +41,18 @@ case "$host_platform" in
   *) echo "this machine is $host_platform; only Linux x86_64 is supported (gauntlet/microagent are linux_amd64)" >&2; exit 1 ;;
 esac
 
+# WORKDIR is rm -rf'd below before publishing a fresh clone, so refuse anything
+# but the two shapes the launcher provisions: Grok's fixed /workspace, or this
+# session's ~/.rvm/<id>/<repo> checkout. A vars file naming "/", "~" or a broad
+# path must never reach the rm.
+case "$WORKDIR" in
+  /workspace | "$HOME"/.rvm/"$ID"/*) ;;
+  *)
+    echo "refusing unsafe WORKDIR: $WORKDIR" >&2
+    exit 1
+    ;;
+esac
+
 # The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
 GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"

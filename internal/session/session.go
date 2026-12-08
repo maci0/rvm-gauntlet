@@ -232,6 +232,25 @@ func (s *Session) validate() error {
 		if hasDotDotComponent(s.Workdir) {
 			return fmt.Errorf("workdir contains ..")
 		}
+		// Workdir is the path setup.sh rm -rf's before publishing a fresh
+		// clone, so a crafted session file naming "/", "~" or a broad
+		// absolute path must not load: pin it to the exact shapes
+		// backend.Workdir provisions (grok: /workspace; agy/ssh:
+		// ~/.rvm/<id>/<repo-name>). Empty stays loadable for minimal
+		// legacy files that never reach setup.
+		want := ""
+		switch s.Backend {
+		case "grok":
+			want = "/workspace"
+		case "agy", sshBackend:
+			if s.Repo != "" {
+				_, name, _ := strings.Cut(s.Repo, "/")
+				want = "~/.rvm/" + s.ID + "/" + name
+			}
+		}
+		if want == "" || s.Workdir != want {
+			return fmt.Errorf("bad workdir")
+		}
 	}
 	for _, f := range []struct{ name, val string }{{"user", s.User}, {"agent", s.Agent}} {
 		// Variation selectors (U+FE0F in "bo️", U+FE00–U+FE0F/U+E0100–U+E01EF

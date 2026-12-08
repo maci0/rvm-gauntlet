@@ -17,7 +17,7 @@ import (
 // The file must also be exactly one strict JSON document with no trailing data.
 func FuzzStoreLoad(f *testing.F) {
 	const id = "20261207-150405"
-	valid := `{"id":"20261207-150405","backend":"ssh","branch":"main","base":"abc1234","repo":"o/r","dir":"/tmp/repo","workdir":"/workspace/repo","args":["--x"],"created":"2026-12-07T15:04:05Z"}`
+	valid := `{"id":"20261207-150405","backend":"ssh","branch":"main","base":"abc1234","repo":"o/r","dir":"/tmp/repo","workdir":"~/.rvm/20261207-150405/r","args":["--x"],"created":"2026-12-07T15:04:05Z"}`
 	for _, s := range []string{
 		valid,
 		valid + "{}",

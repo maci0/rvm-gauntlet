@@ -22,7 +22,7 @@ func TestSetupScriptRerun(t *testing.T) {
 		"bin/git": []byte(stub), "bin/tmux": []byte(stub),
 		"bin/curl": []byte(stub), "bin/sha256sum": []byte(stub),
 		"setup.sh": Setup(),
-		"vars":     Vars{ID: "id9", Dir: d, Workdir: filepath.Join(home, "work")}.Render(),
+		"vars":     Vars{ID: "id9", Dir: d, Workdir: "~/.rvm/id9/r"}.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)

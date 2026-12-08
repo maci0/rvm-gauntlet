@@ -118,7 +118,7 @@ func TestSessionValidateOmitsStoredFields(t *testing.T) {
 	}
 	good := &session.Session{
 		ID: "1207-155554", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:22",
-		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.rvm/x",
+		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.rvm/1207-155554/r",
 	}
 	if err := st.Save(good); err != nil {
 		t.Errorf("Save rejected valid session: %v", err)
