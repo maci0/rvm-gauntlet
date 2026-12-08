@@ -267,8 +267,8 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
-			msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
+			body, rerr := textbound.StatusSnippet(resp.Body)
+			err := &statusError{Method: method, Path: path, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 			if transient(resp.StatusCode) {
 				// Honor the server's Retry-After (429 rate limits, 503):
 				// re-hitting at the fixed backoff ignores what it asked for.
@@ -308,8 +308,8 @@ func (c *Client) urlAllowed(raw string) bool {
 // bare "GET url: status" that drops whatever the server said (and the numeric
 // code callers match on). Path carries the full download URL.
 func downloadStatusError(resp *http.Response, url string) error {
-	msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
+	body, rerr := textbound.StatusSnippet(resp.Body)
+	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 }
 
 // assetClient is c.http with redirects held to the same trust rules as the
@@ -887,6 +887,47 @@ type deployKey struct {
 	Key   string `json:"key"`
 }
 
+// deployKeyPageSize is the page size listDeployKeys requests; a page
+// shorter than it is the last page.
+const deployKeyPageSize = 100
+
+// deployKeyMaxPages bounds listDeployKeys: 100 pages cover 10k keys, far
+// past any real repo, while keeping a malformed/hostile list finite.
+const deployKeyMaxPages = 100
+
+// listDeployKeys returns every deploy key in repo (title/pubkey unfiltered),
+// paging per_page=100 and failing when the list runs past
+// deployKeyMaxPages. The final short page — including a full last page
+// followed by an empty one — ends the scan without error; only a
+// (deployKeyMaxPages+1)th page of a full run reports overflow, so a repo
+// with exactly deployKeyMaxPages*deployKeyPageSize keys lists cleanly.
+func (c *Client) listDeployKeys(ctx context.Context, esc, repo string) ([]deployKey, error) {
+	var all []deployKey
+	for page := 1; page <= deployKeyMaxPages; page++ {
+		var keys []deployKey
+		path := fmt.Sprintf("/repos/%s/keys?per_page=%d&page=%d", esc, deployKeyPageSize, page)
+		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
+			return nil, err
+		}
+		all = append(all, keys...)
+		if len(keys) < deployKeyPageSize {
+			return all, nil
+		}
+	}
+	// Every allowed page came back full: one more page would prove the
+	// list runs past the bound. Peek it (page max+1) so exactly max full
+	// pages followed by an empty page is not falsely reported overflow.
+	var keys []deployKey
+	path := fmt.Sprintf("/repos/%s/keys?per_page=%d&page=%d", esc, deployKeyPageSize, deployKeyMaxPages+1)
+	if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return all, nil
+	}
+	return nil, fmt.Errorf("deploy key list for %s exceeds %d pages", repo, deployKeyMaxPages)
+}
+
 // FindDeployKey lists the repo's deploy keys (all pages) and returns the id of the one
 // matching title+key, or 0 when none does. Callers reconciling a lost-response create
 // (see AddDeployKey) adopt the key the first attempt created instead of leaking it.
@@ -896,22 +937,16 @@ func (c *Client) FindDeployKey(ctx context.Context, repo, title, pubkey string) 
 		return 0, err
 	}
 	titleNFC, keyMaterial := norm.NFC.String(title), deployKeyMaterial(pubkey)
-	for page := 1; page <= 100; page++ {
-		var keys []deployKey
-		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", esc, page)
-		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
-			return 0, err
-		}
-		for _, k := range keys {
-			if sameDeployKey(titleNFC, keyMaterial, k) {
-				return k.ID, nil
-			}
-		}
-		if len(keys) < 100 {
-			return 0, nil
+	keys, err := c.listDeployKeys(ctx, esc, repo)
+	if err != nil {
+		return 0, err
+	}
+	for _, k := range keys {
+		if sameDeployKey(titleNFC, keyMaterial, k) {
+			return k.ID, nil
 		}
 	}
-	return 0, fmt.Errorf("deploy key list for %s exceeds 100 pages", repo)
+	return 0, nil
 }
 
 // AddDeployKey adds a write deploy key and returns its id. It needs admin rights on the repo.
@@ -972,23 +1007,14 @@ func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string
 		return 0, err
 	}
 	titleNFC := norm.NFC.String(title)
+	keys, err := c.listDeployKeys(ctx, esc, repo)
+	if err != nil {
+		return 0, err
+	}
 	var ids []int64
-	for page := 1; page <= 100; page++ {
-		var keys []deployKey
-		path := fmt.Sprintf("/repos/%s/keys?per_page=100&page=%d", esc, page)
-		if err := c.api(ctx, http.MethodGet, path, nil, &keys); err != nil {
-			return 0, err
-		}
-		for _, k := range keys {
-			if norm.NFC.String(k.Title) == titleNFC {
-				ids = append(ids, k.ID)
-			}
-		}
-		if len(keys) < 100 {
-			break
-		}
-		if page == 100 {
-			return 0, fmt.Errorf("deploy key list for %s exceeds 100 pages", repo)
+	for _, k := range keys {
+		if norm.NFC.String(k.Title) == titleNFC {
+			ids = append(ids, k.ID)
 		}
 	}
 	n := 0

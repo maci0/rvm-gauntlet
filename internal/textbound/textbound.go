@@ -388,6 +388,22 @@ func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 	return b, derr
 }
 
+// StatusSnippetMaxBytes bounds an HTTP status error's display body:
+// StatusSnippet takes these bytes and truncates to the same count (a
+// no-op guard against a bound change), so every status error carries
+// at most this much body text.
+const StatusSnippetMaxBytes = 512
+
+// StatusSnippet reads r's display snippet for an HTTP status error:
+// the StatusSnippetMaxBytes head, home-redacted, plus the read error
+// to join next to the status. One definition for every status-error
+// type (github.statusError, ntfy.pollStatusError, backend's grok RPC),
+// whose 512 literals previously had to move together by hand.
+func StatusSnippet(r io.Reader) (string, error) {
+	msg, err := ReadSnippet(r, StatusSnippetMaxBytes)
+	return RedactHome(TruncateBytes(msg, StatusSnippetMaxBytes)), err
+}
+
 // ErrOverflow reports that a BoundedWriter reached its cap.
 var ErrOverflow = errors.New("output exceeds size limit")
 

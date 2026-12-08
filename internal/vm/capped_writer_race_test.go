@@ -80,11 +80,11 @@ func TestCappedWriterOverflowFlagAndRefund(t *testing.T) {
 	b2.rem.Store(10)
 	boom := errors.New("sink boom")
 	cw := cappedWriter{w: &shortErrWriter{accept: 2, err: boom}, budget: b2}
-	// cappedWriter reports the budget-taken count (len(allowed)); the sink
-	// shortfall shows only in the refund below and the propagated error.
+	// cappedWriter reports the sink-accepted count (written), per the
+	// io.Writer contract; the unaccepted tail is refunded below.
 	n, err := cw.Write([]byte("12345"))
-	if n != 5 || !errors.Is(err, boom) {
-		t.Fatalf("short sink write = %d, %v, want 5 (taken) + sink error", n, err)
+	if n != 2 || !errors.Is(err, boom) {
+		t.Fatalf("short sink write = %d, %v, want 2 (accepted) + sink error", n, err)
 	}
 	if got := b2.rem.Load(); got != 8 {
 		t.Errorf("budget after short write = %d, want 8 (10 - 2 accepted, 3 refunded)", got)

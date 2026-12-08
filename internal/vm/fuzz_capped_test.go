@@ -85,11 +85,10 @@ func FuzzCappedWriterBudget(f *testing.F) {
 		n1, err1 := w.Write(in[:half])
 		n2, err2 := w.Write(in[half:])
 
-		// Returned counts are the budget-taken prefix lengths: each
-		// must fit in the offered chunk and sum to at most the cap
-		// plus what a refunding sink handed back (checked below via
-		// the remaining budget, which must never go negative or
-		// exceed the initial budget).
+		// Returned counts are the sink-accepted prefix lengths: each
+		// must fit in the offered chunk (checked below via the
+		// remaining budget, which must never go negative or exceed
+		// the initial budget).
 		if n1 < 0 || n1 > half || n2 < 0 || n2 > len(in)-half {
 			t.Fatalf("cappedWriter returned %d+%d for chunks %d+%d", n1, n2, half, len(in)-half)
 		}

@@ -666,8 +666,8 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
+			body, rerr := textbound.StatusSnippet(resp.Body)
+			err := &rpcStatusError{Method: method, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 				return retry.After(err, retry.ParseRetryAfter(resp.Header, rpcNowTime()))
 			}

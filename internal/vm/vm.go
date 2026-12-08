@@ -669,7 +669,10 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 	if err == nil && len(allowed) > written {
 		err = io.ErrShortWrite
 	}
-	return len(allowed), err
+	// Report what the sink accepted, per the io.Writer contract: a
+	// caller (io.Copy) that sees len(allowed) here would believe the
+	// refused bytes were consumed and drop them silently.
+	return written, err
 }
 
 // runCtx runs cmd through the remote login shell. SSH sessions have no context: cancelling ctx

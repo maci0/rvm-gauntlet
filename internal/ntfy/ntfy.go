@@ -280,8 +280,8 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		// clients. A permanent status (other 4xx) returns at once.
 		// ReadSnippet drains up to 1 MiB for connection reuse; an empty
 		// snippet leaves Body empty and renders the status alone.
-		msg, rerr := textbound.ReadSnippet(resp.Body, 512)
-		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: textbound.RedactHome(textbound.TruncateBytes(msg, 512)), Err: rerr}
+		body, rerr := textbound.StatusSnippet(resp.Body)
+		pe := &pollStatusError{Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 			pe.RetryAfter = retry.ParseRetryAfter(resp.Header, c.nowTime())
 		}
