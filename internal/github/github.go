@@ -707,19 +707,14 @@ func pruneReleaseCache(repoDir, keep string) {
 			// Remove never runs), holding a partial binary as large as
 			// the asset cap, one per interrupted fetch, forever. Prune
 			// runs after every successful fetch, so the next launch or
-			// update reclaims them. A concurrent in-flight download's
-			// temp has this same shape; unlinking its name lets its fd
-			// keep writing the unlinked inode and its rename then fails
-			// (that fetch errors rather than publishing torn bytes) —
-			// prune only runs after a successful fetch, so an in-flight
-			// peer is rare, and the reclaim is the bound.
-			if sub, serr := os.ReadDir(filepath.Join(repoDir, e.Name())); serr == nil {
-				for _, se := range sub {
-					if strings.HasPrefix(se.Name(), ".download-") && !se.IsDir() {
-						_ = os.Remove(filepath.Join(repoDir, e.Name(), se.Name()))
-					}
-				}
-			}
+			// update reclaims them — but only past StaleTempMaxAge, like
+			// every other temp sweep: a concurrent in-flight download's
+			// temp has this same shape, and unlinking its name lets its
+			// fd keep writing the unlinked inode while its rename then
+			// fails (that fetch errors rather than publishing torn
+			// bytes). A genuinely hung download is reclaimed one hour
+			// after its last write, which bounds the waste the same way.
+			textbound.PruneStaleTemps(filepath.Join(repoDir, e.Name()), ".download-*", textbound.StaleTempMaxAge)
 			p, ok := parseReleaseTag(e.Name())
 			vers = append(vers, versionDir{name: e.Name(), parts: p, ok: ok})
 		}
