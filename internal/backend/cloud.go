@@ -337,7 +337,9 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 			return fmt.Errorf("record agent %s: %w", s.Agent, err)
 		}
 	}
-	fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
+	if env.Log != nil {
+		fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
+	}
 	resumed := false // one re-open per wait: polling must not spam followups
 	// lastStatusErr keeps the cause of the latest unreadable status
 	// (Unknown): polling tolerates it — an agent that just started may
