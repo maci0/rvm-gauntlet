@@ -364,7 +364,6 @@ func dropTornTrustSection(b []byte, cleanDir string) ([]byte, bool) {
 	return out, true
 }
 
-// sumLineLens returns the total byte length of lines.
 func sumLineLens(lines []string) int {
 	n := 0
 	for _, l := range lines {

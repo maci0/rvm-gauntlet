@@ -159,18 +159,21 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 	}
 	var lastErr error
 	var elapsed time.Duration // virtual time spent waiting (Sleep-injected mode)
+	timeoutErr := func() (string, error) {
+		if perr := parent.Err(); perr != nil {
+			return "", perr
+		}
+		if lastErr != nil {
+			return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
+		}
+		return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+	}
 	for {
 		// Virtual budget: accumulated waits past `timeout` stop further
 		// polling without any real clock firing. Checked at loop top so
 		// the initial poll (elapsed=0) always runs.
 		if virtual && elapsed >= timeout && elapsed > 0 {
-			if perr := parent.Err(); perr != nil {
-				return "", perr
-			}
-			if lastErr != nil {
-				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
-			}
-			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+			return timeoutErr()
 		}
 		addr, err := c.poll(ctx, topic)
 		if addr != "" {
@@ -225,13 +228,7 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if err := c.sleep(ctx, wait); err != nil {
 			// Caller cancellation/deadline must stay errors.Is-visible so
 			// Main maps Ctrl-C to 130, not a generic timeout exit 1.
-			if perr := parent.Err(); perr != nil {
-				return "", perr
-			}
-			if lastErr != nil {
-				return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
-			}
-			return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+			return timeoutErr()
 		}
 		elapsed += wait
 		// Real mode bounds here via ctx's deadline; virtual mode bounds at
@@ -240,13 +237,7 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if !virtual {
 			select {
 			case <-ctx.Done():
-				if perr := parent.Err(); perr != nil {
-					return "", perr
-				}
-				if lastErr != nil {
-					return "", fmt.Errorf("no tailcat address from the VM within %s (last poll error: %v)", timeout, lastErr)
-				}
-				return "", fmt.Errorf("no tailcat address from the VM within %s", timeout)
+				return timeoutErr()
 			default:
 			}
 		}

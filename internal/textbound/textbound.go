@@ -135,10 +135,9 @@ func isControl(r rune) bool {
 // repaint the terminal. Snippet alone keeps newlines (callers that split
 // by line need them); this one is only for single-line display.
 func SingleLine(s string) string {
-	last := strings.NewReplacer("\n", " ").Replace(Snippet(s))
 	// Snippet trimmed only the ends before newlines were collapsed, so a
 	// newline at an edge became a stray leading/trailing space.
-	return strings.TrimSpace(last)
+	return strings.TrimSpace(strings.NewReplacer("\n", " ").Replace(Snippet(s)))
 }
 
 // TrimEnvToken trims surrounding Unicode whitespace and invisible
@@ -149,16 +148,7 @@ func SingleLine(s string) string {
 // NBSP-padded backend name or BOM-prefixed token silently failed as
 // unknown while the ASCII-padded spelling worked.
 func TrimEnvToken(s string) string {
-	// Strip invisible format runes (isFormat: ZWSP/ZWNJ/ZWJ/word-joiner,
-	// bidi controls, BOM, soft hyphen, ...) at the edges too, not just
-	// Unicode spaces: a clipboard-pasted or editor-saved RVM_BACKEND=
-	// "ssh<ZWSP>" otherwise reaches the backend switch verbatim and
-	// fails as unknown backend "\u200bssh" while the plain spelling
-	// works. Interior format runes stay (a token with one inside is
-	// genuinely a different token); only edge padding is dropped,
-	// mirroring TrimSpace on the edges.
-	s = strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || isFormat(r) })
-	return s
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || isFormat(r) })
 }
 
 // isFormat reports runes that can spoof displayed text without being visible:
@@ -203,13 +193,9 @@ func isBlankRune(r rune) bool {
 // (stripControls dropped them), so a cut ZWJ sequence is already split by
 // design and this only avoids stranding a base half-rune.
 func isGraphemeTailRune(r rune) bool {
-	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) {
-		return true
-	}
-	if r >= 0x1160 && r <= 0x11ff { // Hangul vowel/trailing jamo
-		return true
-	}
-	return r >= 0x1f3fb && r <= 0x1f3ff // emoji skin-tone modifiers
+	// Hangul vowel/trailing jamo, emoji skin-tone modifiers.
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) ||
+		(r >= 0x1160 && r <= 0x11ff) || (r >= 0x1f3fb && r <= 0x1f3ff)
 }
 
 func truncateBytes(b []byte, maxBytes int) string {
@@ -549,11 +535,5 @@ func stripControls(b []byte) []byte {
 }
 
 func dropRune(r rune) bool {
-	if r < 0x20 && r != '\t' {
-		return true
-	}
-	if r >= 0x7f && r <= 0x9f {
-		return true
-	}
-	return isFormat(r)
+	return (r < 0x20 && r != '\t') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
 }
