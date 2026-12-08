@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
@@ -15,10 +16,10 @@ import (
 // — never block or misreport the caller's own work. The resumed=true
 // RPC itself is backend's TestGrokResumeOnlyFinished; from this package
 // the endpoint/token are unreachable, so a grok agent with an empty
-// HOME (no grok login) pins the soft-fail path actually reachable here:
-// Status folds the token error into Unknown, Resume reports
-// (false, nil), and resumeAgent stays silent. The warning branch needs
-// a live endpoint seam CLI tests cannot set.
+// HOME (no grok login) pins the reachable failure path: StatusErr
+// surfaces the token error, Resume reports it, and resumeAgent warns
+// with the cause instead of folding it into silence — a dead-login
+// resume loop the operator never sees is how a VM recycles mid-run.
 func TestCanResumeAndResumeAgentWiring(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home) // no ~/.grok/auth.json: grok RPC fails at the token
@@ -59,16 +60,16 @@ func TestCanResumeAndResumeAgentWiring(t *testing.T) {
 		}
 	}
 
-	// Grok with an agent but no login: Status folds the token failure
-	// into Unknown, so nothing is followed up and nothing is claimed.
+	// Grok with an agent but no login: nothing is followed up or claimed,
+	// but the token failure warns with its cause instead of silence.
 	for _, raw := range []bool{false, true} {
 		errb := &bytes.Buffer{}
 		app := &App{Out: &bytes.Buffer{}, Err: errb}
 		if app.resumeAgent(context.Background(), grokS, raw) {
 			t.Errorf("resumeAgent(grok, no login, raw=%v) = true, want false", raw)
 		}
-		if errb.Len() != 0 {
-			t.Errorf("resumeAgent(grok, no login, raw=%v) wrote %q, want silence", raw, errb.String())
+		if !strings.Contains(errb.String(), "grok login") {
+			t.Errorf("resumeAgent(grok, no login, raw=%v) wrote %q, want warning naming the login cause", raw, errb.String())
 		}
 	}
 

@@ -180,14 +180,22 @@ func (b sshServer) Provision(_ context.Context, s *session.Session, _ Env) error
 
 // Status reports whether the server answers over SSH; the run itself is reported by rvm-gauntlet status.
 func (sshServer) Status(ctx context.Context, s *session.Session) Status {
+	st, _ := (sshServer{}).StatusErr(ctx, s)
+	return st
+}
+
+// StatusErr is Status with the probe cause, so ls/status name why a
+// server reads unknown (refused, timeout, handshake) instead of a bare
+// "unknown" indistinguishable from the server never having been asked.
+func (sshServer) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	v, err := vm.Probe(ctx, s)
 	if err != nil {
-		return Unknown
+		return Unknown, fmt.Errorf("probe %s: %w", s.Addr, err)
 	}
 	v.Close()
-	return Running
+	return Running, nil
 }
 
 // Release has nothing to give back: the server is yours.

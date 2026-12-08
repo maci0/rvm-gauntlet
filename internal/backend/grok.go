@@ -681,6 +681,14 @@ func rpc(ctx context.Context, method string, body, out any) error {
 }
 
 func (grok) Status(ctx context.Context, s *session.Session) Status {
+	st, _ := (grok{}).StatusErr(ctx, s)
+	return st
+}
+
+// StatusErr is Status with the RPC cause on Unknown, so ls/status/Release
+// can name why the provider could not be read (no login, 401, timeout)
+// instead of a bare "unknown" that reads as provider silence.
+func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	var info struct {
 		Composer struct {
 			Composer struct {
@@ -690,12 +698,12 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 		} `json:"composer"`
 	}
 	if err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info); err != nil {
-		return Unknown
+		return Unknown, err
 	}
 	c := info.Composer.Composer
 	switch {
 	case c.IsArchived:
-		return Stopped
+		return Stopped, nil
 	// QUEUED is a live agent the provider has not started yet: mapping it
 	// Unknown would block Release forever (its default fails closed) and
 	// strand a queued VM with no handle. PAUSED is the mirror: accepted
@@ -703,24 +711,24 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 	// the provider to resume it first.
 	case strings.HasSuffix(c.Status, "_RUNNING"), strings.HasSuffix(c.Status, "_CREATING"),
 		strings.HasSuffix(c.Status, "_QUEUED"):
-		return Running
+		return Running, nil
 	case strings.HasSuffix(c.Status, "_ERROR"):
-		return Failed
+		return Failed, nil
 	case strings.HasSuffix(c.Status, "_FINISHED"):
-		return Finished
+		return Finished, nil
 	case c.Status == "":
-		return Unknown
+		return Unknown, fmt.Errorf("grok status for agent %s: provider returned no status", s.Agent)
 	case strings.HasSuffix(c.Status, "_COMPLETED"), strings.HasSuffix(c.Status, "_CANCELLED"),
 		strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_SUCCEEDED"),
 		strings.HasSuffix(c.Status, "_PAUSED"):
-		return Stopped
+		return Stopped, nil
 	}
 	// Unrecognized provider status (new enum value, renamed field): fail
 	// closed as Unknown, never Stopped. Release treats Stopped as
 	// already-released and skips Archive, so mapping an unknown live
 	// state to Stopped would strand a running VM with no handle; ls
 	// showing unknown for a new terminal state is the safe direction.
-	return Unknown
+	return Unknown, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", s.Agent, c.Status)
 }
 
 // holdFollowup is the message Resume sends; the agent still has the launch prompt, so it knows step 3.
@@ -742,7 +750,15 @@ const holdFollowup = "My run on this VM is still going. Go back to step 3 now: r
 // lives in the cache dir beside the per-session log, one per session,
 // removed on release.
 func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
-	if s.Agent == "" || (grok{}).Status(ctx, s) != Finished {
+	if s.Agent == "" {
+		return false, nil
+	}
+	// An unreadable status is a failure the caller warns on, not a silent
+	// "not finished": folding a token/RPC error into (false, nil) hid a
+	// dead-login resume loop behind silence (resumeAgent warns on err).
+	if st, serr := (grok{}).StatusErr(ctx, s); serr != nil {
+		return false, fmt.Errorf("check agent %s before resume: %w", s.Agent, serr)
+	} else if st != Finished {
 		return false, nil
 	}
 	lockPath, lerr := resumeLockPath(s)
@@ -798,12 +814,18 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
 		return nil
 	}
-	switch st := (grok{}).Status(ctx, s); st {
+	st, serr := (grok{}).StatusErr(ctx, s)
+	switch st {
 	case Stopped:
 		return nil
 	case Running, Finished, Failed, Refused:
 		return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
 	default: // Unknown: no proven state; never archive blind.
+		// Name the cause: a bare "unreadable" sent the operator to retry
+		// blind instead of re-running grok login or awaiting the provider.
+		if serr != nil {
+			return fmt.Errorf("release agent %s: status unreadable (%w); session kept for retry", s.Agent, serr)
+		}
 		return fmt.Errorf("release agent %s: status unreadable or unrecognized (provider unreachable, login unavailable, or a new provider state); session kept for retry", s.Agent)
 	}
 }

@@ -237,7 +237,9 @@ func checkMicroagentConfig(p string) error {
 	if err != nil {
 		return fmt.Errorf("microagent config at %s: %w (make it readable, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("microagent config at %s: %w (make it readable, or set MICROAGENT_CONFIG)", textbound.DisplayPath(p), textbound.RedactFSErr(err))
+	}
 	return nil
 }
 
@@ -554,6 +556,13 @@ func marshalEd25519PrivateKey(sk ed25519.PrivateKey, pk ed25519.PublicKey, comme
 func (a *App) soleLaunch(s *session.Session) bool {
 	all, err := a.Store.List()
 	if err != nil {
+		// Fail closed (no boot terminal) but say why: a corrupt store
+		// file silently disabling boot-tailcat reads as "grok is slow",
+		// not as the store error the operator must fix. List already
+		// names corrupt files in its error.
+		if a.Err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(a.Err, "warning: cannot list sessions to gate the Grok boot terminal (%s); the agent will start tailcat instead\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+		}
 		return false
 	}
 	now := a.now()

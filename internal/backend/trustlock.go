@@ -224,7 +224,12 @@ func acquireTrustLock(target string) (*trustLock, error) {
 func (l *trustLock) release() {
 	l.once.Do(func() {
 		if l.f != nil {
-			_ = l.f.Close()
+			if err := l.f.Close(); err != nil {
+				// A failed close can leave the lock fd open until process
+				// exit; the remove below still runs, but name it — a
+				// silent discard here hid exactly this once.
+				fmt.Fprintf(os.Stderr, "warning: close trust lock %s: %s\n", textbound.DisplayPath(l.path), textbound.SingleLine(textbound.RedactFSErr(err).Error()))
+			}
 		}
 		// Remove only our own lock file: if stale-break already removed it and a
 		// successor re-created the path, removing it would dissolve the live
@@ -239,6 +244,10 @@ func (l *trustLock) release() {
 				return
 			}
 		}
-		_ = os.Remove(l.path)
+		if err := os.Remove(l.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			// Best-effort by design (the next acquirer breaks a stale
+			// lock), but a stranded lock file must not be silent.
+			fmt.Fprintf(os.Stderr, "warning: remove trust lock %s: %s\n", textbound.DisplayPath(l.path), textbound.SingleLine(textbound.RedactFSErr(err).Error()))
+		}
 	})
 }

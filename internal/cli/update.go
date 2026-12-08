@@ -32,7 +32,14 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if fs.NArg() > 0 {
 		return usageErrf("update takes no arguments")
 	}
-	token, _ := github.TokenCtx(ctx) // optional: a public release downloads anonymously
+	// Optional: a public release downloads anonymously — but a token
+	// error (broken gh, unreadable credential store) must not read as
+	// "no token configured": the anonymous fallback is rate-limited, so
+	// warn with the cause before proceeding without it.
+	token, terr := github.TokenCtx(ctx)
+	if terr != nil && ctx.Err() == nil {
+		fmt.Fprintf(a.Err, "warning: GitHub token unavailable (%s); checking for a release anonymously\n", textbound.SingleLine(textbound.RedactHome(terr.Error())))
+	}
 	gh := github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
 	rel, err := gh.LatestRelease(ctx, github.Self.Repo)
 	if err != nil {

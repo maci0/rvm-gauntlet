@@ -235,11 +235,12 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	// of paying two sequential dial+handshake round trips.
 	var wg sync.WaitGroup
 	var machine backend.Status
+	var machineErr error
 	var run string
 	wg.Go(func() {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
-		machine = b.Status(pctx, s)
+		machine, machineErr = backend.StatusErrOf(pctx, b, s)
 	})
 	wg.Go(func() {
 		r, err := runState(ctx, s)
@@ -250,6 +251,12 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	})
 	wg.Wait()
 	shown := string(machine)
+	// A bare "unknown" hid why the machine could not be read (expired
+	// grok login, refused SSH) — the run line already names its cause;
+	// give the machine line the same instead of a second silent unknown.
+	if machine == backend.Unknown && machineErr != nil && ctx.Err() == nil {
+		shown += " (" + textbound.SingleLine(textbound.RedactHome(machineErr.Error())) + ")"
+	}
 	if run == "running" && machine == backend.Finished && a.resumeAgent(ctx, s, false) {
 		shown += " (agent resumed)"
 	}
@@ -446,6 +453,11 @@ func (a *App) list(ctx context.Context) error {
 		return nil
 	}
 	states := make([]backend.Status, len(all))
+	// Per-session probe causes: a bare "unknown" column hid why (expired
+	// login, unreachable host, unrebuildable backend) every row read
+	// unknown. Collected and warned once per failed row after the pool
+	// joins, so ls stderr names the cause without interleaving workers.
+	probeErrs := make([]error, len(all))
 	for i := range states {
 		states[i] = backend.Unknown
 	}
@@ -463,10 +475,11 @@ func (a *App) list(ctx context.Context) error {
 				}
 				b, err := backendFor(all[i])
 				if err != nil {
+					probeErrs[i] = err
 					continue
 				}
 				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-				states[i] = b.Status(pctx, all[i])
+				states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
 				cancel()
 				if states[i] == backend.Running {
 					a.refreshVersions(ctx, all[i])
@@ -484,6 +497,16 @@ feed:
 	}
 	close(jobs)
 	wg.Wait()
+	// One warning per failed probe, after the pool joins (workers would
+	// interleave lines). A cancelled ctx explains Unknown rows itself.
+	if ctx.Err() == nil {
+		for i, perr := range probeErrs {
+			if perr != nil {
+				fmt.Fprintf(a.Err, "warning: %s: machine status unknown: %s\n", all[i].ID,
+					textbound.SingleLine(textbound.RedactHome(perr.Error())))
+			}
+		}
+	}
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tRVM\tGAUNTLET\tMICROAGENT")
 	// One clock read for the whole listing: ages in one table are

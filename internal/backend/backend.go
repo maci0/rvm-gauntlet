@@ -73,6 +73,12 @@ type Backend interface {
 	// Status reports the machine's state. status and ls bound it with a one-minute context
 	// (probeTimeout); provisionCloud passes its own launch context. Implementations should still return promptly.
 	Status(ctx context.Context, s *session.Session) Status
+	// Backends with a readable failure cause also implement
+	// StatusErr(ctx, s) (Status, error) — Status with the error that
+	// made an Unknown state unreadable — read through StatusErrOf.
+	// It stays off this interface so a backend without a cause (test
+	// doubles, future kinds) still satisfies it; StatusErrOf then
+	// reports the plain classification with no cause, never a guess.
 	// Release gives the machine back: ends the cloud agent, or nothing for a server you own.
 	Release(ctx context.Context, s *session.Session) error
 }
@@ -112,6 +118,18 @@ func New(name string, opts map[string]string) (Backend, error) {
 		return nil, fmt.Errorf("unknown backend (one of: %s)", strings.Join(Names(), ", "))
 	}
 	return f(opts)
+}
+
+// StatusErrOf reports b's status with its cause when unreadable. A
+// backend without StatusErr (test doubles, future kinds) reports the
+// plain Status classification with no cause, never a guessed one.
+func StatusErrOf(ctx context.Context, b Backend, s *session.Session) (Status, error) {
+	if se, ok := b.(interface {
+		StatusErr(context.Context, *session.Session) (Status, error)
+	}); ok {
+		return se.StatusErr(ctx, s)
+	}
+	return b.Status(ctx, s), nil
 }
 
 // Workdir resolves b's checkout path for a session.

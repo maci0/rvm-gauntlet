@@ -328,22 +328,29 @@ func tmuxAbsent(err error) bool {
 }
 
 func (agy) Status(ctx context.Context, s *session.Session) Status {
+	st, _ := (agy{}).StatusErr(ctx, s)
+	return st
+}
+
+// StatusErr is Status with the cause on Unknown (tmux unreadable, log
+// missing), so ls can name it instead of a bare "unknown".
+func (agy) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if tmuxAbsent(err) {
-			return Stopped
+			return Stopped, nil
 		}
-		return Unknown
+		return Unknown, fmt.Errorf("check tmux session %s: %w", tmuxName(s), err)
 	}
 	log, err := agyLogTail(s)
 	switch {
 	case err != nil:
-		return Unknown
+		return Unknown, fmt.Errorf("read agy log for %s: %w", tmuxName(s), err)
 	case bytes.Contains(log, []byte("RESOURCE_EXHAUSTED")):
-		return Refused // "Reached the limit of 15 running environments"
+		return Refused, nil // "Reached the limit of 15 running environments"
 	case bytes.Contains(log, []byte("Failed to send message")):
-		return Failed
+		return Failed, nil
 	}
-	return Running
+	return Running, nil
 }
 
 // agyLogTail reads at most the last maxAgyLogBytes of s's agy log. A log
