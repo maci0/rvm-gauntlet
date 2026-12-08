@@ -46,11 +46,15 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// meant to be pasted into bug reports.
 		return usageErrf("doctor takes only --rvm-* flags")
 	}
-	// --rvm-detach/--rvm-keep change a launch, not its preconditions: doctor
-	// starts nothing, so accepting them silently (parseRunFlags does) would
-	// claim a check that cannot reflect them. Reject like stray gauntlet args.
+	// --rvm-detach/--rvm-keep/--rvm-message change a launch, not its
+	// preconditions: doctor starts nothing, so accepting them silently
+	// (parseRunFlags does) would claim a check that cannot reflect them.
+	// Reject like stray gauntlet args.
 	if f.detach || f.keep {
 		return usageErrf("doctor takes no --rvm-detach or --rvm-keep (it starts nothing)")
+	}
+	if f.message != "" {
+		return usageErrf("doctor takes no --rvm-message (it starts nothing)")
 	}
 	home, herr := textbound.HomeDir()
 	if herr != nil {

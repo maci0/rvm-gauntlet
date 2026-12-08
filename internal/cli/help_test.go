@@ -270,3 +270,82 @@ func TestRvmFlagTypoIsUsageError(t *testing.T) {
 		}
 	}
 }
+
+// Every help spelling the FlagSet commands treat as ErrHelp (-h, --h,
+// -help, --help, each with an optional "=value" the flag package
+// discards) shows help on stdout with exit 0 on every command, top-level
+// included -- except the top-level "=value" forms, which are a usage
+// error (exit 2), never a forwarded launch flag. Near-miss spellings
+// (--he, --helpfoo) are not help anywhere.
+func TestHelpSpellingsUniform(t *testing.T) {
+	for _, tok := range []string{"-h", "--h", "-help", "--help", "-h=x", "--h=x", "-help=x", "--help=x"} {
+		for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "doctor", "version", "wait", "rm", "update", "upgrade"} {
+			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+			if err := app.dispatch(context.Background(), []string{cmd, tok}); err != nil {
+				t.Errorf("%s %s: err = %v, want help (nil)", cmd, tok, err)
+			}
+			want := "Usage: rvm-gauntlet " + cmd
+			if cmd == "upgrade" {
+				want = "Usage: rvm-gauntlet update"
+			}
+			if !strings.Contains(app.Out.(*bytes.Buffer).String(), want) {
+				t.Errorf("%s %s: want usage on stdout, got %q (stderr %q)", cmd, tok, app.Out.(*bytes.Buffer).String(), app.Err.(*bytes.Buffer).String())
+			}
+			if app.Err.(*bytes.Buffer).Len() != 0 {
+				t.Errorf("%s %s: stderr not empty: %q", cmd, tok, app.Err.(*bytes.Buffer).String())
+			}
+		}
+	}
+	for _, tok := range []string{"-h", "--h", "-help", "--help"} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(context.Background(), []string{tok}); err != nil {
+			t.Errorf("%s: err = %v, want help (nil)", tok, err)
+		}
+		if app.Out.(*bytes.Buffer).Len() == 0 || app.Err.(*bytes.Buffer).Len() != 0 {
+			t.Errorf("%s: want help on stdout only", tok)
+		}
+		app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		if err := app.dispatch(context.Background(), []string{tok, "ls"}); err != nil {
+			t.Errorf("%s ls: err = %v, want ls help (nil)", tok, err)
+		}
+		if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet ls") {
+			t.Errorf("%s ls: want ls usage on stdout, got %q", tok, app.Out.(*bytes.Buffer).String())
+		}
+	}
+	for _, args := range [][]string{{"--help=x"}, {"--h=x"}, {"-help=x"}, {"-h=x"}, {"--help=x", "ls"}, {"--version=x"}, {"-version=x"}, {"--version="}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		err := app.dispatch(context.Background(), args)
+		var ue usageError
+		if !errors.As(err, &ue) || !strings.Contains(ue.msg, "takes no value") {
+			t.Errorf("%v: err = %v, want usage error takes-no-value", args, err)
+		}
+		if app.Out.(*bytes.Buffer).Len() != 0 {
+			t.Errorf("%v: stdout not empty", args)
+		}
+	}
+	for _, args := range [][]string{{"ls", "--he"}, {"ls", "--helpfoo"}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		err := app.dispatch(context.Background(), args)
+		if _, ok := errors.AsType[usageError](err); !ok {
+			t.Errorf("%v: err = %v, want usageError", args, err)
+		}
+	}
+	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	if err := app.dispatch(context.Background(), []string{"status", "--h=x=y"}); err != nil {
+		t.Errorf("status --h=x=y: err = %v, want help (nil)", err)
+	}
+}
+
+// doctor starts nothing, so a launch-only --rvm-message must be refused
+// like --rvm-detach/--rvm-keep, not accepted silently.
+func TestDoctorRejectsRvmMessage(t *testing.T) {
+	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	err := app.dispatch(context.Background(), []string{"doctor", "--rvm-message=install foo"})
+	var ue usageError
+	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "--rvm-message") {
+		t.Errorf("doctor --rvm-message: err = %v, want usage error naming --rvm-message", err)
+	}
+	if app.Out.(*bytes.Buffer).Len() != 0 {
+		t.Errorf("doctor --rvm-message: stdout not empty (checks ran)")
+	}
+}

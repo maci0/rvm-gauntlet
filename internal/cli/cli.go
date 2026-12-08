@@ -320,7 +320,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
 		return nil
-	case "help", "-h", "--help", "-help":
+	case "help":
 		if isHelpArg(rest) {
 			a.help()
 			return nil
@@ -353,6 +353,24 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		a.help()
 		return nil
+	case "-h", "--h", "-help", "--help":
+		if len(rest) == 0 {
+			a.help()
+			return nil
+		}
+		return a.dispatch(ctx, append([]string{"help"}, rest...))
+	}
+	if isHelpToken(cmd) {
+		// --help=x here (bare spellings dispatched above): a value on a
+		// boolean spelling. Refuse instead of forwarding a mistyped help
+		// request to gauntlet as a launch flag.
+		return usageErrf("%s takes no value (see rvm-gauntlet --help)", strings.SplitN(cmd, "=", 2)[0])
+	}
+	if isVersionToken(cmd) && !isBareVersionToken(cmd) {
+		// --version=x (or -version=x): a value on a boolean spelling, like
+		// --rvm-detach=yes. Refuse here rather than forwarding it to
+		// gauntlet, where nothing runs until a machine is up.
+		return usageErrf("%s takes no value (see rvm-gauntlet version --help)", strings.SplitN(cmd, "=", 2)[0])
 	}
 	if sub, ok := dashedCommand(cmd); ok {
 		return usageErrf("%s is not a flag; did you mean rvm-gauntlet %s?", cmd, sub)
@@ -364,6 +382,17 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 // --version and --help), so a leading --rm or -status is a mistyped command
 // and must not launch a machine with it as a gauntlet flag.
 var dashedCommands = []string{"attach", "logs", "ssh", "status", "wait", "pull", "ls", "rm", "doctor", "update", "upgrade"}
+
+// isVersionToken reports whether arg names the version spelling
+// (--version/-version) with an optional "=value" attached.
+func isVersionToken(arg string) bool {
+	name, _, _ := strings.Cut(arg, "=")
+	return name == "--version" || name == "-version"
+}
+
+// isBareVersionToken reports whether arg is exactly --version/-version
+// (the switch case that prints the version), as opposed to --version=x.
+func isBareVersionToken(arg string) bool { return arg == "--version" || arg == "-version" }
 
 func dashedCommand(arg string) (string, bool) {
 	name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
@@ -414,11 +443,23 @@ func printFlagDefaults(fs *flag.FlagSet) {
 // update) as well as the hand-parsed ones, so `CMD -help` helps everywhere
 // instead of falling through to a launch.
 func isHelpArg(args []string) bool {
-	return len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "-help")
+	return len(args) > 0 && isHelpToken(args[0])
+}
+
+// isHelpToken reports whether arg is a help spelling the FlagSet commands
+// (wait, rm, update) treat as flag.ErrHelp: -h, --h, -help and --help,
+// each with an optional "=value" the flag package discards before
+// ErrHelp. The hand-parsed commands accept exactly that set, so
+// `CMD --help=x` and `CMD --h` show help (stdout, exit 0) instead of a
+// usage error on one command and help on another. "--helpfoo" and "-he"
+// are not help spellings and stay ordinary flag arguments.
+func isHelpToken(arg string) bool {
+	name, _, _ := strings.Cut(arg, "=")
+	return name == "-h" || name == "--h" || name == "-help" || name == "--help"
 }
 
 // anyHelpArg reports whether any argument before a "--" terminator asks
-// for help. The FlagSet commands (wait, rm, update) honor -h/--help/-help
+// for help. The FlagSet commands (wait, rm, update) honor help tokens
 // anywhere flags may appear; doctor matches that, so
 // `doctor --rvm-backend=ssh --help` shows help instead of a misleading
 // "takes only --rvm-* flags" error. Everything after "--" is an operand,
@@ -429,7 +470,7 @@ func anyHelpArg(args []string) bool {
 		if arg == "--" {
 			return false
 		}
-		if arg == "-h" || arg == "--help" || arg == "-help" {
+		if isHelpToken(arg) {
 			return true
 		}
 	}
