@@ -334,6 +334,26 @@ func TestHelpSpellingsUniform(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"status", "--h=x=y"}); err != nil {
 		t.Errorf("status --h=x=y: err = %v, want help (nil)", err)
 	}
+	// `--help CMD extra` reaches the help case via the --help spelling:
+	// its usage error names help, not "--help". A doctor gauntlet-flag
+	// operand gets the same see-help pointer a bad flag gets elsewhere.
+	for _, args := range [][]string{{"--help", "ls", "extra"}, {"help", "x", "y"}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		err := app.dispatch(context.Background(), args)
+		var ue usageError
+		if !errors.As(err, &ue) || ue.msg != "help expects at most one command" {
+			t.Errorf("%v: err = %v, want help expects-at-most-one usage error", args, err)
+		}
+	}
+	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	err := app.dispatch(context.Background(), []string{"doctor", "--bogus"})
+	var ue usageError
+	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "(see rvm-gauntlet doctor --help)") {
+		t.Errorf("doctor --bogus: err = %v, want see-help usage error", err)
+	}
+	if app.Out.(*bytes.Buffer).Len() != 0 {
+		t.Errorf("doctor --bogus: stdout not empty (checks ran)")
+	}
 }
 
 // doctor starts nothing, so a launch-only --rvm-message must be refused

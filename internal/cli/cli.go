@@ -391,11 +391,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		afterDashDash := hasDoubleDash(rest)
 		rest = stripDoubleDash(rest)
 		if len(rest) > 1 {
-			return usageErrf("%s expects at most one command", cmd)
+			return usageErrf("help expects at most one command")
 		}
 		if len(rest) == 1 {
 			if !afterDashDash && isFlagArg(rest[0]) {
-				return usageErrf("%s: unknown flag (see rvm-gauntlet --help)", cmd)
+				return usageErrf("help: unknown flag (see rvm-gauntlet --help)")
 			}
 			if rest[0] == "help" {
 				a.help()

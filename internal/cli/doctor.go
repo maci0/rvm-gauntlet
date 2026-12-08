@@ -70,7 +70,10 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// Name the problem, not the values: gauntlet args are free-form and may
 		// carry personal data the operator pasted by mistake; doctor output is
 		// meant to be pasted into bug reports.
-		return usageErrf("doctor takes only --rvm-* flags")
+		if near := nearRvmFlag(f.gauntlet[0]); near != "" {
+			return usageErrf("doctor takes only --rvm-* flags; did you mean --%s?", near)
+		}
+		return usageErrf("doctor takes only --rvm-* flags (see rvm-gauntlet doctor --help)")
 	}
 	// --rvm-detach/--rvm-keep/--rvm-message change a launch, not its
 	// preconditions: doctor starts nothing, so accepting them silently
