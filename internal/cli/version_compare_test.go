@@ -19,8 +19,8 @@ func TestIsOlder(t *testing.T) {
 		{"v0.1", "0.1.1", false},
 	}
 	for _, c := range cases {
-		if got := isOlder(c.tag, c.version); got != c.want {
-			t.Errorf("isOlder(%q, %q) = %v, want %v", c.tag, c.version, got, c.want)
+		if got := olderThree(c.tag, c.version); got != c.want {
+			t.Errorf("olderThree(%q, %q) = %v, want %v", c.tag, c.version, got, c.want)
 		}
 	}
 }

@@ -20,7 +20,6 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -45,10 +44,6 @@ type Session struct {
 	RvmVersion        string `json:"rvm_version,omitempty"`
 	GauntletVersion   string `json:"gauntlet_version,omitempty"`
 	MicroagentVersion string `json:"microagent_version,omitempty"`
-	// DialRetry, when non-nil, bounds vm.Dial's retries. Never persisted: it is a
-	// per-process knob so tests can fail an unreachable machine fast instead of
-	// mutating a global (which would race parallel dials in `ls`).
-	DialRetry *retry.Policy `json:"-"`
 }
 
 const (
@@ -314,6 +309,17 @@ func canonicalSSHAddr(host string, port int) string {
 // indefinitely; no stored local offset can freeze a DST-dependent value.
 func NewID(t time.Time) string { return t.UTC().Format("20060102-150405") }
 
+// storeDirErr renders a store-directory failure for shareable output:
+// home-collapsed dir, redacted cause; a missing dir collapses to
+// "no such file" (List treats it as empty, so only a racing removal
+// or a blocked parent reaches here).
+func storeDirErr(dir string, err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("session store %s: no such file", textbound.DisplayPath(dir))
+	}
+	return fmt.Errorf("session store %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
+}
+
 // ValidID reports whether id has the form NewID produces or the legacy
 // MMDD-HHMMSS form still found in stored sessions. IDs become file names
 // and remote path fragments, so a traversal id (../evil, a/b) must never
@@ -515,11 +521,11 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	// missingDirs).
 	created := missingDirs(st.Dir)
 	if err := os.MkdirAll(st.Dir, 0o700); err != nil {
-		return storeErr(st.Dir, err)
+		return storeDirErr(st.Dir, err)
 	}
 	// MkdirAll does not tighten a pre-existing wider state dir; do.
 	if err := os.Chmod(st.Dir, 0o700); err != nil {
-		return storeErr(st.Dir, err)
+		return storeDirErr(st.Dir, err)
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -739,7 +745,7 @@ func (st Store) List() ([]*Session, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, storeErr(st.Dir, err)
+		return nil, storeDirErr(st.Dir, err)
 	}
 	var out []*Session
 	var corrupt []error

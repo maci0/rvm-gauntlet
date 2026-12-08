@@ -5,9 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
-// A killed pull/rm strands its pattern temp (the deferred Remove never
+// saveRunLog sweeps stranded per-ID temps before publishing: a killed pull/rm strands its pattern temp (the deferred Remove never
 // runs); the next pull/save for that session must sweep the stale
 // copy while leaving a fresh one's publish untouched.
 func TestPruneLogTempsSweepsStaleSameIDOnly(t *testing.T) {
@@ -39,7 +41,7 @@ func TestPruneLogTempsSweepsStaleSameIDOnly(t *testing.T) {
 	if err := os.Chtimes(log, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	pruneLogTempsOnApp(&App{}, dir, id)
+	textbound.PruneStaleTempsAt(dir, id+".*.tmp", textbound.StaleTempMaxAge, time.Now())
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale same-ID temp kept (stat err %v)", err)
 	}

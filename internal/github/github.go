@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -28,6 +27,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/rvm-gauntlet/internal/version"
 )
 
 // apiBase is a var so tests can point the client at a local server.
@@ -716,7 +716,7 @@ func pruneReleaseCache(repoDir, keep string) {
 			// bytes). A genuinely hung download is reclaimed one hour
 			// after its last write, which bounds the waste the same way.
 			textbound.PruneStaleTemps(filepath.Join(repoDir, e.Name()), ".download-*", textbound.StaleTempMaxAge)
-			p, ok := parseReleaseTag(e.Name())
+			p, ok := version.Parse(e.Name())
 			vers = append(vers, versionDir{name: e.Name(), parts: p, ok: ok})
 		}
 	}
@@ -728,7 +728,7 @@ func pruneReleaseCache(repoDir, keep string) {
 	// finds its binary. Ties break by name for a stable order. Tags are
 	// parsed once here, so a sort comparison never re-parses both sides.
 	slices.SortFunc(vers, func(a, b versionDir) int {
-		if c := compareParsedReleaseTag(b.parts, b.ok, a.parts, a.ok); c != 0 {
+		if c := version.Compare(b.parts, b.ok, a.parts, a.ok); c != 0 {
 			return c
 		}
 		return strings.Compare(a.name, b.name)
@@ -744,60 +744,6 @@ func pruneReleaseCache(repoDir, keep string) {
 		}
 		_ = os.RemoveAll(filepath.Join(repoDir, v.name))
 	}
-}
-
-// compareParsedReleaseTag orders pre-parsed release tags by numeric
-// version, so v1.10.0 sorts above v1.9.0 and both above any unparseable
-// tag; missing components count as zero. Taking parsed tags lets a sort
-// parse each tag once instead of twice per comparison.
-func compareParsedReleaseTag(pa []int64, oka bool, pb []int64, okb bool) int {
-	if oka && okb {
-		for i := range max(len(pa), len(pb)) {
-			var x, y int64
-			if i < len(pa) {
-				x = pa[i]
-			}
-			if i < len(pb) {
-				y = pb[i]
-			}
-			if x < y {
-				return -1
-			}
-			if x > y {
-				return 1
-			}
-		}
-		return 0
-	}
-	if oka != okb {
-		if oka {
-			return 1
-		}
-		return -1
-	}
-	return 0
-}
-
-func parseReleaseTag(tag string) ([]int64, bool) {
-	s := strings.TrimPrefix(tag, "v")
-	if s == "" {
-		return nil, false
-	}
-	parts := strings.Split(s, ".")
-	out := make([]int64, len(parts))
-	for i, p := range parts {
-		if p == "" {
-			return nil, false
-		}
-		// A component with a suffix (pre-release, build) is not ordered
-		// here; fall back to name order for the whole tag.
-		n, err := strconv.ParseInt(p, 10, 64)
-		if err != nil || n < 0 {
-			return nil, false
-		}
-		out[i] = n
-	}
-	return out, true
 }
 
 // validReleaseTag reports whether tag is safe as one path component under

@@ -167,7 +167,7 @@ renames `## Unreleased` to its version). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
 are picked up by `rvm-gauntlet update`, which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,
-`internal/cli/version_compare.go` `isOlder`) and keeps the replaced
+`internal/cli/update.go` `olderThree`, over `internal/version`) and keeps the replaced
 binary beside the executable as `<binary>.prev` (one generation) so a
 bad release rolls back locally without a re-download
 (`internal/cli/update.go` `replaceFile`); older releases are not

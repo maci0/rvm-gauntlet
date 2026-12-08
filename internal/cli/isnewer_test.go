@@ -1,6 +1,10 @@
 package cli
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/version"
+)
 
 func TestIsNewer(t *testing.T) {
 	t.Parallel()
@@ -14,8 +18,8 @@ func TestIsNewer(t *testing.T) {
 		{"dev", "0.1.1", false},
 		{"v9223372036854775808.0.0", "0.0.1", false},
 	} {
-		if got := compareVersion(c.tag, c.version) == 1; got != c.want {
-			t.Errorf("compareVersion(%q, %q)==1 = %v, want %v", c.tag, c.version, got, c.want)
+		if got := version.CompareTags(c.tag, c.version) == 1; got != c.want {
+			t.Errorf("CompareTags(%q, %q)==1 = %v, want %v", c.tag, c.version, got, c.want)
 		}
 	}
 }

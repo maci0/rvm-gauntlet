@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
 // TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog: a rerun whose machine
@@ -48,7 +49,9 @@ func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 // evidence of that unverified destruction must survive the session file.
 func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
-	f.s.DialRetry = &retry.Policy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
+	oldDial := vm.DialRetry
+	vm.DialRetry = retry.Policy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
+	defer func() { vm.DialRetry = oldDial }()
 	f.s.Addr = "127.0.0.1:1"
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)

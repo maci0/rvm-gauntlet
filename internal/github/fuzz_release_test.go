@@ -1,20 +1,21 @@
 package github
 
 import (
+	"github.com/maci0/rvm-gauntlet/internal/version"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// FuzzReleaseTag fuzzes validReleaseTag/parseReleaseTag/compareParsedReleaseTag.
+// FuzzReleaseTag fuzzes validReleaseTag plus version.Parse/version.Compare (the shared release-tag parser).
 // The tag comes from the GitHub API document (FetchLatest), not the
 // operator, and becomes one path component under the release cache via
 // filepath.Join(cacheDir, "releases", repo, tag, bin) and a prune victim
 // name under the per-repo dir, so anything validReleaseTag accepts must
 // stay a single plain component: no separators, no "..", no leading
 // dot/dash, no controls — otherwise a spoofed release writes an
-// executable outside the cache. Anything parseReleaseTag accepts must
+// executable outside the cache. Anything version.Parse accepts must
 // re-encode as its canonical dot-joined decimal form and compare
 // consistently (antisymmetric, reflexive); a wrapped huge component
 // would flip cache pruning order.
@@ -77,10 +78,10 @@ func FuzzReleaseTag(f *testing.F) {
 				t.Fatalf("validReleaseTag(%q) accepted multi-component tag", tag)
 			}
 		}
-		parts, ok := parseReleaseTag(tag)
+		parts, ok := version.Parse(tag)
 		if !ok {
 			if parts != nil {
-				t.Fatalf("parseReleaseTag(%q) = %v,false; want nil on reject", tag, parts)
+				t.Fatalf("version.Parse(%q) = %v,false; want nil on reject", tag, parts)
 			}
 		} else {
 			// Accepted => canonical re-encode, non-negative, no overflow lie:
@@ -89,45 +90,45 @@ func FuzzReleaseTag(f *testing.F) {
 			var sb strings.Builder
 			for i, n := range parts {
 				if n < 0 {
-					t.Fatalf("parseReleaseTag(%q) component %d = %d, want >= 0", tag, i, n)
+					t.Fatalf("version.Parse(%q) component %d = %d, want >= 0", tag, i, n)
 				}
 				if i > 0 {
 					sb.WriteByte('.')
 				}
 				sb.WriteString(strconv.FormatInt(n, 10))
 			}
-			parsed2, ok2 := parseReleaseTag(sb.String())
+			parsed2, ok2 := version.Parse(sb.String())
 			if !ok2 {
-				t.Fatalf("parseReleaseTag(%q) = %v, but canonical %q does not re-parse", tag, parts, sb.String())
+				t.Fatalf("version.Parse(%q) = %v, but canonical %q does not re-parse", tag, parts, sb.String())
 			}
 			if len(parsed2) != len(parts) {
-				t.Fatalf("parseReleaseTag(%q) canonical %q component count drift", tag, sb.String())
+				t.Fatalf("version.Parse(%q) canonical %q component count drift", tag, sb.String())
 			}
 			for i := range parts {
 				if parsed2[i] != parts[i] {
-					t.Fatalf("parseReleaseTag(%q) canonical %q component %d drift: %d != %d", tag, sb.String(), i, parsed2[i], parts[i])
+					t.Fatalf("version.Parse(%q) canonical %q component %d drift: %d != %d", tag, sb.String(), i, parsed2[i], parts[i])
 				}
 			}
 			// Within the length cap, a parseable tag's canonical form is
 			// also a valid release tag (digits/dots, no "..", not dot-led).
 			if len(sb.String()) <= 64 && !validReleaseTag(sb.String()) {
-				t.Fatalf("parseReleaseTag(%q) canonical %q rejected by validReleaseTag", tag, sb.String())
+				t.Fatalf("version.Parse(%q) canonical %q rejected by validReleaseTag", tag, sb.String())
 			}
 		}
 		// Ordering must be antisymmetric and reflexive even on junk pairs:
 		// pruneReleaseCache feeds it raw directory names, parsed here the
 		// same way prune parses them.
-		pa, oka := parseReleaseTag(tag)
-		pb, okb := parseReleaseTag(other)
-		ab, ba := compareParsedReleaseTag(pa, oka, pb, okb), compareParsedReleaseTag(pb, okb, pa, oka)
+		pa, oka := version.Parse(tag)
+		pb, okb := version.Parse(other)
+		ab, ba := version.Compare(pa, oka, pb, okb), version.Compare(pb, okb, pa, oka)
 		if ab != -ba {
-			t.Fatalf("compareParsedReleaseTag(%q,%q)=%d not antisymmetric (%d)", tag, other, ab, ba)
+			t.Fatalf("version.Compare(%q,%q)=%d not antisymmetric (%d)", tag, other, ab, ba)
 		}
-		if c := compareParsedReleaseTag(pa, oka, pa, oka); c != 0 {
-			t.Fatalf("compareParsedReleaseTag(%q,%q)=%d, want 0", tag, tag, c)
+		if c := version.Compare(pa, oka, pa, oka); c != 0 {
+			t.Fatalf("version.Compare(%q,%q)=%d, want 0", tag, tag, c)
 		}
 		if ab < -1 || ab > 1 {
-			t.Fatalf("compareParsedReleaseTag(%q,%q)=%d, want -1/0/1", tag, other, ab)
+			t.Fatalf("version.Compare(%q,%q)=%d, want -1/0/1", tag, other, ab)
 		}
 	})
 }

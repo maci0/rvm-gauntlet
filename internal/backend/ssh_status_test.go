@@ -4,9 +4,7 @@ import (
 	"context"
 	"net"
 	"testing"
-	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/sshtest"
 )
@@ -22,9 +20,7 @@ func TestSSHServerStatusProbe(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	srv := sshtest.Start(t, client, server)
 	s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
-	// One attempt: the unreachable cases below must fail fast, not ride
-	// the default 5-retry backoff (the session knob Dial/Probe honor).
-	s.DialRetry = &retry.Policy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
+	// Probe is single-attempt, so unreachable cases fail fast regardless of vm.DialRetry.
 	if got := (sshServer{}).Status(context.Background(), s); got != Running {
 		t.Errorf("Status(reachable) = %v, want Running", got)
 	}

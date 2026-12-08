@@ -865,7 +865,14 @@ var errLogUnchanged = errors.New("log transfer failed; saved log unchanged")
 // never truncates a saved log: the temp publishes only after a complete
 // transfer. A missing machine log with no prior copy publishes nothing.
 func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, s *session.Session) error {
-	pruneLogTempsOnApp(a, logDir, s.ID)
+	// Sweep stranded per-ID temp files left by a killed rm: this and
+	// writeDroppedWorkAt defer their Remove, which SIGKILL never runs, and a
+	// salvaged log temp is up to maxLogBytes. Only this session's own ID
+	// prefix is swept, so a concurrent rm of a different session keeps its
+	// live temp; StaleTempMaxAge is far past any publisher's seconds-old
+	// temp. A stranded temp for an ID nobody touches again stays until that
+	// ID's next rm, which is exactly the rerun that would otherwise collide.
+	textbound.PruneStaleTempsAt(logDir, s.ID+".*.tmp", textbound.StaleTempMaxAge, a.now())
 	tmp, err := os.CreateTemp(logDir, s.ID+".*.tmp")
 	if err != nil {
 		return err

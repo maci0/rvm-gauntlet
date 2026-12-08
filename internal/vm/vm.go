@@ -44,15 +44,6 @@ const dialTimeout = 45 * time.Second
 // x/crypto/ssh, so this stays correct across its versions.
 var sshKeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519, ssh.KeyExchangeECDHP256, ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeDH14SHA256, ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDHGEXSHA256}
 
-// dialPolicy returns a session's optional DialRetry override (tests fail an unreachable
-// machine fast); nil means the package default.
-func dialPolicy(s *session.Session) retry.Policy {
-	if s.DialRetry == nil {
-		return DialRetry
-	}
-	return *s.DialRetry
-}
-
 // Vars, not consts, so tests can shrink them (like DialRetry). keepaliveEvery
 // and keepaliveMisses detect a dead connection: it is closed after this many
 // unanswered keepalives, so a hung attach turns into a reconnect instead of a frozen terminal.
@@ -315,7 +306,7 @@ var DialRetry = retry.Network
 // policy per call); production leaves it nil (retry's real timer). A
 // simulator sets it — mirrored from cli.App.Sleep at wiring via
 // SetDialSleep — so dial backoff steps virtual time instead of host time.
-// A per-session DialRetry's own Sleep, when set, wins over this one.
+// DialRetry's own Sleep, when set, wins over this seam.
 var DialSleep func(ctx context.Context, d time.Duration) error
 
 // dialSleepMu guards DialSleep: cli.dispatch rewires it per run while
@@ -348,33 +339,28 @@ func DialSleepFn() func(ctx context.Context, d time.Duration) error {
 }
 
 // Dial connects to the session's machine, retrying while the network or tunnel comes up.
-// A per-session DialRetry override (tests only) wins over the package default.
 func Dial(ctx context.Context, s *session.Session) (*VM, error) {
 	p := DialRetry
 	if p.Sleep == nil {
 		p.Sleep = dialSleepFn()
 	}
-	return dial(ctx, s, p, true)
+	return dial(ctx, s, p)
 }
 
 // Probe connects to the session's machine with a single attempt, for one-off reachability and state
 // checks. The caller owns any repeated polling (wait already polls), so a dead machine is reported
 // after one failed dial instead of after the full retry backoff. The explicit
-// retry.Policy{Attempts: 1} (not a DialRetry override) keeps a test override's Base/Max
-// from silently applying here.
+// retry.Policy{Attempts: 1} keeps a test override of DialRetry from silently applying here.
 func Probe(ctx context.Context, s *session.Session) (*VM, error) {
-	return dial(ctx, s, retry.Policy{Attempts: 1}, false)
+	return dial(ctx, s, retry.Policy{Attempts: 1})
 }
 
-func dial(ctx context.Context, s *session.Session, policy retry.Policy, respectSessionRetry bool) (*VM, error) {
+func dial(ctx context.Context, s *session.Session, policy retry.Policy) (*VM, error) {
 	am, done, err := authFor(s.Transport)
 	if err != nil {
 		return nil, err
 	}
 	defer done() // agent signers need their connection until the handshake below finishes
-	if s.DialRetry != nil && respectSessionRetry {
-		policy = dialPolicy(s)
-	}
 	// Resolve host-key material once, before the retry loop: knownhosts.New
 	// re-reads and re-parses the whole ~/.ssh/known_hosts file, so paying it
 	// per attempt (up to retry.Network's 5 tries) is pure repeated I/O.
@@ -944,8 +930,8 @@ func (v *VM) Interactive(ctx context.Context, cmd string) error {
 
 // attachWait pauses one second between reconnect attempts. DialSleep
 // (mirrored from cli.App.Sleep at wiring) steps it on virtual time when
-// set; nil keeps the real timer. A per-session DialRetry.Sleep does not
-// apply here: Attach's pause has no retry policy, only this loop's.
+// set; nil keeps the real timer. DialRetry's own Sleep does not apply
+// here: Attach's pause has no retry policy, only this loop's.
 func attachWait(ctx context.Context) error {
 	if sleepFn := dialSleepFn(); sleepFn != nil {
 		return sleepFn(ctx, time.Second)

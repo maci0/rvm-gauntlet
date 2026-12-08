@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/maci0/rvm-gauntlet/internal/version"
 	"math/big"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func validVersionShape(s string) bool {
 }
 
 // parseableVersion is validVersionShape plus "every component fits int":
-// parseVersion rejects an overflowing component as unparseable rather than
+// version.Parse plus the three-component rule rejects an overflowing component as unparseable rather than
 // wrapping, so the oracle's parseable set is shape-valid AND fitting.
 func parseableVersion(s string) bool {
 	if !validVersionShape(s) {
@@ -58,7 +59,7 @@ func bigVersionCompare(a, b string) int {
 	return 0
 }
 
-// FuzzCompareVersion fuzzes the version parser behind update's
+// FuzzCompareVersion fuzzes compareThree, the three-component view of version.CompareTags, behind update's
 // newer/older decisions. Tags arrive from the GitHub API, so overflow and
 // malformed shapes must degrade to "unparseable" (2), never to a wrapped
 // numeric comparison.
@@ -80,21 +81,33 @@ func FuzzCompareVersion(f *testing.F) {
 		if len(a) > 128 || len(b) > 128 {
 			return
 		}
-		got := compareVersion(a, b)
+		got := compareThree(a, b)
 		if !parseableVersion(a) || !parseableVersion(b) {
 			if got != 2 {
-				t.Fatalf("compareVersion(%q, %q) = %d, want 2 for unparseable input", a, b, got)
+				t.Fatalf("compareThree(%q, %q) = %d, want 2 for unparseable input", a, b, got)
 			}
-			if isOlder(a, b) || isOlder(b, a) {
-				t.Fatalf("isOlder(%q, %q): unparseable input must be neither older nor newer", a, b)
+			if olderThree(a, b) || olderThree(b, a) {
+				t.Fatalf("olderThree(%q, %q): unparseable input must be neither older nor newer", a, b)
 			}
 			return
 		}
 		if want := bigVersionCompare(a, b); got != want {
-			t.Fatalf("compareVersion(%q, %q) = %d, want %d", a, b, got, want)
+			t.Fatalf("compareThree(%q, %q) = %d, want %d", a, b, got, want)
 		}
-		if rc := compareVersion(b, a); rc != -got {
-			t.Fatalf("compareVersion(%q, %q) = %d, reverse = %d", a, b, got, rc)
+		if rc := compareThree(b, a); rc != -got {
+			t.Fatalf("compareThree(%q, %q) = %d, reverse = %d", a, b, got, rc)
 		}
 	})
+}
+
+// compareThree is version.CompareTags restricted to three-component
+// versions (cli's self-update contract): any other component count is
+// unparseable here even though version.Parse accepts it for the cache.
+func compareThree(a, b string) int {
+	pa, oka := version.Parse(a)
+	pb, okb := version.Parse(b)
+	if !oka || !okb || len(pa) != 3 || len(pb) != 3 {
+		return 2
+	}
+	return version.Compare(pa, true, pb, true)
 }

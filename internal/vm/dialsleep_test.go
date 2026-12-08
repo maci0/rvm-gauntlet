@@ -12,7 +12,7 @@ import (
 // from cli.App.Sleep by dispatch) reaches retry.Do's backoff, so a seeded
 // run's dial retries step virtual time. An unreachable port with a 1h
 // package policy completes instantly through the recording fake; a
-// per-session Sleep still wins over the package one.
+// policy Sleep still wins over the package one.
 func TestDialSleepThreadsIntoRetryPolicy(t *testing.T) {
 	oldRetry, oldSleep := DialRetry, DialSleep
 	defer func() { DialRetry, DialSleep = oldRetry, oldSleep }()
@@ -31,10 +31,10 @@ func TestDialSleepThreadsIntoRetryPolicy(t *testing.T) {
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("dial backoff burned %v real time; DialSleep must step virtual time", d)
 	}
-	// Per-session Sleep wins over the package seam.
+	// Per-policy Sleep wins over the package seam.
 	waits = nil
 	var sessWaits []time.Duration
-	s.DialRetry = &retry.Policy{Attempts: 2, Base: time.Hour, Sleep: func(_ context.Context, d time.Duration) error {
+	DialRetry = retry.Policy{Attempts: 2, Base: time.Hour, Sleep: func(_ context.Context, d time.Duration) error {
 		sessWaits = append(sessWaits, d)
 		return nil
 	}}
@@ -42,7 +42,7 @@ func TestDialSleepThreadsIntoRetryPolicy(t *testing.T) {
 		t.Fatal("Dial to 127.0.0.1:1 succeeded, want refusal")
 	}
 	if len(sessWaits) != 1 || len(waits) != 0 {
-		t.Errorf("session waits = %v, package waits = %v, want session-only", sessWaits, waits)
+		t.Errorf("policy waits = %v, package waits = %v, want policy-only", sessWaits, waits)
 	}
 }
 

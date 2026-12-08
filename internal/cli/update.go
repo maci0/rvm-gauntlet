@@ -14,6 +14,7 @@ import (
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/rvm-gauntlet/internal/version"
 )
 
 // update replaces the running binary with the latest release, verified against its checksums.txt.
@@ -47,7 +48,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	}
 	tag := rel.Tag
 	current := "v" + strings.TrimPrefix(a.Version, "v")
-	if tag == current || compareVersion(tag, a.Version) == 0 || isOlder(tag, a.Version) {
+	if tag == current || version.CompareTags(tag, a.Version) == 0 || olderThree(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
 		fmt.Fprintf(a.Out, "rvm-gauntlet %s is the latest release\n", textbound.SingleLine(a.Version))
 		return nil
@@ -191,4 +192,19 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 		return true, fmt.Errorf("sync dir %s: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
 	}
 	return true, nil
+}
+
+// olderThree reports whether tag is strictly older than vers for
+// three-component a.b.c versions, so a build ahead of the latest release
+// is never silently downgraded. An unparseable side (dev build, odd tag,
+// or a tag with other than three components) is never older: update then
+// falls back to its plain inequality check. The three-component rule is
+// cli's self-update contract; version.Parse itself is variable-length.
+func olderThree(tag, vers string) bool {
+	pa, oka := version.Parse(tag)
+	pb, okb := version.Parse(vers)
+	if !oka || !okb || len(pa) != 3 || len(pb) != 3 {
+		return false
+	}
+	return version.Compare(pa, true, pb, true) == -1
 }
