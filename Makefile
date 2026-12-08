@@ -81,6 +81,11 @@ export GOFLAGS := -mod=readonly -tags=$(TAILCAT_TAGS)
 # which is mutable content for the same version string.
 export GOPROXY := https://proxy.golang.org
 export GOSUMDB := sum.golang.org
+# Pinned empties are set per-probe below, not inherited: a `$(shell)` probe runs
+# with the ambient environment even after `export VAR :=` (make applies exports
+# to recipes, not to parse-time shells), so an ambient GOEXPERIMENT=/GOARM64=
+# banana or GOFIPS140=only — values the go tool validates at startup — would
+# fail the probe with a misleading "cannot derive" while recipes ran pinned.
 # Derived, not hardcoded: blank GOMODCACHE (with GOENV=off) makes `go env` report
 # the toolchain default ($GOPATH/pkg/mod), so the pin follows the user's GOPATH
 # derivation without honoring an ambient GOMODCACHE. Read before it is exported.
@@ -89,7 +94,7 @@ export GOSUMDB := sum.golang.org
 # for recipes below) would otherwise fail the probe itself, an ambient GOWORK
 # workspace could re-pin the cache, and GOTOOLCHAIN=local would refuse an older
 # local go that the pinned toolchain would otherwise download.
-GOMODCACHE := $(shell GOMODCACHE= GOROOT= GOTOOLCHAIN=go$(GO_VERSION) GOWORK=off GOENV=off go env GOMODCACHE 2>/dev/null)
+GOMODCACHE := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOMODCACHE= GOROOT= GOTOOLCHAIN=go$(GO_VERSION) GOWORK=off GOENV=off go env GOMODCACHE 2>/dev/null)
 # `help` (and the bare-`make` default goal, also `help` below) must survive
 # a go-less PATH: the preflight above already exempts it, so do not error
 # here either — an empty pin is harmless when no recipe shells out to go.
@@ -108,8 +113,8 @@ export GOINSECURE :=
 # from `go env` with GOOS/GOARCH blanked (blank means host), so it follows the toolchain
 # rather than host `uname` spellings. `cross`/`release` override per target explicitly.
 # 2>/dev/null: the help-only goal runs go-less and must not leak `go: not found`.
-HOST_OS := $(shell GOOS= GOARCH= go env GOHOSTOS 2>/dev/null)
-HOST_ARCH := $(shell GOOS= GOARCH= go env GOHOSTARCH 2>/dev/null)
+HOST_OS := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOOS= GOARCH= go env GOHOSTOS 2>/dev/null)
+HOST_ARCH := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOOS= GOARCH= go env GOHOSTARCH 2>/dev/null)
 export GOOS := $(HOST_OS)
 export GOARCH := $(HOST_ARCH)
 export CGO_ENABLED := 0
@@ -143,7 +148,7 @@ endif
 # shells whose command -v differs.
 ifneq ($(filter-out help,$(MAKECMDGOALS)),)
 ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
-LOCAL_GO := $(shell GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
+LOCAL_GO := $(shell GOAMD64= GOARM64= GODEBUG= GOEXPERIMENT= GOFIPS140= GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
 ifneq ($(LOCAL_GO),)
 # Version compare in awk, not `sort -V`: BSD sort (stock macOS, a claimed
 # platform) has no -V, so the warning silently never fired there.

@@ -73,6 +73,23 @@ def test_make_ignores_bogus_goroot_gotmpdir_gopath_mode() -> None:
     assert got == want, "ambient GOROOT/GOTMPDIR/GO111MODULE changed the binary"
 
 
+def test_make_ignores_startup_invalid_go_env() -> None:
+    # Parse-time `go env` probes run before recipe exports apply, so an ambient
+    # value the go tool validates at startup (experiment names, arm64 level,
+    # FIPS mode) must be cleared in the probe itself — otherwise it fails with
+    # "cannot derive GOMODCACHE" while recipes would have run pinned-blank.
+    want = _clean_hash()
+    got = _build(
+        {
+            "GOEXPERIMENT": "banana",
+            "GOARM64": "banana",
+            "GOFIPS140": "only",
+        },
+        os.path.join(ROOT, ".scratch", "rvm-gauntlet"),
+    )
+    assert got == want, "startup-invalid ambient GOEXPERIMENT/GOARM64/GOFIPS140 changed the binary"
+
+
 def test_make_builds_full_relro_pie() -> None:
     # Linux (amd64/arm64) PIE must ship BIND_NOW (full RELRO), not partial
     # RELRO: a dropped -bindnow in LDFLAGS would silently leave the GOT
@@ -107,5 +124,6 @@ if __name__ == "__main__":
     test_make_ignores_poisoned_goenv_file()
     test_make_ignores_poisoned_gomodcache()
     test_make_ignores_bogus_goroot_gotmpdir_gopath_mode()
+    test_make_ignores_startup_invalid_go_env()
     test_make_builds_full_relro_pie()
     print("ok")
