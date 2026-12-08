@@ -49,7 +49,7 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
   else
     echo "rvm-gauntlet: no report from the agent after $((READY_WAIT / 60)) min; starting gauntlet anyway"
   fi
-  # shellcheck source=/dev/null
+  # shellcheck source=/dev/null # user's login profile; not in this repo to follow
   [ -r "$HOME/.profile" ] && . "$HOME/.profile"
   export PATH="$D/bin:$PATH"
 fi

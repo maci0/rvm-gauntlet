@@ -32,6 +32,7 @@ while IFS= read -r line; do
   v=${line%%=*}
   case $v in
     GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
+    *) ;;
   esac
 done <<EOF
 $env_list
@@ -76,6 +77,7 @@ printf '%s\n' "$listing" | while IFS= read -r line; do
   name=${rest%.*}
   case $name in
     ""|*[!A-Za-z0-9._-]*) continue ;;
+    *) ;;
   esac
   pin=""
   case $key in
@@ -84,6 +86,7 @@ printf '%s\n' "$listing" | while IFS= read -r line; do
     diff.*.textconv) pin="diff.$name.textconv=cat" ;;
     diff.*.command) pin="diff.$name.command=" ;;
     merge.*.driver) pin="merge.$name.driver=" ;;
+    *) ;;
   esac
   [ -n "$pin" ] || continue
   printf '%s\n' "$pin"

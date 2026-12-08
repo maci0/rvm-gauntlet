@@ -7,7 +7,9 @@ were not, so a masked return value or an A && B || C trap there merged
 unseen (release.yml's publish guard was exactly that shape). This checker
 extracts each run block without a YAML dependency (stdlib only, like the
 other scripts/* gates) and feeds it to shellcheck with the same flags
-make check applies to internal/remote/*.sh.
+make check applies to internal/remote/*.sh. The flag list is asserted
+against the Makefile's shellcheck line in _run_tests so the two cannot
+drift (green-local, red-CI or vice versa) silently.
 
 Extraction is deliberately narrow: workflow files use literal block
 scalars (`run: |`) for multi-line scripts and plain scalars for one-liners.
@@ -122,6 +124,22 @@ def check_file(path: str) -> int:
     return 1 if failures else 0
 
 
+def _assert_flags_match_makefile() -> None:
+    # Makefile gate line is source of truth; run identical enable list.
+    try:
+        with open("Makefile", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return
+    want = None
+    for line in text.splitlines():
+        if "--enable=" in line and "internal/remote" in line:
+            want = line.split("--enable=", 1)[1].split()[0]
+            break
+    have = SHELLCHECK_FLAGS[-1].split("=", 1)[1]
+    assert want == have, f"shellcheck flags drift: Makefile {want!r} != workflow {have!r}"
+
+
 def _run_tests() -> None:
     sample = (
         "jobs:\n"
@@ -141,6 +159,7 @@ def _run_tests() -> None:
         (6, "set -eu\necho hi\n"),
         (9, "indented more\n"),
     ], blocks
+    _assert_flags_match_makefile()
 
 
 def main() -> int:

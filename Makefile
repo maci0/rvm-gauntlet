@@ -264,13 +264,16 @@ vuln:
 # shellcheck runs at -S style (the strictest severity; the default is warning)
 # plus the optional checks the tree already passes: masked-return and
 # set-e-suppression detection catch real defects, the rest are hygiene the
-# scripts already satisfy. Not enabled, each verified to fail on this tree:
-# require-double-brackets / require-variable-braces (mass style rewrite),
-# check-unassigned-uppercase (run.sh/setup.sh read vars rendered into the
-# sourced vars file by rvm-gauntlet). add-default-case is enabled: every
-# case carries an explicit *) arm (empty where fall-through is intended),
-# so a new case without one fails the gate instead of silently ignoring
-# the unmatched value.
+# scripts already satisfy. One pass covers every shell file the gate owns
+# (internal/remote/*.sh + scripts/rvm-git-safe.sh) so no file is exempted
+# by a second, divergent flag list; check-unassigned-uppercase rides that
+# same pass only for rvm-git-safe.sh in a follow-up line because run.sh/
+# setup.sh read vars rendered into the sourced vars file by rvm-gauntlet.
+# Not enabled, each verified to fail on this tree: require-double-brackets /
+# require-variable-braces (mass style rewrite). add-default-case is enabled:
+# every case carries an explicit *) arm (empty where fall-through is
+# intended), so a new case without one fails the gate instead of silently
+# ignoring the unmatched value.
 # --norc keeps a stray .shellcheckrc (local or $HOME) from silently disabling
 # checks the gate promises; the enable list above is the whole configuration.
 # Workflow run blocks get the same shellcheck (scripts/check_workflow_shell.py,
@@ -298,9 +301,9 @@ check:
 	( go vet ./... ) || { echo "vet: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "vet: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go fix -diff ./... ) || { echo "go-fix: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "go-fix: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( go mod tidy -diff ) || { echo "mod-tidy: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "mod-tidy: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/rvm-git-safe.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) || { echo "workflow-shell: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "workflow-shell: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
-	( shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables internal/remote/*.sh scripts/rvm-git-safe.sh ) || { echo "shellcheck: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
+	( shellcheck --norc -S style --enable=check-unassigned-uppercase scripts/rvm-git-safe.sh ) || { echo "shellcheck-unassigned: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck-unassigned: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) || { echo "sbom-lf: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
