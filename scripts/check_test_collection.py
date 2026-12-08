@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -162,6 +163,35 @@ def _pkg_import_paths() -> dict[str, str]:
     return out
 
 
+def _needed_gooses(pkg_by_dir: dict[str, str]) -> dict[str, set[str]]:
+    # Which GOOSes each package actually needs compiled: the union of
+    # GOOSes admitting some declared test in that package. Compiling a
+    # package for a GOOS no declared test admits can only re-collect
+    # names another GOOS already collected (admission is per-file, and
+    # a file admitted for GOOS X is collected in X's binary), plus
+    # non-test-file symbols `_collected` filters out. Pruning those
+    # legs is pure saving: same `collected` set, fewer compiles.
+    # Packages with no declared tests map to empty (no compile needed).
+    needed: dict[str, set[str]] = {}
+    for base, dirs, files in os.walk(ROOT):
+        if ".git" in dirs:
+            dirs.remove(".git")
+        if ".scratch" in dirs:
+            dirs.remove(".scratch")
+        for name in files:
+            if not name.endswith("_test.go"):
+                continue
+            path = os.path.join(base, name)
+            constraints, names = _constraints_and_decls(path)
+            if not names:
+                continue
+            pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), os.path.realpath(ROOT)))
+            if pkg is None:
+                continue
+            needed.setdefault(pkg, set()).update(g for g in GOOSES if _admitted(constraints, g))
+    return needed
+
+
 def _declared() -> dict[str, list[str]]:
     pkg_by_dir = _pkg_import_paths()
     out: dict[str, list[str]] = {}
@@ -223,42 +253,65 @@ def _collected() -> set[str]:
     if pkgs.returncode != 0:
         raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
     pkglist = [ln.strip() for ln in pkgs.stdout.splitlines() if ln.strip()]
-    with tempfile.TemporaryDirectory() as td:
-        for goos in GOOSES:
-            e = dict(env)
-            e.update(GOOS=goos, GOARCH="amd64")
-            for pkg in pkglist:
-                short = pkg.rsplit("/", 1)[-1]
-                out = os.path.join(td, f"{goos}-{short}.test")
-                r = subprocess.run(
-                    ["go", "test", "-c", "-o", out, pkg],
-                    capture_output=True, text=True, cwd=ROOT, env=e, timeout=600,
-                )
-                if r.returncode != 0:
-                    if goos == "linux":
-                        raise SystemExit(f"check_test_collection: go test -c failed for {goos} {pkg}:\n{(r.stderr or r.stdout)[-4000:]}")
-                    continue
-                nm = subprocess.run(
-                    ["go", "tool", "nm", out], capture_output=True, text=True, timeout=120,
-                )
-                for line in nm.stdout.splitlines():
-                    sym = line.rsplit(None, 1)[-1] if line.split() else ""
-                    # Testing mains register names as `pkg.TestX` symbols
-                    # (and `...TestX.func1` closures); keep the base name
-                    # under this package's qualified key, never bare: the
-                    # same name in another package must not mask it.
-                    # Normalize the whole symbol the same way `_declared`
-                    # normalizes the import path: nm keeps `-` in package
-                    # paths (`rvm-gauntlet/internal/cli.TestX`), but a
-                    # prefix built from the qualified key never matches it
-                    # raw, and `_qualified(pkg, "")` adds a trailing dot
-                    # that shifts the name by one segment.
-                    norm = re.sub(r"[^A-Za-z0-9_]", ".", sym)
-                    prefix = re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "."
-                    if norm.startswith(prefix):
-                        base = norm[len(prefix):].split(".")[0]
-                        if base and (base.startswith(("Test", "Fuzz", "Benchmark", "Example"))):
-                            collected.add(_qualified(pkg, base))
+    needed = _needed_gooses(_pkg_import_paths())
+    # Only compile (pkg, GOOS) pairs some declared test admits: other
+    # pairs re-collect the same names. Parallel across pairs (each is
+    # an independent `go test -c` + `go tool nm`; the Go build cache
+    # is safe for concurrency) — serially this was the gate's longest
+    # step (~37s for 36 compiles). On failure of a linux leg, bail
+    # (host build must work); on other legs, print the skip and count
+    # it so a silently-missing collected set never reads as success.
+    jobs = [(pkg, goos) for pkg in pkglist for goos in sorted(needed.get(pkg, set()))]
+    skipped: list[str] = []
+
+    def _collect_one(job: tuple[str, str]) -> set[str]:
+        pkg, goos = job
+        e = dict(env)
+        e.update(GOOS=goos, GOARCH="amd64")
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "x.test")
+            r = subprocess.run(
+                ["go", "test", "-c", "-o", out, pkg],
+                capture_output=True, text=True, cwd=ROOT, env=e, timeout=600,
+            )
+            if r.returncode != 0:
+                if goos == "linux":
+                    raise SystemExit(f"check_test_collection: go test -c failed for {goos} {pkg}:\n{(r.stderr or r.stdout)[-4000:]}")
+                skipped.append(f"{goos} {pkg}: {(r.stderr or r.stdout)[-500:]}")
+                return set()
+            nm = subprocess.run(
+                ["go", "tool", "nm", out], capture_output=True, text=True, timeout=120,
+            )
+            found: set[str] = set()
+            for line in nm.stdout.splitlines():
+                sym = line.rsplit(None, 1)[-1] if line.split() else ""
+                # Testing mains register names as `pkg.TestX` symbols
+                # (and `...TestX.func1` closures); keep the base name
+                # under this package's qualified key, never bare: the
+                # same name in another package must not mask it.
+                # Normalize the whole symbol the same way `_declared`
+                # normalizes the import path: nm keeps `-` in package
+                # paths (`rvm-gauntlet/internal/cli.TestX`), but a
+                # prefix built from the qualified key never matches it
+                # raw, and `_qualified(pkg, "")` adds a trailing dot
+                # that shifts the name by one segment.
+                norm = re.sub(r"[^A-Za-z0-9_]", ".", sym)
+                prefix = re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "."
+                if norm.startswith(prefix):
+                    base = norm[len(prefix):].split(".")[0]
+                    if base and (base.startswith(("Test", "Fuzz", "Benchmark", "Example"))):
+                        found.add(_qualified(pkg, base))
+            return found
+
+    collected: set[str] = set()
+    workers = min(4, len(jobs)) if jobs else 1
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for found in ex.map(_collect_one, jobs):
+            collected.update(found)
+    if skipped:
+        print(f"check_test_collection: skipped {len(skipped)} cross compile(s); declared tests only in those legs will be reported uncollected:", file=sys.stderr)
+        for s in skipped:
+            print(f"  {s}", file=sys.stderr)
     return collected
 
 
