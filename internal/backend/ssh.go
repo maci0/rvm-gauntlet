@@ -129,7 +129,7 @@ func parseHost(spec string) (user, addr string, err error) {
 		return "", "", fmt.Errorf("--rvm-host: bad host name")
 	} else {
 		if u, uerr := idna.Lookup.ToUnicode(p); uerr != nil || !strings.EqualFold(norm.NFC.String(u), host) {
-			return "", "", fmt.Errorf("--rvm-host %q: bad host name", spec)
+			return "", "", fmt.Errorf("--rvm-host: bad host name")
 		}
 		host = p
 	}

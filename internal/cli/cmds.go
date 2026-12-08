@@ -990,7 +990,7 @@ func sessionGone(ctx context.Context, v *vm.VM, s *session.Session) (bool, error
 	case "present":
 		return false, nil
 	default:
-		return false, fmt.Errorf("check the machine for the session directory: bad reply %q", out)
+		return false, fmt.Errorf("check the machine for the session directory: bad reply %q", textbound.Snippet(out))
 	}
 }
 

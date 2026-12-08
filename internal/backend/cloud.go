@@ -96,7 +96,7 @@ func validPubkey(pubkey string) (string, error) {
 	switch fields[0] {
 	case "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
 	default:
-		return "", fmt.Errorf("unsupported SSH public key type %q", fields[0])
+		return "", fmt.Errorf("unsupported SSH public key type %q", textbound.SingleLine(fields[0]))
 	}
 	return fields[0] + " " + fields[1], nil
 }

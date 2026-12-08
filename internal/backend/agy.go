@@ -275,7 +275,7 @@ func trustAgyWorkspace(dir string) error {
 	// JSON cannot store non-UTF-8 bytes: Marshal would turn a legal POSIX
 	// path into U+FFFD and trust a directory that does not exist.
 	if !utf8.ValidString(dir) {
-		return fmt.Errorf("agy trusted workspace %q is not valid UTF-8; rename it to valid UTF-8", dir)
+		return fmt.Errorf("agy trusted workspace %s is not valid UTF-8; rename it to valid UTF-8", textbound.DisplayPath(dir))
 	}
 	cleanDir := norm.NFC.String(filepath.Clean(dir))
 	for _, e := range elems {

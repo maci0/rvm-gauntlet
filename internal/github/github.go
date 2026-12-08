@@ -470,7 +470,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 			return retry.Permanent(err)
 		}
 		if fi, serr := f.Stat(); serr != nil || !fi.Mode().IsRegular() {
-			destErr := fmt.Errorf("download destination %s is not a regular file", dst)
+			destErr := fmt.Errorf("download destination %s is not a regular file", textbound.DisplayPath(dst))
 			return retry.Permanent(errors.Join(destErr, serr, f.Close()))
 		}
 		if cerr := f.Chmod(0o600); cerr != nil {

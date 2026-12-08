@@ -205,7 +205,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 	// TOML %q cannot represent non-UTF-8 bytes: Go emits \xff, which is
 	// not a valid TOML escape, so grok would never match the folder.
 	if !utf8.ValidString(dir) {
-		return fmt.Errorf("grok trusted folder %q is not valid UTF-8; rename it to valid UTF-8", dir)
+		return fmt.Errorf("grok trusted folder %s is not valid UTF-8; rename it to valid UTF-8", textbound.DisplayPath(dir))
 	}
 	// Repair a torn append first: a crash mid-append can leave this
 	// folder's header (or part of its two lines) at EOF. A header-alone
