@@ -117,7 +117,10 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 	// both sinks: OnceWriter keeps only the first error, so Run's own error
 	// joins it below when the ssh copy reports success anyway.
 	outW := textbound.NewOnceWriter(a.Out)
-	errW := textbound.NewOnceWriter(a.Err)
+	// errWriter (writeMu) not raw a.Err: ssh copies stderr on its own
+	// goroutine while resumeWhile (attach/ssh) may write a.Err from its
+	// loop goroutine — same sink, two locks would still race bytes.Buffer.
+	errW := textbound.NewOnceWriter(a.errWriter())
 	// Run the command on the caller's ctx: cancelling it closes the SSH
 	// connection (RunCtx's AfterFunc), so the stream ends promptly instead
 	// of pinning a goroutine on a Background run that only v.Close() below
@@ -554,10 +557,18 @@ func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
 	c := *s
 	c.GauntletVersion, c.MicroagentVersion = g, m
 	if err := a.Store.Save(&c); err != nil {
-		fmt.Fprintf(a.Err, "warning: %s: cannot record installed versions: %s\n", s.ID,
-			textbound.SingleLine(textbound.RedactHome(err.Error())))
+		a.writeErrLocked(fmt.Sprintf("warning: %s: cannot record installed versions: %s\n", s.ID,
+			textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		return
 	}
+	// ls workers call this concurrently for distinct all[i] elements.
+	// Mutating *s here raced the main goroutine's table formatting
+	// after wg.Wait only if a worker outlived Wait — it does not, and
+	// the assignment happens-before Wait via wg, so the row below sees
+	// refreshed versions. But refreshVersions also runs on the single-
+	// threaded status path? No: only ls calls it. Keep the write-back
+	// (ls rows show refreshed versions this invocation) — it is safe
+	// because each worker owns its index and Wait joins before reads.
 	*s = c
 }
 
@@ -1133,9 +1144,9 @@ func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) boo
 	resumed, err := r.Resume(pctx, s)
 	switch {
 	case err != nil && ctx.Err() == nil:
-		fmt.Fprintf(a.Err, "%s==> warning: %s%s", lead, textbound.SingleLine(textbound.RedactHome(err.Error())), nl)
+		a.writeErrLocked(fmt.Sprintf("%s==> warning: %s%s", lead, textbound.SingleLine(textbound.RedactHome(err.Error())), nl))
 	case resumed:
-		fmt.Fprintf(a.Err, "%s==> agent %s had ended its turn while the run goes on; asked it to hold the VM again%s", lead, s.Agent, nl)
+		a.writeErrLocked(fmt.Sprintf("%s==> agent %s had ended its turn while the run goes on; asked it to hold the VM again%s", lead, s.Agent, nl))
 	}
 	return resumed
 }

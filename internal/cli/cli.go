@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -147,6 +148,18 @@ type App struct {
 	Version string
 	Out     io.Writer
 	Err     io.Writer
+	// writeMu serializes writes to Out/Err that can be concurrent: an SSH
+	// RunCtx copies stdout/stderr from separate goroutines onto one sink
+	// (setup/rollback pass a.Err for both), and resumeWhile's goroutine
+	// writes Err while Interactive/vm.Attach write the same terminal
+	// writers. Production Out is a OnceWriter (its own mutex) and Err is
+	// os.Stderr (safe, atomic per Write on regular files/pipes, but a
+	// bytes.Buffer sink in tests/simulators is not); funnel every
+	// concurrent sink through errWriter/outWriter so the lock is the one
+	// guard regardless of the injected writer. Sequential Fprintf(a.Out/
+	// a.Err) call sites stay unlocked by convention (one goroutine owns
+	// them); only the concurrent sites below use the helpers.
+	writeMu sync.Mutex
 	Store   session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production
 	// Main): only then does a relative XDG_STATE_HOME fail commands,
@@ -181,6 +194,39 @@ type App struct {
 	// RPC (backend.SetRPCSleep), so a seeded run's whole attempt sequence —
 	// not just the poll loop — replays on virtual time.
 	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// syncWriter serializes concurrent writes to a shared sink. ssh copies
+// stdout/stderr from separate goroutines, so passing one raw writer for
+// both (as setup/rollback did with a.Err) races its internal state.
+type syncWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (s syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// errWriter returns a.Err guarded for concurrent SSH-copy writes.
+func (a *App) errWriter() io.Writer {
+	if a.Err == nil {
+		return io.Discard
+	}
+	return syncWriter{mu: &a.writeMu, w: a.Err}
+}
+
+// writeErrLocked writes s to a.Err under writeMu. resumeWhile's goroutine
+// and streamCmd's SSH copy can both reach a.Err concurrently; the lock
+// keeps a non-goroutine-safe sink (bytes.Buffer) from corrupting.
+// streamCmd routes its copy through errWriter (this same lock) so the two
+// paths serialize against each other, not just within themselves.
+func (a *App) writeErrLocked(s string) {
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	fmt.Fprint(a.Err, s)
 }
 
 // now returns the App clock, defaulting to the real wall clock.

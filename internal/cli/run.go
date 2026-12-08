@@ -336,7 +336,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
 	setupCtx, setupCancel := context.WithTimeout(ctx, setupTimeout)
-	err = v.RunCtx(setupCtx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.Err, a.Err)
+	err = v.RunCtx(setupCtx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.errWriter(), a.errWriter())
 	setupCancel()
 	if err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
@@ -410,7 +410,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {
-			if err := v.RunCtx(ctx, wipeCmd(s, false), nil, a.Err, a.Err); err != nil {
+			if err := v.RunCtx(ctx, wipeCmd(s, false), nil, a.errWriter(), a.errWriter()); err != nil {
 				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
 			}
 			v.Close()

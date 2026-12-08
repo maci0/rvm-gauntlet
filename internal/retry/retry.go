@@ -4,6 +4,7 @@ package retry
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 )
 
@@ -69,8 +70,35 @@ func Sleep(ctx context.Context, d time.Duration) error {
 
 // sleep is Sleep behind a var so tests and a simulator can advance virtual
 // time instead of burning real backoff; production wiring always leaves it
-// as the real timer.
+// as the real timer. sleepMu guards it: Do runs on ls/status worker
+// goroutines while a test (or a second dispatch) swaps the seam — an
+// unguarded read of the func value races that write (torn interface).
+// Snapshot under the lock, call outside it (a slow fake must not stall a
+// swap), mirroring vm/backend seam guards.
 var sleep = Sleep
+
+var sleepMu sync.Mutex
+
+func sleepFn() func(context.Context, time.Duration) error {
+	sleepMu.Lock()
+	defer sleepMu.Unlock()
+	return sleep
+}
+
+// SetSleepForTest swaps the process-wide wait seam and returns a restore
+// func. Tests in this package assign sleep directly (same-package, before
+// any concurrent reader); external packages must use this setter.
+func SetSleepForTest(fn func(context.Context, time.Duration) error) func() {
+	sleepMu.Lock()
+	old := sleep
+	sleep = fn
+	sleepMu.Unlock()
+	return func() {
+		sleepMu.Lock()
+		sleep = old
+		sleepMu.Unlock()
+	}
+}
 
 // maxDuration is the largest representable wait; doubling past it would
 // wrap negative and turn a backoff into an immediate retry.
@@ -100,7 +128,7 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		}
 		waitFn := p.Sleep
 		if waitFn == nil {
-			waitFn = sleep
+			waitFn = sleepFn()
 		}
 		if serr := waitFn(ctx, w); serr != nil {
 			return errors.Join(err, serr)
