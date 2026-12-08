@@ -99,9 +99,15 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 	// The dial retries for minutes before reporting an unreachable machine; say so instead of a blank screen.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	defer a.resumeWhile(ctx, s)()
-	return vm.Attach(ctx, s, cmd, func(err error) {
-		fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
-	})
+	return vm.Attach(ctx, s, cmd, a.reconnecting)
+}
+
+// reconnecting reports a dropped attach/ssh connection before Attach
+// retries. It runs while resumeWhile's loop goroutine writes Err, so it
+// goes through writeErrLocked like resumeAgent (raw a.Err would race a
+// non-goroutine-safe sink and interleave the two notices).
+func (a *App) reconnecting(err error) {
+	a.writeErrLocked(fmt.Sprintf("\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 }
 
 // streamCmd runs cmd until it ends or ctx is cancelled (Ctrl-C). On cancellation Close terminates
@@ -177,9 +183,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
 		}
 		defer a.resumeWhile(ctx, s)()
-		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, func(err error) {
-			fmt.Fprintf(a.Err, "\r\n==> %s; reconnecting\r\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
-		})
+		return vm.Attach(ctx, s, cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
 	}
 	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {

@@ -158,7 +158,11 @@ type App struct {
 	// concurrent sink through errWriter/outWriter so the lock is the one
 	// guard regardless of the injected writer. Sequential Fprintf(a.Out/
 	// a.Err) call sites stay unlocked by convention (one goroutine owns
-	// them); only the concurrent sites below use the helpers.
+	// them); only the concurrent sites below use the helpers. step/
+	// reconnecting/Log route here too: soleLaunch (called from Provision
+	// via Env.BootTailcat) and backend Env.Log writes can run while a
+	// step holds the lock, and the reconnect notice fires while
+	// resumeWhile writes from its loop goroutine.
 	writeMu sync.Mutex
 	Store   session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production
@@ -863,5 +867,5 @@ func cacheDir() (string, error) {
 func (a *App) step(format string, args ...any) {
 	// args include operator/network text (tags, workdirs); a raw embedded
 	// newline/escape must not forge a second log line or repaint the terminal.
-	fmt.Fprintf(a.Err, "%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...))))
+	a.writeErrLocked(fmt.Sprintf("%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...)))))
 }

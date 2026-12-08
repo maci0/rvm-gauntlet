@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -31,5 +32,32 @@ func TestConcurrentErrWriter(t *testing.T) {
 	// so lengths vary — assert line count, not bytes.
 	if n := bytes.Count(buf.Bytes(), []byte("\n")); n != 1600 {
 		t.Errorf("lines = %d, want 1600 intact lines", n)
+	}
+}
+
+// TestConcurrentReconnectNotice: attach/ssh run resumeWhile (its loop
+// goroutine writes Err under writeMu) beside vm.Attach, whose
+// reconnecting callback fired unlocked — racing a non-goroutine-safe
+// sink and interleaving notices. reconnecting/step must take the same
+// lock under -race.
+func TestConcurrentReconnectNotice(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	a := &App{Out: &bytes.Buffer{}, Err: &buf}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 100 {
+			a.writeErrLocked("==> agent resumed\n")
+		}
+	})
+	wg.Go(func() {
+		for range 100 {
+			a.reconnecting(errors.New("lost"))
+			a.step("connecting %s", "x")
+		}
+	})
+	wg.Wait()
+	if n := bytes.Count(buf.Bytes(), []byte("reconnecting")); n != 100 {
+		t.Errorf("reconnecting notices = %d, want 100 intact", n)
 	}
 }

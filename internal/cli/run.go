@@ -306,7 +306,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 
 	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	perr := l.backend.Provision(ctx, s, backend.Env{
-		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.Err, Persist: a.Store.Save,
+		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.errWriter(), Persist: a.Store.Save,
 		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, BootTailcat: func() bool { return a.soleLaunch(s) },
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
@@ -561,7 +561,7 @@ func (a *App) soleLaunch(s *session.Session) bool {
 		// not as the store error the operator must fix. List already
 		// names corrupt files in its error.
 		if a.Err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(a.Err, "warning: cannot list sessions to gate the Grok boot terminal (%s); the agent will start tailcat instead\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+			a.writeErrLocked(fmt.Sprintf("warning: cannot list sessions to gate the Grok boot terminal (%s); the agent will start tailcat instead\n", textbound.SingleLine(textbound.RedactHome(err.Error()))))
 		}
 		return false
 	}
