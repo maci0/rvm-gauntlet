@@ -43,7 +43,9 @@ What the code actually does, so expectations match reality:
   armed until a rerun cleans it (threat model §2.1b/§5). It carries
   no secret value (topic, public key, pinned download only), and the
   client re-opens a finished Grok agent's turn with a fixed follow-up
-  while the run still reports running (`Resume`), never on an unknown
+  while the run still reports running (`Resume`, also held during an
+  interactive `ssh` session and once during the address wait if the
+  agent ended its turn before posting its address), never on an unknown
   provider status.
 - Secrets (your microagent config and a fresh per-session deploy key) are
   uploaded only over SSH at mode 0600, and never appear in a cloud agent's
