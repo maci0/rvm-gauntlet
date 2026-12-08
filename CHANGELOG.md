@@ -8,6 +8,10 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.10.2
+
+No changes to the binary since 0.10.1, whose release build failed on a timing-dependent test (`TestCloudPromptTailcatSurvives` read the restarted server's log before it printed its address); 0.10.1 was never published. This release ships the 0.10.1 changes.
+
 ## 0.10.1
 
 ### Fixed

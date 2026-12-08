@@ -194,9 +194,12 @@ exit 0
 	// Crash: the loop restarts the server on the same key and address.
 	first := readPID(filepath.Join(home, "server.pid"))
 	_ = syscall.Kill(first, syscall.SIGKILL)
+	// The restarted server writes its pid before it prints the address, so the
+	// wait is on the address line itself, not on the new pid.
 	waitFor("the loop to restart tailcat", func() bool {
 		pid := readPID(filepath.Join(home, "server.pid"))
-		return pid != first && alive(pid)
+		log, _ := os.ReadFile(filepath.Join(tcDir(), "tc.log"))
+		return pid != first && alive(pid) && strings.Count(string(log), addr) >= 2
 	})
 	log, err := os.ReadFile(filepath.Join(tcDir(), "tc.log"))
 	if err != nil {
