@@ -37,7 +37,10 @@ What the code actually does, so expectations match reality:
   restart answers on the recorded address instead of stranding the
   session. On a sole Grok launch the same tailcat block is also
   written, base64-wrapped, as a boot terminal in the repo's personal
-  Grok environment (`internal/backend/grokenv.go` `bootTailcat`), so
+  Grok environment (`internal/backend/grokenv.go` `bootTailcat`),
+  every write carrying a fresh whitespace nonce (`grokEnvMark` —
+  counter plus `crypto/rand`, so a backward clock step or a replayed
+  fixed clock cannot make Grok drop the write as a duplicate), so
   the VM starts tailcat at boot before the agent acts; it is restored
   after the address arrives, and a failed restore warns and leaves it
   armed until a rerun cleans it (threat model §2.1b/§5). It carries
