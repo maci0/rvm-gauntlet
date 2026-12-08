@@ -67,6 +67,14 @@ What the code actually does, so expectations match reality:
   it would otherwise dial against the launch cwd — a different or planted
   agent per directory. The `ssh` backend checks it at launch and `doctor`
   FAILs it; cloud backends ignore the variable (file key only).
+- A relative `RVM_SSH_KEY` is refused in the dial paths themselves, not
+  only at launch/`doctor` preparation (`internal/vm/vm.go` `KeyPathErr`,
+  enforced in `fileKeySigner` and `auth`): `attach`/`ssh`/`status` from a
+  different directory can no longer read a different (or planted) key file
+  relative to that cwd. An unreadable `MICROAGENT_CONFIG` file likewise
+  fails launch preparation and `doctor` up front instead of only at
+  install time, after a machine was provisioned (`checkMicroagentConfig`,
+  `internal/cli/run.go`).
 - Session files planted or widened by another local user are refused at
   load: on Unix `Load` opens with `O_NOFOLLOW` and requires a regular file
   no wider than 0600 owned by you (1 MiB cap, checked via the open handle);
@@ -96,10 +104,10 @@ What the code actually does, so expectations match reality:
   `drain`).
 - Local tool calls are hardened against a hostile checkout or hung helper:
   `git` runs with `-c` overrides pinning the config keys that name a
-  command (`core.fsmonitor` off, pager `cat`, hooks `/dev/null`,
+  command (`core.fsmonitor` off, pager `cat`, hooks `<os.DevNull>` (platform null device),
   `core.sshCommand` batch-mode, credential helper empty,
   `protocol.allow=user`, `diff.external=` cleared,
-  `core.attributesFile=/dev/null`, plus per-driver concrete pins for
+  `core.attributesFile=<os.DevNull>`, plus per-driver concrete pins for
   any `filter.*`/`diff.*`/`merge.*` driver the repo config names
   (pin keys keep the driver name's exact case — git folds section and
   variable names but not subsections — with ASCII-only name folding,
@@ -133,7 +141,7 @@ Maintainers: publishing a contact, then linking it here, remains an open
 item (see §9 of the threat model).
 
 Supported versions: only the latest tagged release line is maintained
-(`CHANGELOG.md` currently heads at `## 0.2.0`, carries `## 0.2.0` as its
+(`CHANGELOG.md` currently heads at `## 0.10.2`, carries `## 0.10.2` as its
 newest section, and is the latest tagged release; the next tag ships a
 new section above it). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
