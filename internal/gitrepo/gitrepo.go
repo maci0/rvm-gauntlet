@@ -63,18 +63,25 @@ var safeGitConfig = []string{
 	"-c", "core.attributesFile=" + os.DevNull,
 }
 
-// driverOverrides returns -c overrides neutralizing every filter, diff
+// driverOverrides returns overrides neutralizing every filter, diff
 // textconv/command and merge driver command configured for the repo args
 // would touch: filtering runs on status/add, textconv on diff, an external
-// merge driver only if a caller ever merges. Names are parsed from the
-// repo's own config with the static safe prefix (config --list executes
-// nothing) so any driver name, including spaces git would reject as an
-// override key, stays inert: a name containing characters outside a bare
-// token is skipped — git cannot address such a driver by name either.
+// merge driver only if a caller ever merges. Most pins ride -c argv;
+// a driver name containing "=" (filter.a=b.clean, addressable via
+// attributes as filter=a=b) cannot: git splits a -c argument at its first
+// "=", so "-c filter.a=b.clean=cat" sets filter.a, not the a=b driver.
+// Those pins ride the GIT_CONFIG_COUNT env tier instead, whose values
+// are not split at "=", mirroring scripts/rvm-git-safe.sh. envPins are
+// ready GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= entries plus the COUNT.
+// Names are parsed from the repo's own config with the static safe prefix
+// (config --list executes nothing) so any driver name, including spaces
+// git would reject as an override key, stays inert: a name containing
+// characters outside a bare token is skipped — git cannot address such a
+// driver by name either.
 // Fail-open to "no overrides" when the listing fails: the caller's git
 // then reports the same fault (e.g. not a repo) instead of a sanitized
 // success the audit path would have to guess at.
-func driverOverrides(ctx context.Context, args []string) []string {
+func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string) {
 	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
 	// Scope-tagged listing: only local-scope drivers (this repo's config,
 	// including files it includes) are neutralized, so a global/system LFS
@@ -86,10 +93,9 @@ func driverOverrides(ctx context.Context, args []string) []string {
 	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope", "-z")
 	out, err := runGit(ctx, scopedArgs)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	seen := map[string]bool{}
-	var overrides []string
 	add := func(family, name, suffix, val string) {
 		// Override key keeps the listing's exact subsection spelling
 		// (case-sensitive in git); family/suffix are already the
@@ -100,6 +106,13 @@ func driverOverrides(ctx context.Context, args []string) []string {
 			return
 		}
 		seen[key] = true
+		if strings.Contains(name, "=") {
+			n := len(envPins) / 2
+			envPins = append(envPins,
+				fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, key),
+				fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, val))
+			return
+		}
 		overrides = append(overrides, "-c", key+"="+val)
 	}
 	// -z reader over the same split: fields alternate scope, key\nvalue.
@@ -136,7 +149,8 @@ func driverOverrides(ctx context.Context, args []string) []string {
 		// `filter=a.b`. Requiring exactly 3 parts skipped every dotted
 		// driver, leaving its command live. Everything between the first
 		// and last dot is the name (each component must be a bare token);
-		// `-c filter.a.b.clean=cat` is the concrete override git honors.
+		// `-c filter.a.b.clean=cat` is the concrete override git honors; a
+		// name containing "=" goes to the env tier instead (see add).
 		parts := strings.Split(key, ".")
 		if len(parts) < 3 {
 			continue
@@ -177,7 +191,10 @@ func driverOverrides(ctx context.Context, args []string) []string {
 			}
 		}
 	}
-	return overrides
+	if len(envPins) > 0 {
+		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
+	}
+	return overrides, envPins
 }
 
 // asciiEqualFold reports ASCII-only case-insensitive equality: family
@@ -203,16 +220,19 @@ func asciiEqualFold(a, b string) bool {
 	return true
 }
 
-// validDriverName reports whether name can ride in a "-c family.name.suffix="
-// override key: a bare token without separators, whitespace or a leading
-// dash. The subsection keeps its exact case (git does not fold it), so no
+// validDriverName reports whether name can ride in a driver override
+// key ("-c family.name.suffix=" or the env tier): a bare token without
+// separators, whitespace or a leading dash. "=" is allowed: a -c key
+// cannot carry it (git splits at the first "="), so driverOverrides
+// routes such names to the env tier, whose values are not split. The
+// subsection keeps its exact case (git does not fold it), so no
 // lower-casing happens here.
 func validDriverName(name string) bool {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return false
 	}
 	for _, r := range name {
-		if r < 0x21 || r == 0x7f || strings.ContainsRune(" \t\r\n=;#\"\\[]", r) {
+		if r < 0x21 || r == 0x7f || strings.ContainsRune(" \t\r\n;#\"\\[]", r) {
 			return false
 		}
 	}
@@ -315,13 +335,13 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	// Every other subcommand (status, diff, add, log -p, ...) pays the
 	// listing exactly as before.
 	sub := gitSubcommand(args)
-	var overrides []string
+	var overrides, envPins []string
 	if !driverFreeSubcommand(sub) {
-		overrides = driverOverrides(ctx, args)
+		overrides, envPins = driverOverrides(ctx, args)
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
-	c.Env = sanitizedGitEnv()
+	c.Env = append(sanitizedGitEnv(), envPins...)
 	// Never echo argv: callers pass "-C <repo>" and refspecs, and the repo
 	// path names the user (same rule as ls/doctor: no free-form values in
 	// shareable errors). The git subcommand alone keeps the error readable;

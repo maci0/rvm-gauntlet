@@ -63,6 +63,13 @@ fi
 # skipped; git cannot address such a driver by name. Pins ride the
 # GIT_CONFIG_COUNT env tier (command-tier precedence, above repo config),
 # so the caller's argv stays verbatim.
+#
+# A driver name may itself contain "=" (subsection a=b in
+# filter.a=b.clean): splitting the listing line at the first "=" would
+# truncate the key there and let that driver's command run. Try every
+# "=" split instead and pin at the first whose key ends in a known
+# driver suffix; a wrong split at worst adds a spurious pin. The pins
+# file is tab-separated for the same reason (key may contain "=").
 tab=$(printf '\t')
 i=0
 printf '%s\n' "$listing" | while IFS= read -r line; do
@@ -71,33 +78,47 @@ printf '%s\n' "$listing" | while IFS= read -r line; do
     *) continue ;;
   esac
   kv=${line#local"$tab"}
-  key=${kv%%=*}
-  rest=${key#*.}
-  suffix=${rest##*.}
-  name=${rest%.*}
-  case $name in
-    ""|*[!A-Za-z0-9._-]*) continue ;;
-    *) ;;
-  esac
-  pin=""
-  case $key in
-    filter.*.clean|filter.*.smudge) pin="filter.$name.$suffix=cat" ;;
-    filter.*.process) pin="filter.$name.process=" ;;
-    diff.*.textconv) pin="diff.$name.textconv=cat" ;;
-    diff.*.command) pin="diff.$name.command=" ;;
-    merge.*.driver) pin="merge.$name.driver=" ;;
-    *) ;;
-  esac
-  [ -n "$pin" ] || continue
-  printf '%s\n' "$pin"
+  rest_kv=$kv
+  prefix=""
+  while [ -n "$rest_kv" ]; do
+    case $rest_kv in
+      *=*) ;;
+      *) break ;;
+    esac
+    key=$prefix${rest_kv%%=*}
+    after=${rest_kv#*=}
+    r=${key#*.}
+    name=${r%.*}
+    case $name in
+      ""|*[!A-Za-z0-9._=-]*) pin_val="" ;;
+      *)
+        pin_val=""
+        case $key in
+          filter.*.clean|filter.*.smudge) pin_val="cat" ;;
+          diff.*.textconv) pin_val="cat" ;;
+          filter.*.process|diff.*.command|merge.*.driver) pin_val="" ;;
+          *) ;;
+        esac
+        # Distinguish "pin to empty" from "no pin": only suffix-bearing
+        # keys above pin, and they pin even when pin_val stays empty.
+        case $key in
+          filter.*.clean|filter.*.smudge|filter.*.process|diff.*.textconv|diff.*.command|merge.*.driver)
+            printf '%s\t%s\n' "$key" "$pin_val"
+            break
+            ;;
+          *) ;;
+        esac
+        ;;
+    esac
+    prefix="$key="
+    rest_kv=$after
+  done
 done > "$tmp_root/rvm-git-safe-$$.pins" || true
 trap 'rm -f "$tmp_root/rvm-git-safe-$$.pins"' EXIT HUP INT TERM
-while IFS= read -r pin; do
-  [ -n "$pin" ] || continue
+while IFS="$tab" read -r k v; do
+  [ -n "$k" ] || continue
   # shellcheck disable=SC2034 # k/v consumed by the eval assignments below
-  k=${pin%%=*}
-  v=${pin#*=}
-  # k/v hold only a validated driver name and a fixed cat/empty value.
+  # k holds only a validated driver name and v a fixed cat/empty value.
   eval "GIT_CONFIG_KEY_$i=\$k"
   eval "GIT_CONFIG_VALUE_$i=\$v"
   eval "export GIT_CONFIG_KEY_$i GIT_CONFIG_VALUE_$i"

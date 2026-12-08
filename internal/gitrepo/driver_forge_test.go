@@ -24,7 +24,7 @@ func TestDriverOverridesNoForgedLocalLine(t *testing.T) {
 	git("init", "-q")
 	git("config", "filter.forge.clean", "echo a\nlocal\tfilter.x.clean=pwn")
 	git("config", "filter.real.clean", "evil-cmd")
-	overrides := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+	overrides, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	joined := strings.Join(overrides, " ")
 	if strings.Contains(joined, "filter.x.clean") {
 		t.Fatalf("driverOverrides forged filter.x from a value: %v", overrides)

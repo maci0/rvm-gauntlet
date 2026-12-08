@@ -13,12 +13,14 @@ import (
 // driverOverrides. The listing comes from a crafted repo's local config
 // (filter.<name>.clean, diff.<name>.textconv, merge.<name>.driver name shell
 // commands git runs on status/diff/add), so every dangerous local entry must
-// yield a concrete `-c family.name.suffix=<neutral>` override with the
-// subsection's exact spelling (git subsection names are case-sensitive and
-// may contain dots: filter.a.b.clean is driver "a.b"), and no override may
-// be invented for a non-local scope, an unknown family/suffix, or a name
-// that cannot ride in a -c key. Overrides are argv pairs, never shell text:
-// none may carry whitespace/control or a leading dash in the key.
+// yield a concrete neutral pin with the subsection's exact spelling (git
+// subsection names are case-sensitive and may contain dots: filter.a.b.clean
+// is driver "a.b"), and no pin may be invented for a non-local scope, an
+// unknown family/suffix, or a name that cannot ride in an override key.
+// Pins are `-c family.name.suffix=<neutral>` argv pairs, except names
+// containing "=" (filter.a=b.clean), which a -c key cannot express (git
+// splits at the first "=") and which pin through the GIT_CONFIG env tier.
+// No pin may carry whitespace/control or a leading dash in the key.
 func FuzzDriverOverrides(f *testing.F) {
 	for _, c := range [][]string{
 		{"filter.EvilDrv.clean", "evil-cmd"},
@@ -26,6 +28,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		{"diff.MyDiff.textconv", "evil-cmd"},
 		{"merge.mymerge.driver", "evil-cmd"},
 		{"filter.a.b.clean", "evil-cmd"},
+		{"filter.a=b.clean", "evil-cmd"},
 		{"diff.a.b.c.textconv", "evil-cmd"},
 		{"filter.lfs.process", "evil-cmd"},
 		{"filter.evil.required", "true"},
@@ -80,7 +83,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		if !foundLocal {
 			return
 		}
-		overrides := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+		overrides, envPins := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 		if len(overrides)%2 != 0 {
 			t.Fatalf("driverOverrides(%q=%q) = %v, want -c pairs", key, val, overrides)
 		}
@@ -153,8 +156,27 @@ func FuzzDriverOverrides(f *testing.F) {
 				}
 			}
 		}
+		// Names containing "=" cannot ride a -c key (git splits at the
+		// first "="); they pin through the GIT_CONFIG env tier instead.
+		envKeys := map[string]string{}
+		for _, kv := range envPins {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok {
+				t.Fatalf("driverOverrides(%q=%q) emitted malformed env pin %q", key, val, kv)
+			}
+			switch {
+			case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
+				envKeys[k] = v
+			case strings.HasPrefix(k, "GIT_CONFIG_VALUE_"):
+				n := strings.TrimPrefix(k, "GIT_CONFIG_VALUE_")
+				got[envKeys["GIT_CONFIG_KEY_"+n]+"="+v] = envKeys["GIT_CONFIG_KEY_"+n] + "=" + v
+			case k == "GIT_CONFIG_COUNT":
+			default:
+				t.Fatalf("driverOverrides(%q=%q) emitted unexpected env pin %q", key, val, kv)
+			}
+		}
 		if len(got) != len(want) {
-			t.Fatalf("driverOverrides(%q=%q) = %v, want overrides for %v", key, val, overrides, want)
+			t.Fatalf("driverOverrides(%q=%q) = %v env %v, want overrides for %v", key, val, overrides, envPins, want)
 		}
 		for kv := range want {
 			if _, ok := got[kv]; !ok {
@@ -173,7 +195,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		}
 		git("config", "user.email", "t@e.c")
 		git("config", "user.name", "t")
-		overrides = driverOverrides(context.Background(), []string{"-C", dir, "status"})
+		overrides, _ = driverOverrides(context.Background(), []string{"-C", dir, "status"})
 		gitArgs := append([]string{"-C", dir}, append(append([]string{}, overrides...), "status", "--porcelain")...)
 		if _, err := GitCtx(context.Background(), gitArgs...); err != nil {
 			// GitCtx re-derives overrides itself; a failure here is the
