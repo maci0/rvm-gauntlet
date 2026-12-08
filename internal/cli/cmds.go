@@ -370,7 +370,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// revisits them. The age must exceed pullTimeout, which bounds how
 	// long a live bundle temp streams; 2*pullTimeout keeps a just-timed-out
 	// peer's temp one more round.
-	textbound.PruneStaleTemps(gitDir, "rvm-*.bundle", 2*pullTimeout)
+	textbound.PruneStaleTempsAt(gitDir, "rvm-*.bundle", 2*pullTimeout, a.now())
 	f, err := os.CreateTemp(gitDir, "rvm-"+s.ID+"-*.bundle")
 	if err != nil {
 		return err
@@ -702,7 +702,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			if werr := ensureLogDir(logDir); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
-			if werr := writeDroppedWork(logDir, s.ID, "unreachable: "+err.Error()); werr != nil {
+			if werr := writeDroppedWorkAt(logDir, s.ID, "unreachable: "+err.Error(), a.now()); werr != nil {
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
 			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -815,7 +815,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		}
 		// --force with no check result has nothing to list, but the wipe still
 		// needs durable evidence that an unverified destruction happened.
-		if err := writeDroppedWork(logDir, s.ID, "unchecked: "+checkErr.Error()); err != nil {
+		if err := writeDroppedWorkAt(logDir, s.ID, "unchecked: "+checkErr.Error(), a.now()); err != nil {
 			return fmt.Errorf("record unchecked dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: cannot check for unsaved work (%s); removing anyway (--force); recorded in %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(checkErr.Error())), textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -832,7 +832,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		// the state dir after the session file is gone, so the loss is
 		// auditable. A failed evidence write fails closed even under
 		// --force: wiping with no record is the bug this prevents.
-		if err := writeDroppedWork(logDir, s.ID, unsaved); err != nil {
+		if err := writeDroppedWorkAt(logDir, s.ID, unsaved, a.now()); err != nil {
 			return fmt.Errorf("record dropped work for session %s: %w (nothing was removed)", s.ID, err)
 		}
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
@@ -850,7 +850,7 @@ var errLogUnchanged = errors.New("log transfer failed; saved log unchanged")
 // never truncates a saved log: the temp publishes only after a complete
 // transfer. A missing machine log with no prior copy publishes nothing.
 func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, s *session.Session) error {
-	pruneLogTemps(logDir, s.ID)
+	pruneLogTempsOnApp(a, logDir, s.ID)
 	tmp, err := os.CreateTemp(logDir, s.ID+".*.tmp")
 	if err != nil {
 		return err
@@ -901,8 +901,12 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 // interleave at separate offsets and leave a torn evidence file; the rename
 // publishes one whole record or the other.
 func writeDroppedWork(logDir, id, unsaved string) error {
+	return writeDroppedWorkAt(logDir, id, unsaved, time.Time{})
+}
+
+func writeDroppedWorkAt(logDir, id, unsaved string, now time.Time) error {
 	path := filepath.Join(logDir, id+".dropped")
-	pruneLogTemps(logDir, id)
+	textbound.PruneStaleTempsAt(logDir, id+".*.tmp", textbound.StaleTempMaxAge, now)
 	tmp, err := os.CreateTemp(logDir, id+".*.tmp")
 	if err != nil {
 		return err

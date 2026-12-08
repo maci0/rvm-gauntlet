@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/github"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
@@ -69,7 +70,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	keptPrev, err := replaceFile(path, self)
+	keptPrev, err := replaceFileAt(path, self, a.now())
 	if err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
@@ -116,6 +117,10 @@ func fileHash(path string) (string, error) {
 // refuse before touching dst instead of failing mid-replace with a raw
 // locked-file error. update already assumes a POSIX host (see README).
 func replaceFile(src, dst string) (bool, error) {
+	return replaceFileAt(src, dst, time.Time{})
+}
+
+func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")
 	}
@@ -127,7 +132,7 @@ func replaceFile(src, dst string) (bool, error) {
 	// Sweep update temps stranded by a killed update (the deferred
 	// Remove below never ran); each is a whole release binary beside
 	// the installed one.
-	textbound.PruneStaleTemps(filepath.Dir(dst), ".rvm-gauntlet-update-*", textbound.StaleTempMaxAge)
+	textbound.PruneStaleTempsAt(filepath.Dir(dst), ".rvm-gauntlet-update-*", textbound.StaleTempMaxAge, now)
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".rvm-gauntlet-update-*")
 	if err != nil {
 		return false, err

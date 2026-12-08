@@ -209,7 +209,7 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		// Under the trust lock: sweep repair temps stranded by a killed
 		// repair (the deferred Remove below never ran) — no live peer
 		// can own one while this lock is held.
-		textbound.PruneStaleTemps(filepath.Dir(path), ".trusted-*", textbound.StaleTempMaxAge)
+		textbound.PruneStaleTempsAt(filepath.Dir(path), ".trusted-*", textbound.StaleTempMaxAge, now)
 		tmp, terr := os.CreateTemp(filepath.Dir(path), ".trusted-*.tmp")
 		if terr != nil {
 			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(terr))

@@ -36,11 +36,22 @@ const StaleTempMaxAge = time.Hour
 // retries. Callers invoke it beside temp creation, before creating
 // their own temp, so a sweep can never remove the caller's live file.
 func PruneStaleTemps(dir, pattern string, maxAge time.Duration) {
+	PruneStaleTempsAt(dir, pattern, maxAge, time.Now())
+}
+
+// PruneStaleTempsAt is PruneStaleTemps with the sweep instant injected:
+// callers holding a simulator clock (cli.App.Now) pass it so the
+// staleness decision replays byte-for-byte instead of reading the host
+// clock. A zero now falls back to the wall clock.
+func PruneStaleTempsAt(dir, pattern string, maxAge time.Duration, now time.Time) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	cutoff := time.Now().Add(-maxAge)
+	if now.IsZero() {
+		now = time.Now()
+	}
+	cutoff := now.Add(-maxAge)
 	for _, e := range ents {
 		ok, err := filepath.Match(pattern, e.Name())
 		if err != nil || !ok {

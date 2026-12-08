@@ -56,3 +56,16 @@ func TestPruneStaleTempsRemovesOldMatchingOnly(t *testing.T) {
 func TestPruneStaleTempsMissingDirNoPanic(t *testing.T) {
 	PruneStaleTemps(filepath.Join(t.TempDir(), "absent"), "rvm-*.bundle", time.Hour)
 }
+
+func TestPruneStaleTempsAtUsesInjectedInstant(t *testing.T) {
+	dir := t.TempDir()
+	p := writeAged(t, dir, "rvm-aged.bundle", 2*time.Hour)
+	PruneStaleTempsAt(dir, "rvm-*.bundle", time.Hour, time.Now().Add(-3*time.Hour))
+	if _, err := os.Stat(p); err != nil {
+		t.Errorf("kept file pruned under injected instant: %v", err)
+	}
+	PruneStaleTempsAt(dir, "rvm-*.bundle", time.Hour, time.Now())
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Errorf("stale file kept under injected instant: %v", err)
+	}
+}
