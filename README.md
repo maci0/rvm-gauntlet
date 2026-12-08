@@ -30,7 +30,7 @@ A long gauntlet run ties up a laptop for hours. Cloud coding agents (Grok Build,
 go install github.com/maci0/rvm-gauntlet/cmd/rvm-gauntlet@vX.Y.Z
 ```
 
-Or download `rvm-gauntlet_<version>_<os>_<arch>` from the [latest release](https://github.com/maci0/rvm-gauntlet/releases/latest), check it against `checksums.txt` (which lists the binaries, `LICENSE`, and `THIRD-PARTY-LICENSES.txt`; the SBOM and `checksums.txt` itself are covered by the SLSA provenance subjects, not by `checksums.txt`), and put it on your `PATH`. `rvm-gauntlet update` replaces the binary with the latest checksum-verified release later on.
+Or download `rvm-gauntlet_<version>_<os>_<arch>` from the [latest release](https://github.com/maci0/rvm-gauntlet/releases/latest), check it against `checksums.txt` (which lists the binaries, the SBOM `rvm-gauntlet_<version>.cdx.json`, `LICENSE`, and `THIRD-PARTY-LICENSES.txt`; `checksums.txt` itself is covered only by the SLSA provenance subjects), and put it on your `PATH`. `rvm-gauntlet update` replaces the binary with the latest checksum-verified release later on.
 
 Supported local platforms: Linux and macOS on amd64/arm64 (releases ship `linux_amd64`, `linux_arm64`, `darwin_amd64`, `darwin_arm64`; CI runs `make check` on `ubuntu-24.04` and `macos-15` and cross-vets the release matrix plus windows/amd64 compilation). Windows is not a released or tested local platform — the `update` command and local `tmux`/`agy` paths assume a POSIX host — even though the tree compiles for `windows/amd64`. The remote machine must be Linux x86_64: gauntlet and microagent binaries are `linux_amd64`, and `setup.sh` refuses other architectures instead of silently fetching an x86_64 toolchain for an arm64 host.
 

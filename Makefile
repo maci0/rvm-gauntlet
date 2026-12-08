@@ -39,7 +39,9 @@ export GO111MODULE := on
 unexport GOROOT
 unexport GOTMPDIR
 VERSION := dev
-LDFLAGS := -s -w -X main.version=$(VERSION)
+# -bindnow: full RELRO on the PIE ELF (BIND_NOW + NOW flags, verified by
+# scripts/makefile_pins_test.py); partial RELRO left the GOT lazy-bound.
+LDFLAGS := -s -w -bindnow -X main.version=$(VERSION)
 # Preflight before any `go` shell-out below (HOST_OS/HOST_ARCH, LOCAL_GO): on
 # a machine without Go those $(shell ...) calls would otherwise fail with a
 # bare `go: not found` and then the misleading `cannot parse go version`

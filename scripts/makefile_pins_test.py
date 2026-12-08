@@ -73,8 +73,33 @@ def test_make_ignores_bogus_goroot_gotmpdir_gopath_mode() -> None:
     assert got == want, "ambient GOROOT/GOTMPDIR/GO111MODULE changed the binary"
 
 
+def test_make_builds_full_relro_pie() -> None:
+    # Linux (amd64/arm64) PIE must ship BIND_NOW (full RELRO), not partial
+    # RELRO: a dropped -bindnow in LDFLAGS would silently leave the GOT
+    # lazy-bound. Skipped elsewhere (readelf absent / Mach-O).
+    import shutil as _sh
+    import sys as _sys
+    if _sys.platform != "linux" or not _sh.which("readelf"):
+        return
+    _clean_hash()
+    scratch = os.path.join(ROOT, ".scratch", "rvm-gauntlet")
+    out = subprocess.run(
+        ["readelf", "-d", "-W", scratch], capture_output=True, text=True
+    ).stdout
+    assert "BIND_NOW" in out and "NOW PIE" in out, (
+        "make build binary lacks BIND_NOW/NOW PIE (full RELRO lost?):\n" + out
+    )
+    relro = subprocess.run(
+        ["readelf", "-l", "-W", scratch], capture_output=True, text=True
+    ).stdout
+    assert "GNU_RELRO" in relro and "GNU_STACK" in relro, relro
+    stack_line = [ln for ln in relro.splitlines() if "GNU_STACK" in ln][0]
+    assert "RWE" not in stack_line, stack_line
+
+
 if __name__ == "__main__":
     test_make_ignores_poisoned_goenv_file()
     test_make_ignores_poisoned_gomodcache()
     test_make_ignores_bogus_goroot_gotmpdir_gopath_mode()
+    test_make_builds_full_relro_pie()
     print("ok")
