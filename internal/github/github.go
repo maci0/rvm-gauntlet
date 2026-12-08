@@ -258,12 +258,13 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		hc := c.http
-		if hc == nil {
-			hc = defaultHTTPClient
-		}
+		var blocked atomic.Bool
+		hc := c.apiClient(&blocked)
 		resp, err := hc.Do(req)
 		if err != nil {
+			if blocked.Load() {
+				return retry.Permanent(err)
+			}
 			return err
 		}
 		defer resp.Body.Close()
@@ -314,6 +315,45 @@ func (c *Client) urlAllowed(raw string) bool {
 func downloadStatusError(resp *http.Response, url string) error {
 	body, rerr := textbound.StatusSnippet(resp.Body)
 	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
+}
+
+// apiClient is c.http with redirects held to the initial host: api()
+// carries the GitHub token, and a redirect to another host (or an
+// https->http downgrade on the same host) must not carry it off-host or
+// in cleartext, mirroring the stance downloadTo takes for its tokenless
+// downloads. Tests point apiBase at a loopback server, whose same-host
+// hops still pass. The shared default client is copied, never mutated;
+// a test-set CheckRedirect on c.http still runs first. *blocked is set
+// when a hop is rejected, so the caller fails permanently instead of
+// retrying a refusal.
+func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
+	base := c.http
+	if base == nil {
+		base = defaultHTTPClient
+	}
+	hc := *base
+	prev := base.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if prev != nil {
+			if err := prev(req, via); err != nil {
+				return err
+			}
+		}
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		first := via[0].URL
+		if req.URL.Host != first.Host {
+			blocked.Store(true)
+			return fmt.Errorf("refusing API redirect to different host %q", req.URL.Host)
+		}
+		if first.Scheme == "https" && req.URL.Scheme != "https" {
+			blocked.Store(true)
+			return fmt.Errorf("refusing API redirect downgrade to %q", req.URL.Scheme)
+		}
+		return nil
+	}
+	return &hc
 }
 
 // assetClient is c.http with redirects held to the same trust rules as the

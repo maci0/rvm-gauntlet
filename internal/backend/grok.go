@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -641,6 +642,44 @@ func (e *rpcStatusError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Method, e.Status)
 }
 
+// rpcClient is rpcHTTPClient with redirects held to the initial host:
+// rpc carries the grok login token, and a redirect to another host (or
+// an https->http downgrade on the same host) must not carry it off-host
+// or in cleartext. Tests point rpcEndpoint at a loopback server, whose
+// same-host hops still pass. The shared client is copied, never
+// mutated; a test-set CheckRedirect on it still runs first. *blocked is
+// set when a hop is rejected, so rpc fails permanently instead of
+// retrying a refusal.
+func rpcClient(blocked *atomic.Bool) *http.Client {
+	base := rpcHTTPClient
+	if base == nil {
+		base = &http.Client{Timeout: rpcTimeout}
+	}
+	hc := *base
+	prev := base.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if prev != nil {
+			if err := prev(req, via); err != nil {
+				return err
+			}
+		}
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		first := via[0].URL
+		if req.URL.Host != first.Host {
+			blocked.Store(true)
+			return fmt.Errorf("refusing RPC redirect to different host %q", req.URL.Host)
+		}
+		if first.Scheme == "https" && req.URL.Scheme != "https" {
+			blocked.Store(true)
+			return fmt.Errorf("refusing RPC redirect downgrade to %q", req.URL.Scheme)
+		}
+		return nil
+	}
+	return &hc
+}
+
 // rpc invokes an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
 	token, err := rpcToken()
@@ -651,7 +690,8 @@ func rpc(ctx context.Context, method string, body, out any) error {
 	if err != nil {
 		return err
 	}
-	hc := rpcHTTPClient
+	var blocked atomic.Bool
+	hc := rpcClient(&blocked)
 	// Snapshot the test seams once per call: a test reassigns them
 	// (defer-restore) while retry attempts here still read them, and a
 	// torn read could send an attempt at a stale endpoint or client.
@@ -670,6 +710,9 @@ func rpc(ctx context.Context, method string, body, out any) error {
 		req.Header.Set("Connect-Protocol-Version", "1")
 		resp, err := hc.Do(req)
 		if err != nil {
+			if blocked.Load() {
+				return retry.Permanent(err)
+			}
 			return err
 		}
 		defer resp.Body.Close()

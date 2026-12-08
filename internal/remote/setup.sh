@@ -163,7 +163,7 @@ if [ -n "$zig_v" ]; then
     zig_tar="$(mktemp "$D/zig-XXXXXX").tar.xz"
     zig_tmpdir=$(mktemp -d "$HOME/.rvm/zig/.install-XXXXXX")
     trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
-    curl -fsSL --proto '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
     # No --quiet: BSD shasum -c rejects unknown options, and the check's output lands in the
     # launch log either way, so silence buys nothing.

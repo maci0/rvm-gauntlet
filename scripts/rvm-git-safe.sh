@@ -72,6 +72,11 @@ fi
 # file is tab-separated for the same reason (key may contain "=").
 tab=$(printf '\t')
 i=0
+# mktemp (0600, O_EXCL): the pins file is sourced by the loop below, so a
+# predictable /tmp name is a symlink pre-plant that would truncate a
+# victim file and feed attacker lines into the exec'd git's env config.
+pins_file=$(mktemp "$tmp_root/rvm-git-safe.XXXXXX") || exit 99
+trap 'rm -f "$pins_file"' EXIT HUP INT TERM
 printf '%s\n' "$listing" | while IFS= read -r line; do
   case $line in
     local"$tab"*) ;;
@@ -113,8 +118,7 @@ printf '%s\n' "$listing" | while IFS= read -r line; do
     prefix="$key="
     rest_kv=$after
   done
-done > "$tmp_root/rvm-git-safe-$$.pins" || true
-trap 'rm -f "$tmp_root/rvm-git-safe-$$.pins"' EXIT HUP INT TERM
+done > "$pins_file" || true
 while IFS="$tab" read -r k v; do
   [ -n "$k" ] || continue
   # shellcheck disable=SC2034 # k/v consumed by the eval assignments below
@@ -123,8 +127,8 @@ while IFS="$tab" read -r k v; do
   eval "GIT_CONFIG_VALUE_$i=\$v"
   eval "export GIT_CONFIG_KEY_$i GIT_CONFIG_VALUE_$i"
   i=$((i + 1))
-done < "$tmp_root/rvm-git-safe-$$.pins"
-rm -f "$tmp_root/rvm-git-safe-$$.pins"
+done < "$pins_file"
+rm -f "$pins_file"
 trap - EXIT HUP INT TERM
 if [ "$i" -gt 0 ]; then
   GIT_CONFIG_COUNT=$i

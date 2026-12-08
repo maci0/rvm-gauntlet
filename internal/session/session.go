@@ -883,26 +883,37 @@ const maxGitConfigBytes = 64 << 10
 // runGitConfig runs `git -C dir config --get key` bounded, returning the
 // trimmed value or an error. A minimal local helper: session must not
 // import gitrepo (cli imports both; the store layer stays free of exec
-// plumbing), and a config read executes nothing. It goes through
-// execctx (process-group kill + WaitDelay) like every other local git
-// call: a plain CommandContext leaves a helper grandchild (a credential
-// or fsmonitor process git spawns) holding Output's pipe past the 10s
-// deadline, pinning this goroutine and the fd until it exits on its own.
+// plumbing), and a config read executes nothing. It takes the same
+// precautions as gitrepo's readers: the full safe-config pins (not just
+// fsmonitor/pager), planted GIT_CONFIG_* env stripped so it cannot
+// redefine the remote this read reports, process-group kill via execctx
+// + WaitDelay on timeout (a plain CommandContext leaves a helper
+// grandchild holding the captured pipes past the 10s deadline), and
+// capped output so a crafted config value cannot grow this process
+// without limit. A config read executes no drivers, so the static
+// pins suffice.
 func runGitConfig(dir, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	// execctx.Command, not the raw equivalent: cancellation must kill the
-	// process group (git spawns credential/transport helpers holding the
-	// captured pipes), and WaitDelay must bound Run's wait on those pipes
-	// past the deadline — the same bound every other local child here gets.
-	cmd := execctx.Command(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "config", "--get", key)
-	// Bounded writer, not cmd.Output: git could print an unbounded config
-	// value, and Output buffers it whole before the 10s ctx can stop it
-	// from growing (a pager/helper is not needed to grow it, just a long
-	// value). A remote URL is far under this cap.
+	args := []string{"-C", dir,
+		"-c", "core.fsmonitor=false",
+		"-c", "core.pager=cat",
+		"-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.sshCommand=ssh -oBatchMode=yes",
+		"-c", "credential.helper=",
+		"-c", "protocol.allow=user",
+		"-c", "diff.external=",
+		"-c", "core.attributesFile=" + os.DevNull,
+		"config", "--get", key,
+	}
+	cmd := execctx.Command(ctx, "git", args...)
+	cmd.Env = sanitizedConfigEnv()
+	// Bounded writer, not cmd.Output: git could print an unbounded
+	// config value, buffered whole before the 10s ctx stops growth.
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, maxGitConfigBytes)
 	cmd.Stdout = outW
+	cmd.Stderr = io.Discard
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
 	}
@@ -910,6 +921,37 @@ func runGitConfig(dir, key string) (string, error) {
 		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxGitConfigBytes, err)
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// sanitizedConfigEnv strips GIT_CONFIG_COUNT/KEY/VALUE/PARAMETERS env
+// config, mirroring gitrepo.sanitizedGitEnv: env config outranks repo
+// config, so a planted env could redefine remote.origin.url (the value
+// this read reports) to spoof the repo Resolve falls back on.
+func sanitizedConfigEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		upper := asciiUpperEnv(k)
+		switch upper {
+		case "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
+			continue
+		}
+		if strings.HasPrefix(upper, "GIT_CONFIG_KEY_") || strings.HasPrefix(upper, "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
+func asciiUpperEnv(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // parseGitHubRemote extracts owner/name from a GitHub remote URL (ssh or
