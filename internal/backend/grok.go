@@ -55,7 +55,7 @@ func (grok) Workdir() string { return "/workspace" }
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
 	restore := func() {}
 	err := provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
-		if env.BootTailcat {
+		if env.BootTailcat != nil && env.BootTailcat() {
 			r, err := bootTailcat(ctx, s, env)
 			if err != nil {
 				if env.Log != nil {

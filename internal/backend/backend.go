@@ -35,9 +35,10 @@ type Env struct {
 	// Message is extra instructions for a cloud agent (--rvm-message), checked by ValidateMessage; may be empty.
 	Message string
 	// BootTailcat lets grok start tailcat from the repo's cloud environment at VM boot (bootTailcat).
-	// The caller sets it only when no other launch for the repo is still waiting for its address:
-	// the environment is per repo, and a VM boots with whatever it holds then.
-	BootTailcat bool
+	// It is a func so the caller pays its store scan only on the grok path, and only once: other
+	// backends never consult it. It reports true only when no other launch for the repo is still
+	// waiting for its address: the environment is per repo, and a VM boots with whatever it holds then.
+	BootTailcat func() bool
 	Notify      *ntfy.Client // address channel for cloud agents
 	Log         io.Writer    // progress output
 	// Persist, when set, records s (including a just-started cloud Agent) before

@@ -130,10 +130,10 @@ func grokEnvJSON(ctx context.Context, repo string) (string, error) {
 	return res.EnvironmentJSON, nil
 }
 
-// deployGrokEnv saves envJSON as the repo's personal Grok environment and reads it back. Grok
-// acknowledges, then skips, a write whose text matches an earlier version of the environment, so a
-// whitespace line encoding now makes every write's text new without changing its JSON value.
-func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) error {
+// deployOneGrokEnv is deployGrokEnv's write+readback, split so the caller can
+// skip it entirely when nothing changes: a write whose JSON value already is
+// the current environment changes nothing, and Grok drops it anyway.
+func deployOneGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) error {
 	mark := strings.NewReplacer("0", " ", "1", "\t").Replace(strconv.FormatInt(now.UnixNano(), 2))
 	envJSON = strings.TrimRight(envJSON, "\n") + "\n" + mark + "\n"
 	if err := rpc(ctx, "SetPersonalEnvironmentJson", map[string]string{"repoUrl": repo, "environmentJson": envJSON}, nil); err != nil {
@@ -147,6 +147,25 @@ func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) err
 		return fmt.Errorf("the Grok environment of %s did not take the write", repo)
 	}
 	return nil
+}
+
+// deployGrokEnv saves envJSON as the repo's personal Grok environment and
+// reads it back, unless the current environment already holds the same JSON
+// value: restore then deploys the pre-boot environment it just replaced, so
+// a second identical deploy would pay a set+readback round trip to write
+// what is already there. Grok acknowledges, then skips, a write whose text
+// matches an earlier version of the environment, so a whitespace line
+// encoding now makes every actual write's text new without changing its
+// JSON value (deployOneGrokEnv).
+func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) error {
+	current, err := grokEnvJSON(ctx, repo)
+	if err != nil {
+		return err
+	}
+	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
+		return nil
+	}
+	return deployOneGrokEnv(ctx, repo, envJSON, now)
 }
 
 // sameJSON reports whether a and b hold equal JSON values, whatever their formatting.

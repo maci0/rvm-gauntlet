@@ -151,7 +151,7 @@ func provisionNoAddress(t *testing.T, s *session.Session, boot bool) (Env, error
 	addressTimeout = 20 * time.Millisecond
 	t.Cleanup(func() { addressTimeout = old })
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
-		Log: &bytes.Buffer{}, BootTailcat: boot,
+		Log: &bytes.Buffer{}, BootTailcat: func() bool { return boot },
 		Notify: &ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}
 	return env, (grok{}).Provision(context.Background(), s, env)
 }
@@ -226,8 +226,20 @@ func TestDeployGrokEnvVerifies(t *testing.T) {
 	}
 }
 
-// Grok skips a write whose text it held before, so launches on the same repo must each restore
-// the environment, though they restore the same content.
+// Deploying the environment the repo already holds skips the set+readback
+// round trips: restore after a boot writes the pre-boot value back, and a
+// second identical deploy changes nothing.
+func TestDeployGrokEnvSkipsUnchanged(t *testing.T) {
+	log := fakeGrok(t, `{"install":"make deps","terminals":[]}`, false)
+	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"install":"make deps","terminals":[]}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(log)
+	if strings.Contains(string(b), "set ") {
+		t.Errorf("unchanged environment was written: %s", b)
+	}
+}
+
 func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
 	fakeGrok(t, `{"install":"make deps"}`, false)
 	for i, id := range []string{"20261208-010206", "20261208-010207"} {
