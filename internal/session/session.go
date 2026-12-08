@@ -132,12 +132,6 @@ func hasDotDotComponent(path string) bool {
 	return false
 }
 
-func isHex(s string) bool {
-	// 7..64: short forms (7+) are what git itself prints for abbreviated ids;
-	// legacy files in the wild carry them, so they must stay loadable.
-	return len(s) >= 7 && len(s) <= 64 && textbound.IsHex(s)
-}
-
 // validate checks every field a later command acts on. Empty fields stay
 // allowed so minimal/legacy session files still load; a present field must
 // be well-formed.
@@ -178,7 +172,9 @@ func (s *Session) validate() error {
 			return errors.New("bad version")
 		}
 	}
-	if s.Base != "" && !isHex(s.Base) {
+	// Base is a git id: 7..64 hex (short forms 7+ are what git prints for
+	// abbreviated ids; legacy files carry them, so they must stay loadable).
+	if s.Base != "" && !(len(s.Base) >= 7 && len(s.Base) <= 64 && textbound.IsHex(s.Base)) {
 		return fmt.Errorf("bad base commit")
 	}
 	// Topic is the ntfy secret the cloud prompt carries; a present value must
@@ -939,7 +935,7 @@ func runGitConfig(dir, key string) (string, error) {
 		"config", "--get", key,
 	}
 	cmd := execctx.Command(ctx, "git", args...)
-	cmd.Env = sanitizedConfigEnv()
+	cmd.Env = textbound.SanitizedGitEnv()
 	// Bounded writer, not cmd.Output: git could print an unbounded
 	// config value, buffered whole before the 10s ctx stops growth.
 	var out bytes.Buffer
@@ -953,61 +949,6 @@ func runGitConfig(dir, key string) (string, error) {
 		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxGitConfigBytes, err)
 	}
 	return strings.TrimSpace(out.String()), nil
-}
-
-// sanitizedConfigEnv strips GIT_CONFIG_COUNT/KEY/VALUE/PARAMETERS env
-// config, mirroring gitrepo.sanitizedGitEnv: env config outranks repo
-// config, so a planted env could redefine remote.origin.url (the value
-// this read reports) to spoof the repo Resolve falls back on.
-func asciiFoldEqEnv(s, want string) bool {
-	if len(s) != len(want) {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if 'a' <= c && c <= 'z' {
-			c -= 'a' - 'A'
-		}
-		if c != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func asciiFoldHasPrefixEnv(s, want string) bool {
-	if len(s) < len(want) {
-		return false
-	}
-	return asciiFoldEqEnv(s[:len(want)], want)
-}
-
-func sanitizedConfigEnv() []string {
-	env := os.Environ()
-	strip := false
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		if asciiFoldEqEnv(k, "GIT_CONFIG_COUNT") || asciiFoldEqEnv(k, "GIT_CONFIG_PARAMETERS") ||
-			asciiFoldHasPrefixEnv(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefixEnv(k, "GIT_CONFIG_VALUE_") {
-			strip = true
-			break
-		}
-	}
-	if !strip {
-		return env
-	}
-	out := make([]string, 0, len(env))
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		switch {
-		case asciiFoldEqEnv(k, "GIT_CONFIG_COUNT"), asciiFoldEqEnv(k, "GIT_CONFIG_PARAMETERS"):
-			continue
-		case asciiFoldHasPrefixEnv(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefixEnv(k, "GIT_CONFIG_VALUE_"):
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
 }
 
 // parseGitHubRemote extracts owner/name from a GitHub remote URL (ssh or

@@ -6,7 +6,9 @@ package textbound
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"unicode"
@@ -425,6 +427,33 @@ func StatusSnippet(r io.Reader) (string, error) {
 
 // ErrOverflow reports that a BoundedWriter reached its cap.
 var ErrOverflow = errors.New("output exceeds size limit")
+
+// ErrFileTooLarge reports that ReadCappedFile found more than its limit.
+// The bytes read (limit+1) are still returned alongside it, so a caller
+// probing only a header can treat the sentinel as "longer than the probe".
+var ErrFileTooLarge = errors.New("file exceeds read cap")
+
+// ReadCappedFile reads at most limit+1 bytes of path, so a file larger
+// than limit reports ErrFileTooLarge (with the limit+1 bytes) instead of
+// buffering whole. The fd closes on every path.
+func ReadCappedFile(path string, limit int) ([]byte, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("ReadCappedFile: negative limit %d", limit)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > limit {
+		return b, ErrFileTooLarge
+	}
+	return b, nil
+}
 
 // OnceWriter forwards writes to w and remembers the first write
 // error. Callers whose output must reach the operator (a streamed

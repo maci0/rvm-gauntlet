@@ -235,8 +235,8 @@ func trustAgyWorkspace(dir string) error {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
-	b, err := readCappedFile(path, maxAgySettingsBytes)
-	if errors.Is(err, errFileTooLarge) {
+	b, err := textbound.ReadCappedFile(path, maxAgySettingsBytes)
+	if errors.Is(err, textbound.ErrFileTooLarge) {
 		return fmt.Errorf("agy settings %s exceeds %d bytes; trim settings.json", disp, maxAgySettingsBytes)
 	}
 	if err != nil {

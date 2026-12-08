@@ -54,7 +54,7 @@ flowchart LR
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh`/`grok` calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both ride it, so a tag means the same in both layers |
-| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer) and `HasControl` (the one control/invisible-format rule for shell-bound fields) for every layer above it |
+| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields), `SanitizedGitEnv` (the one planted-`GIT_CONFIG_*` strip for git subprocesses), and `ReadCappedFile` (the one bounded file read) for every layer above it |
 | `internal/sshtest` | in-process SSH server for tests |
 | `internal/tools` | build-tagged `tools` only: pins `govulncheck` (`golang.org/x/vuln`) in go.mod so `make vuln` runs the go.sum-verified binary, never a floating fetch; never compiled into the shipped binary |
 

@@ -429,7 +429,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		// request to gauntlet as a launch flag.
 		return usageErrf("%s takes no value (see rvm-gauntlet --help)", strings.SplitN(cmd, "=", 2)[0])
 	}
-	if isVersionToken(cmd) && !isBareVersionToken(cmd) {
+	if isVersionToken(cmd) && cmd != "--version" && cmd != "-version" {
 		// --version=x (or -version=x): a value on a boolean spelling, like
 		// --rvm-detach=yes. Refuse here rather than forwarding it to
 		// gauntlet, where nothing runs until a machine is up.
@@ -452,10 +452,6 @@ func isVersionToken(arg string) bool {
 	name, _, _ := strings.Cut(arg, "=")
 	return name == "--version" || name == "-version"
 }
-
-// isBareVersionToken reports whether arg is exactly --version/-version
-// (the switch case that prints the version), as opposed to --version=x.
-func isBareVersionToken(arg string) bool { return arg == "--version" || arg == "-version" }
 
 func dashedCommand(arg string) (string, bool) {
 	name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")

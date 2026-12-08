@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // pull's empty-bundle probe must not buffer a whole (up to
@@ -17,9 +20,9 @@ func TestReadSmallFileBoundsRead(t *testing.T) {
 	if err := os.WriteFile(full, big, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readSmallFile(full, len("# v2 git bundle\n\n"))
-	if err != nil {
-		t.Fatal(err)
+	got, err := textbound.ReadCappedFile(full, len("# v2 git bundle\n\n"))
+	if !errors.Is(err, textbound.ErrFileTooLarge) {
+		t.Fatalf("oversized: err=%v, want ErrFileTooLarge", err)
 	}
 	if len(got) != len("# v2 git bundle\n\n")+1 {
 		t.Fatalf("read %d bytes, want limit+1", len(got))
@@ -29,14 +32,14 @@ func TestReadSmallFileBoundsRead(t *testing.T) {
 	if err := os.WriteFile(head, []byte("# v2 git bundle\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err = readSmallFile(head, len("# v2 git bundle\n\n"))
+	got, err = textbound.ReadCappedFile(head, len("# v2 git bundle\n\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(got) != "# v2 git bundle\n\n" {
 		t.Fatalf("head = %q", got)
 	}
-	if _, err := readSmallFile(filepath.Join(dir, "missing"), 1); err == nil {
+	if _, err := textbound.ReadCappedFile(filepath.Join(dir, "missing"), 1); err == nil {
 		t.Fatal("missing file: want error")
 	}
 }

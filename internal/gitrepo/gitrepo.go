@@ -251,76 +251,6 @@ func configListArgs(args []string) []string {
 	return []string{"config", "--list"}
 }
 
-// sanitizedGitEnv strips the GIT_CONFIG_COUNT/KEY/VALUE env config a caller
-// could plant to define a driver the repo listing never sees: env config is
-// lower precedence than -c, but a concrete driver override is only learned
-// from the listing, so an env-only driver would escape enumeration.
-// GIT_CONFIG_GLOBAL/SYSTEM (which file git reads) and GIT_CONFIG_NOSYSTEM
-// stay: they are operator configuration — e.g. a global url.insteadOf the
-// remote lookup legitimately applies — not per-call command definitions.
-// The repo-selection vars (GIT_DIR and peers) stay too: a caller that set
-// them asked git to operate there, and driverOverrides lists that same repo.
-// Collision-safe comparison without allocating an uppercased copy per
-// entry: matches only ASCII-folded equality with want.
-func asciiFoldEq(s, want string) bool {
-	if len(s) != len(want) {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if 'a' <= c && c <= 'z' {
-			c -= 'a' - 'A'
-		}
-		if c != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func asciiFoldHasPrefix(s, want string) bool {
-	if len(s) < len(want) {
-		return false
-	}
-	return asciiFoldEq(s[:len(want)], want)
-}
-
-func sanitizedGitEnv() []string {
-	env := os.Environ()
-	// Fast path: nothing to strip (the common case) — hand back the
-	// environ copy without a second filtered allocation. Callers set
-	// c.Env only; nothing mutates the slice in place (GitCtx appends
-	// envPins, which grows a fresh backing array when cap==len from
-	// os.Environ, and runGit only assigns).
-	strip := false
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		if asciiFoldEq(k, "GIT_CONFIG_COUNT") || asciiFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
-			asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_") {
-			strip = true
-			break
-		}
-	}
-	if !strip {
-		return env
-	}
-	out := make([]string, 0, len(env))
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		// ASCII-only fold: env names are protocol tokens, and
-		// strings.ToUpper folds İ/ß into sequences git's own name
-		// matching never produces.
-		switch {
-		case asciiFoldEq(k, "GIT_CONFIG_COUNT"), asciiFoldEq(k, "GIT_CONFIG_PARAMETERS"):
-			continue
-		case asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_"):
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
-}
-
 // runGit runs git with argv (already safe-prefixed) and returns stdout capped
 // like GitCtx's; used only for the driver listing.
 func runGit(ctx context.Context, argv []string) (string, error) {
@@ -331,7 +261,7 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	c := execctx.Command(ctx, "git", argv...)
 	c.Stdout, c.Stderr = outW, errW
-	c.Env = sanitizedGitEnv()
+	c.Env = textbound.SanitizedGitEnv()
 	if err := c.Run(); err != nil {
 		return "", err
 	}
@@ -369,7 +299,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
-	c.Env = append(sanitizedGitEnv(), envPins...)
+	c.Env = append(textbound.SanitizedGitEnv(), envPins...)
 	// Never echo argv: callers pass "-C <repo>" and refspecs, and the repo
 	// path names the user (same rule as ls/doctor: no free-form values in
 	// shareable errors). The git subcommand alone keeps the error readable;

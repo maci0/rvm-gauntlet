@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -344,24 +343,6 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	}
 }
 
-// readSmallFile reads at most limit+1 bytes of path, so a file larger
-// than limit reads as longer than any threshold the caller compares
-// against it. pull's empty-bundle check compares only the bundle
-// header, but os.ReadFile would buffer the whole bundle temp (up to
-// maxBundleBytes from a runaway machine) to learn its first bytes.
-// The fd closes on every path.
-func readSmallFile(path string, limit int) ([]byte, error) {
-	if limit < 0 {
-		return nil, fmt.Errorf("readSmallFile: negative limit %d", limit)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, int64(limit)+1))
-}
-
 // pull copies the commits made on the machine since the run started (plus any
 // uncommitted work, snapshotted as refs/rvm/wip) into the local repo as
 // refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub
@@ -426,7 +407,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// header ("# v2 git bundle\n") before refusing, then nothing — so
 	// size, not stderr text alone, decides: header-only is empty.
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
-		if head, herr := readSmallFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
+		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
 			fmt.Fprintln(a.Err, "==> no new commits on the machine")
 			return nil
 		}

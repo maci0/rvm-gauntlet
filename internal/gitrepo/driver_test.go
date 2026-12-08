@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // A cloned repo config can also name filter/textconv drivers a committed
@@ -70,15 +72,15 @@ func TestGitCtxIgnoresRepoLocalFilterDrivers(t *testing.T) {
 		}
 	}
 	// A driver planted only via the environment must not run either:
-	// sanitizedGitEnv strips GIT_CONFIG_* so git never sees it.
+	// textbound.SanitizedGitEnv strips GIT_CONFIG_* so git never sees it.
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "filter.envdrv.clean")
 	t.Setenv("GIT_CONFIG_VALUE_0", script)
-	for _, kv := range sanitizedGitEnv() {
+	for _, kv := range textbound.SanitizedGitEnv() {
 		if strings.HasPrefix(kv, "GIT_CONFIG_COUNT") ||
 			strings.HasPrefix(kv, "GIT_CONFIG_KEY_") ||
 			strings.HasPrefix(kv, "GIT_CONFIG_VALUE_") {
-			t.Fatalf("env driver config survived sanitizedGitEnv: %q", kv)
+			t.Fatalf("env driver config survived SanitizedGitEnv: %q", kv)
 		}
 	}
 }

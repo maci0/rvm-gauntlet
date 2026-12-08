@@ -191,8 +191,8 @@ func trustGrokFolderAt(dir string, now time.Time) error {
 		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(lerr))
 	}
 	defer lock.release()
-	b, err := readCappedFile(path, maxTrustedFoldersBytes)
-	if errors.Is(err, errFileTooLarge) {
+	b, err := textbound.ReadCappedFile(path, maxTrustedFoldersBytes)
+	if errors.Is(err, textbound.ErrFileTooLarge) {
 		return fmt.Errorf("grok trusted folders %s exceeds %d bytes; trim trusted_folders.toml", disp, maxTrustedFoldersBytes)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

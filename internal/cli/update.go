@@ -108,18 +108,6 @@ func sameFileBytes(a, b string) bool {
 	return err == nil && ha == hb
 }
 
-// replaceFile copies src next to dst and renames it over dst, so dst is never half-written.
-// The replaced binary is kept at dst+".prev" for local rollback (see below);
-// the returned bool reports whether that rollback copy exists, so the caller
-// never promises a .prev the link failed to create.
-// Windows cannot rename over a running executable (the file is locked) and
-// has no directory Sync, so the rename+fsync contract cannot hold there;
-// refuse before touching dst instead of failing mid-replace with a raw
-// locked-file error. update already assumes a POSIX host (see README).
-func replaceFile(src, dst string) (bool, error) {
-	return replaceFileAt(src, dst, time.Time{})
-}
-
 // refuseSymlinkDst refuses when dst or dst+".prev" is a symlink: the
 // update runs from a user-writable install dir, and a planted link there
 // must not steer the .prev hardlink (os.Link follows a symlinked dst to
@@ -141,6 +129,15 @@ func refuseSymlinkDst(dst string) error {
 	return nil
 }
 
+// replaceFileAt copies src next to dst and renames it over dst, so dst is never half-written.
+// The replaced binary is kept at dst+".prev" for local rollback (see below);
+// the returned bool reports whether that rollback copy exists, so the caller
+// never promises a .prev the link failed to create.
+// Windows cannot rename over a running executable (the file is locked) and
+// has no directory Sync, so the rename+fsync contract cannot hold there;
+// refuse before touching dst instead of failing mid-replace with a raw
+// locked-file error. update already assumes a POSIX host (see README).
+// A zero now falls back to the wall clock (PruneStaleTempsAt).
 func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")

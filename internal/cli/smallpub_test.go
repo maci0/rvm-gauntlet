@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // TestReadSmallPubBoundsSiblingRead pins the bound on doctor's sibling
@@ -16,13 +19,13 @@ func TestReadSmallPubBoundsSiblingRead(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Repeat("p", maxPubKeyBytes+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readSmallPub(p); err == nil {
-		t.Fatal("oversized .pub: want error")
+	if _, err := textbound.ReadCappedFile(p, maxPubKeyBytes); !errors.Is(err, textbound.ErrFileTooLarge) {
+		t.Fatalf("oversized .pub: err=%v, want ErrFileTooLarge", err)
 	}
 	if err := os.WriteFile(p, []byte("ssh-ed25519 AAAA"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b, err := readSmallPub(p)
+	b, err := textbound.ReadCappedFile(p, maxPubKeyBytes)
 	if err != nil || string(b) != "ssh-ed25519 AAAA" {
 		t.Fatalf("small .pub: b=%q err=%v", b, err)
 	}

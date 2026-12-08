@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestReplaceFileKeepsPrevious pins the bad-release recovery path from
@@ -20,7 +21,7 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if kept, err := replaceFile(src, dst); err != nil || !kept {
+	if kept, err := replaceFileAt(src, dst, time.Time{}); err != nil || !kept {
 		t.Fatalf("replaceFile = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {
@@ -39,7 +40,7 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	if err := os.WriteFile(src, []byte("newer-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if kept, err := replaceFile(src, dst); err != nil || !kept {
+	if kept, err := replaceFileAt(src, dst, time.Time{}); err != nil || !kept {
 		t.Fatalf("replaceFile (second) = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
 	if b, err := os.ReadFile(prev); err != nil || string(b) != "new-binary" {
@@ -62,10 +63,10 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFile(src, dst); err != nil {
+	if _, err := replaceFileAt(src, dst, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFile(src, dst); err != nil {
+	if _, err := replaceFileAt(src, dst, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "new-binary" {
@@ -94,7 +95,7 @@ func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(prev, "keep"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replaceFile(src, dst); err == nil {
+	if _, err := replaceFileAt(src, dst, time.Time{}); err == nil {
 		t.Fatal("unusable prev succeeded, want fail-closed")
 	}
 	if b, err := os.ReadFile(dst); err != nil || string(b) != "old-binary" {
