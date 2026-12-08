@@ -111,6 +111,7 @@ func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		mu.Lock()
 		defer mu.Unlock()
+		logf("rpc " + r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/SetPersonalEnvironmentJson"):
 			logf("set " + body["environmentJson"])
@@ -169,7 +170,30 @@ func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	steps := strings.Split(strings.TrimSuffix(strings.TrimPrefix(string(b), "--- "), "\n"), "\n--- ")
+	allSteps := strings.Split(strings.TrimSuffix(strings.TrimPrefix(string(b), "--- "), "\n"), "\n--- ")
+	// Both deploy callers already hold the value they read under the
+	// per-repo lock, so each deploy must not re-read it: exactly one
+	// environment Get precedes each Set (caller read + write readback),
+	// never a second Get between a caller's read and its write. The
+	// address-wait alive polls (GetBackgroundComposerInfo) ride the same
+	// log and count for neither.
+	{
+		gets := 0
+		for _, step := range allSteps {
+			if strings.HasPrefix(step, "rpc /GetPersonalEnvironmentJson") {
+				gets++
+			}
+		}
+		if gets != 4 {
+			t.Fatalf("steps carry %d environment reads, want 4 (caller read + readback per deploy):\n%s", gets, b)
+		}
+	}
+	var steps []string
+	for _, step := range allSteps {
+		if strings.HasPrefix(step, "set ") || step == "cloud send" {
+			steps = append(steps, step)
+		}
+	}
 	if len(steps) != 3 || !strings.HasPrefix(steps[0], "set ") || steps[1] != "cloud send" || !strings.HasPrefix(steps[2], "set ") {
 		t.Fatalf("steps = %q, want set, cloud send, set", steps)
 	}

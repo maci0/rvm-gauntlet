@@ -278,6 +278,27 @@ func TestListReadsInstalledVersions(t *testing.T) {
 	if err := f.run("ls"); err != nil {
 		t.Fatal(err)
 	}
+	// The version refresh must ride the status probe's connection: one
+	// dial per running ssh row, not probe + Dial.
+	{
+		client, server := t.TempDir(), t.TempDir()
+		t.Setenv("HOME", client)
+		t.Setenv("RVM_SSH_KEY", "")
+		t.Setenv("SSH_AUTH_SOCK", "")
+		probeSrv := sshtest.Start(t, client, server)
+		probeSess := &session.Session{ID: "1207-150001", Backend: "ssh", Transport: session.TransportSSH, Addr: probeSrv.Addr, User: "tester", Repo: "o/r", Branch: "main", Dir: t.TempDir(), Workdir: "~/.rvm/1207-150001/r"}
+		if err := f.app.Store.Save(probeSess); err != nil {
+			t.Fatal(err)
+		}
+		before := probeSrv.Conns()
+		_ = f.run("ls")
+		if d := probeSrv.Conns() - before; d != 1 {
+			t.Fatalf("ls dialed its server %d times for one running ssh session, want 1 (probe + refresh share one connection)", d)
+		}
+		if err := f.app.Store.Remove(probeSess.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !strings.Contains(f.out.String(), "v1.55.0") || !strings.Contains(f.out.String(), "v0.35.0") {
 		t.Fatalf("ls did not show the installed versions:\n%s", f.out)
 	}

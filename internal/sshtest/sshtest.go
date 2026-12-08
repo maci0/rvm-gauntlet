@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -23,7 +24,12 @@ type Server struct {
 	Addr    string     // 127.0.0.1:port
 	HostKey ssh.Signer // the server's host key
 	Home    string     // HOME for the commands it runs
+	conns   atomic.Int64
 }
+
+// Conns reports accepted SSH connections so far: a pin for
+// dial-count regressions (one probe must not become two dials).
+func (s *Server) Conns() int64 { return s.conns.Load() }
 
 // Start serves until the test ends. The client key it accepts is written to clientHome/.ssh/id_ed25519
 // and the server's host key to clientHome/.ssh/known_hosts.
@@ -85,6 +91,7 @@ func Start(t *testing.T, clientHome, serverHome string) *Server {
 			if err != nil {
 				return
 			}
+			s.conns.Add(1)
 			wg.Go(func() { s.serve(conn, cfg) })
 		}
 	})

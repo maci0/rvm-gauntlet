@@ -124,7 +124,7 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 		lock.release()
 		return nil, err
 	}
-	if err := deployGrokEnv(ctx, repo, withBoot); err != nil {
+	if err := deployGrokEnvFrom(ctx, repo, withBoot, original); err != nil {
 		lock.release()
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func restoreGrokEnv(ctx context.Context, repo, command string) error {
 	if err != nil {
 		return err
 	}
-	return deployGrokEnv(ctx, repo, back)
+	return deployGrokEnvFrom(ctx, repo, back, current)
 }
 
 // bootEnvCommand is restoreGrokEnv's read of the stored document: the
@@ -284,6 +284,16 @@ func deployGrokEnv(ctx context.Context, repo, envJSON string) error {
 	if err != nil {
 		return err
 	}
+	return deployGrokEnvFrom(ctx, repo, envJSON, current)
+}
+
+// deployGrokEnvFrom is deployGrokEnv over a caller-known current value.
+// Both callers read current inside the same per-repo lock this deploy
+// runs under, so re-reading it here paid a redundant RPC round trip on
+// every grok launch and restore (bootTailcat/restoreGrokEnv each read
+// once, then deployGrokEnv read again) for a value the lock guarantees
+// cannot have changed in between.
+func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error {
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
 		return nil
 	}

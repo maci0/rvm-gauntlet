@@ -659,6 +659,31 @@ func (a *App) list(ctx context.Context) error {
 					probeErrs[i] = err
 					continue
 				}
+				// An ssh session's Status is itself an SSH dial, and a
+				// Running refreshVersions then dialed again (with the
+				// full retry policy) for one --version pair: two
+				// handshakes + two known_hosts parses per running row.
+				// Probe once here and refresh over that same connection;
+				// a successful dial is exactly the ssh backend's Running
+				// (ssh.go StatusErr), and a failed one names the same
+				// cause. Cloud/agy statuses never dial, so they keep
+				// the StatusErrOf + separate refresh shape.
+				if all[i].Transport == session.TransportSSH {
+					// versionProbeTimeout (20s), not probeTimeout: the ssh
+					// backend's own Status bound this dial at 20s, and the
+					// shared probe must not silently widen it to a minute.
+					pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)
+					v, perr := vm.Probe(pctx, all[i])
+					pcancel()
+					if perr != nil {
+						probeErrs[i] = fmt.Errorf("probe %s: %w", all[i].Addr, perr)
+						continue
+					}
+					states[i] = backend.Running
+					a.refreshVersionsOn(ctx, v, all[i])
+					v.Close()
+					continue
+				}
 				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 				states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
 				cancel()
@@ -722,6 +747,15 @@ func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
 		return
 	}
 	defer v.Close()
+	a.refreshVersionsOn(ctx, v, s)
+}
+
+// refreshVersionsOn is refreshVersions over an already-dialed connection:
+// list's ssh path probes with that connection, so the version read pays
+// no second dial. The caller owns v (and its time bound).
+func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Session) {
+	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
+	defer cancel()
 	d := qSessionDir(s)
 	out, err := v.OutputCtx(ctx, d+"/bin/gauntlet --version && "+d+"/bin/microagent --version")
 	if err != nil {
