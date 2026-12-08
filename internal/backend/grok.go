@@ -490,14 +490,17 @@ func grokToken() (string, error) {
 	if herr != nil {
 		return "", fmt.Errorf("grok login: home directory: %w", herr)
 	}
-	b, err := os.ReadFile(filepath.Join(home, ".grok", "auth.json"))
+	f, err := os.Open(filepath.Join(home, ".grok", "auth.json"))
 	if err != nil {
 		return "", fmt.Errorf("grok login: %w", err)
 	}
+	defer f.Close()
 	var auth map[string]struct {
 		Key string `json:"key"`
 	}
-	if err := json.Unmarshal(b, &auth); err != nil {
+	// auth.json holds only the session entry; cap the decode at 1MiB so a
+	// runaway/corrupt file cannot be buffered whole on every rpc call.
+	if err := json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&auth); err != nil {
 		return "", fmt.Errorf("grok login in ~/.grok/auth.json: parse: %w", err)
 	}
 	if auth["cursor::session"].Key == "" {

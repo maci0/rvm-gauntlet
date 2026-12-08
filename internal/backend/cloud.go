@@ -147,11 +147,14 @@ func ValidateMessage(msg string) error {
 // ReadyFile. Step 1 already posted the address, so rvm-gauntlet connects and
 // sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string) (string, error) {
-	block, err := tailcatBlock(ntfyBase, topic, pubkey)
+	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
 	}
-	key, _ := validPubkey(pubkey)
+	block, err := tailcatBlockValidated(ntfyBase, topic, key)
+	if err != nil {
+		return "", err
+	}
 	ntfyBase = strings.TrimSuffix(ntfyBase, "/") + "/"
 	if message != "" {
 		message = "\nAlso do this, which I added for this run:\n" + message + "\n"
@@ -175,6 +178,12 @@ func tailcatBlock(ntfyBase, topic, pubkey string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return tailcatBlockValidated(ntfyBase, topic, key)
+}
+
+// tailcatBlockValidated is tailcatBlock for callers that already hold the
+// validPubkey-normalized key (cloudPrompt), so the pubkey parse runs once.
+func tailcatBlockValidated(ntfyBase, topic, key string) (string, error) {
 	// ntfyBase and topic are spliced unquoted into the shell block
 	// (curl ... %[4]s%[5]s), so any shell metacharacter, whitespace or
 	// newline in them is command injection on the VM, and a topic with

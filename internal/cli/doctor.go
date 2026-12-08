@@ -128,9 +128,26 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	_, rerr := gitrepo.CheckCtx(ctx)
 	checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr, warn: true})
 	if rerr == nil {
-		for _, kv := range []string{"user.name", "user.email"} {
-			_, gerr := gitrepo.GitCtx(ctx, "config", kv)
-			checks = append(checks, check{name: "git " + kv, err: gerr})
+		// One --get-regexp answers both rows (as prepare does) instead of
+		// two git processes; a failed call fails both rows with that error.
+		cfg, cerr := gitrepo.GitCtx(ctx, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
+		name, email := "", ""
+		if cerr == nil {
+			name, email = parseGitIdentity(cfg)
+		}
+		if cerr != nil {
+			checks = append(checks, check{name: "git user.name", err: cerr}, check{name: "git user.email", err: cerr})
+		} else {
+			if name == "" {
+				checks = append(checks, check{name: "git user.name", err: errors.New("git user.name is not set")})
+			} else {
+				checks = append(checks, check{name: "git user.name"})
+			}
+			if email == "" {
+				checks = append(checks, check{name: "git user.email", err: errors.New("git user.email is not set")})
+			} else {
+				checks = append(checks, check{name: "git user.email"})
+			}
 		}
 	}
 

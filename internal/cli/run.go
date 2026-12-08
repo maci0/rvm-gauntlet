@@ -359,20 +359,26 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	}
 	// Every upload here is independent (distinct paths, one shared SSH connection): run them
 	// concurrently instead of paying each transfer's round trips in series.
-	// Read the config once: concurrent jobs sharing one *os.File would split its bytes
-	// between sessions (a file offset is shared), truncating the config on the machine.
-	cfgBytes, err := os.ReadFile(l.microagentConfig)
-	if err != nil {
-		return err
-	}
+	// One open per upload job: concurrent jobs sharing one *os.File would
+	// split its bytes between sessions (a file offset is shared). Opening
+	// (not ReadFile) streams the config bounded by UploadCtx's byte budget,
+	// so a runaway config is never buffered whole locally nor sent whole.
 	jobs := make([]func() error, 0, len(files)+3)
 	for _, f := range files {
 		jobs = append(jobs, func() error { return v.UploadCtx(ctx, f.path, f.mode, bytes.NewReader(f.data)) })
 	}
+	uploadCfg := func() error {
+		cf, err := os.Open(l.microagentConfig)
+		if err != nil {
+			return err
+		}
+		defer cf.Close()
+		return v.UploadCtx(ctx, d+"/microagent.toml", 0o600, cf)
+	}
 	jobs = append(jobs,
 		func() error { return v.UploadVerifiedCtx(ctx, l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) },
 		func() error { return v.UploadVerifiedCtx(ctx, l.micro, d+"/bin/microagent", 0o755, l.mSum) },
-		func() error { return v.UploadCtx(ctx, d+"/microagent.toml", 0o600, bytes.NewReader(cfgBytes)) },
+		uploadCfg,
 	)
 	var wg sync.WaitGroup
 	errs := make([]error, len(jobs))
