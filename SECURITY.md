@@ -102,7 +102,14 @@ What the code actually does, so expectations match reality:
   no wider than 0600 owned by you (1 MiB cap, checked via the open handle);
   on Windows only the symlink/non-regular refusal is portable
   (`internal/session/fileguard_unix.go`, `fileguard_windows.go`). A file
-  crafted by your own user account is still trusted on shape alone (T9).
+  crafted by your own user account is still trusted on shape alone (T9),
+  except that a present `workdir` is pinned to the exact provisioned
+  shape — `grok`: `/workspace`; `agy`/`ssh`: `~/.rvm/<id>/<repo-name>`
+  from the file's own ID/repo (`internal/session/session.go` `validate`,
+  `eabde34`) — and `setup.sh` refuses before its `rm -rf "$WORKDIR"` any
+  value other than `/workspace` or `$HOME/.rvm/$ID/*`
+  (`internal/remote/setup.sh`). The remote guard is a prefix check only;
+  the exact pin is the client's.
 - A relative `RVM_SSH_KEY` is refused on every key-read path (absolute
   only, `internal/vm/vm.go` `KeyPathErr`, enforced in `fileKeySigner`
   and the file half of `auth`): it would otherwise read a key from the
@@ -177,7 +184,10 @@ Supported versions: only the latest tagged release line is maintained
 `## Unreleased`, and `v0.10.2` is the latest tagged release; the next tag
 renames `## Unreleased` to its version). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
-are picked up by `rvm-gauntlet update`, which refuses to downgrade a
+are picked up by `rvm-gauntlet update` (on Windows that command now
+refuses up front, before any token lookup, API call, or download, since
+no Windows release binary ships; `update --check` still reports the
+latest tag — `internal/cli/update.go` `update`, `43c96b0`), which refuses to downgrade a
 build ahead of the latest release (`internal/cli/update.go` `update`,
 `internal/cli/update.go` `olderThree`, over `internal/version`) and keeps the replaced
 binary beside the executable as `<binary>.prev` (one generation) so a
