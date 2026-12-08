@@ -55,8 +55,13 @@ What the code actually does, so expectations match reality:
   `DeleteDeployKeysByTitle`). The cloud VM authorizes the public half
   derived from your private key file itself (`internal/vm/vm.go`
   `FileKeyPubAndErr`) — a stale sibling `.pub` is ignored (only warned
-  about by `doctor`). The GitHub token and SSH private key
-  never leave your machine. The ntfy topic, the SSH public key, and the
+  about by `doctor`). The SSH private key never leaves your machine; the
+  GitHub token is sent only as an `Authorization: Bearer` header to
+  `api.github.com` (`internal/github/github.go` `TokenCtx`, `api`) —
+  never to a machine, never on a release-asset download (which carries
+  no `Authorization` header), and since `aa83770` the API client refuses
+  redirects off that host or https-to-http downgrades, so the token
+  cannot follow a redirect off-host (`apiClient`). The ntfy topic, the SSH public key, and the
   tailcat address do travel outside SSH (agent prompt, ntfy.sh).
 - Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
   are fetched only from HTTPS URLs on GitHub hosts and SHA-256-checked
@@ -67,7 +72,10 @@ What the code actually does, so expectations match reality:
   use in cache paths — `internal/github/github.go` `validReleaseTag`,
   `checksumFor`; repo `owner/name` strings are likewise validated and
   escaped as two URL path segments on every `/repos/` call
-  (`repoEscaped`), and API JSON bodies are capped at 4 MiB (`api`).
+  (`repoEscaped`), API JSON bodies are capped at 4 MiB (`api`), and the
+  symlinked key/config paths are refused on read (`OpenNoFollowRegular`
+  in `internal/vm/vm.go` `readCappedKey`, `internal/cli/run.go`;
+  `update` also refuses a symlinked install target, `refuseSymlinkDst`).
   That detects corruption and mismatched assets; it is not a signature,
   and it does not protect against a compromised release itself (threat
   T1 in the threat model). The release workflow publishes SLSA
@@ -136,12 +144,13 @@ What the code actually does, so expectations match reality:
   `config`/`remote`/`for-each-ref`/`cat-file` calls), with
   `GIT_CONFIG_*` environment stripped — `internal/gitrepo/gitrepo.go`
   `safeGitConfig`, `driverOverrides`, `driverFreeSubcommand`,
-  `sanitizedGitEnv`), and cancelling
-  a local `git`/`gh`/`grok` call kills its whole process group on Unix
-  (`internal/execctx`; a 5s `WaitDelay` also bounds any descendant that
-  escaped the group and holds the pipes; the `agy` `tmux` launch is
-  excepted from the process group because tmux daemonizes, but keeps
-  the pipe bound); the
+  `sanitizedGitEnv`; driver names containing `=` are pinned via the
+  `GIT_CONFIG_COUNT` env tier since `c231860`, the same way in
+  `scripts/rvm-git-safe.sh` via an `mktemp` pins file), and cancelling
+  a local `git`/`gh`/`grok`/`tmux` client call kills its whole process
+  group on Unix (`internal/execctx`; a 5s `WaitDelay` also bounds any
+  descendant that escaped the group and holds the pipes; the daemonized
+  tmux server itself is untouched); the
   same prefix ships as `scripts/rvm-git-safe.sh` for the operator's own
   interactive git in a checkout, which plain `git` would otherwise run a
   crafted `core.fsmonitor`/filter/textconv driver from the repo config
