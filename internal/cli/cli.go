@@ -19,6 +19,9 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/maci0/rvm-gauntlet/internal/backend"
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
 	"github.com/maci0/rvm-gauntlet/internal/remote"
@@ -576,7 +579,7 @@ type runFlags struct {
 // (one place) also keeps the value recorded in the session file canonical, so session validation,
 // doctor, and backend.New all see the same spelling.
 func parseRunFlags(args []string) (runFlags, error) {
-	f := runFlags{backend: strings.ToLower(textbound.TrimEnvToken(os.Getenv("RVM_BACKEND")))}
+	f := runFlags{backend: foldBackendName(textbound.TrimEnvToken(os.Getenv("RVM_BACKEND")))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
@@ -614,7 +617,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				return "", usageErrf("--rvm- flag needs a value")
 			}
 			if name == "backend" {
-				v = strings.ToLower(v)
+				v = foldBackendName(v)
 			}
 			return v, nil
 		}
@@ -692,8 +695,11 @@ func nearRvmFlag(arg string) string {
 // editDistance is the Levenshtein distance between a and b, by rune:
 // a mistyped flag's accented letter is one wrong character, not two
 // wrong bytes, so a two-accent near miss still reads as the typo it is.
+// Inputs are NFC-normalized first: an NFD accent is base+combining-mark
+// (2 runes), so "--rvm-m\u00ebss\u00e4ge" spelled NFD counted 4 edits
+// and lost its suggestion where the NFC spelling counted 2.
 func editDistance(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
+	ra, rb := []rune(norm.NFC.String(a)), []rune(norm.NFC.String(b))
 	prev := make([]int, len(rb)+1)
 	for j := range prev {
 		prev[j] = j
@@ -711,6 +717,17 @@ func editDistance(a, b string) int {
 		prev = cur
 	}
 	return prev[len(rb)]
+}
+
+// foldBackendName canonicalizes a backend name (env or flag) for the closed
+// ASCII set backend registers: NFC + full case folding. strings.ToLower
+// alone leaves fold-equal confusables unfolded — a name beginning with long s
+// stays unfolded — so that spelling failed as unknown backend while "SSH" worked.
+// cases.Fold maps long-s to s, sharp-s to ss, Kelvin sign to k; NFC
+// collapses NFD spellings. No NFKC: fullwidth forms stay unknown, a
+// different token, not a case variant.
+func foldBackendName(s string) string {
+	return cases.Fold().String(norm.NFC.String(s))
 }
 
 func (f runFlags) options() map[string]string { return map[string]string{"host": f.host} }

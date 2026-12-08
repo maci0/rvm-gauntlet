@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -839,11 +840,20 @@ func checksumFor(text []byte, name string) (string, error) {
 	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		hash, rest, ok := strings.Cut(line, " ")
-		if !ok || len(hash) != sha256.Size*2 {
+		// Split at the first Unicode space, not an ASCII one: a
+		// checksums file round-tripped through a Windows editor or
+		// clipboard can carry NBSP/U+2003 separators, which an
+		// ASCII-space search misses entirely ("no checksum"). The
+		// separator is leading-field whitespace; the name (rest) is
+		// then trimmed of spaces and one binary-mode '*'.
+		i := strings.IndexFunc(line, unicode.IsSpace)
+		if i < 0 {
 			continue
 		}
-		rest = strings.TrimPrefix(rest, " ")
+		hash, rest := line[:i], strings.TrimLeftFunc(line[i:], unicode.IsSpace)
+		if len(hash) != sha256.Size*2 {
+			continue
+		}
 		rest = strings.TrimPrefix(rest, "*")
 		if norm.NFC.String(rest) != want {
 			continue

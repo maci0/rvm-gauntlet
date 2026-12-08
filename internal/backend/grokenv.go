@@ -1,11 +1,12 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"reflect"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -173,7 +174,60 @@ func deployGrokEnv(ctx context.Context, repo, envJSON string, now time.Time) err
 }
 
 // sameJSON reports whether a and b hold equal JSON values, whatever their formatting.
+// Numbers decode with UseNumber and compare as exact rationals: plain
+// float64 decoding equates distinct integers past 2^53
+// (9007199254740993 == 9007199254740992 as float64), which would read a
+// changed grok environment back as unchanged and skip the write.
 func sameJSON(a, b string) bool {
-	var va, vb any
-	return json.Unmarshal([]byte(a), &va) == nil && json.Unmarshal([]byte(b), &vb) == nil && reflect.DeepEqual(va, vb)
+	va, oka := decodeJSONValue(a)
+	vb, okb := decodeJSONValue(b)
+	return oka && okb && jsonValuesEqual(va, vb)
+}
+
+func decodeJSONValue(s string) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader([]byte(s)))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, false
+	}
+	return v, true
+}
+
+func jsonValuesEqual(a, b any) bool {
+	switch av := a.(type) {
+	case map[string]any:
+		bv, ok := b.(map[string]any)
+		if !ok || len(av) != len(bv) {
+			return false
+		}
+		for k, x := range av {
+			y, ok := bv[k]
+			if !ok || !jsonValuesEqual(x, y) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		bv, ok := b.([]any)
+		if !ok || len(av) != len(bv) {
+			return false
+		}
+		for i := range av {
+			if !jsonValuesEqual(av[i], bv[i]) {
+				return false
+			}
+		}
+		return true
+	case json.Number:
+		bv, ok := b.(json.Number)
+		if !ok {
+			return false
+		}
+		ar, aok := new(big.Rat).SetString(string(av))
+		br, bok := new(big.Rat).SetString(string(bv))
+		return aok && bok && ar.Cmp(br) == 0
+	default:
+		return a == b
+	}
 }
