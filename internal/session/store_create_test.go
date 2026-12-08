@@ -62,3 +62,30 @@ func TestSaveCreatesNestedStore(t *testing.T) {
 		t.Errorf("missingDirs after create = %v, want none", got)
 	}
 }
+
+// TestMissingDirsChainShape pins the first-save chain: the store dir
+// itself is in the list, so save() syncs it in its parent. Skipping
+// it left the store dir's own entry unsynced, and a power loss rolled
+// an acked first session back to "no store dir at all" while the
+// launch had already provisioned a machine and a deploy key.
+func TestMissingDirsChainShape(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "state", "rvm-gauntlet")
+	got := missingDirs(dir)
+	want := []string{dir, filepath.Join(parent, "state")}
+	if len(got) != len(want) {
+		t.Fatalf("missingDirs(%s) = %v, want %v", dir, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("missingDirs[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := missingDirs(dir); len(got) != 0 {
+		t.Errorf("missingDirs(existing chain) = %v, want none", got)
+	}
+}

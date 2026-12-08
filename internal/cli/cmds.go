@@ -897,6 +897,24 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err != nil {
 		return err
 	}
+	if s.Addr == "" && force && s.Agent != "" {
+		// A cloud session whose agent launched but whose address never
+		// arrived: the VM may hold a checkout and log rm can never
+		// inspect — the same unverified destruction as an unreachable
+		// machine with an address. Record durable evidence before
+		// Release archives the agent and the session file (the only
+		// pointer to that work) is deleted, exactly as the unreachable
+		// arm below does. No Agent means nothing was launched, so
+		// there is nothing remote to lose.
+		logDir := filepath.Join(a.Store.Dir, "logs")
+		if werr := ensureLogDir(logDir); werr != nil {
+			return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+		}
+		if werr := writeDroppedWorkAt(logDir, s.ID, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected", a.now()); werr != nil {
+			return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+		}
+		fmt.Fprintf(a.Err, "==> %s: no address recorded, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+	}
 	if s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		v, err := vm.Probe(pctx, s)

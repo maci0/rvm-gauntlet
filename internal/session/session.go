@@ -583,9 +583,6 @@ func (st Store) save(s *Session, publish func(tmp string) error) error {
 	// back to "no store dir at all" (see missingDirs). syncDir(st.Dir)
 	// above already made the file entry durable inside the store.
 	for _, d := range created {
-		if d == filepath.Clean(st.Dir) {
-			continue
-		}
 		if err := syncDir(filepath.Dir(d)); err != nil {
 			return fmt.Errorf("session %s: %w", s.ID, err)
 		}
