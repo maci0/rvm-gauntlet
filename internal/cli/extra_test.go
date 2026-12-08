@@ -206,7 +206,7 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 		t.Errorf("local wipe = %q", local)
 	}
 	cloud := wipeCmd(s, true)
-	if !strings.Contains(cloud, "touch ~/.rvm-release") {
+	if !strings.Contains(cloud, "touch ~/.rvm-release && sync") {
 		t.Errorf("cloud wipe = %q", cloud)
 	}
 }

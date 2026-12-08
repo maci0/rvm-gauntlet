@@ -8,6 +8,12 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## Unreleased
+
+### Fixed
+
+- Remote uploads and run markers now sync before they are acked: `UploadCtx` fsyncs the staged file and the destination directory (the deploy key, microagent config, and the gauntlet/microagent binaries a launch installs), `run.sh` syncs the one-shot `running` claim, the `exit-code` record on both sides of its rename, and the cloud release touch, and the cloud wipe/`connected` touches sync likewise — a VM crash or power loss can no longer roll an acked install back to absent/short, resurrect a finished run for a duplicate relaunch, or lose the release signal after `rm` already deleted the session. `docs/recovery.md` now inventories the pulled-work salvage copy (`refs/remotes/rvm-ID/*` in the local repo, which rides the repo backup including `.git`) and states the logical-corruption recovery path (previous home-backup generation; no tool-kept PITR of the state dir).
+
 ## 0.10.2
 
 No changes to the binary since 0.10.1, whose release build failed on a timing-dependent test (`TestCloudPromptTailcatSurvives` read the restarted server's log before it printed its address); 0.10.1 was never published. This release ships the 0.10.1 changes.

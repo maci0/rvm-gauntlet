@@ -11,6 +11,7 @@ survives what:
 | Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget (ssh and cloud alike) and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
 | Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed with a directory `fsync` whose failure surfaces (not best-effort, `textbound.SyncDir`, `internal/github/github.go` fetchRelease) and re-verified by hash on every fetch; re-downloaded on demand |
 | Remote checkout + unpushed commits | `~/.rvm/ID/` on the machine | Not backed up. Copy out with `pull` before `rm` (the bundle temp is fsynced before the local fetch, so a power loss cannot ack the pull then lose the only copy); plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
+| Pulled work (after `pull`) | local repo objects + `refs/remotes/rvm-ID/*` (branch heads, plus `wip` for the uncommitted snapshot) | The salvage copy `rm`'s work check relies on: once `pull` returns, the objects are in the local repo's own store and survive loss of the machine and of the session file. They are not separate files to back up — they ride the repo backup like any other local history — but the ref is the only name for machine-only commits: back up the whole repo including `.git`; loss of `.git` alone loses them even though `ID.dropped` still names their shas, and a restored repo without `.git` history cannot be salvaged from those shas |
 | Microagent config | local original (named by `MICROAGENT_CONFIG`) + `~/.rvm/ID/microagent.toml` on the machine | Uploaded per session; the local file is the backup and re-uploads on a fresh launch |
 | Deploy key (per-session ed25519 private key) | `~/.rvm/ID/deploy_key` on the machine only | **No local copy exists.** Generated in memory at launch, uploaded over SSH, never written to the local disk. Loss of the machine (or `rm` wipe) destroys the only copy — acceptable because the key is disposable: a fresh launch mints a new pair and a new GitHub registration (`rm`/rollback delete the old registration by id/title) |
 | agy CLI log (refusal/failure evidence for `agy` sessions) | `$XDG_CACHE_HOME/rvm-gauntlet/agy/ID.log` (user cache dir; `~/.cache/...` fallback) | Disposable cache, not in the state dir: lost with the cache dir (Status degrades to Unknown for a still-live tmux session, never Running) and removed by a successful `agy` Release. A failed Release keeps it — it is the only record of why the agent refused/failed |
@@ -111,6 +112,20 @@ Disasters:
   remote checkout. The same GitHub token deletes data (deploy keys)
   and protection (the key itself); the saved logs/`ID.dropped` files
   are the only same-credential survivors.
+
+- **Bad-deploy data loss (logical corruption).** There is no
+  point-in-time recovery of the state dir beyond your home backup's
+  own history: a bad release that writes a corrupt session file, or a
+  fat-fingered deletion of the state dir, is recovered by restoring
+  the previous home-backup generation, not by anything this tool
+  keeps. The generations this tool does keep locally are narrow: the
+  `.prev` binary (one generation, for rolling back the tool itself,
+  above) and the saved `logs/ID.log`/`ID.dropped` files beside the
+  sessions (they survive the session file, not the state dir).
+  Signaled corruption is at least loud: `Load` refuses unknown
+  fields, id mismatch, and mode/owner widening, and `List` names
+  corrupt files instead of silently dropping them — a truncated or
+  half-written file never loads as a plausible session.
 
 Known gaps: no point-in-time recovery of remote-only work (GitHub
 history is the PITR for pushed branches); backup of the state dir

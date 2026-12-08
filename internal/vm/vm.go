@@ -740,7 +740,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 		return err
 	}
 	tmp := remote.Path(rawTmp)
-	cmd := fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && mv -f %[2]s %[1]s`, q, tmp, mode)
+	cmd := uploadCmd(q, tmp, mode)
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
@@ -765,8 +765,21 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	return nil
 }
 
+// uploadCmd is the remote half of UploadCtx: stage to a unique temp,
+// chmod, fsync the staged file, rename over the destination, then fsync
+// again. The syncs make a successful upload durable — the deploy key,
+// microagent config, and binaries setup.sh execs must not ack and then
+// roll back to absent or short on a VM crash/power loss (local publishers
+// all fsync; uploads were the one ack-not-durable window left). sync(1)
+// is the portable form (GNU and BSD/macOS): a host without it fails the
+// upload loudly via the && chain instead of acking, and the caller then
+// removes the staged temp.
+func uploadCmd(q, tmp string, mode os.FileMode) string {
+	return fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && sync && mv -f %[2]s %[1]s && sync`, q, tmp, mode)
+}
+
 // uploadTempPath returns a per-call unique sibling of path for UploadCtx's
-// temp file. Retention is per-call: the file exists only during the upload
+// temp file (just below). Retention is per-call: the file exists only during the upload
 // (renamed on success, removed on failure), so duplicates cannot accumulate
 // unbounded — at most one temp per in-flight upload.
 func uploadTempPath(path string) (string, error) {

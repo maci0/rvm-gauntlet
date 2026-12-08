@@ -11,9 +11,16 @@ export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
 # and exit-code is recorded as before; a second execution, live or finished,
 # is a no-op. A stale marker from a killed run blocks only a manual relaunch,
 # never an automatic one: nothing re-runs run.sh on its own after a kill.
+# The claim is synced before gauntlet starts: without it a VM crash/power
+# loss can roll the marker back while gauntlet's commits/pushes survive, so
+# a relaunch (setup.sh retry after the crash) re-runs the whole gauntlet —
+# duplicate commits, pushes and review passes. A sync failure must not
+# skip the run (the run's work is the point), so it is loud but proceeds:
+# the unsynced claim still guards a plain replay, only not a crash replay.
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
 fi
+sync || echo "rvm-gauntlet: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
 cd "$WORKDIR" || exit 1
 # gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which overrides the checkout's
 # core.sshCommand (setup.sh's deploy-key command for host alias rvm-github), so every push failed.
@@ -63,18 +70,24 @@ code=$?
 # The exit-code file is how `wait` learns the result: a failed write must be
 # loud here (and the run counts as not-exited), never a silent missing file
 # that `wait` reports as "gone" with no run state at all.
-# Record via temp + rename: a plain > truncation torn by a kill mid-write
-# leaves an empty/partial exit-code — which setup.sh's guard reads as
-# "finished" and wait misparses — while the rename publishes the whole
-# record or none, so a rerun (blocked by the guard anyway) can never
-# observe a half-written status.
-if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code"; }; then
+# Record via temp + rename, synced on both sides of it: a plain >
+# truncation torn by a kill mid-write leaves an empty/partial exit-code —
+# which setup.sh's guard reads as "finished" and wait misparses — while
+# the rename publishes the whole record or none, so a rerun (blocked by
+# the guard anyway) can never observe a half-written status. The syncs
+# close the crash window the rename alone leaves: without them a VM
+# crash can roll exit-code back to absent while gauntlet's pushes
+# survive, and `wait` plus a setup retry then disagree about a finished
+# run (re-running it). The release touch is synced for the same reason:
+# an unsynced release file can vanish on crash while the run that
+# created it is already gone.
+if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
   rm -f "$D/.exit-code.tmp.$$"
   echo "rvm-gauntlet: failed to record exit code $code in $D/exit-code" >&2
 fi
 echo "gauntlet exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
-  touch "$RELEASE"
+  touch "$RELEASE" && sync
   echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
 fi
 # Keep the pane open on the shell that ran us. $0 is this script's path

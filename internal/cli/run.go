@@ -317,7 +317,11 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	defer v.Close()
 	if l.backend.Cloud() { // tells the agent someone connected, so it holds the VM past orphanAfter
-		if err := v.RunCtx(ctx, "touch "+backend.ConnectedFile, nil, nil, nil); err != nil {
+		// Synced: unsynced, a VM crash before the flush rolls the marker
+		// back and the agent ends its turn orphanAfter past boot while
+		// the install it interrupted is still needed — the surviving
+		// session then points at a recycled VM.
+		if err := v.RunCtx(ctx, "touch "+backend.ConnectedFile+" && sync", nil, nil, nil); err != nil {
 			return s, err
 		}
 	}
@@ -434,7 +438,13 @@ func (a *App) rollback(s *session.Session, l *launch) {
 func wipeCmd(s *session.Session, cloud bool) string {
 	cmd := fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), qSessionDir(s))
 	if cloud {
-		cmd += "; touch " + backend.ReleaseFile
+		// Synced: the release file is the only signal that ends the cloud
+		// agent's turn; unsynced it can roll back on a VM crash while rm
+		// already deleted the session (and its local record), stranding
+		// the VM holding a quota slot. rm -rf needs no sync: the wiped
+		// dir must stay gone, and a rollback resurrecting it only leaves
+		// debris a retry re-wipes, never data loss.
+		cmd += "; touch " + backend.ReleaseFile + " && sync"
 	}
 	return cmd
 }
