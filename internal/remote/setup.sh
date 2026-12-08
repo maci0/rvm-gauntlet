@@ -210,7 +210,58 @@ if [ -n "$zig_v" ]; then
     # No --quiet: BSD shasum -c rejects unknown options, and the check's output lands in the
     # launch log either way, so silence buys nothing.
     echo "$sha  $zig_tar" | sha256 -c -
-    tar -xJf "$zig_tar" -C "$zig_tmpdir" --strip-components=1
+    # Listing gate before extraction: the tarball is checksum-pinned, but a
+    # poisoned index entry naming a different ziglang.org object could still
+    # carry absolute/parent members, or a symlink/hardlink whose target
+    # escapes $zig_tmpdir (a later member written through such a link lands
+    # outside on tar builds without GNU's built-in guard). Refuse absolute
+    # or parent members, and link entries (verbose listing: tar -t shows
+    # links as plain paths) whose resolved target leaves the extraction
+    # tree; internal relative links a Zig tarball legitimately carries
+    # stay allowed. --strip-components=1 drops the top dir, so a member
+    # pkg/a/b resolves to a/b under $zig_tmpdir: its link target is
+    # resolved against pkg/a, and anything reaching pkg/.. escapes.
+    bad_entry=""
+    zig_listing=$(tar -tJf "$zig_tar")
+    while IFS= read -r entry; do
+      case $entry in
+        /*|../*|*/../*|*/..) bad_entry=$entry; break ;;
+        *) ;;
+      esac
+    done <<EOF
+$zig_listing
+EOF
+    if [ -n "$bad_entry" ]; then
+      echo "ziglang.org tarball for $zig_v lists unsafe entry: $bad_entry" >&2
+      exit 1
+    fi
+    while IFS= read -r ventry; do
+      case $ventry in
+        l*|h*) ;;
+        *) continue ;;
+      esac
+      link_target=$(printf '%s' "$ventry" | sed -n 's/.* -> //p')
+      case $link_target in
+        /*) bad_entry=$ventry; break ;;
+        *) ;;
+      esac
+      # Strip " -> target" first: in a verbose line the last field is the
+      # target, not the member name.
+      link_name=$(printf '%s' "$ventry" | sed 's/ -> .*//' | awk '{print $NF}')
+      # link_name is pkg/<path>; resolve target from pkg/<path>/..
+      # A target that climbs past pkg/ (.. count exceeding the member's
+      # depth below pkg/) escapes $zig_tmpdir.
+      depth=$(printf '%s' "$link_name" | awk -F/ '{print NF-2}')
+      ups=$(printf '%s' "$link_target" | tr '/' '\n' | grep -c '^\.\.$' || true)
+      if [ "$ups" -gt "$depth" ]; then bad_entry=$ventry; break; fi
+    done <<EOF
+$(tar -tvJf "$zig_tar" || true)
+EOF
+    if [ -n "$bad_entry" ]; then
+      echo "ziglang.org tarball for $zig_v lists escaping link: $bad_entry" >&2
+      exit 1
+    fi
+    tar -xJf "$zig_tar" -C "$zig_tmpdir" --strip-components=1 --no-same-owner --no-same-permissions
     # Publish by renaming into place only if still absent; a racer that
     # lost keeps the winner's install (same checksum-verified content).
     if [ ! -x "$z/zig" ]; then
