@@ -17,7 +17,8 @@ import (
 // a private key may legitimately be 0644 on some setups and ssh itself
 // only warns).
 func OpenNoFollowRegular(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // path is the caller's configured credential path
+	// path is the caller's configured credential path, not user input.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}

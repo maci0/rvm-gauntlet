@@ -329,8 +329,12 @@ vuln:
 # by a second, divergent flag list; check-unassigned-uppercase rides that
 # same pass only for rvm-git-safe.sh in a follow-up line because run.sh/
 # setup.sh read vars rendered into the sourced vars file by rvm-gauntlet.
-# Not enabled, each verified to fail on this tree: require-double-brackets /
-# require-variable-braces (mass style rewrite). add-default-case is enabled:
+# require-double-brackets rides that same rvm-only pass: rvm-git-safe.sh is
+# #!/bin/sh, where shellcheck's check does not fire, so it passes today and
+# a future bash-style edit introducing [ stays gated. It is not enabled on
+# the main pass: run.sh/setup.sh (bash) still use [ throughout.
+# Not enabled, verified to fail on this tree: require-variable-braces
+# (mass style rewrite). add-default-case is enabled:
 # every case carries an explicit *) arm (empty where fall-through is
 # intended), so a new case without one fails the gate instead of silently
 # ignoring the unmatched value.
@@ -375,7 +379,7 @@ check:
 	( gate_run mod-tidy go mod tidy -diff ) & pids="$$pids mod-tidy:$$!"; \
 	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
 	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
-	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
+	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
 	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) & pids="$$pids py-compile:$$!"; \
 	gate_wait "$$pids" || exit 1; \
 	$(MAKE) test || exit 1; \
