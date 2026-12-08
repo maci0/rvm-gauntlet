@@ -18,7 +18,7 @@ Supported platforms (the claim CI and releases are judged against): local runs o
 make help          # list every target
 make build         # binary to .scratch/rvm-gauntlet
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
-make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, workflow-shell, py-compile, tests, SBOM LF + makefile-pins + changelog self-check (PYTHONWARNINGS=error)
+make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, workflow-shell, py-compile, tests, test-collection, SBOM LF + makefile-pins + changelog self-check (PYTHONWARNINGS=error)
 make race          # tests under the race detector (needs a C compiler; nightly CI + `make release`, not in `make check`)
 make cross         # vet+fix-diff+build the CI cross matrix (release targets + windows/amd64); `make check` alone vets only the host GOOS
 make fmt           # gofmt -s -w cmd internal
@@ -38,6 +38,8 @@ The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outsid
 `PKG` is required (`make test-one` without it fails with guidance instead of silently running the whole suite — that is `make test`). `RUN` is a Go test regexp; omit it to run one whole package. A `RUN` matching no test fails the target instead of passing with nothing run — check the name when it does.
 
 ## Before a pull request
+
+`make check` also runs `scripts/check_test_collection.py`: a test declared behind a build tag no gate builds runs nowhere and still passes every binary, so the guard compiles each test binary for linux/darwin/windows and requires every declared Test/Fuzz/Benchmark/Example to appear in a collected set (`go tool nm`), or be allowlisted with a reason there.
 
 Run `make check` (this host) plus `make cross` if you touched GOOS-specific code — together they reproduce `.github/workflows/ci.yml` (`make check` on Linux/macOS and the cross vet/build job), so a green local run means green CI. The nightly schedule job additionally runs the race suite (`make race`, which prints its wall time and any skips and keeps `.scratch/race-output.txt`; CI uploads it per run, and uploads `test-output-<os>-<sha>` from each `make check` leg) and `make vuln` (pinned govulncheck from go.mod, reachable-CVE scan of the compiled set) on main; run race locally after changing concurrent code (`make race`). Use the make target, not a bare `go test -race …`: the Makefile pins the tailcat build tags, `-mod=readonly`, proxy/sumdb and `TMPDIR` that CI uses, so a bare invocation can pass locally yet fail in CI (or the reverse). Agent rules (flag/command doc rule, embedded-script rebuild, release sequence) live only in [AGENTS.md](AGENTS.md); keep them there, not here.
 

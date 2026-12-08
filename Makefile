@@ -178,7 +178,7 @@ help:
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, workflow-shell, py-compile, tests, SBOM LF, makefile-pins, changelog self-check"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, workflow-shell, py-compile, tests, test-collection, SBOM LF, makefile-pins, changelog self-check"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag): make release VERSION=0.1.0"
@@ -343,6 +343,7 @@ check:
 	( shellcheck --norc -S style --enable=check-unassigned-uppercase scripts/rvm-git-safe.sh ) || { echo "shellcheck-unassigned: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "shellcheck-unassigned: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) || { echo "py-compile: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "py-compile: $$(( $$(date +%s) - start ))s"; \
 	$(MAKE) test || exit 1; start=$$(date +%s); \
+	( PYTHONWARNINGS=error python3 scripts/check_test_collection.py ) || { echo "test-collection: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "test-collection: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/make_sbom_lf_test.py ) || { echo "sbom-lf: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "sbom-lf: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	( PYTHONWARNINGS=error python3 scripts/makefile_pins_test.py ) || { echo "makefile-pins: $$(( $$(date +%s) - start ))s (FAILED)"; exit 1; }; echo "makefile-pins: $$(( $$(date +%s) - start ))s"; start=$$(date +%s); \
 	clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
