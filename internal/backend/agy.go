@@ -110,29 +110,26 @@ func userCacheDir() (string, error) {
 // cache file lands in the real cache dir (status would then read the
 // wrong file and report Unknown for a refused agent).
 func agyLog(s *session.Session) (string, error) {
-	d := ""
+	d, err := rvmCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log"), nil
+}
+
+// rvmCacheDir is the cache root agyLog and the grok environment lock
+// share: an absolute $XDG_CACHE_HOME, else the platform cache dir.
+func rvmCacheDir() (string, error) {
 	if v := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); v != "" {
 		if !filepath.IsAbs(v) {
 			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
 		}
-		d = v
-	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
-		// Blank counts as unset: use the platform cache dir (like
-		// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
-		// that would split this log from every other cache file.
-		v, err := userCacheDir()
-		if err != nil {
-			return "", err
-		}
-		d = v
-	} else {
-		v, err := userCacheDir()
-		if err != nil {
-			return "", err
-		}
-		d = v
+		return v, nil
 	}
-	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log"), nil
+	// Blank counts as unset: use the platform cache dir (like
+	// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
+	// that would split this log from every other cache file.
+	return userCacheDir()
 }
 
 // launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode

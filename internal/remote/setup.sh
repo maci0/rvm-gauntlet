@@ -78,10 +78,40 @@ if [ ! -d "$WORKDIR/.git" ]; then
   # clone is kept; anything else in $WORKDIR is debris from a clone killed
   # halfway, so clear it before publishing instead of nesting the checkout
   # inside it. Retention is bounded: the debris is one checkout's worth.
+  # Claim $WORKDIR with mkdir (atomic: exactly one racer succeeds) and
+  # move the clone's top-level entries in (moved whole, .git first so a
+  # racing reader converges on the winner the moment it lands). A plain
+  # mv of the clone onto $WORKDIR nests inside the winner's directory
+  # when it already exists — exits 0 while burying our clone at
+  # $WORKDIR/repo/.git, junk the winner's run could commit — and rm -rf
+  # before it could delete a winner's fresh checkout in the gap. The
+  # loser polls briefly for the winner's .git (per-entry renames, far
+  # inside the poll) and only a still-absent .git is debris, cleared
+  # for one retry of the claim.
   if [ ! -d "$WORKDIR/.git" ]; then
-    rm -rf "$WORKDIR"
     mkdir -p "$(dirname "$WORKDIR")"
-    mv "$clone_tmp/repo" "$WORKDIR" 2>/dev/null || [ -d "$WORKDIR/.git" ]
+    publish_clone() {
+      mv "$clone_tmp/repo/.git" "$WORKDIR/.git" 2>/dev/null || [ -d "$WORKDIR/.git" ]
+      for entry in "$clone_tmp"/repo/* "$clone_tmp"/repo/.[!.]* "$clone_tmp"/repo/..?*; do
+        [ -e "$entry" ] || continue
+        mv "$entry" "$WORKDIR/" 2>/dev/null || [ -e "$WORKDIR/$(basename "$entry")" ]
+      done
+    }
+    if mkdir "$WORKDIR" 2>/dev/null; then
+      publish_clone
+    elif [ ! -d "$WORKDIR/.git" ]; then
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ -d "$WORKDIR/.git" ] && break
+        sleep 0.1
+      done
+      if [ ! -d "$WORKDIR/.git" ]; then
+        rm -rf "$WORKDIR"
+        if mkdir "$WORKDIR" 2>/dev/null; then
+          publish_clone
+        fi
+      fi
+    fi
+    unset -f publish_clone
   fi
   rm -rf "$clone_tmp"
   trap - EXIT

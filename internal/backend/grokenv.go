@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -47,6 +51,35 @@ const (
 	grokEnvTimeout = time.Minute
 )
 
+// grokEnvLockPath names the per-repo lock serializing a Grok personal
+// environment read-modify-write across concurrent launches (double-
+// launched rvm-gauntlet). It lives in the cache dir beside the per-
+// session agy log; the lock file is removed on release, so retention
+// is one file per repo while a launch holds it. The repo reaches the
+// file name only as a hash, so no path component can be smuggled in.
+func grokEnvLockPath(repo string) (string, error) {
+	d, err := rvmCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(d, "rvm-gauntlet", "agy")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("grok env lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
+	}
+	sum := sha256.Sum256([]byte(repo))
+	return filepath.Join(dir, "grok-env-"+hex.EncodeToString(sum[:8])+".lock"), nil
+}
+
+// acquireGrokEnvLock serializes one repo's environment deploy/restore;
+// the caller re-reads the environment inside it.
+func acquireGrokEnvLock(repo string) (*trustLock, error) {
+	lockPath, err := grokEnvLockPath(repo)
+	if err != nil {
+		return nil, err
+	}
+	return acquireTrustLock(lockPath)
+}
+
 // bootTailcat puts this session's tailcat block into the repo's personal Grok environment as a boot
 // terminal, so the VM the next launch creates starts tailcat on its own. The returned restore puts
 // the environment back as it was; call it once the address is in (the VM has booted) or the launch
@@ -61,29 +94,82 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	// every $variable in the block; base64 has no character a shell expands.
 	command := "echo " + base64.StdEncoding.EncodeToString([]byte(block)) + " | base64 -d | bash"
 	repo := "github.com/" + s.Repo
+	// Serialize the read-modify-write: two launches for one repo racing
+	// here both read the same original and each deployed its own boot
+	// terminal over the other's. The restore below re-reads inside the
+	// same lock instead of replaying its snapshot, so a rerun removes
+	// only the terminal it deployed (compare-and-strip): a peer launch
+	// that replaced ours keeps its terminal until its own restore.
+	lock, lerr := acquireGrokEnvLock(repo)
+	if lerr != nil {
+		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
+	}
 	original, err := grokEnvJSON(ctx, repo)
 	if err != nil {
+		lock.release()
 		return nil, err
 	}
 	withBoot, err := withBootTerminal(original, command)
 	if err != nil {
-		return nil, err
-	}
-	// Restore without the boot terminal, which also drops one a crashed earlier launch left behind.
-	back, err := withBootTerminal(original, "")
-	if err != nil {
+		lock.release()
 		return nil, err
 	}
 	if err := deployGrokEnv(ctx, repo, withBoot); err != nil {
+		lock.release()
 		return nil, err
 	}
+	lock.release()
 	return func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grokEnvTimeout)
 		defer cancel()
-		if err := deployGrokEnv(rctx, repo, back); err != nil && env.Log != nil {
-			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(err.Error())))
+		if rerr := restoreGrokEnv(rctx, repo, command); rerr != nil && env.Log != nil {
+			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(rerr.Error())))
 		}
 	}, nil
+}
+
+// restoreGrokEnv removes only this launch's boot terminal: inside the
+// per-repo lock it re-reads the current environment, and when the boot
+// terminal's command is no longer ours (a peer launch replaced it) the
+// environment is left untouched for that peer's restore to clean. A
+// terminal nobody holds — a crashed earlier launch's — is also removed
+// only when it is the one this restore deployed; otherwise the next
+// launch's deploy replaces it and its restore strips it.
+func restoreGrokEnv(ctx context.Context, repo, command string) error {
+	lock, err := acquireGrokEnvLock(repo)
+	if err != nil {
+		return fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
+	}
+	defer lock.release()
+	current, err := grokEnvJSON(ctx, repo)
+	if err != nil {
+		return err
+	}
+	if bootEnvCommand(current) != command {
+		return nil
+	}
+	back, err := withBootTerminal(current, "")
+	if err != nil {
+		return err
+	}
+	return deployGrokEnv(ctx, repo, back)
+}
+
+// bootEnvCommand is restoreGrokEnv's read of the stored document: the
+// boot terminal's command under it, "" when absent or unreadable.
+func bootEnvCommand(envJSON string) string {
+	var obj struct {
+		Terminals []map[string]string `json:"terminals"`
+	}
+	if err := json.Unmarshal([]byte(envJSON), &obj); err != nil {
+		return ""
+	}
+	for _, term := range obj.Terminals {
+		if term["name"] == bootTerminal {
+			return term["command"]
+		}
+	}
+	return ""
 }
 
 // withBootTerminal returns envJSON with the boot terminal set to command, or removed when command is
@@ -180,7 +266,9 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 // what is already there. Grok acknowledges, then skips, a write whose text
 // matches an earlier version of the environment, so a whitespace nonce
 // makes every actual write's text new without changing its JSON value
-// (deployOneGrokEnv).
+// (deployOneGrokEnv). Callers hold the per-repo lock (acquireGrokEnvLock)
+// across their read-modify-write, so the unchanged check and the write
+// it guards cannot interleave with a peer launch's deploy for the repo.
 func deployGrokEnv(ctx context.Context, repo, envJSON string) error {
 	current, err := grokEnvJSON(ctx, repo)
 	if err != nil {
