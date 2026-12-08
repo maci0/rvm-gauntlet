@@ -32,6 +32,20 @@ unexport GOROOT
 unexport GOTMPDIR
 VERSION := dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
+# Preflight before any `go` shell-out below (HOST_OS/HOST_ARCH, LOCAL_GO): on
+# a machine without Go those $(shell ...) calls would otherwise fail with a
+# bare `go: not found` and then the misleading `cannot parse go version`
+# below, burying the real problem. `help` is the only goal allowed to run
+# go-less; every other goal errors here with the pinned version named. Runs
+# before GO_VERSION is derived, so the message reads it straight from go.mod.
+ifneq ($(MAKECMDGOALS),help)
+# `command -v` exits 127 (not 1) when the command is missing in dash/sh and
+# some shells, so accept any non-zero exit as missing — the original
+# `==0` success test at the older-Go check below is the real gate.
+ifneq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
+$(error go not found on PATH; this repo pins Go $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod) in go.mod — install it (https://go.dev/dl/) and re-run; CONTRIBUTING.md lists all prerequisites)
+endif
+endif
 GO_VERSION := $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod)
 export GOTOOLCHAIN := go$(GO_VERSION)
 # tailcat pulls in tailscale.com as a library; its official build-tags.txt
@@ -88,11 +102,13 @@ ifeq ($(SOURCE_DATE_EPOCH),)
 export SOURCE_DATE_EPOCH := 0
 endif
 ifeq ($(GO_VERSION),)
-$(error cannot parse go version from go.mod)
+$(error cannot parse go version from go.mod (no `go X.Y.Z` line found; is go.mod present and unmodified?))
 endif
-# Preflight for the clean-clone case: name the pinned version instead of
-# leaving `go: command not found` / `go.mod requires go >= X` as the first
-# error. Only `help` runs without go; every other target needs it.
+# Older-local-Go hint for the clean-clone case: name the pin instead of
+# leaving `go.mod requires go >= X` as the first error. The missing-Go
+# error itself fires earlier (above GO_VERSION); `help` is the only goal
+# allowed to run go-less. The command -v guard stays as belt-and-braces
+# for the help goal and exotic shells whose command -v differs.
 ifneq ($(MAKECMDGOALS),help)
 ifeq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
 LOCAL_GO := $(shell GOTOOLCHAIN=local go version 2>/dev/null | sed -n 's/.*go\([0-9.]*\).*/\1/p')
@@ -104,8 +120,6 @@ ifeq ($(LOCAL_OLDER),1)
 $(warning local Go $(LOCAL_GO) is older than the go.mod pin $(GO_VERSION); if GOTOOLCHAIN=local blocks the auto-download, install Go $(GO_VERSION) (see CONTRIBUTING.md Prerequisites) or unset GOTOOLCHAIN)
 endif
 endif
-else
-$(error go not found on PATH; this repo pins Go $(GO_VERSION) in go.mod — install it (https://go.dev/dl/) and re-run; CONTRIBUTING.md lists all prerequisites)
 endif
 endif
 # `make release` without VERSION would otherwise run the full check+race gate
