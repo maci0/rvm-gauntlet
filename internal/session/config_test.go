@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 func TestDefaultStoreXDG(t *testing.T) {
@@ -24,6 +26,23 @@ func TestDefaultStoreXDG(t *testing.T) {
 }
 
 func TestStateDirErr(t *testing.T) {
+	// A missing home with no absolute XDG_STATE_HOME names no durable
+	// store (DefaultStore's TempDir fallback would strand sessions
+	// across a HOME change), so it fails like a relative value. An
+	// absolute XDG_STATE_HOME needs no home. Only assert when
+	// HomeDir cannot resolve via passwd.
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_STATE_HOME", "")
+	if _, herr := textbound.HomeDir(); herr != nil {
+		if err := StateDirErr(); err == nil || !strings.Contains(err.Error(), "no home directory") {
+			t.Errorf("StateDirErr(no home, no XDG) = %v, want no-home refusal", err)
+		}
+		t.Setenv("XDG_STATE_HOME", "/xdg/state")
+		if err := StateDirErr(); err != nil {
+			t.Errorf("StateDirErr(no home, absolute XDG) = %v, want nil", err)
+		}
+	}
+	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_STATE_HOME", "relstate")
 	if err := StateDirErr(); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("StateDirErr(relative) = %v, want relative refusal", err)

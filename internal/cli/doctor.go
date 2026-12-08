@@ -139,10 +139,17 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			keyErr = serr
 		}
 	}
+	// A default microagent config with no home names no operator file:
+	// report the cause instead of probing the temp-dir anchor (which a
+	// planted file there would pass while a launch refuses).
+	microErr := microagentConfigErr()
+	if microErr == nil {
+		microErr = checkMicroagentConfig(microCfg)
+	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
-		{name: "microagent config " + textbound.DisplayPath(microCfg), err: checkMicroagentConfig(microCfg)},
+		{name: "microagent config " + textbound.DisplayPath(microCfg), err: microErr},
 		{name: cacheName, err: cacheErr},
 	}
 	// State dir mirrors the cache check: a relative XDG_STATE_HOME is

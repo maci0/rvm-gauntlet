@@ -861,7 +861,11 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 // local paths a grok session has. s.ID is validated at session load and
 // reaches the file name only through that validation.
 func resumeLockPath(s *session.Session) (string, error) {
-	dir := filepath.Dir(agyLog(s))
+	logPath, err := agyLog(s)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(logPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("resume lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}

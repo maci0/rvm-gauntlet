@@ -21,7 +21,7 @@ func TestAgyLogTailBoundsRead(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "rvm-gauntlet", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(agyLog(&session.Session{ID: id}), log, 0o600); err != nil {
+	if err := os.WriteFile(agyLogPath(&session.Session{ID: id}), log, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := agyLogTail(&session.Session{ID: id})
@@ -39,7 +39,7 @@ func TestAgyLogTailBoundsRead(t *testing.T) {
 	if err := os.MkdirAll(short, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(agyLog(&session.Session{ID: "short1"}), []byte("Failed to send message\n"), 0o600); err != nil {
+	if err := os.WriteFile(agyLogPath(&session.Session{ID: "short1"}), []byte("Failed to send message\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err = agyLogTail(&session.Session{ID: "short1"})

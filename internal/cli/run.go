@@ -65,8 +65,19 @@ func (a *App) run(ctx context.Context, args []string) error {
 	// "attaching needs a terminal" first would send the operator to fix
 	// their terminal instead of their backend. prepare() calls
 	// backend.New first thing, so validating here costs one map lookup.
+	// It also precedes the state gate below: an unknown backend is a
+	// usage error (exit 2), like the flag errors above, not a state error.
 	if _, err := backend.New(f.backend, f.options()); err != nil {
 		return usageErrf("%s", err.Error())
+	}
+	// The launch is store-backed (start saves a session): the relative
+	// XDG_STATE_HOME gate lives here, after the usage checks above, so a
+	// --rvm-* usage error (exit 2) and --rvm-help win over it — exactly
+	// the order the FlagSet/store commands get from dispatch.
+	if a.storeFromEnv {
+		if err := session.StateDirErr(); err != nil {
+			return err
+		}
 	}
 	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
@@ -130,6 +141,9 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	l.microagentConfig = microagentConfig()
+	if err := microagentConfigErr(); err != nil {
+		return nil, err
+	}
 	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
 		return nil, err
 	}
@@ -211,9 +225,29 @@ func microagentConfig() string {
 	}
 	home, herr := textbound.HomeDir()
 	if herr != nil {
-		return filepath.Join(os.TempDir(), ".microagent", "config.toml")
+		// No home to anchor to: a temp-dir anchor would silently use
+		// (and upload) whatever config sits there instead of the
+		// operator's. Anchor under a nonexistent path so
+		// checkMicroagentConfig fails naming the default;
+		// microagentConfigErr reports the cause.
+		return filepath.Join(os.TempDir(), "rvm-gauntlet-no-home", ".microagent", "config.toml")
 	}
 	return filepath.Join(home, ".microagent", "config.toml")
+}
+
+// microagentConfigErr reports a default microagent config with no home
+// to anchor it to (MICROAGENT_CONFIG unset/blank and HomeDir failing):
+// the temp-dir anchor above names no operator config, so a launch must
+// refuse rather than upload an unrelated file. An explicit
+// MICROAGENT_CONFIG needs no home.
+func microagentConfigErr() error {
+	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
+		return nil
+	}
+	if _, err := textbound.HomeDir(); err != nil {
+		return fmt.Errorf("no home directory for the default microagent config (set HOME or MICROAGENT_CONFIG to an absolute path)")
+	}
+	return nil
 }
 
 // checkMicroagentConfig requires p to name a readable regular file: the

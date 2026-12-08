@@ -98,27 +98,35 @@ func userCacheDir() (string, error) {
 
 // agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
 // error lines, so the pane does not. The cache root mirrors cli.cacheDir's
-// XDG_CACHE_HOME rule (path env: ASCII-trimmed, blank counts as unset);
-// os.UserCacheDir alone errors on a blank/padded value and would silently
-// route the log to the temp dir, splitting it from every other cache file.
-func agyLog(s *session.Session) string {
+// XDG_CACHE_HOME rule (path env: ASCII-trimmed, blank counts as unset) and
+// its refusals: a relative XDG_CACHE_HOME or a missing home errors here
+// instead of silently routing the log to the temp dir while every other
+// cache file lands in the real cache dir (status would then read the
+// wrong file and report Unknown for a refused agent).
+func agyLog(s *session.Session) (string, error) {
 	d := ""
-	if v := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); v != "" && filepath.IsAbs(v) {
+	if v := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); v != "" {
+		if !filepath.IsAbs(v) {
+			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
+		}
 		d = v
-	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set && strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n") == "" {
+	} else if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
 		// Blank counts as unset: use the platform cache dir (like
 		// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
 		// that would split this log from every other cache file.
-		if v, err := userCacheDir(); err == nil {
-			d = v
+		v, err := userCacheDir()
+		if err != nil {
+			return "", err
 		}
-	} else if v, err := userCacheDir(); err == nil {
+		d = v
+	} else {
+		v, err := userCacheDir()
+		if err != nil {
+			return "", err
+		}
 		d = v
 	}
-	if d == "" {
-		d = os.TempDir()
-	}
-	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log")
+	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log"), nil
 }
 
 // launch runs the agy TUI in a detached local tmux session: remote agents have no print or ACP mode
@@ -132,7 +140,11 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	if err := trustAgyWorkspace(s.Dir); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(agyLog(s)), 0o700); err != nil {
+	logPath, err := agyLog(s)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		return err
 	}
 	s.Agent = tmuxName(s)
@@ -146,7 +158,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	// because it can differ from execctx's bound).
 	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
-		"--log-file", agyLog(s), "-i", prompt)
+		"--log-file", logPath, "-i", prompt)
 	c.WaitDelay = tmuxWaitDelay
 	var out bytes.Buffer
 	outW := textbound.NewBoundedWriter(&out, textbound.ErrorSnippetBytes)
@@ -397,7 +409,11 @@ func (agy) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 // (clamped to a regular file the stat describes) so Status never buffers
 // the whole CLI log. The fd closes on every path.
 func agyLogTail(s *session.Session) ([]byte, error) {
-	f, err := os.Open(agyLog(s))
+	logPath, err := agyLog(s)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(logPath)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +450,11 @@ func (agy) Release(ctx context.Context, s *session.Session) error {
 	} else if _, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
 		return err
 	}
-	if err := os.Remove(agyLog(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	logPath, err := agyLog(s)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(logPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

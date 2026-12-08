@@ -31,7 +31,7 @@ func TestAgyStatusLogClassification(t *testing.T) {
 	}
 	writeLog := func(body string) {
 		t.Helper()
-		if err := os.WriteFile(agyLog(s), []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(agyLogPath(s), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestAgyStatusLogClassification(t *testing.T) {
 	}
 	// Missing log after a live tmux session is Unknown, never Running:
 	// Status cannot distinguish a dead agent from an unread log.
-	if err := os.Remove(agyLog(s)); err != nil {
+	if err := os.Remove(agyLogPath(s)); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.Status(context.Background(), s); got != Unknown {
@@ -75,13 +75,13 @@ func TestAgyReleaseAbsentSessionRemovesLog(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(cache, "rvm-gauntlet", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(agyLog(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {
+	if err := os.WriteFile(agyLogPath(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Release(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(agyLog(s)); !os.IsNotExist(err) {
+	if _, err := os.Stat(agyLogPath(s)); !os.IsNotExist(err) {
 		t.Errorf("Release left the agy log behind (stat err = %v); a reused ID would inherit its refusal marker", err)
 	}
 	// kill-session path: session present, Release must kill it. The stub
@@ -92,13 +92,13 @@ func TestAgyReleaseAbsentSessionRemovesLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	if err := os.WriteFile(agyLog(s), []byte("old\n"), 0o600); err != nil {
+	if err := os.WriteFile(agyLogPath(s), []byte("old\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Release(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(agyLog(s)); !os.IsNotExist(err) {
+	if _, err := os.Stat(agyLogPath(s)); !os.IsNotExist(err) {
 		t.Errorf("Release (kill path) left the agy log behind (stat err = %v)", err)
 	}
 }

@@ -64,9 +64,11 @@ func KeyPath() string {
 	if err != nil {
 		// No home to anchor to (HOME unset, no passwd entry): an empty Join
 		// would make the key path cwd-relative and silently pick up a key
-		// planted in the launch directory. Anchor under the temp dir, where
-		// the read fails at once under a path that names the default.
-		home = os.TempDir()
+		// planted in the launch directory, and a temp-dir anchor would
+		// authorize whatever key happens to sit there instead of the
+		// operator's default. Anchor under a nonexistent path so every
+		// read fails naming the default; KeyPathErr reports the cause.
+		home = filepath.Join(os.TempDir(), "rvm-gauntlet-no-home")
 	}
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
@@ -78,8 +80,14 @@ func KeyPath() string {
 // for display paths; the key-read sites (fileKeySigner, auth) enforce
 // it themselves, and prepare/doctor check it up front.
 func KeyPathErr() error {
-	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" && !filepath.IsAbs(p) {
-		return fmt.Errorf("path in $RVM_SSH_KEY is relative (set an absolute path or unset it)")
+	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" {
+		if !filepath.IsAbs(p) {
+			return fmt.Errorf("path in $RVM_SSH_KEY is relative (set an absolute path or unset it)")
+		}
+		return nil
+	}
+	if _, err := textbound.HomeDir(); err != nil {
+		return fmt.Errorf("no home directory for the default SSH key (set HOME or RVM_SSH_KEY to an absolute path)")
 	}
 	return nil
 }

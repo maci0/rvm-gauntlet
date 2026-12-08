@@ -3,6 +3,8 @@ package vm
 import (
 	"strings"
 	"testing"
+
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 func TestKeyPathTrim(t *testing.T) {
@@ -29,6 +31,21 @@ func TestAuthReportsAgentOnly(t *testing.T) {
 }
 
 func TestKeyPathErr(t *testing.T) {
+	// No home + no explicit key names no default key: refuse instead
+	// of anchoring under the temp dir (a planted key there would be
+	// authorized). An explicit absolute key needs no home.
+	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("HOME", "")
+	if _, herr := textbound.HomeDir(); herr != nil {
+		if err := KeyPathErr(); err == nil || !strings.Contains(err.Error(), "no home directory") {
+			t.Errorf("KeyPathErr(no home) = %v, want no-home refusal", err)
+		}
+		t.Setenv("RVM_SSH_KEY", "/keys/id")
+		if err := KeyPathErr(); err != nil {
+			t.Errorf("KeyPathErr(no home, explicit key) = %v, want nil", err)
+		}
+	}
+	t.Setenv("HOME", "/home/u")
 	t.Setenv("RVM_SSH_KEY", "relkey")
 	if err := KeyPathErr(); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("KeyPathErr(relative) = %v, want relative refusal", err)

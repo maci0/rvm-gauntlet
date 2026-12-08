@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 // A typo'd RVM_BACKEND is a configuration error: run() must name it before
@@ -24,6 +25,29 @@ func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	}
 	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Errorf("run bogus backend err = %T, want usageError (exit 2)", err)
+	}
+}
+
+// A default microagent config with no home anchored under the temp
+// dir: a file planted there passed doctor while a launch (HOME
+// restored) uploaded the real config — split-brain secrets. No home
+// plus no explicit MICROAGENT_CONFIG must refuse; an explicit
+// absolute path must need no home.
+func TestMicroagentConfigNoHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("MICROAGENT_CONFIG", "")
+	if _, herr := textbound.HomeDir(); herr != nil {
+		if err := microagentConfigErr(); err == nil || !strings.Contains(err.Error(), "no home directory") {
+			t.Errorf("microagentConfigErr(no home) = %v, want no-home refusal", err)
+		}
+		cfg := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(cfg, []byte("# cfg\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MICROAGENT_CONFIG", cfg)
+		if err := microagentConfigErr(); err != nil {
+			t.Errorf("microagentConfigErr(no home, explicit) = %v, want nil", err)
+		}
 	}
 }
 
@@ -105,6 +129,26 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	}
 	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
+	}
+	// The launch path's own help and usage errors need no store either:
+	// --rvm-help shows help, and a --rvm-* usage error (here the value
+	// on a boolean flag) reports exit-2 wording, not the state refusal.
+	// A valid launch still refuses at the state gate (run checks it
+	// after parseRunFlags/backend validation).
+	if err := app.dispatch(context.Background(), []string{"--rvm-help"}); err != nil {
+		t.Errorf("dispatch --rvm-help with relative XDG_STATE_HOME = %v, want nil", err)
+	}
+	if err := app.dispatch(context.Background(), []string{"--rvm-backend=ssh", "--rvm-help"}); err != nil {
+		t.Errorf("dispatch --rvm-backend=ssh --rvm-help with relative XDG_STATE_HOME = %v, want nil", err)
+	}
+	if err := app.dispatch(context.Background(), []string{"--rvm-help=x"}); err == nil || !strings.Contains(err.Error(), "takes no value") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
+		t.Errorf("dispatch --rvm-help=x with relative XDG_STATE_HOME = %v, want usage error", err)
+	}
+	if err := app.dispatch(context.Background(), []string{"--rvm-backend=bogus"}); err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
+		t.Errorf("dispatch --rvm-backend=bogus with relative XDG_STATE_HOME = %v, want unknown-backend usage error", err)
+	}
+	if err := app.dispatch(context.Background(), []string{"--rvm-backend=ssh", "--rvm-host=localhost", "--rvm-detach"}); err == nil || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
+		t.Errorf("dispatch valid launch with relative XDG_STATE_HOME = %v, want state refusal", err)
 	}
 	// update reads no session state (only the cache dir, checked inside
 	// update itself), so a relative XDG_STATE_HOME must not block it:

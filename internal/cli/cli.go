@@ -311,8 +311,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// rule) instead of silently using the home fallback store the
 	// operator did not configure. Help/version/update need no store
 	// (update reads only the cache dir, which fails on its own), and
-	// doctor must stay runnable so it can report this line.
-	if a.storeFromEnv && cmd != "doctor" && cmd != "update" && cmd != "upgrade" && cmd != "version" && cmd != "--version" && cmd != "-version" && cmd != "help" && cmd != "-h" && cmd != "--help" && cmd != "-help" && !isHelpArg(rest) && !anyHelpArg(rest) {
+	// doctor must stay runnable so it can report this line. The launch
+	// path is not gated here: run() checks it after parseRunFlags, so a
+	// --rvm-* usage error (exit 2) or --rvm-help wins over this one.
+	if a.storeFromEnv && storeBackedCmd(cmd) && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
 		}
@@ -505,6 +507,19 @@ func printFlagDefaults(fs *flag.FlagSet) {
 // instead of falling through to a launch.
 func isHelpArg(args []string) bool {
 	return len(args) > 0 && isHelpToken(args[0])
+}
+
+// storeBackedCmd reports whether cmd needs the session store (and thus
+// the dispatch-time XDG_STATE_HOME gate). "-h"/"--help" spellings fall
+// through to help dispatch; "--h"/"-h=..." land in the switch's help case
+// via isHelpToken, so they are not listed here: a bare "--h" would
+// resolve through anyHelpArg/rest or the help case instead.
+func storeBackedCmd(cmd string) bool {
+	switch cmd {
+	case "attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm":
+		return true
+	}
+	return false
 }
 
 // isHelpToken reports whether arg is a help spelling the FlagSet commands

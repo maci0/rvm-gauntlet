@@ -22,13 +22,13 @@ func TestAgyReleaseFailureKeepsLog(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(cache, "rvm-gauntlet", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(agyLog(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {
+	if err := os.WriteFile(agyLogPath(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Release(context.Background(), s); err == nil {
 		t.Fatal("Release with broken tmux succeeded, want error")
 	}
-	if _, err := os.Stat(agyLog(s)); err != nil {
+	if _, err := os.Stat(agyLogPath(s)); err != nil {
 		t.Errorf("failed Release deleted the agy log (%v)", err)
 	}
 }

@@ -372,10 +372,20 @@ func DefaultStore() Store {
 // no state dir, so sessions would silently land in the home fallback
 // while the operator believes they configured a custom location (and
 // `ls`/`rm` then operate on the wrong store). Blank counts as unset.
+// It also reports a missing home with no absolute XDG_STATE_HOME: the
+// TempDir fallback in DefaultStore would otherwise let a launch succeed
+// into a store a later command (HOME restored) reports as "no sessions"
+// — the same fail-fast cacheDir applies when neither XDG_CACHE_HOME nor
+// HOME is defined.
 func StateDirErr() error {
 	d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n")
 	if d != "" && !filepath.IsAbs(d) {
 		return fmt.Errorf("path in $XDG_STATE_HOME is relative (set an absolute path or unset it)")
+	}
+	if d == "" {
+		if _, err := textbound.HomeDir(); err != nil {
+			return fmt.Errorf("no home directory and no absolute $XDG_STATE_HOME (set HOME or XDG_STATE_HOME)")
+		}
 	}
 	return nil
 }
