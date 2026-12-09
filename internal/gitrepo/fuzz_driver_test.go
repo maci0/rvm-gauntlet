@@ -83,7 +83,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		if !foundLocal {
 			return
 		}
-		overrides, envPins := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+		overrides, envPins, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 		if len(overrides)%2 != 0 {
 			t.Fatalf("driverOverrides(%q=%q) = %v, want -c pairs", key, val, overrides)
 		}
@@ -195,7 +195,7 @@ func FuzzDriverOverrides(f *testing.F) {
 		}
 		git("config", "user.email", "t@e.c")
 		git("config", "user.name", "t")
-		overrides, _ = driverOverrides(context.Background(), []string{"-C", dir, "status"})
+		overrides, _, _ = driverOverrides(context.Background(), []string{"-C", dir, "status"})
 		gitArgs := append([]string{"-C", dir}, append(append([]string{}, overrides...), "status", "--porcelain")...)
 		if _, err := GitCtx(context.Background(), gitArgs...); err != nil {
 			// GitCtx re-derives overrides itself; a failure here is the

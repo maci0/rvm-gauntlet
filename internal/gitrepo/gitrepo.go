@@ -79,13 +79,13 @@ var safeGitConfig = []string{
 // git would reject as an override key, stays inert: a name containing
 // characters outside a bare token is skipped — git cannot address such a
 // driver by name either.
-// Fail-open to "no overrides" when the listing fails: the caller's git
-// then reports the same fault (e.g. not a repo) instead of a sanitized
-// success the audit path would have to guess at.
-func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string) {
+// A failed listing is an error: running git without the pins it would
+// have produced lets the repo's drivers run (a config padded past the
+// listing's output cap still parses fine for git itself).
+func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
 	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
-	// Scope-tagged listing: only local-scope drivers (this repo's config,
-	// including files it includes) are neutralized, so a global/system LFS
+	// Scope-tagged listing: only the repo's own drivers (local and worktree
+	// scope, including files they include) are neutralized, so a global/system LFS
 	// filter (filter.lfs.*) keeps working on machines that installed it.
 	// -z frames entries as scope\0key\nvalue\0: the plain tab/line format
 	// lets a value containing "\nlocal\tfilter.x.clean=..." forge a fake
@@ -94,7 +94,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope", "-z")
 	out, err := runGit(ctx, scopedArgs)
 	if err != nil {
-		return nil, nil
+		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
 	}
 	seen := map[string]bool{}
 	add := func(family, name, suffix, val string) {
@@ -124,7 +124,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	fields := strings.Split(out, "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		scope, keyField := fields[i], fields[i+1]
-		if scope != "local" {
+		if scope != "local" && scope != "worktree" {
 			continue
 		}
 		// Key is everything before the first newline; the value (which
@@ -195,7 +195,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	if len(envPins) > 0 {
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
-	return overrides, envPins
+	return overrides, envPins, nil
 }
 
 // asciiEqualFold reports ASCII-only case-insensitive equality: family
@@ -296,7 +296,10 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
 	if !driverFreeSubcommand(sub) {
-		overrides, envPins = driverOverrides(ctx, args)
+		var err error
+		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
+			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
+		}
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
@@ -417,7 +420,9 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top
-	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain")
+	// Submodule work trees are not scanned: their own config drivers are not
+	// in the listing driverOverrides pins. A moved submodule commit still shows.
+	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain", "--ignore-submodules=dirty")
 	if err != nil {
 		return r, err
 	}

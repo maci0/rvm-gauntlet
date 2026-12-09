@@ -31,7 +31,7 @@ func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 	git("init", "-q")
 	git("config", "filter.EvilDrv.clean", "evil-cmd")
 	git("config", "diff.MyDiff.textconv", "evil-cmd")
-	overrides, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+	overrides, _, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	joined := strings.Join(overrides, " ")
 	if !strings.Contains(joined, "filter.EvilDrv.clean=cat") {
 		t.Errorf("overrides = %v, want exact-case filter.EvilDrv.clean=cat", overrides)
