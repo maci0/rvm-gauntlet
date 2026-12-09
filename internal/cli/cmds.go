@@ -800,7 +800,13 @@ func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Sessio
 	if !gok || !mok || (g == s.GauntletVersion && m == s.MicroagentVersion) {
 		return
 	}
-	c := *s
+	// Re-read: s was loaded before the probe, and saving that copy would undo a concurrent rm or
+	// session update. A session gone since is left gone.
+	fresh, err := a.Store.Load(s.ID)
+	if err != nil {
+		return
+	}
+	c := *fresh
 	c.GauntletVersion, c.MicroagentVersion = g, m
 	if err := a.Store.Save(&c); err != nil {
 		a.writeErrLocked(fmt.Sprintf("warning: %s: cannot record installed versions: %s\n", s.ID,

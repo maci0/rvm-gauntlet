@@ -39,7 +39,7 @@ type trustLock struct {
 var (
 	// lockTimeout must exceed staleAfter, else acquire times out before a
 	// crashed holder can be observed stale and it blocks every later
-	// launch forever; a slow live holder releases well inside staleAfter.
+	// launch forever; a live holder releases inside staleAfter (bound).
 	lockTimeout = 45 * time.Second
 	staleAfter  = 30 * time.Second
 	// lockNow is the monotonic clock for deadline/stale observation; nil
@@ -143,8 +143,8 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		// for staleAfter of monotonic time, with or without identity. Not
 		// by mtime age: a wall-clock step or future-dated mtime would make
 		// a crashed lock look fresh or break a live one under its holder.
-		// A live holder's critical section is one file read-modify-write,
-		// far shorter than staleAfter, so this cannot fire under it.
+		// A live holder ends inside staleAfter: a file read-modify-write is
+		// short, and network work under the lock runs under bound.
 		broken := false
 		if fi, serr := os.Stat(lockPath); serr == nil {
 			key := lockFileKey(fi)
@@ -184,6 +184,12 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		}
 		lockSleepFor(lockPoll)
 	}
+}
+
+// bound limits network work done under the lock to half of staleAfter: a waiter breaks a lock it
+// has seen unchanged for staleAfter, so a holder still working past it runs beside a second holder.
+func (l *trustLock) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, staleAfter/2)
 }
 
 func (l *trustLock) release() {

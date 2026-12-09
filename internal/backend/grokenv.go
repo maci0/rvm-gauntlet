@@ -109,7 +109,9 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	if lerr != nil {
 		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
 	}
-	original, err := grokEnvJSON(ctx, repo)
+	lctx, cancel := lock.bound(ctx)
+	defer cancel()
+	original, err := grokEnvJSON(lctx, repo)
 	if err != nil {
 		lock.release()
 		return nil, err
@@ -119,7 +121,7 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 		lock.release()
 		return nil, err
 	}
-	if err := deployGrokEnvFrom(ctx, repo, withBoot, original); err != nil {
+	if err := deployGrokEnvFrom(lctx, repo, withBoot, original); err != nil {
 		lock.release()
 		return nil, err
 	}
@@ -144,6 +146,8 @@ func restoreGrokEnv(ctx context.Context, repo, command string) error {
 		return fmt.Errorf("lock the Grok environment of %s: %w", repo, err)
 	}
 	defer lock.release()
+	ctx, cancel := lock.bound(ctx)
+	defer cancel()
 	current, err := grokEnvJSON(ctx, repo)
 	if err != nil {
 		return err

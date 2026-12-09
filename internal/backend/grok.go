@@ -448,6 +448,8 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 		return false, nil
 	}
 	defer lock.release()
+	ctx, cancel := lock.bound(ctx)
+	defer cancel()
 	// Re-check under the lock: the caller ahead may already have sent this
 	// turn's follow-up. An unreadable recheck errors like the first check.
 	if st, serr := (grok{}).StatusErr(ctx, s); serr != nil {
