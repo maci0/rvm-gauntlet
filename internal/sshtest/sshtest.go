@@ -21,10 +21,9 @@ import (
 
 // Server is a running test server.
 type Server struct {
-	Addr    string     // 127.0.0.1:port
-	HostKey ssh.Signer // the server's host key
-	Home    string     // HOME for the commands it runs
-	conns   atomic.Int64
+	Addr  string // 127.0.0.1:port
+	Home  string // HOME for the commands it runs
+	conns atomic.Int64
 }
 
 // Conns reports accepted SSH connections so far: a pin for
@@ -55,7 +54,7 @@ func Start(t *testing.T, clientHome, serverHome string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Addr: ln.Addr().String(), HostKey: hostKey, Home: serverHome}
+	s := &Server{Addr: ln.Addr().String(), Home: serverHome}
 
 	sshDir := filepath.Join(clientHome, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {

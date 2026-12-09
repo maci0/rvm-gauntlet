@@ -120,6 +120,27 @@ func SyncDir(dir string) error {
 	return cerr
 }
 
+// MissingDirs lists the chain at or above dir that does not exist yet,
+// deepest first. Snapshot it before os.MkdirAll so the caller can fsync
+// the parent of every directory the create added: syncing only the
+// innermost dir leaves its own entry (and each new ancestor's) one power
+// loss from rolling back.
+func MissingDirs(dir string) []string {
+	var missing []string
+	for d := filepath.Clean(dir); ; {
+		if _, err := os.Stat(d); err == nil {
+			break
+		}
+		missing = append(missing, d)
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+	return missing
+}
+
 // RedactFSErr strips the path-carrying layer from a filesystem error for
 // shareable messages, keeping the errno text; ErrNotExist reads as
 // "no such file". It is the one home for the wrapped-error rendering the

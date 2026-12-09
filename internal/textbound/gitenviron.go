@@ -23,7 +23,7 @@ func SanitizedGitEnv() []string {
 	strip := false
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if asciiFoldEq(k, "GIT_CONFIG_COUNT") || asciiFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
+		if ASCIIFoldEq(k, "GIT_CONFIG_COUNT") || ASCIIFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
 			asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_") {
 			strip = true
 			break
@@ -38,7 +38,7 @@ func SanitizedGitEnv() []string {
 		// ASCII-only fold: env names are protocol tokens, and strings.ToUpper
 		// folds İ/ß into sequences git's own name matching never produces.
 		switch {
-		case asciiFoldEq(k, "GIT_CONFIG_COUNT"), asciiFoldEq(k, "GIT_CONFIG_PARAMETERS"):
+		case ASCIIFoldEq(k, "GIT_CONFIG_COUNT"), ASCIIFoldEq(k, "GIT_CONFIG_PARAMETERS"):
 			continue
 		case asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_"):
 			continue
@@ -48,11 +48,11 @@ func SanitizedGitEnv() []string {
 	return out
 }
 
-// asciiFoldEq reports ASCII-only case-insensitive equality against an
+// ASCIIFoldEq reports ASCII-only case-insensitive equality against an
 // uppercase want, without allocating an uppercased copy: env names are
 // protocol tokens, so strings.EqualFold's Unicode folding (ß≈ss, İ≈i̇)
 // must not invent a match git's own ASCII folding would not make.
-func asciiFoldEq(s, want string) bool {
+func ASCIIFoldEq(s, want string) bool {
 	if len(s) != len(want) {
 		return false
 	}
@@ -72,5 +72,5 @@ func asciiFoldHasPrefix(s, want string) bool {
 	if len(s) < len(want) {
 		return false
 	}
-	return asciiFoldEq(s[:len(want)], want)
+	return ASCIIFoldEq(s[:len(want)], want)
 }

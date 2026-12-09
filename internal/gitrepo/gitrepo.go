@@ -118,9 +118,9 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	}
 	// -z reader over the same split: fields alternate scope, key\nvalue.
 	// A valueless key field has no "\n" (value absent); an empty value
-	// keeps the separator. Index-stepping like asciiEqualFold's callers,
-	// a malformed tail (odd trailing scope with no key field) ends the
-	// walk instead of inventing an entry.
+	// keeps the separator. Stepping by index, a malformed tail (odd
+	// trailing scope with no key field) ends the walk instead of
+	// inventing an entry.
 	fields := strings.Split(out, "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		scope, keyField := fields[i], fields[i+1]
@@ -170,23 +170,23 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		// Suffix arrives already-lowercased by `git config --list` for
 		// the variable part; ToLower here only fires on crafted
 		// listings and cannot invent a match for a non-ASCII suffix.
-		isFamily := func(want string) bool { return asciiEqualFold(family, want) }
+		isFamily := func(want string) bool { return textbound.ASCIIFoldEq(family, want) }
 		switch {
-		case isFamily("filter"):
+		case isFamily("FILTER"):
 			switch suffix {
 			case "clean", "smudge":
 				add(family, name, suffix, "cat")
 			case "process":
 				add(family, name, suffix, "")
 			}
-		case isFamily("diff"):
+		case isFamily("DIFF"):
 			switch suffix {
 			case "textconv":
 				add(family, name, suffix, "cat")
 			case "command":
 				add(family, name, suffix, "")
 			}
-		case isFamily("merge"):
+		case isFamily("MERGE"):
 			if suffix == "driver" {
 				add(family, name, suffix, "")
 			}
@@ -196,29 +196,6 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
 	return overrides, envPins, nil
-}
-
-// asciiEqualFold reports ASCII-only case-insensitive equality: family
-// names (filter/diff/merge) and env names are protocol tokens, so
-// strings.EqualFold's Unicode folding (ß≈ss, İ≈i̇) must not invent a
-// match git's own ASCII folding would not make.
-func asciiEqualFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if 'A' <= ca && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if 'A' <= cb && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
 }
 
 // validDriverName reports whether name can ride in a driver override

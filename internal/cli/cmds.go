@@ -993,18 +993,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 // an existing parent is a no-op cost on every rm; failing closed beats
 // wiping with evidence that is one crash from gone.
 func ensureLogDir(logDir string) error {
-	var created []string
-	for d := filepath.Clean(logDir); ; {
-		if _, err := os.Stat(d); err == nil {
-			break
-		}
-		created = append(created, d)
-		parent := filepath.Dir(d)
-		if parent == d {
-			break
-		}
-		d = parent
-	}
+	created := textbound.MissingDirs(logDir)
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return err
 	}
