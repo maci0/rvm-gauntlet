@@ -396,6 +396,24 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	}
 }
 
+// dropPulledRefs deletes s's refs/remotes/sortie-ID/* when the machine has nothing past the base:
+// --prune cannot, since git refuses to write the empty bundle that would carry no refs.
+func dropPulledRefs(ctx context.Context, s *session.Session) error {
+	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname)", "refs/remotes/sortie-"+s.ID)
+	if err != nil {
+		return err
+	}
+	for ref := range strings.SplitSeq(refs, "\n") {
+		if ref == "" {
+			continue
+		}
+		if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "update-ref", "-d", ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // pull copies the commits made on the machine since the run started (plus any
 // uncommitted work, snapshotted as refs/sortie/wip) into the local repo as
 // refs/remotes/sortie-ID/*, through a git bundle streamed over SSH: no GitHub
@@ -464,6 +482,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// size, not stderr text alone, decides: header-only is empty.
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
 		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
+			if err := dropPulledRefs(ctx, s); err != nil {
+				return err
+			}
 			fmt.Fprintln(a.Err, "==> no new commits on the machine")
 			if a.json {
 				return a.emit(pullResult{s.ID, []pullRef{}})
@@ -475,7 +496,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
 	ns := "refs/remotes/sortie-" + s.ID
-	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
+	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", "--prune", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
 	}
 	// Make the fetched objects and refs durable before acking pull: git

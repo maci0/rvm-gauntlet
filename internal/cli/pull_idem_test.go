@@ -44,3 +44,33 @@ func TestPullRerunSameWip(t *testing.T) {
 		t.Errorf("wip commit lost its message:\n%s", git(t, f.local, "cat-file", "-p", second))
 	}
 }
+
+// A ref the machine no longer has must leave the local namespace on the
+// next pull: committed wip is no longer "uncommitted work on the machine",
+// and a machine reset to the base has nothing left to salvage.
+func TestPullDropsRefsGoneFromMachine(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	if err := os.WriteFile(filepath.Join(repo, "new.md"), []byte("fixed docs\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("first pull: %v", err)
+	}
+	ns := "refs/remotes/sortie-" + f.s.ID
+	git(t, repo, "add", "new.md")
+	git(t, repo, "-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-qm", "docs")
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull after commit: %v", err)
+	}
+	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", ns); strings.Contains(refs, "/wip") {
+		t.Errorf("wip ref survived the commit on the machine: %s", refs)
+	}
+	git(t, repo, "reset", "-q", "--hard", f.s.Base)
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull after reset: %v", err)
+	}
+	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", ns); refs != "" {
+		t.Errorf("refs survived a machine with nothing new: %s", refs)
+	}
+}
