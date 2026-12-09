@@ -97,6 +97,14 @@ From the controller host, mean overlay RTT was 217.0 and 216.8 ms to K3s workers
 
 Worker-to-worker RTT matched the sum of the two host legs. Pod and node RTT were within 8 ms on both paths, so changing the CNI alone would leave most of the latency. Downloads used a single HTTP stream and measured short transfers, including TCP slow start.
 
+## Faster Grok-to-Grok paths
+
+A second pair of fresh Grok VMs reached public STUN servers, but each VM's UDP mapping varied by destination IP. Each sent 299 hole-punch probes and received zero from its peer. Kernel WireGuard interfaces came up but never handshook. Tailcat reached the peer through New York DERP at **16.0 ms mean RTT** (24 pings, 15.4 to 18.9 ms). No direct Tailcat path formed in 30 seconds. Tailcat declined throughput testing on the shared DERP. The 16 ms result measures peer reachability, without Kubernetes in the path.
+
+1. For a testable Kubernetes underlay, let both workers dial one nearby WireGuard hub over UDP. Pick the hub by measured RTT from both workers. A Tailscale Peer Relay is another option if kernel-mode Tailscale can enroll both workers. Neither hub was tested. [WireGuard quick start](https://www.wireguard.com/quickstart/#nat-and-firewall-traversal-persistence) · [Tailscale Peer Relays](https://tailscale.com/docs/features/peer-relay)
+2. Keep a nearby authenticated TLS relay as fallback if UDP to the hub fails. The Tailcat result shows how much latency disappears when traffic avoids the local host. Measure host and pod RTT and repeat bidirectional downloads on the same pair before choosing a transport.
+3. Recheck direct UDP on new images or regions. Require a WireGuard handshake and cross-worker packets, or confirm `direct` with `tailscale ping` and `tailscale status`. Grok documents a userspace proxy for Tailscale. Confirm kernel networking separately for Kubernetes. [Tailscale diagnostics](https://tailscale.com/docs/reference/troubleshooting/poor-performance-tailnet) · [Grok VPN](https://docs.grok.com/build/agents-window/cloud-agent/vpn)
+
 ## Grok startup config
 
 `start` installs packages. The terminal waits for a worker script that arrives later over SSH, so the join token and relay token never enter the environment, the prompt, or argv.
@@ -190,8 +198,6 @@ Check Kubernetes `Ready` separately. If the worker fails to return after a bound
 | [ContainerScale](https://github.com/aaomidi/ContainerScale) | Community CNI plugin that attaches each container to a tailnet with an auth key. Marked in development; its author has not tried Kubernetes. | Experiment only. Not a Tailscale project. |
 | [K3s `--vpn-auth`](https://docs.k3s.io/networking/distributed-multicloud) | Experimental K3s integration with Tailscale as the node network. | Needs kernel Tailscale on every node, which the managed VMs did not reach. |
 | [tailscale-orb](https://github.com/orbiously/tailscale-orb) | Community CircleCI orb that joins a CI build host to a tailnet. Uncertified. | Not a Kubernetes networking component. |
-
-Direct WireGuard removes the relay hop if the Grok guests can exchange UDP across their NATs. The lab verified the kernel interface and WireGuard over the relay. Direct guest-to-guest UDP remains unverified.
 
 ## References
 
