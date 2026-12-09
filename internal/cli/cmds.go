@@ -67,22 +67,6 @@ const (
 	maxDrainCheckLines = 4096
 )
 
-// cappedFile counts bytes written and fails once limit is exceeded, so a
-// streamed bundle stops instead of growing the temp file without bound.
-type cappedFile struct {
-	f     *os.File
-	limit int64
-	n     int64
-}
-
-func (c *cappedFile) Write(p []byte) (int, error) {
-	if c.n+int64(len(p)) > c.limit {
-		return 0, fmt.Errorf("bundle exceeds %d bytes", c.limit)
-	}
-	n, err := c.f.Write(p)
-	c.n += int64(n)
-	return n, err
-}
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
 // terminfo for this terminal (dumb, kitty, ghostty), so TERM falls back to xterm-256color there.
@@ -452,10 +436,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
 		`git update-ref refs/sortie/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
 		`else git update-ref -d refs/sortie/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
-	// Bundle streams to disk (temp file removed below); cap its size with both
-	// the shared bounded writer and cappedFile so a runaway machine cannot
-	// fill the local disk. ErrOverflow fails pull.
-	bundleW := textbound.NewBoundedWriter(&cappedFile{f: f, limit: maxBundleBytes}, maxBundleBytes)
+	// Bundle streams to disk (temp file removed below); the bounded writer caps
+	// its size so a runaway machine cannot fill the local disk. ErrOverflow fails pull.
+	bundleW := textbound.NewBoundedWriter(f, maxBundleBytes)
 	pullCtx, pullCancel := context.WithTimeout(ctx, pullTimeout)
 	err = v.RunCtx(pullCtx, cmd, nil, bundleW, errW)
 	pullCancel()
