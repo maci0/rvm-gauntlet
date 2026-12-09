@@ -44,8 +44,10 @@ The local egress reached Cloudflare's Singapore edge (`SIN`). This host reached 
 
 The TCP columns are receiver-side medians from five trials per cell, apart from four successful trials from the host to worker C's pod. One control connection closed unexpectedly. Direct Tailscale is the measured choice for local file transfers. An Ashburn relay targets worker-to-worker traffic. It would add a hop to this already-direct host path.
 
+The worker-to-host throughput rows use iperf3 reverse mode on a host-initiated TCP connection. The lab ACL allows workers to initiate connections to the controller only on its API and Konnectivity ports. Host-to-worker runs had more TCP retransmits. The cause of that asymmetry remains unverified.
+
 Worker-initiated median RTT from node and pod was 253.0 and 253.5 ms on worker C, and 237.0 and 238.5 ms on worker D. Each sent 20 pings with no loss. Ten fresh HTTPS connections from each worker to the local k0s API had median TCP connect times of 254 and 238 ms and completed in 768 and 718 ms, respectively.
 
 Four TCP streams raised median node throughput to **128.1 and 184.4 Mbps** from the host to workers C and D, and **441.1 and 488.6 Mbps** in the reverse direction. Each value is the median of three runs. The gain was for bulk transfer. Round-trip latency stayed governed by the long-haul path.
 
-In one direct UDP run per worker, direction, and offered rate, 50, 90, and 150 Mbps from the host arrived at about 47.5, 85.4–85.6, and 142.8 Mbps. In the reverse direction the receivers measured about 50, 90, and 150 Mbps. A repeat at 150 Mbps on worker C delivered 149.6 and 150.0 Mbps in the two directions. These runs do not establish a UDP capacity limit.
+In one direct UDP run per worker, direction, and offered rate, 50, 90, and 150 Mbps from the host arrived at about 47.5, 85.4–85.6, and 142.8 Mbps. In the reverse direction the receivers measured about 50, 90, and 150 Mbps. The initial sweep captured rates only. A repeat at 150 Mbps on worker C delivered 149.6 Mbps at 0.30% loss from the host and 150.0 Mbps at 0.00% loss in reverse. These runs do not establish a UDP capacity limit.
