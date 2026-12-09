@@ -6,7 +6,7 @@ require (
 	github.com/tailscale/tailcat v0.8.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.63.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0
 	golang.org/x/vuln v1.10.0
