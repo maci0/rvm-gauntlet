@@ -120,3 +120,18 @@ func TestCheckCtxIgnoresSubmoduleDriver(t *testing.T) {
 		t.Fatal("submodule filter driver executed during CheckCtx")
 	}
 }
+
+// The listing reads the repo the leading options select; a -C after the
+// subcommand belongs to the subcommand (diff -C is copy detection).
+func TestConfigListArgsLeadingOptionsOnly(t *testing.T) {
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"-C", "/r", "status"}, []string{"-C", "/r", "config", "--list"}},
+		{[]string{"-C", "/r", "-C", "s", "status"}, []string{"-C", "/r", "-C", "s", "config", "--list"}},
+		{[]string{"-c", "x.y=z", "-C", "/r", "status"}, []string{"-C", "/r", "config", "--list"}},
+		{[]string{"diff", "--stat", "-C", "HEAD"}, []string{"config", "--list"}},
+	} {
+		if got := configListArgs(tc.args); strings.Join(got, " ") != strings.Join(tc.want, " ") {
+			t.Errorf("configListArgs(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}

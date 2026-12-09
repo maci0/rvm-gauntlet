@@ -240,16 +240,25 @@ func validDriverName(name string) bool {
 	return true
 }
 
-// configListArgs picks the repo for the driver listing: the -C directory an
-// explicit caller named, else the working directory (git itself resolves
-// the repo, including GIT_DIR). A leading -C <dir> pair already in args wins.
+// configListArgs picks the repo for the driver listing: the -C directories
+// before the subcommand, in order (git applies each relative to the last),
+// else the working directory (git itself resolves the repo, including
+// GIT_DIR). A -C after the subcommand is the subcommand's (diff -C is copy
+// detection).
 func configListArgs(args []string) []string {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "-C" {
-			return []string{"-C", args[i+1], "config", "--list"}
+	var out []string
+	for i := 0; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
+		switch args[i] {
+		case "-C":
+			if i+1 < len(args) {
+				out = append(out, "-C", args[i+1])
+			}
+			i++
+		case "-c":
+			i++
 		}
 	}
-	return []string{"config", "--list"}
+	return append(out, "config", "--list")
 }
 
 // runGit runs git with argv (already safe-prefixed) and returns stdout capped
