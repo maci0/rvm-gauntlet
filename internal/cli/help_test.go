@@ -93,7 +93,7 @@ func TestDoctorHelpNoChecks(t *testing.T) {
 			t.Errorf("%v: nothing on stdout", args)
 		}
 	}
-	// Help after --sortie-* flags on doctor; a -h after "--" stays an operand.
+	// Help after flags on doctor; a -h after "--" stays an operand.
 	for _, args := range [][]string{{"doctor", "--backend=ssh", "-h"}, {"doctor", "--backend=ssh", "--help"}, {"doctor", "--backend=ssh", "-help"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), args); err != nil {

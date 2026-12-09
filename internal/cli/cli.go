@@ -379,7 +379,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// (update reads only the cache dir, which fails on its own), and
 	// doctor must stay runnable so it can report this line. The launch
 	// path is not gated here: run() checks it after parseRunFlags, so a
-	// --sortie-* usage error (exit 2) or --sortie-help wins over this one.
+	// flag usage error (exit 2) or --help wins over this one.
 	if a.storeFromEnv && storeBackedCmd(cmd) && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
@@ -605,8 +605,8 @@ func isHelpToken(arg string) bool {
 // anyHelpArg reports whether any argument before a "--" terminator asks
 // for help. The FlagSet commands (wait, rm, update) honor help tokens
 // anywhere flags may appear; doctor matches that, so
-// `doctor --sortie-backend=ssh --help` shows help instead of a misleading
-// "takes only --sortie-* flags" error. Everything after "--" is an operand,
+// `doctor --backend=ssh --help` shows help instead of a misleading
+// "doctor takes only ..." error. Everything after "--" is an operand,
 // never help. Commands with operands (status ID, ssh COMMAND) keep
 // first-argument help only, so a later -h stays data.
 func anyHelpArg(args []string) bool {
@@ -663,7 +663,7 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	return false, nil
 }
 
-// launchProfiles are the names --sortie-profile takes: every profile but custom, which --sortie-profile-file selects.
+// launchProfiles are the names --profile takes: every profile but custom, which --profile-file selects.
 func launchProfiles() []string {
 	return slices.DeleteFunc(remote.Profiles(), func(p string) bool { return p == remote.ProfileCustom })
 }
