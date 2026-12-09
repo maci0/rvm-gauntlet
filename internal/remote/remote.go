@@ -37,15 +37,19 @@ func Launch() []byte { return append([]byte(nil), launch...) }
 // The profiles with no script: gauntlet runs setup.sh and run.sh, shell runs nothing, and custom runs
 // the user's own file.
 const (
-	ProfileGauntlet = "gauntlet"
-	ProfileShell    = "shell"
-	ProfileCustom   = "custom"
+	ProfileGauntlet  = "gauntlet"
+	ProfileShell     = "shell"
+	ProfileCustom    = "custom"
+	ProfileGeekbench = "geekbench"
 )
 
 // ProfileScript returns the built-in script for a script profile, false for any other name.
 func ProfileScript(name string) ([]byte, bool) {
 	if !KnownProfile(name) {
 		return nil, false // also keeps glob metacharacters out of the pattern below
+	}
+	if name == ProfileGeekbench {
+		name = "bench"
 	}
 	matches, err := fs.Glob(profiles, "profile_"+name+".*")
 	if err != nil || len(matches) != 1 {
@@ -57,7 +61,7 @@ func ProfileScript(name string) ([]byte, bool) {
 
 // Profiles lists every profile name a launch accepts, sorted.
 func Profiles() []string {
-	names := []string{ProfileGauntlet, ProfileShell, ProfileCustom}
+	names := []string{ProfileGauntlet, ProfileShell, ProfileCustom, ProfileGeekbench}
 	entries, _ := profiles.ReadDir(".") // embedded: cannot fail
 	for _, e := range entries {
 		base := strings.TrimSuffix(e.Name(), path.Ext(e.Name()))

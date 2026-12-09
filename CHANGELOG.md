@@ -10,13 +10,13 @@ fails rather than publishing a tag with no section here.
 
 ## 0.13.0
 
-First release under the sortie name. Releases up to 0.12.0 shipped as rvm-gauntlet; `git show v0.12.0:CHANGELOG.md` has their notes.
+First release under the sortie name. Releases through 0.12.0 used the previous name; `git show v0.12.0:CHANGELOG.md` has their notes.
 
 ### Breaking
 
-- Renamed from rvm-gauntlet to sortie: module `github.com/maci0/sortie`, binary and release assets `sortie_X.Y.Z_<os>_<arch>`, env vars `SORTIE_BACKEND` and `SORTIE_SSH_KEY`, local state under `sortie` (`XDG_STATE_HOME` or `~/.local/state`), remote work under `~/.sortie`, ntfy topics `sortie-<hex>`. `rvm-gauntlet update` cannot reach sortie releases: install sortie with `go install` or a release download, and finish or `rm` existing sessions with the old binary first, since sortie does not read rvm-gauntlet's state.
-- Launching needs the `up` command; a bare `sortie` prints help. Flags lose the `--rvm-` prefix (`--backend`, `--host`, `--message`, `--detach`, `--keep`), only arguments after `--` reach the profile, and an unknown flag or a bare argument before `--` is a usage error. The `upgrade` alias is gone; use `update`.
-- `--rvm-no-gauntlet` is replaced by `--profile=shell`. The remote log is `run.log` for every profile.
+- Renamed to Sortie: module `github.com/maci0/sortie`, binary and release assets `sortie_X.Y.Z_<os>_<arch>`, env vars `SORTIE_BACKEND` and `SORTIE_SSH_KEY`, local state under `sortie` (`XDG_STATE_HOME` or `~/.local/state`), remote work under `~/.sortie`, ntfy topics `sortie-<hex>`. The legacy updater cannot install Sortie: install sortie with `go install` or a release download, and finish or `rm` existing sessions with the old binary first, since Sortie uses a separate session store.
+- Launching needs the `up` command; a bare `sortie` prints help. Flags use plain names (`--backend`, `--host`, `--message`, `--detach`, `--keep`), only arguments after `--` reach the profile, and an unknown flag or a bare argument before `--` is a usage error. The `upgrade` alias is gone; use `update`.
+- Use `--profile=shell` to start a VM without running a workload. The remote log is `run.log` for every profile.
 - `update --check` exits 3, not 1, when a newer release exists, so a script can tell it from a failed check. A failed `doctor` check also prints `sortie: a doctor check failed` on stderr.
 
 ### Added

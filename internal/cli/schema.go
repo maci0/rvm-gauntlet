@@ -171,6 +171,12 @@ var schemaCommands = []schemaCommand{
 		Extensions:   map[string]any{"x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},
 	},
 	{
+		Name: "prune", Description: "Forget archived or cancelled Grok sessions, preserving saved logs.",
+		Effects: "idempotent", OutputKind: "data", Cardinality: "single",
+		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
+		Errors:       []string{kindUsage, kindInterrupted, kindInternal},
+	},
+	{
 		Name: "doctor", Description: "Check local prerequisites for a backend without starting anything.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{

@@ -81,8 +81,8 @@ The local egress reached Cloudflare's Singapore edge (`SIN`). This host reached 
 
 | Worker | Median RTT to node / pod | Host to node / pod, one TCP stream | Node / pod to host, one TCP stream |
 | --- | ---: | ---: | ---: |
-| `rvm-grok-c` | 254 / 254 ms | 29.3 / 35.0 Mbps | 109.5 / 104.2 Mbps |
-| `rvm-grok-d` | 249 / 250 ms | 23.6 / 32.4 Mbps | 96.8 / 96.3 Mbps |
+| Worker C | 254 / 254 ms | 29.3 / 35.0 Mbps | 109.5 / 104.2 Mbps |
+| Worker D | 249 / 250 ms | 23.6 / 32.4 Mbps | 96.8 / 96.3 Mbps |
 
 The TCP columns are receiver-side medians from five trials per cell, apart from four successful trials from the host to worker C's pod. One control connection closed unexpectedly. Direct Tailscale is the measured choice for local file transfers. An Ashburn relay targets worker-to-worker traffic. It would add a hop to this already-direct host path.
 

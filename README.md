@@ -12,7 +12,7 @@ sortie rm                             # stop the run and release the machine
 
 ## Install
 
-Install the current CLI from `main`. Published tags through v0.12.0 still use the `rvm-gauntlet` binary. Use that binary to manage existing sessions.
+Install Sortie from `main`. Keep the original launcher for sessions created before the rename.
 
 ```sh
 go install github.com/maci0/sortie/cmd/sortie@main
@@ -33,6 +33,7 @@ sortie wait [--interval DUR] [ID]    block until the profile exits; exit with it
 sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
 sortie ls|list                       list sessions, machine state and installed versions
 sortie rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
+sortie prune                        forget archived or cancelled Grok sessions
 sortie doctor [--backend=NAME] [--host=HOST]
                                      check local prerequisites for a backend
 sortie update [--check]              replace this binary with the latest checksum-verified release
@@ -47,7 +48,7 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 --backend=NAME       agy, grok, ssh (default: $SORTIE_BACKEND, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
---profile=NAME       what runs on the machine: bench, gauntlet, k0s, nomad, shell (default gauntlet)
+--profile=NAME       what runs on the machine: bench, gauntlet, geekbench, k0s, nomad, shell (default gauntlet)
 --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
 --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH (mode 600)
 --image=REF          run the script profile in this container image (privileged, host network)
@@ -77,6 +78,7 @@ sortie schema status
 | `shell` | nothing; reconnect with `sortie ssh ID` | none |
 | `k0s` | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
 | `nomad` | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
+| `geekbench` | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY`; unlicensed runs upload publicly |
 | `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`; unlicensed Geekbench uploads its results publicly |
 
 Create a worker token on the controller with `k0s token create --role=worker`. Store it as `K0S_TOKEN=VALUE` in a local `k0s.env` file with mode 600. Optional labels and taints go in the same file.
@@ -86,7 +88,7 @@ sortie up --profile=k0s --env-file=k0s.env --detach
 sortie logs
 ```
 
-Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. A worker only joins a control plane it can reach; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
+Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. Run one Sortie k0s worker per host. A worker needs a reachable control plane; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
 
 ## Backends
 
@@ -99,12 +101,12 @@ Script profiles download a pinned, SHA-256-checked binary and run in tmux, loggi
 On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early. `status`, `wait`, and `attach` ask Grok to resume it while a run is active. A detached `shell` or worker session has nothing polling it, so keep it awake from a host you control:
 
 ```sh
-while :; do sortie status "$id"; sleep 30; done
+scripts/grok-keepalive.sh "$id"   # 10 minutes between checks by default
 ```
 
-See [Keep Grok sessions active](docs/grok-tailscale-kubernetes.md#keep-grok-sessions-active) for a polling service. Reauthenticate with `grok login` if the session expires. To end a held Antigravity conversation, use `/resume` and F4.
+Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. See [Keep Grok sessions active](docs/grok-tailscale-kubernetes.md#keep-grok-sessions-active) for a polling service. Reauthenticate with `grok login` if the session expires. To end a held Antigravity conversation, use `/resume` and F4.
 
-When the profile exits, the VM is released unless `--keep` was set. Copy files out of a cloud VM before `rm --force ID`.
+When the profile exits, the VM is released unless `--keep` was set. If Sortie cannot inspect a VM over SSH, `rm` requires `--force`. Copy out any files you need before forcing removal.
 
 ## Status
 
@@ -114,7 +116,7 @@ The k0s lab verifies the network and worker setup separately. Live joins via the
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/vm-benchmarks.md) · [k0s on Grok VMs](docs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
+[Roadmap](roadmap.md) · [Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/vm-benchmarks.md) · [k0s on Grok VMs](docs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
 
 Inspect an untrusted checkout with [sortie-git-safe.sh](scripts/sortie-git-safe.sh) instead of plain git.
 

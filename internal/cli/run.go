@@ -523,10 +523,30 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	}
 }
 
-// wipeCmd stops the run and deletes the session's directory on the machine (keys, config, log, and for
-// fresh clones the checkout). On a cloud VM it also tells the agent to end its turn.
+// stopRunCmd stops the tmux session and any container it started.
+func stopRunCmd(s *session.Session) string {
+	target := tmuxTarget(s)
+	stop := fmt.Sprintf("if tmux has-session -t %s 2>/dev/null; then tmux kill-session -t %s; fi", target, target)
+	if s.Image == "" {
+		return stop
+	}
+	filter := remote.Quote("name=^/sortie-" + s.ID + "$")
+	// Killing the attached client does not guarantee that the Docker daemon
+	// stopped the container. Confirm the named container is gone before wiping.
+	return stop + " && { sortie_docker() { docker \"$@\"; }; " +
+		"if ! docker info >/dev/null 2>&1; then sortie_docker() { sudo -n docker \"$@\"; }; fi; " +
+		"containers=$(sortie_docker ps -aq --filter " + filter + ") && " +
+		"if [ -n \"$containers\" ]; then sortie_docker stop \"$containers\" >/dev/null || " +
+		"{ containers=$(sortie_docker ps -aq --filter " + filter + ") && [ -z \"$containers\" ]; }; fi; }"
+}
+
+// wipeCmd rolls back a launch, including any process started before the failure.
 func wipeCmd(s *session.Session, cloud bool) string {
-	cmd := fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), qSessionDir(s))
+	return "{ " + stopRunCmd(s) + "; } && " + removeSessionCmd(s, cloud)
+}
+
+func removeSessionCmd(s *session.Session, cloud bool) string {
+	cmd := "rm -rf " + qSessionDir(s)
 	if cloud {
 		// Synced: the release file is the only signal that ends the cloud
 		// agent's turn; unsynced it can roll back on a VM crash while rm
@@ -534,7 +554,7 @@ func wipeCmd(s *session.Session, cloud bool) string {
 		// the VM holding a quota slot. rm -rf needs no sync: the wiped
 		// dir must stay gone, and a rollback resurrecting it only leaves
 		// debris a retry re-wipes, never data loss.
-		cmd += "; touch " + backend.ReleaseFile + " && sync"
+		cmd += " && touch " + backend.ReleaseFile + " && sync"
 	}
 	return cmd
 }

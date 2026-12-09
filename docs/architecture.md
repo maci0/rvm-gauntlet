@@ -4,41 +4,43 @@ sortie is one Go binary. A backend only gets a machine onto SSH; everything afte
 
 ```mermaid
 flowchart LR
-  cli[internal/cli<br/>commands] --> gitrepo[internal/gitrepo<br/>repo checks]
-  cli --> github[internal/github<br/>releases, deploy keys]
-  cli --> backend[internal/backend<br/>registry]
-  cli --> vm[internal/vm<br/>SSH dial and remote commands]
-  vm --> channel[SSH transport<br/>Tailcat or TCP]
-  cli --> remote[internal/remote<br/>embedded setup and run scripts]
-  cli --> session[internal/session<br/>state files + KnownBackend]
-  cli --> ntfy[internal/ntfy<br/>address report]
-  cli --> textbound
-  cli --> execctx[internal/execctx<br/>process-group exec]
-  cli -.-> sshtest[internal/sshtest<br/>test SSH server]
-  backend --> grok[grok.go<br/>Connect RPC]
-  backend --> agy[agy.go<br/>agy TUI in local tmux]
-  backend --> ssh[ssh.go<br/>your server]
-  backend --> session
-  backend --> vm
-  backend --> ntfy
-  grok --> ntfy
-  agy --> ntfy
-  ntfy --> address[Cloud worker SSH address]
-  session --> gitrepo[internal/gitrepo<br/>repo checks]
-  session --> ntfy[internal/ntfy<br/>address report]
-  github --> textbound[internal/textbound<br/>display bounding + DisplayPath]
-  github --> version[internal/version<br/>release-tag parse/order]
-  cli --> version
-  github --> execctx
-  gitrepo --> execctx
-  session --> textbound
-  session --> execctx
-  vm --> textbound
-  backend --> textbound
-  classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-  classDef optional fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class cli,gitrepo,github,vm,remote,session,textbound,execctx setup
-  class backend,grok,agy,ssh,ntfy optional
+  subgraph local["Local workstation"]
+    cli["Sortie CLI"]
+    state["Session JSON"]
+    git["Git and GitHub"]
+    backends["Backend selection"]
+    ssh["SSH client"]
+    cli --> state
+    cli --> git
+    cli --> backends
+    cli --> ssh
+  end
+  subgraph cloud["Cloud provisioning"]
+    grok["Grok RPC"]
+    agy["Antigravity terminal"]
+    address["ntfy address report"]
+    grok --> address
+    agy --> address
+  end
+  subgraph hosts["Remote machines"]
+    tailcat["Cloud VM<br/>Tailcat SSH"]
+    owned["Your server<br/>TCP SSH"]
+    profile["Gauntlet, shell, or script profile"]
+    tailcat --> profile
+    owned --> profile
+  end
+  backends --> grok
+  backends --> agy
+  backends -->|"Direct SSH backend"| owned
+  address -. "Tailcat address" .-> ssh
+  ssh --> tailcat
+  ssh --> owned
+  classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+  classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+  classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+  class cli,state,git,backends,ssh localTool
+  class grok,agy,address service
+  class tailcat,owned,profile machine
 ```
 
 ## Packages
@@ -112,10 +114,12 @@ flowchart TD
   E -.-> R
   F -.-> R
   H -.-> R
-  classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-  classDef success fill:#bbf7d0,stroke:#16a34a,color:#14532d
-  classDef danger fill:#fee2e2,stroke:#ef4444,color:#7f1d1d
+  classDef setup fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+  classDef success fill:#e6f5ec,stroke:#448263,color:#15392a
+  classDef danger fill:#fff1ef,stroke:#b45d53,color:#5e2722
+  classDef choice fill:#fff4dc,stroke:#ac7626,color:#412d10
   class A,B,D,E,F,H,P setup
+  class C,G choice
   class S,I success
   class R danger
 ```

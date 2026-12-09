@@ -359,7 +359,7 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		}
 		switch st {
 		case Refused:
-			return fmt.Errorf("agent %s was refused: the provider's limit of running agents is reached (grok: 10, agy: 15); stop one first", s.Agent)
+			return fmt.Errorf("agent %s was refused: the provider's limit of running agents is reached; stop one first", s.Agent)
 		case Failed, Stopped:
 			return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
 		case Finished:

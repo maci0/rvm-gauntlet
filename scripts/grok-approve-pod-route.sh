@@ -10,7 +10,10 @@ container=$1
 kubeconfig=$2
 node=$3
 record=$(kubectl --kubeconfig="$kubeconfig" get node "$node" -o json)
-cidr=$(jq -er '.spec.podCIDR | select(test("^10\\.(42|244)\\.[0-9]{1,3}\\.0/24$"))' <<< "$record")
+cidr=$(jq -er '
+  .spec.podCIDR
+  | select(test("^10\\.244\\.[0-9]{1,3}\\.0/24$"))
+  | select((split(".")[2] | tonumber) <= 255)' <<< "$record")
 address=$(jq -er '
   [.status.addresses[] | select(.type == "InternalIP" and (.address | startswith("100.103.44."))) | .address]
   | select(length == 1) | .[0]' <<< "$record")

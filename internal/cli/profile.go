@@ -110,9 +110,13 @@ func checkEnvFile(b []byte) error {
 // launchProfile uploads a script profile's files and starts it in tmux on the machine.
 func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l *launch) error {
 	d := sessionDirPath(s)
+	args := s.Args
+	if s.Profile == remote.ProfileGeekbench {
+		args = append([]string{"--geekbench-only"}, args...)
+	}
 	vars := remote.Vars{
 		ID: s.ID, Dir: d, Keep: s.Keep, Cloud: l.backend.Cloud(), Release: backend.ReleaseFile,
-		Image: s.Image, Args: s.Args,
+		Image: s.Image, Args: args,
 	}
 	uploads := []upload{
 		{d + "/vars", 0o600, vars.Render()},

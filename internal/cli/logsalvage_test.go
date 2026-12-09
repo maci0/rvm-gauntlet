@@ -119,6 +119,9 @@ func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "cannot be inspected") || !f.app.Store.Exists(f.s.ID) {
+		t.Fatalf("plain rm on an unreachable VM = %v; want refusal and a saved session", err)
+	}
 	if err := f.run("rm", "--force", f.s.ID); err != nil {
 		t.Fatalf("rm --force unreachable cloud: %v", err)
 	}
@@ -131,5 +134,25 @@ func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "unreachable") {
 		t.Errorf("evidence = %q, want an unreachable note", b)
+	}
+}
+
+func TestRemoveKeepsSessionWhenMachineLogCannotBeRead(t *testing.T) {
+	f := newFixture(t)
+	logPath := filepath.Join(f.remoteD, "run.log")
+	if err := os.Remove(logPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(logPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "log transfer failed") {
+		t.Fatalf("rm with unreadable log = %v", err)
+	}
+	if !f.app.Store.Exists(f.s.ID) {
+		t.Fatal("rm forgot the session after log transfer failed")
+	}
+	if _, err := os.Stat(logPath); err != nil {
+		t.Fatalf("rm wiped remote data after log transfer failed: %v", err)
 	}
 }

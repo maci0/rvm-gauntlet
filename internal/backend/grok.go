@@ -332,18 +332,10 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 // can name why the provider could not be read (no login, 401, timeout)
 // instead of a bare "unknown" that reads as provider silence.
 func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
-	var info struct {
-		Composer struct {
-			Composer struct {
-				Status     string `json:"status"`
-				IsArchived bool   `json:"isArchived"`
-			} `json:"composer"`
-		} `json:"composer"`
-	}
-	if err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info); err != nil {
+	c, err := readGrokComposer(ctx, s)
+	if err != nil {
 		return Unknown, err
 	}
-	c := info.Composer.Composer
 	switch {
 	case c.IsArchived:
 		return Stopped, nil
@@ -372,6 +364,38 @@ func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	// state to Stopped would strand a running VM with no handle; ls
 	// showing unknown for a new terminal state is the safe direction.
 	return Unknown, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", s.Agent, c.Status)
+}
+
+type grokComposer struct {
+	Status     string `json:"status"`
+	IsArchived bool   `json:"isArchived"`
+}
+
+func readGrokComposer(ctx context.Context, s *session.Session) (grokComposer, error) {
+	var info struct {
+		Composer struct {
+			Composer grokComposer `json:"composer"`
+		} `json:"composer"`
+	}
+	err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info)
+	return info.Composer.Composer, err
+}
+
+// Prunable is stricter than StatusErr: a paused composer can still have files.
+func (grok) Prunable(ctx context.Context, s *session.Session) (bool, error) {
+	if s.Agent == "" {
+		return false, nil
+	}
+	c, err := readGrokComposer(ctx, s)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case c.IsArchived, strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_CANCELLED"):
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 // holdFollowup is the message Resume sends; the agent still has the launch prompt, so it knows step 3.

@@ -22,6 +22,9 @@ func TestRemoveForceNoAddressCloudRecordsEvidence(t *testing.T) {
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "no recorded address") || !f.app.Store.Exists(f.s.ID) {
+		t.Fatalf("plain rm without an address = %v; want refusal and a saved session", err)
+	}
 	err := f.run("rm", "--force", f.s.ID)
 	if err == nil && f.app.Store.Exists(f.s.ID) {
 		t.Error("rm --force no-address kept the session after success")

@@ -149,3 +149,35 @@ func TestGrokResumeFollowupFails(t *testing.T) {
 		t.Fatalf("Resume = %v, %v; want false and an error", got, err)
 	}
 }
+
+func TestGrokPrunableKeepsPausedAndFinished(t *testing.T) {
+	for _, tc := range []struct {
+		status         string
+		archived, want bool
+	}{
+		{"COMPOSER_STATUS_RUNNING", true, true},
+		{"COMPOSER_STATUS_CANCELLED", false, true},
+		{"COMPOSER_STATUS_ARCHIVED", false, true},
+		{"COMPOSER_STATUS_PAUSED", false, false},
+		{"COMPOSER_STATUS_FINISHED", false, false},
+		{"COMPOSER_STATUS_RUNNING", false, false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "GetBackgroundComposerInfo") {
+					t.Errorf("unexpected RPC: %s", r.URL.Path)
+				}
+				fmt.Fprintf(w, `{"composer":{"composer":{"status":%q,"isArchived":%t}}}`, tc.status, tc.archived)
+			}))
+			defer srv.Close()
+			oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
+			rpcToken = func() (string, error) { return "tok", nil }
+			rpcEndpoint = srv.URL + "/"
+			rpcHTTPClient = srv.Client()
+			t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+			if got, err := (grok{}).Prunable(context.Background(), &session.Session{Agent: "a"}); err != nil || got != tc.want {
+				t.Fatalf("Prunable = %t, %v; want %t", got, err, tc.want)
+			}
+		})
+	}
+}

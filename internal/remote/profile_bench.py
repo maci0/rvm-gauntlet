@@ -279,10 +279,11 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
 
 
 def main() -> int:
+    geekbench_only = sys.argv[1:2] == ["--geekbench-only"]
     scale_name = os.environ.get("BENCH_SCALE") or "full"
-    if scale_name not in SCALES:
+    if not geekbench_only and scale_name not in SCALES:
         fail(f"BENCH_SCALE must be one of {', '.join(SCALES)}, not {scale_name!r}", 2)
-    geekbench = os.environ.get("GEEKBENCH", "")
+    geekbench = "6" if geekbench_only else os.environ.get("GEEKBENCH", "")
     if geekbench not in ("", "6"):
         fail(f"GEEKBENCH must be 6 or unset, not {geekbench!r}", 2)
     email = os.environ.get("GEEKBENCH_LICENSE_EMAIL", "")
@@ -292,30 +293,34 @@ def main() -> int:
     u = os.uname()
     if (u.sysname, u.machine) != ("Linux", "x86_64"):
         fail(f"this machine is {u.sysname} {u.machine}; only Linux x86_64 is supported", 1)
-    if len(sys.argv) > 1:
-        say(f"bench profile: ignoring arguments: {' '.join(sys.argv[1:])}")
+    extra = sys.argv[2:] if geekbench_only else sys.argv[1:]
+    if extra:
+        say(f"bench profile: ignoring arguments: {' '.join(extra)}")
 
-    scale = SCALES[scale_name]
     cpus = len(os.sched_getaffinity(0))
     say("BENCH_START")
-    report: dict[str, Any] = {"profile": "bench", "scale": scale_name, "system": system_facts(cpus)}
+    report: dict[str, Any] = {"profile": "geekbench" if geekbench_only else "bench",
+                              "system": system_facts(cpus)}
     metrics: list[dict[str, Any]] = []
     errors: dict[str, str] = {}
-    bench_cpu(metrics, scale, cpus)
-    bench_memory(metrics, scale)
-    try:
-        bench_disk(metrics, scale)
-    except OSError as err:
-        errors["disk"] = str(err)
-        say(f"DISK_ERROR {err}")
-    if os.environ.get("BENCH_SKIP_NET") == "1":
-        say("HTTPS skipped (BENCH_SKIP_NET=1)")
-    else:
+    if not geekbench_only:
+        scale = SCALES[scale_name]
+        report["scale"] = scale_name
+        bench_cpu(metrics, scale, cpus)
+        bench_memory(metrics, scale)
         try:
-            bench_https(metrics)
-        except (OSError, KeyError, ValueError) as err:
-            errors["https"] = str(err)
-            say(f"HTTPS_ERROR {err}")
+            bench_disk(metrics, scale)
+        except OSError as err:
+            errors["disk"] = str(err)
+            say(f"DISK_ERROR {err}")
+        if os.environ.get("BENCH_SKIP_NET") == "1":
+            say("HTTPS skipped (BENCH_SKIP_NET=1)")
+        else:
+            try:
+                bench_https(metrics)
+            except (OSError, KeyError, ValueError) as err:
+                errors["https"] = str(err)
+                say(f"HTTPS_ERROR {err}")
     code = 0
     if geekbench:
         try:
@@ -330,7 +335,7 @@ def main() -> int:
     report["metrics"] = metrics
     report["errors"] = errors
     print(json.dumps(report, sort_keys=True), flush=True)
-    return code
+    return code or int(bool(errors))
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ case "$host_platform" in
   "Linux x86_64") ;;
   *) echo "k0s profile: this machine is $host_platform; only Linux x86_64 is supported" >&2; exit 1 ;;
 esac
-for t in curl sha256sum; do
+for t in curl sha256sum flock; do
   command -v "$t" >/dev/null || { echo "k0s profile: missing on this machine: $t" >&2; exit 1; }
 done
 uid=$(id -u)
@@ -79,7 +79,7 @@ printf '%s\n' "$K0S_TOKEN" >"$token_tmp"
 mv -f "$token_tmp" "$D/k0s-token"
 unset K0S_TOKEN
 
-args=(worker "--token-file=$D/k0s-token" "--data-dir=$K0S_DATA_DIR" "--kubelet-root-dir=$K0S_KUBELET_ROOT")
+args=(-n -F /run/lock/sortie-k0s-worker.lock "$k0s_dir/k0s" worker "--token-file=$D/k0s-token" "--data-dir=$K0S_DATA_DIR" "--kubelet-root-dir=$K0S_KUBELET_ROOT")
 kubelet_args=()
 if [ -n "${NODE_IP:-}" ]; then kubelet_args+=("--node-ip=$NODE_IP"); fi
 if [ -n "${NODE_NAME:-}" ]; then kubelet_args+=("--hostname-override=$NODE_NAME"); fi
@@ -89,6 +89,6 @@ if [ -n "${NODE_TAINTS:-}" ]; then args+=("--taints=$NODE_TAINTS"); fi
 
 # as_root, with exec: a shell function cannot be exec'd, so the root test is inline.
 if [ "$uid" -eq 0 ]; then
-  exec "$k0s_dir/k0s" "${args[@]}" "$@"
+  exec flock "${args[@]}" "$@"
 fi
-exec sudo -n "$k0s_dir/k0s" "${args[@]}" "$@"
+exec sudo -n flock "${args[@]}" "$@"

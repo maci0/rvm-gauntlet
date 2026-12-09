@@ -266,17 +266,17 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	var machine backend.Status
 	var machineErr error
 	var run string
+	var runErr error
 	wg.Go(func() {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
 		machine, machineErr = backend.StatusErrOf(pctx, b, s)
 	})
 	wg.Go(func() {
-		r, err := runState(ctx, s)
-		if err != nil {
-			r = "unknown (" + err.Error() + ")"
+		run, runErr = runState(ctx, s)
+		if runErr != nil {
+			run = "unknown (" + runErr.Error() + ")"
 		}
-		run = r
 	})
 	wg.Wait()
 	// A bare "unknown" hid why the machine could not be read (expired
@@ -286,7 +286,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	if machine == backend.Unknown && machineErr != nil && ctx.Err() == nil {
 		cause = textbound.SingleLine(textbound.RedactHome(machineErr.Error()))
 	}
-	resumed := (run == "running" || !s.Runs()) && machine == backend.Finished && a.resumeAgent(ctx, s, false)
+	resumed := (run == "running" || runErr != nil || !s.Runs()) && machine == backend.Finished && a.resumeAgent(ctx, s, false)
 	if a.json {
 		return a.emit(struct {
 			ID           string  `json:"id"`
@@ -344,10 +344,15 @@ func (a *App) wait(ctx context.Context, args []string) error {
 		return errors.New("this session runs no profile to wait for")
 	}
 	misses := 0
+	triedResume := false
 	for {
 		st, err := runState(ctx, s)
 		switch {
 		case err != nil:
+			if !triedResume {
+				triedResume = true
+				a.resumeAgent(ctx, s, false)
+			}
 			if misses++; misses >= waitMisses {
 				return fmt.Errorf("machine unreachable %d times in a row: %w", misses, err)
 			}
@@ -376,6 +381,7 @@ func (a *App) wait(ctx context.Context, args []string) error {
 			return exitCode(code)
 		case st == "running":
 			misses = 0
+			triedResume = false
 			a.resumeAgent(ctx, s, false)
 		default:
 			// Fail closed like every sibling string protocol: remote
@@ -980,6 +986,63 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	return errors.Join(errs...)
 }
 
+// prune never contacts the guest or issues a release. Only a provider that
+// can confirm terminal state is eligible.
+func (a *App) prune(ctx context.Context) error {
+	sessions, err := a.Store.List()
+	if err != nil {
+		return err
+	}
+	removed := []string{}
+	var errs []error
+	var gh *github.Client
+	var ghErr error
+	for _, s := range sessions {
+		b, err := backendFor(s)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+			continue
+		}
+		check, ok := b.(interface {
+			Prunable(context.Context, *session.Session) (bool, error)
+		})
+		if !ok {
+			continue
+		}
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		stopped, err := check.Prunable(pctx, s)
+		cancel()
+		if err == nil && stopped {
+			if s.Gauntlet() && gh == nil && ghErr == nil {
+				var token string
+				token, ghErr = github.TokenCtx(ctx)
+				if ghErr == nil {
+					gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
+				}
+			}
+			if s.DeployKeyID != 0 && gh == nil {
+				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", ghErr)
+			} else {
+				err = a.forgetSession(ctx, s, gh)
+			}
+			if err == nil {
+				removed = append(removed, s.ID)
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+		}
+	}
+	if a.json {
+		errs = append(errs, a.emit(struct {
+			Removed []string `json:"removed"`
+		}{removed}))
+	} else if len(removed) == 0 && len(errs) == 0 {
+		fmt.Fprintln(a.Out, "no stopped sessions to prune")
+	}
+	return errors.Join(errs...)
+}
+
 // ensureLogDir creates logDir (0700, plus any missing store ancestors)
 // and tightens a pre-existing wider dir, then fsyncs each parent that a
 // creation may have entered. The fsync is what makes the salvaged-log
@@ -1027,7 +1090,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if !s.Runs() && b.Cloud() && s.Agent != "" && !force {
 		return errors.New("releasing this VM deletes its files; copy out what you need, then use rm --force")
 	}
-	if s.Runs() && s.Addr == "" && force && s.Agent != "" {
+	if s.Runs() && s.Addr == "" && s.Agent != "" {
+		if !force {
+			return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
+		}
 		// A cloud session whose agent launched but whose address never
 		// arrived: the VM may hold a checkout and log rm can never
 		// inspect — the same unverified destruction as an unreachable
@@ -1050,8 +1116,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		v, err := vm.Probe(pctx, connOf(s))
 		cancel()
 		switch {
-		case err != nil && !b.Cloud() && !force:
-			return fmt.Errorf("server unreachable, so its run and checkout cannot be removed (--force forgets the session anyway): %w", err)
+		case err != nil && !force:
+			return fmt.Errorf("machine unreachable, so its files cannot be inspected (use --force to remove the session anyway): %w", err)
 		case err != nil && force:
 			// --force forgets an unreachable session (ssh or cloud) whose
 			// checkout, log and unpushed work were never even inspected:
@@ -1068,8 +1134,6 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
 			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
-		case err != nil:
-			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log\n", s.ID)
 		default:
 			err := a.drain(ctx, v, s, b.Cloud(), force)
 			v.Close()
@@ -1081,6 +1145,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err := b.Release(ctx, s); err != nil {
 		return fmt.Errorf("release: %w", err)
 	}
+	return a.forgetSession(ctx, s, gh)
+}
+
+func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client) error {
 	if s.DeployKeyID != 0 {
 		if err := gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
 			return fmt.Errorf("deploy key: %w", err)
@@ -1144,6 +1212,9 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	if err := ensureLogDir(logDir); err != nil {
 		return err
 	}
+	if err := v.RunCtx(ctx, stopRunCmd(s), nil, nil, nil); err != nil {
+		return fmt.Errorf("stop the remote run before saving its files: %w", err)
+	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
 		if !force {
@@ -1161,7 +1232,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		}
 	}
 	if !s.Gauntlet() { // a script profile has no checkout to check
-		return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
+		return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
 	}
 	// -n maxDrainCheckLines+1 bounds the transfer itself: one extra line
 	// proves the listing exceeded the cap, so the fail-closed check below
@@ -1202,7 +1273,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		}
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
-	return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
+	return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
 }
 
 // errLogUnchanged marks a failed log transfer that left the previously saved
@@ -1234,7 +1305,8 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		return fmt.Errorf("%w: chmod: %w", errLogUnchanged, errors.Join(err, cerr))
 	}
 	logW := textbound.NewBoundedWriter(tmp, maxLogBytes)
-	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/run.log")+" 2>/dev/null || true", nil, logW, nil)
+	log := remote.Path(sessionDirPath(s) + "/run.log")
+	rerr := v.RunCtx(ctx, "if [ -e "+log+" ] || [ -L "+log+" ]; then cat "+log+"; fi", nil, logW, nil)
 	if rerr == nil {
 		rerr = logW.Err()
 	}

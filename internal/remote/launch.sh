@@ -17,7 +17,7 @@ if [ "${1:-}" != run ]; then
   if [ -n "$IMAGE" ]; then
     command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --image)" >&2; exit 1; }
   fi
-  if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh run" 2>/dev/null; then
+  if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh" run 2>/dev/null; then
     tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
   fi
   exit 0
@@ -53,7 +53,12 @@ else
     exec "$@"
   ) 2>&1 | tee -a "$D/run.log"
 fi
-code=${PIPESTATUS[0]}
+statuses=("${PIPESTATUS[@]}")
+code=${statuses[0]}
+if ((statuses[1] != 0)); then
+  echo "sortie: failed to write the profile log" >&2
+  if ((code == 0)); then code=1; fi
+fi
 # Temp + rename, synced: `wait` and the guards above read exit-code, so it is whole or absent.
 if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
   rm -f "$D/.exit-code.tmp.$$"
@@ -61,7 +66,10 @@ if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit
 fi
 echo "profile exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
-  touch "$RELEASE" && sync
+  if ! touch "$RELEASE" || ! sync; then
+    echo "sortie: failed to record the VM release request" >&2
+    exit 1
+  fi
   echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
 fi
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
