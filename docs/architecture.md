@@ -7,8 +7,9 @@ flowchart LR
   cli[internal/cli<br/>commands] --> gitrepo[internal/gitrepo<br/>repo checks]
   cli --> github[internal/github<br/>releases, deploy keys]
   cli --> backend[internal/backend<br/>registry]
-  cli --> vm[internal/vm<br/>SSH: tailcat or TCP]
-  cli --> remote[internal/remote<br/>setup.sh, run.sh, vars]
+  cli --> vm[internal/vm<br/>SSH dial and remote commands]
+  vm --> channel[SSH transport<br/>Tailcat or TCP]
+  cli --> remote[internal/remote<br/>embedded setup and run scripts]
   cli --> session[internal/session<br/>state files + KnownBackend]
   cli --> ntfy[internal/ntfy<br/>address report]
   cli --> textbound
@@ -22,6 +23,7 @@ flowchart LR
   backend --> ntfy
   grok --> ntfy
   agy --> ntfy
+  ntfy --> address[Cloud worker SSH address]
   session --> gitrepo[internal/gitrepo<br/>repo checks]
   session --> ntfy[internal/ntfy<br/>address report]
   github --> textbound[internal/textbound<br/>display bounding + DisplayPath]
@@ -32,7 +34,6 @@ flowchart LR
   session --> textbound
   session --> execctx
   vm --> textbound
-  vm --> remote
   backend --> textbound
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
   classDef optional fill:#f3e8ff,stroke:#9333ea,color:#581c87
@@ -93,29 +94,30 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 
 ```mermaid
 flowchart TD
-  A[check repo, flags, keys, config] --> B[download and verify releases]
-  B --> C[save session]
-  C --> D[add deploy key]
-  D --> E[backend.Provision]
-  E --> F[dial SSH]
-  F --> G[upload to ~/.rvm/ID]
-  G --> H[setup.sh: clone, Zig, start tmux]
-  H --> I[attach]
-  C -. failure or Ctrl-C .-> R[rollback: wipe, Release, delete key, forget session]
+  A["Validate inputs and prepare required artifacts"] --> B["Save session"]
+  B --> C{"VM only?"}
+  C -->|Yes| E["Provision with selected backend"]
+  C -->|No| D["Try to add deploy key"]
+  D --> E
+  E --> F["Save provider address and dial SSH"]
+  F --> G{"VM only?"}
+  G -->|Yes| S["Return session or open shell"]
+  G -->|No| H["Upload files and run remote setup"]
+  H --> I["Return session or attach to tmux"]
+  B -. "Setup error or cancellation" .-> R["Roll back session resources"]
   D -.-> R
   E -.-> R
   F -.-> R
-  G -.-> R
   H -.-> R
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-  classDef migration fill:#fef9c3,stroke:#eab308,color:#713f12
   classDef success fill:#bbf7d0,stroke:#16a34a,color:#14532d
   classDef danger fill:#fee2e2,stroke:#ef4444,color:#7f1d1d
-  class A,B,C setup
-  class D,E,F,G,H migration
-  class I success
+  class A,B,D,E,F,H setup
+  class S,I success
   class R danger
 ```
+
+For the k0s deployment, see the [worker architecture and network paths](grok-tailscale-kubernetes.md#architecture).
 
 ## On the machine
 

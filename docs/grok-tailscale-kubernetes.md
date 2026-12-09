@@ -6,36 +6,43 @@ Grok documents userspace Tailscale for managed agents. The tested k0s workers on
 
 See [Grok CNI performance](grok-cni-performance.md) for paired node and pod benchmarks and regional relay trials.
 
+## Architecture
+
 ```mermaid
 flowchart LR
-  subgraph local["Local host"]
-    kubectl["kubectl and HTTP clients"]
-    ts["Kernel Tailscale<br/>100.103.44.1"]
-    hs["Headscale<br/>loopback 17080"]
-    k0["k0s API and Konnectivity<br/>26443 and 28132"]
-    keep["Keepalive user service"]
-    kubectl --> k0
-    kubectl --> ts
-    ts --- k0
+  subgraph local["Local control host"]
+    client["kubectl and HTTP clients"]
+    control["k0s controller in Docker<br/>API TCP 26443<br/>Konnectivity TCP 28132"]
+    host["Tailscale TUN<br/>rvmts0"]
+    headscale["Headscale<br/>loopback TCP 17080"]
+    keep["rvm-grok-keepalive<br/>local Grok login"]
+    client -->|"Kubernetes API"| control
+    client -->|"Pod and NodePort access"| host
+    host --- control
   end
-  subgraph grok["Grok VMs"]
-    node["Worker A<br/>Kernel Tailscale"]
-    peer["Worker B<br/>Kernel Tailscale"]
-    bridge["Worker A pods<br/>CNI bridge and pod CIDR"]
-    pods["Worker B pods<br/>CNI bridge and pod CIDR"]
-    node --- bridge
-    peer --- pods
+  subgraph grok["Managed Grok VMs"]
+    left["k0s worker C<br/>rvmts0"]
+    right["k0s worker D<br/>rvmts0"]
+    podC["Pods on rvmcni0<br/>10.244.1.0/24"]
+    podD["Pods on rvmcni0<br/>10.244.0.0/24"]
+    left --- podC
+    right --- podD
   end
-  node -. "Tailcat TCP to Headscale" .-> hs
-  peer -. "Tailcat TCP to Headscale" .-> hs
-  node <-->|"WireGuard over Tailscale, DERP when needed"| ts
-  peer <--> ts
-  relay["EC2 peer relay<br/>us-east-1, UDP 40000"]
-  relay -. "Tailcat TCP to Headscale" .-> hs
-  node <-->|"WireGuard packets over UDP"| relay
-  peer <-->|"WireGuard packets over UDP"| relay
-  keep -->|"Status and conditional follow-up"| lifecycle["Grok session API"]
+  subgraph aws["AWS us-east-1"]
+    relay["EC2 Tailscale peer relay<br/>UDP 40000"]
+  end
+  api["Grok session API"]
+  keep -->|"Poll and send conditional follow-up"| api
+  left -. "Headscale control via Tailcat" .-> headscale
+  right -. "Headscale control via Tailcat" .-> headscale
+  relay -. "Headscale control via Tailcat" .-> headscale
+  host <-->|"Direct UDP to worker C"| left
+  host <-->|"Direct UDP to worker D"| right
+  left <-->|"Encrypted pod and node packets"| relay
+  right <-->|"Encrypted pod and node packets"| relay
 ```
+
+The EC2 relay carries worker-to-worker packets. Public DERP handles fallback if the peer relay is unavailable. Direct host paths carry worker API and Konnectivity traffic as well as operator access to pods.
 
 ## Local access
 

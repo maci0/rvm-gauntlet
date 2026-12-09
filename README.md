@@ -63,7 +63,7 @@ For an existing host, add `--rvm-backend=ssh --rvm-host=USER@HOST`. No repo is n
 | `agy` | Antigravity login and local tmux | 15 environments in an earlier test; managed-agent SSH setup was refused |
 | `ssh` | Your server and its host key in `~/.ssh/known_hosts` | Host-dependent |
 
-Grok operations use RPC after login. Reauthenticate with `grok login` if the saved session expires. Full SSH setup needs bash, git, tmux, curl and a SHA-256 tool. Zig projects also need jq and xz. See [VM sizes and benchmarks](docs/vm-benchmarks.md) and [Grok Kubernetes workers](docs/k3s-overlay.md).
+Grok operations use RPC after login. Reauthenticate with `grok login` if the saved session expires. Full SSH setup needs bash, git, tmux, curl and a SHA-256 tool. Zig projects also need jq and xz. See [VM sizes and benchmarks](docs/vm-benchmarks.md) and [Grok k0s workers](docs/grok-tailscale-kubernetes.md).
 
 ## Run lifecycle
 
@@ -72,7 +72,7 @@ Grok operations use RPC after login. Reauthenticate with `grok login` if the sav
 3. Install and start gauntlet in tmux. Cloud runs wait up to 45 minutes for the dependency setup summary in `~/.rvm-ready`. Review runs default to `--sandbox-write ~/.cache` and a session log unless overridden.
 4. Attach or reattach. When gauntlet exits, the VM is released unless `--rvm-keep` was set. `rm` removes the session and deploy key. Failed launches roll back; failed cleanup leaves the session available for retry.
 
-A cloud agent can end its turn early. `status`, `wait`, and `attach` can ask Grok to resume while a run is active. For detached VM-only Grok sessions, [poll `status` from a separate host](docs/k3s-overlay.md#keep-grok-sessions-active). To end a held Antigravity conversation, use `/resume` and F4.
+A cloud agent can end its turn early. `status`, `wait`, and `attach` can ask Grok to resume while a run is active. For detached VM-only Grok sessions, [poll `status` from a separate host](docs/grok-tailscale-kubernetes.md#keep-grok-sessions-active). To end a held Antigravity conversation, use `/resume` and F4.
 
 See [architecture](docs/architecture.md), [recovery](docs/recovery.md), and [provenance](docs/provenance.md) for details. Use [rvm-git-safe.sh](scripts/rvm-git-safe.sh) when inspecting an untrusted checkout interactively.
 

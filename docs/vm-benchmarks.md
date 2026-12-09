@@ -115,4 +115,4 @@ RVM_BENCH
 
 </details>
 
-See [Kubernetes worker experiments](k3s-overlay.md) for private networking.
+See [k0s on Grok VMs](grok-tailscale-kubernetes.md) for private networking.
