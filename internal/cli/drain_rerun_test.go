@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // TestDrainRerunKeepsLogOnFailedSave: a previous rm saved the log, then died

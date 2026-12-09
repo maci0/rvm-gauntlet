@@ -75,7 +75,7 @@ func TestAddDeployKeyIdempotent(t *testing.T) {
 		c := testClient(t, f.handler())
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		const title, pub = "rvm-gauntlet 1207-120000", "ssh-ed25519 AAAAtest"
+		const title, pub = "sortie 1207-120000", "ssh-ed25519 AAAAtest"
 		id1, err1 := c.AddDeployKey(ctx, "o/r", title, pub)
 		id2, err2 := c.AddDeployKey(ctx, "o/r", title, pub)
 		// The lost-response case must reconcile inside the first call

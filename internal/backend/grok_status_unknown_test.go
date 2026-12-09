@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // An unrecognized provider status must be Unknown, never Stopped:

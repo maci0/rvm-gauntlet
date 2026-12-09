@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog: a rerun whose machine
-// log is now empty (session dir partly wiped, or gauntlet.log truncated)
+// log is now empty (session dir partly wiped, or run.log truncated)
 // must not erase the only surviving saved log, and plain rm must refuse.
 func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	f := newFixture(t)
@@ -29,7 +29,7 @@ func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	if err := os.MkdirAll(f.remoteD, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.remoteD, "gauntlet.log"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.remoteD, "run.log"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	logPath := filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".log")

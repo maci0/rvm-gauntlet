@@ -11,9 +11,8 @@ import (
 // Timeout: do NOT parallel
 
 // Concurrent Do callers read the package sleep seam while another
-// goroutine swaps it: snapshot under sleepMu must keep the func-value
-// read race-free under -race. Swapper uses SetSleepForTest (the locked
-// setter); same-package tests assigning sleep directly would bypass it.
+// goroutine swaps it under sleepMu: the snapshot under sleepMu must keep
+// the func-value read race-free under -race.
 func TestConcurrentSleepSwap(t *testing.T) {
 	stop := make(chan struct{})
 	var swapWg sync.WaitGroup
@@ -24,8 +23,13 @@ func TestConcurrentSleepSwap(t *testing.T) {
 				return
 			default:
 			}
-			restore := SetSleepForTest(func(_ context.Context, _ time.Duration) error { return nil })
-			restore()
+			sleepMu.Lock()
+			old := sleep
+			sleep = func(_ context.Context, _ time.Duration) error { return nil }
+			sleepMu.Unlock()
+			sleepMu.Lock()
+			sleep = old
+			sleepMu.Unlock()
 		}
 	})
 	boom := errors.New("boom")

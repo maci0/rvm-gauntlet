@@ -5,8 +5,8 @@ import (
 	"net"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/sshtest"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/sshtest"
 )
 
 // sshServer.Status is the `ls`/`status` reachability probe for plain-SSH
@@ -16,7 +16,7 @@ import (
 func TestSSHServerStatusProbe(t *testing.T) {
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
-	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SORTIE_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	srv := sshtest.Start(t, client, server)
 	s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}

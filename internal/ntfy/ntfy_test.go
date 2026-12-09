@@ -60,10 +60,10 @@ func TestNewTopic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a == b || !strings.HasPrefix(a, "rvm-") || len(a) != len("rvm-")+32 {
+	if a == b || !strings.HasPrefix(a, "sortie-") || len(a) != len("sortie-")+32 {
 		t.Errorf("topics %q %q", a, b)
 	}
-	for _, c := range a[len("rvm-"):] {
+	for _, c := range a[len("sortie-"):] {
 		if !strings.ContainsRune("0123456789abcdef", c) {
 			t.Errorf("topic %q suffix not hex", a)
 			break

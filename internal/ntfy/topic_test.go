@@ -23,7 +23,7 @@ func TestNewTopicFromSeededReader(t *testing.T) {
 	if a != b {
 		t.Errorf("seeded topics differ: %q vs %q", a, b)
 	}
-	if want := "rvm-" + strings.Repeat("ab", 16); a != want {
+	if want := "sortie-" + strings.Repeat("ab", 16); a != want {
 		t.Errorf("topic = %q, want %q", a, want)
 	}
 	other, err := NewTopicFrom(bytes.NewReader(bytes.Repeat([]byte{0xcd}, 16)))

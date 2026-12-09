@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // FuzzGrokStatusErr fuzzes (grok{}).StatusErr over the provider's

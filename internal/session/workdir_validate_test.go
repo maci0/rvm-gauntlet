@@ -10,13 +10,13 @@ import (
 
 // Workdir is the path setup.sh rm -rf's before publishing a fresh clone,
 // so Load/Save must pin it to the shapes backend.Workdir provisions:
-// grok /workspace, agy/ssh ~/.rvm/<id>/<repo-name>. A crafted file naming
+// grok /workspace, agy/ssh ~/.sortie/<id>/<repo-name>. A crafted file naming
 // "/", "~", a home dir or a sibling session's checkout must not load.
 func TestWorkdirPinnedToProvisionedShapes(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	now := time.Date(2026, 12, 7, 15, 4, 5, 0, time.UTC)
 	id := NewID(now)
-	for _, wd := range []string{"/", "~", "/tmp", "~/.ssh", "~/work", "/workspace/evil", "~/.rvm/" + id, "~/.rvm/" + id + "/r/extra"} {
+	for _, wd := range []string{"/", "~", "/tmp", "~/.ssh", "~/work", "/workspace/evil", "~/.sortie/" + id, "~/.sortie/" + id + "/r/extra"} {
 		body := `{"id":"` + id + `","backend":"ssh","transport":"ssh","addr":"box.example.com:22","user":"u","branch":"main","repo":"o/r","dir":"/repos/r","workdir":"` + wd + `","created":"2026-12-07T15:04:05Z"}`
 		if err := os.WriteFile(filepath.Join(st.Dir, id+".json"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -28,8 +28,8 @@ func TestWorkdirPinnedToProvisionedShapes(t *testing.T) {
 	good := []struct {
 		backend, workdir string
 	}{
-		{"ssh", "~/.rvm/" + id + "/r"},
-		{"agy", "~/.rvm/" + id + "/r"},
+		{"ssh", "~/.sortie/" + id + "/r"},
+		{"agy", "~/.sortie/" + id + "/r"},
 		{"grok", "/workspace"},
 	}
 	for _, g := range good {
@@ -59,7 +59,7 @@ func TestWorkdirPinnedToProvisionedShapes(t *testing.T) {
 	// session-dir shape on a grok session.
 	for _, s := range []*Session{
 		{ID: id, Backend: "ssh", Transport: TransportSSH, Addr: "box.example.com:22", Repo: "o/r", Dir: "/repos/r", Workdir: "/workspace"},
-		{ID: id, Backend: "grok", Transport: TransportTailcat, Repo: "o/r", Dir: "/repos/r", Workdir: "~/.rvm/" + id + "/r"},
+		{ID: id, Backend: "grok", Transport: TransportTailcat, Repo: "o/r", Dir: "/repos/r", Workdir: "~/.sortie/" + id + "/r"},
 	} {
 		if err := st.Save(s); err == nil {
 			t.Errorf("Save accepted cross-backend workdir %q on %s", s.Workdir, s.Backend)

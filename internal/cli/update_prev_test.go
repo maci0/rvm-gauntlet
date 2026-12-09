@@ -14,7 +14,7 @@ import (
 func TestReplaceFileKeepsPrevious(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
-	dst := filepath.Join(dir, "rvm-gauntlet")
+	dst := filepath.Join(dir, "sortie")
 	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 func TestReplaceFileRerunSameBinary(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
-	dst := filepath.Join(dir, "rvm-gauntlet")
+	dst := filepath.Join(dir, "sortie")
 	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
-	dst := filepath.Join(dir, "rvm-gauntlet")
+	dst := filepath.Join(dir, "sortie")
 	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 // tightened. Durability (parent fsync) is the code's job; this pins the
 // observable half.
 func TestEnsureLogDir(t *testing.T) {
-	store := filepath.Join(t.TempDir(), "state", "rvm-gauntlet")
+	store := filepath.Join(t.TempDir(), "state", "sortie")
 	logDir := filepath.Join(store, "logs")
 	if err := ensureLogDir(logDir); err != nil {
 		t.Fatal(err)

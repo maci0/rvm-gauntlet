@@ -111,7 +111,7 @@ func TestSetupZigTarGate(t *testing.T) {
 		t.Helper()
 		tarPath, sha := buildXZ(t, members)
 		home := t.TempDir()
-		d := filepath.Join(home, ".rvm", "idz")
+		d := filepath.Join(home, ".sortie", "idz")
 		outside := filepath.Join(home, "outside")
 		if err := os.MkdirAll(outside, 0o755); err != nil {
 			t.Fatal(err)
@@ -122,7 +122,7 @@ func TestSetupZigTarGate(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		work := filepath.Join(home, ".rvm", "idz", "r")
+		work := filepath.Join(home, ".sortie", "idz", "r")
 		if err := os.MkdirAll(work, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ exit 0
 		if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		vars := Vars{ID: "idz", Dir: d, Repo: "o/r", Branch: "main", Workdir: "~/.rvm/idz/r"}
+		vars := Vars{ID: "idz", Dir: d, Repo: "o/r", Branch: "main", Workdir: "~/.sortie/idz/r"}
 		if err := os.WriteFile(filepath.Join(d, "vars"), vars.Render(), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +184,7 @@ exit 0
 			if err != nil {
 				t.Fatalf("%s: setup.sh failed, want install:\n%s", name, out)
 			}
-			if _, serr := os.Stat(filepath.Join(home, ".rvm", "zig", "0.13.0", "zig")); serr != nil {
+			if _, serr := os.Stat(filepath.Join(home, ".sortie", "zig", "0.13.0", "zig")); serr != nil {
 				t.Fatalf("%s: zig not installed: %v\nsetup: %s", name, serr, out)
 			}
 			return
@@ -192,7 +192,7 @@ exit 0
 		if err == nil {
 			t.Fatalf("%s: setup.sh succeeded, want gate refusal:\n%s", name, out)
 		}
-		if _, serr := os.Stat(filepath.Join(home, ".rvm", "zig", "0.13.0", "zig")); serr == nil {
+		if _, serr := os.Stat(filepath.Join(home, ".sortie", "zig", "0.13.0", "zig")); serr == nil {
 			t.Errorf("%s: zig published despite gate refusal", name)
 		}
 		if !strings.Contains(string(out), "unsafe entry") && !strings.Contains(string(out), "escaping link") {

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/sshtest"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/sshtest"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // fixture is a session on an in-process SSH server whose checkout has one commit the local repo and
@@ -24,7 +24,7 @@ type fixture struct {
 	out, err *bytes.Buffer
 	s        *session.Session
 	local    string // local repo
-	remoteD  string // ~/.rvm/ID on the server
+	remoteD  string // ~/.sortie/ID on the server
 }
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -51,7 +51,7 @@ func newFixture(t *testing.T) *fixture {
 	// DeployKeyID, so rm must not need a token's client at all.
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SORTIE_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	ghBin := filepath.Join(client, "bin")
 	if err := os.MkdirAll(ghBin, 0o755); err != nil {
@@ -73,10 +73,10 @@ func newFixture(t *testing.T) *fixture {
 	base := git(t, local, "rev-parse", "HEAD")
 
 	id := "1207-120000"
-	remoteD := filepath.Join(server, ".rvm", id)
+	remoteD := filepath.Join(server, ".sortie", id)
 	git(t, work, "clone", "-q", origin, filepath.Join(remoteD, "repo"))
 	git(t, filepath.Join(remoteD, "repo"), "commit", "-q", "--allow-empty", "-m", "made on the machine")
-	for name, body := range map[string]string{"exit-code": "3\n", "gauntlet.log": "review log\n"} {
+	for name, body := range map[string]string{"exit-code": "3\n", "run.log": "review log\n"} {
 		if err := os.WriteFile(filepath.Join(remoteD, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func newFixture(t *testing.T) *fixture {
 
 	s := &session.Session{
 		ID: id, Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester",
-		Repo: "o/repo", Dir: local, Branch: "main", Base: base, Workdir: "~/.rvm/" + id + "/repo",
+		Repo: "o/repo", Dir: local, Branch: "main", Base: base, Workdir: "~/.sortie/" + id + "/repo",
 		Args: []string{"--once"}, Created: time.Now(),
 	}
 	f := &fixture{out: &bytes.Buffer{}, err: &bytes.Buffer{}, s: s, local: local, remoteD: remoteD}
@@ -139,7 +139,7 @@ func TestPullThenRemove(t *testing.T) {
 	if !f.app.Store.Exists(f.s.ID) {
 		t.Fatal("refused rm forgot the session")
 	}
-	if err := f.run("pull", f.s.ID); err != nil || !strings.Contains(f.out.String(), "rvm-"+f.s.ID+"/main made on the machine") {
+	if err := f.run("pull", f.s.ID); err != nil || !strings.Contains(f.out.String(), "sortie-"+f.s.ID+"/main made on the machine") {
 		t.Fatalf("pull: %v\n%s%s", err, f.out, f.err)
 	}
 	if err := f.run("pull", f.s.ID); err != nil {
@@ -234,7 +234,7 @@ func TestPullUncommittedWork(t *testing.T) {
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("pull: %v\n%s", err, f.err)
 	}
-	if got := git(t, f.local, "show", "rvm-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
+	if got := git(t, f.local, "show", "sortie-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
 		t.Errorf("wip new.md = %q", got)
 	}
 	if st := git(t, repo, "status", "--porcelain"); st != "?? new.md" {
@@ -283,10 +283,10 @@ func TestListReadsInstalledVersions(t *testing.T) {
 	{
 		client, server := t.TempDir(), t.TempDir()
 		t.Setenv("HOME", client)
-		t.Setenv("RVM_SSH_KEY", "")
+		t.Setenv("SORTIE_SSH_KEY", "")
 		t.Setenv("SSH_AUTH_SOCK", "")
 		probeSrv := sshtest.Start(t, client, server)
-		probeSess := &session.Session{ID: "1207-150001", Backend: "ssh", Transport: session.TransportSSH, Addr: probeSrv.Addr, User: "tester", Repo: "o/r", Branch: "main", Dir: t.TempDir(), Workdir: "~/.rvm/1207-150001/r"}
+		probeSess := &session.Session{ID: "1207-150001", Backend: "ssh", Transport: session.TransportSSH, Addr: probeSrv.Addr, User: "tester", Repo: "o/r", Branch: "main", Dir: t.TempDir(), Workdir: "~/.sortie/1207-150001/r"}
 		if err := f.app.Store.Save(probeSess); err != nil {
 			t.Fatal(err)
 		}
@@ -323,18 +323,18 @@ func TestNoGauntletSSH(t *testing.T) {
 	f := newFixture(t)
 	t.Chdir(t.TempDir())
 	t.Setenv("MICROAGENT_CONFIG", "unused-relative-config")
-	if err := f.run("--rvm-no-gauntlet", "--rvm-detach", "--rvm-backend=ssh", "--rvm-host=tester@"+f.s.Addr); err != nil {
+	if err := f.run("up", "--profile=shell", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr); err != nil {
 		t.Fatal(err)
 	}
 	all, err := f.app.Store.List()
-	if err != nil || len(all) != 2 || !all[0].NoGauntlet || all[0].Workdir != "" {
+	if err != nil || len(all) != 2 || all[0].Profile != "shell" || all[0].Workdir != "" {
 		t.Fatalf("sessions = %+v, err = %v", all, err)
 	}
 	id := all[0].ID
 	if err := f.run("ssh", id, `test "$PWD" = "$HOME" && echo ready`); err != nil || f.out.String() != "ready\n" {
 		t.Fatalf("ssh: %v, output %q", err, f.out.String())
 	}
-	if err := f.run("wait", id); err == nil || !strings.Contains(err.Error(), "no gauntlet run") {
+	if err := f.run("wait", id); err == nil || !strings.Contains(err.Error(), "runs no profile") {
 		t.Fatalf("wait: %v", err)
 	}
 	if err := f.run("rm", id); err != nil || f.app.Store.Exists(id) {

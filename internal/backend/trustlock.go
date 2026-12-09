@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // trustLock serializes trust-file read-modify-write across concurrent
-// launches (double-launched rvm-gauntlet). Without it, two racers both read
+// launches (double-launched sortie). Without it, two racers both read
 // "not trusted yet" and both append/rename — grok gets duplicate TOML
 // sections, agy settings lose one racer's entry (last rename wins).
 //

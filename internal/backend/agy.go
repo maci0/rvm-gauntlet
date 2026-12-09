@@ -17,10 +17,10 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const (
@@ -76,7 +76,7 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 	return err
 }
 
-func tmuxName(s *session.Session) string { return "rvm-" + s.ID }
+func tmuxName(s *session.Session) string { return "sortie-" + s.ID }
 
 // userCacheDir mirrors cli.cacheDir's platform fallback without its
 // XDG handling (agyLog already handled XDG above): os.UserCacheDir on
@@ -110,16 +110,16 @@ func userCacheDir() (string, error) {
 // cache file lands in the real cache dir (status would then read the
 // wrong file and report Unknown for a refused agent).
 func agyLog(s *session.Session) (string, error) {
-	d, err := rvmCacheDir()
+	d, err := sortieCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, "rvm-gauntlet", "agy", s.ID+".log"), nil
+	return filepath.Join(d, "sortie", "agy", s.ID+".log"), nil
 }
 
-// rvmCacheDir is the cache root agyLog and the grok environment lock
+// sortieCacheDir is the cache root agyLog and the grok environment lock
 // share: an absolute $XDG_CACHE_HOME, else the platform cache dir.
-func rvmCacheDir() (string, error) {
+func sortieCacheDir() (string, error) {
 	if v := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); v != "" {
 		if !filepath.IsAbs(v) {
 			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
-// TestCorruptStoredIDAndUsageEchoesOmitted pins that load/usage errors do not echo peer-supplied stored IDs or free-form --rvm- names/values.
+// TestCorruptStoredIDAndUsageEchoesOmitted pins that load/usage errors do not echo peer-supplied stored IDs or free-form --sortie- names/values.
 func TestCorruptStoredIDAndUsageEchoesOmitted(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}
@@ -23,9 +23,9 @@ func TestCorruptStoredIDAndUsageEchoesOmitted(t *testing.T) {
 	}
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: st}
 	for _, args := range [][]string{
-		{"--rvm-JaneQSecretFlag=x"},
-		{"--rvm-backend"},
-		{"--rvm-detach=JaneQSecretValue"},
+		{"--JaneQSecretFlag=x"},
+		{"--backend"},
+		{"--detach=JaneQSecretValue"},
 	} {
 		if err := app.dispatch(context.Background(), args); err == nil || strings.Contains(err.Error(), "JaneQSecret") {
 			t.Errorf("dispatch %v err = %v, want no argv echo", args, err)

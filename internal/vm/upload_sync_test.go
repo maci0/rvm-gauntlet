@@ -38,7 +38,7 @@ func TestUploadSyncsBeforeAck(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range ents {
-		if strings.Contains(e.Name(), ".rvm-upload-") {
+		if strings.Contains(e.Name(), ".sortie-upload-") {
 			t.Errorf("staged temp left behind: %s", e.Name())
 		}
 	}
@@ -51,7 +51,7 @@ func TestUploadFailsWithoutSync(t *testing.T) {
 	if p := os.Getenv("PATH"); p == "" {
 		t.Skip("no PATH to preserve")
 	}
-	cmd := uploadCmd("~/a/b/f", "~/a/b/f.rvm-upload-x", 0o600)
+	cmd := uploadCmd("~/a/b/f", "~/a/b/f.sortie-upload-x", 0o600)
 	if !strings.Contains(cmd, "sync") && !strings.Contains(cmd, "dd ") {
 		t.Errorf("upload command does not sync before ack: %s", cmd)
 	}

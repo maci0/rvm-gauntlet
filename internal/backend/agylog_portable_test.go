@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // agyLog must honor a padded-absolute XDG_CACHE_HOME and treat a blank one
@@ -22,7 +22,7 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("padded-absolute XDG: agyLog err = %v", err)
 	}
-	if want := filepath.Join(abs, "rvm-gauntlet", "agy", s.ID+".log"); gotAbs != want {
+	if want := filepath.Join(abs, "sortie", "agy", s.ID+".log"); gotAbs != want {
 		t.Errorf("padded-absolute XDG: agyLog = %q, want %q", gotAbs, want)
 	}
 
@@ -35,7 +35,7 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 	// never a hardcoded ~/.cache split from every other cache file.
 	if want, err := userCacheDir(); err != nil {
 		t.Fatalf("userCacheDir() = %v", err)
-	} else if want2 := filepath.Join(want, "rvm-gauntlet", "agy", s.ID+".log"); got != want2 {
+	} else if want2 := filepath.Join(want, "sortie", "agy", s.ID+".log"); got != want2 {
 		t.Errorf("blank XDG: agyLog = %q, want %q (platform cache dir)", got, want2)
 	}
 

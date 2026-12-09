@@ -25,7 +25,7 @@ func TestPollRefusesCrossHostRedirect(t *testing.T) {
 	}))
 	defer base.Close()
 	c := &Client{Base: base.URL + "/", HTTP: base.Client()}
-	addr, err := c.poll(context.Background(), "rvm-0123456789abcdef0123456789abcdef")
+	addr, err := c.poll(context.Background(), "sortie-0123456789abcdef0123456789abcdef")
 	if hitInternal {
 		t.Errorf("poll followed cross-host redirect (addr=%q err=%v)", addr, err)
 	}

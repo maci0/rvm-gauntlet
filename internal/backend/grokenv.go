@@ -18,8 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 var grokEnvMarkCounter atomic.Uint64
@@ -50,29 +50,29 @@ func grokEnvMark() string {
 }
 
 const (
-	// bootTerminal names the terminal rvm-gauntlet adds to a repo's Grok environment. Grok runs every
+	// bootTerminal names the terminal sortie adds to a repo's Grok environment. Grok runs every
 	// environment terminal when a VM boots, before the agent acts, so tailcat starts and posts its
 	// address without the agent's help.
-	bootTerminal = "rvm-gauntlet-tailcat"
+	bootTerminal = "sortie-tailcat"
 	// bootStart is the no-op start command added for the boot terminal; the comment marks it as
-	// rvm-gauntlet's, so a restore after a crashed launch removes it too.
-	bootStart = "true # rvm-gauntlet"
+	// sortie's, so a restore after a crashed launch removes it too.
+	bootStart = "true # sortie"
 	// grokEnvTimeout bounds restoring the environment after the launch context ended.
 	grokEnvTimeout = time.Minute
 )
 
 // grokEnvLockPath names the per-repo lock serializing a Grok personal
 // environment read-modify-write across concurrent launches (double-
-// launched rvm-gauntlet). It lives in the cache dir beside the per-
+// launched sortie). It lives in the cache dir beside the per-
 // session agy log; the lock file is removed on release, so retention
 // is one file per repo while a launch holds it. The repo reaches the
 // file name only as a hash, so no path component can be smuggled in.
 func grokEnvLockPath(repo string) (string, error) {
-	d, err := rvmCacheDir()
+	d, err := sortieCacheDir()
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(d, "rvm-gauntlet", "agy")
+	dir := filepath.Join(d, "sortie", "agy")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("grok env lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}
@@ -248,7 +248,7 @@ func grokEnvJSON(ctx context.Context, repo string) (string, error) {
 	return res.EnvironmentJSON, nil
 }
 
-// deployOneGrokEnv is deployGrokEnv's write+readback, split so the caller can
+// deployOneGrokEnv is deployGrokEnvFrom's write+readback, split so the caller can
 // skip it entirely when nothing changes: a write whose JSON value already is
 // the current environment changes nothing, and Grok drops it anyway.
 func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
@@ -269,30 +269,10 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 	return nil
 }
 
-// deployGrokEnv saves envJSON as the repo's personal Grok environment and
-// reads it back, unless the current environment already holds the same JSON
-// value: restore then deploys the pre-boot environment it just replaced, so
-// a second identical deploy would pay a set+readback round trip to write
-// what is already there. Grok acknowledges, then skips, a write whose text
-// matches an earlier version of the environment, so a whitespace nonce
-// makes every actual write's text new without changing its JSON value
-// (deployOneGrokEnv). Callers hold the per-repo lock (acquireGrokEnvLock)
-// across their read-modify-write, so the unchanged check and the write
-// it guards cannot interleave with a peer launch's deploy for the repo.
-func deployGrokEnv(ctx context.Context, repo, envJSON string) error {
-	current, err := grokEnvJSON(ctx, repo)
-	if err != nil {
-		return err
-	}
-	return deployGrokEnvFrom(ctx, repo, envJSON, current)
-}
-
-// deployGrokEnvFrom is deployGrokEnv over a caller-known current value.
-// Both callers read current inside the same per-repo lock this deploy
-// runs under, so re-reading it here paid a redundant RPC round trip on
-// every grok launch and restore (bootTailcat/restoreGrokEnv each read
-// once, then deployGrokEnv read again) for a value the lock guarantees
-// cannot have changed in between.
+// deployGrokEnvFrom writes envJSON as repo's personal environment unless it already equals
+// current, the value both callers (bootTailcat, restoreGrokEnv) read inside the per-repo lock
+// this deploy runs under. Grok acknowledges, then skips, a write whose text matches an earlier
+// version, so deployOneGrokEnv adds a whitespace nonce to every write.
 func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error {
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
 		return nil

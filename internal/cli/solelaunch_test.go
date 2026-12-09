@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // Only one launch per repo may boot tailcat from the repo's environment: another launch for the

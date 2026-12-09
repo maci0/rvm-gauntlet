@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // Status is a machine's state as far as a session cares.
@@ -46,7 +46,7 @@ func (s Status) Valid() bool {
 // Env is what a backend may use while provisioning.
 type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
-	// Message is extra instructions for a cloud agent (--rvm-message), checked by ValidateMessage; may be empty.
+	// Message is extra instructions for a cloud agent (--message), checked by ValidateMessage; may be empty.
 	Message string
 	// BootTailcat lets grok start tailcat from the repo's cloud environment at VM boot (bootTailcat).
 	// It is a func so the caller pays its store scan only on the grok path, and only once: other
@@ -64,14 +64,6 @@ type Env struct {
 	// Now supplies the wall clock for persisted instants (grok trust decided_at);
 	// nil uses time.Now (production). A simulator fixes it to replay byte-for-byte.
 	Now func() time.Time
-}
-
-// now returns the Env clock, defaulting to the real wall clock.
-func (e Env) now() time.Time {
-	if e.Now != nil {
-		return e.Now()
-	}
-	return time.Now()
 }
 
 // Backend is one kind of machine.
@@ -97,7 +89,7 @@ type Backend interface {
 	Release(ctx context.Context, s *session.Session) error
 }
 
-// Factory builds a backend from its --rvm-* options.
+// Factory builds a backend from its up options.
 type Factory func(opts map[string]string) (Backend, error)
 
 var registry = map[string]Factory{}
@@ -135,7 +127,7 @@ func Names() []string {
 }
 
 // New builds the backend called name. The rejected spelling is named
-// (single-line via %q on the folded token): a typo'd RVM_BACKEND must be
+// (single-line via %q on the folded token): a typo'd SORTIE_BACKEND must be
 // identifiable from the error alone, not guessed from the env.
 func New(name string, opts map[string]string) (Backend, error) {
 	f, ok := registry[name]

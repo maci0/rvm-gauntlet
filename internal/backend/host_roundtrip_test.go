@@ -3,7 +3,7 @@ package backend
 import (
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestParseHostRoundTrip: every host parseHost accepts must produce a session

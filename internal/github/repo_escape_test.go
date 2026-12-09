@@ -13,8 +13,8 @@ func TestRepoEscapedRejectsTraversalAndInjection(t *testing.T) {
 		}
 	}
 	for repo, want := range map[string]string{
-		"maci0/rvm-gauntlet": "maci0/rvm-gauntlet",
-		"a_b.c-d/e_f.g-h":    "a_b.c-d/e_f.g-h",
+		"maci0/sortie":    "maci0/sortie",
+		"a_b.c-d/e_f.g-h": "a_b.c-d/e_f.g-h",
 	} {
 		got, err := repoEscaped(repo)
 		if err != nil || got != want {

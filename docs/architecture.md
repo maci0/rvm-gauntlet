@@ -1,6 +1,6 @@
 # Architecture
 
-rvm-gauntlet is one Go binary. A backend only gets a machine onto SSH; everything after that (upload, setup, attach, logs, pull, rm) is the same SSH code for every backend.
+sortie is one Go binary. A backend only gets a machine onto SSH; everything after that (upload, setup, attach, logs, pull, rm) is the same SSH code for every backend.
 
 ```mermaid
 flowchart LR
@@ -45,15 +45,15 @@ flowchart LR
 
 | Package | Owns |
 |---|---|
-| `cmd/rvm-gauntlet` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
-| `internal/cli` | command dispatch, `--rvm-*` flag parsing, launch with rollback, every subcommand |
+| `cmd/sortie` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
+| `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand; `-o json` output, the error envelope and its kinds (`output.go`), and the clispec capability document (`schema.go`) |
 | `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user), never a session record, so it imports no `session` package |
-| `internal/remote` | the embedded scripts that run on the machine and the per-session `vars` file |
+| `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/rvm-gauntlet` (`~/.local/state/rvm-gauntlet` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs`/`SanitizedEnv` |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs` and `textbound.SanitizedGitEnv` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh` and Antigravity launcher calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both ride it, so a tag means the same in both layers |
@@ -63,7 +63,7 @@ flowchart LR
 
 ## Dependencies
 
-Direct requires in `go.mod` (each justified — default is no new dependency; a bump needs the same "beats hand-writing it" reason recorded here):
+Direct requires in `go.mod` (each justified: the default is no new dependency; a bump needs the same "beats hand-writing it" reason recorded here):
 
 | Module | Why this, not stdlib | Surface |
 |---|---|---|
@@ -73,18 +73,18 @@ Direct requires in `go.mod` (each justified — default is no new dependency; a 
 | `golang.org/x/text` | NFC normalization for paths, Antigravity trust records, and deploy-key titles. Full case folding for backend names. | `unicode/norm`, `cases` |
 | `golang.org/x/net` | IDNA/punycode for ssh host validation (`idna.Lookup` in `internal/backend/ssh.go`); hand-rolled IDNA is unsafe. | `idna` only |
 | `golang.org/x/vuln` | Tool-only pinned `govulncheck` (see `internal/tools` above); nightly `make vuln`, not per-push. | not compiled |
-| `golang.org/x/sys` | Windows-only directory sync (`windows.FlushFileBuffers` in `internal/textbound/syncdir_windows.go`); stdlib has no dir sync on Windows. Direct since `734b507` (the `14628d8` code importing it was indirect before). | `windows` only (windows/amd64) |
+| `golang.org/x/sys` | Windows-only directory sync (`windows.FlushFileBuffers` in `internal/textbound/syncdir_windows.go`); stdlib has no dir sync on Windows. | `windows` only (windows/amd64) |
 
-Supply-chain posture: every module exact-pinned in `go.mod`, hashes verified against `sum.golang.org` in committed `go.sum`; Makefile pins `GOPROXY`/`GOSUMDB`, empties `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, re-derives `GOMODCACHE` (an ambient pre-seeded module cache is trusted without a `go.sum` re-hash), forces `-mod=readonly`/`GOWORK=off`. Dependabot bumps `gomod` and `github-actions` weekly (`.github/dependabot.yml`); workflows use full-SHA action pins — one exception: the SLSA provenance reusable workflow is tag-pinned `v2.1.0` (full SHA in the workflow comment; the generator self-verifies and fails on a SHA pin). Releases ship CycloneDX SBOM (`scripts/make-sbom.py` from `go list -deps` unioned over all release targets plus `go.sum` hashes; fails on unclassified license or missing hash) plus `THIRD-PARTY-LICENSES.txt` and `checksums.txt` covering all other assets (the binaries, the SBOM, `LICENSE`, and `THIRD-PARTY-LICENSES.txt`; `checksums.txt` itself is covered by the SLSA provenance subjects), a `sha256sum -c` verification of `checksums.txt` before publish, and SLSA provenance for every asset except the provenance file itself (subjects include `checksums.txt`); `update` verifies SHA-256 before replacing the binary and does not verify the provenance. Full module graph (`go list -m all`, ~670 modules) is mostly `tailscale.com` test/tooling deps (e.g. golangci-lint) and is not shipped — SBOM/license inventory is the compiled set only.
+Supply-chain posture: every module exact-pinned in `go.mod`, hashes verified against `sum.golang.org` in committed `go.sum`; Makefile pins `GOPROXY`/`GOSUMDB`, empties `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, re-derives `GOMODCACHE` (an ambient pre-seeded module cache is trusted without a `go.sum` re-hash), forces `-mod=readonly`/`GOWORK=off`. Dependabot bumps `gomod` and `github-actions` weekly (`.github/dependabot.yml`); workflows use full-SHA action pins, with one exception: the SLSA provenance reusable workflow is tag-pinned `v2.1.0` (full SHA in the workflow comment; the generator self-verifies and fails on a SHA pin). Releases ship CycloneDX SBOM (`scripts/make-sbom.py` from `go list -deps` unioned over all release targets plus `go.sum` hashes; fails on unclassified license or missing hash) plus `THIRD-PARTY-LICENSES.txt` and `checksums.txt` covering all other assets (the binaries, the SBOM, `LICENSE`, and `THIRD-PARTY-LICENSES.txt`; `checksums.txt` itself is covered by the SLSA provenance subjects), a `sha256sum -c` verification of `checksums.txt` before publish, and SLSA provenance for every asset except the provenance file itself (subjects include `checksums.txt`); `update` verifies SHA-256 before replacing the binary and does not verify the provenance. Full module graph (`go list -m all`, ~670 modules) is mostly `tailscale.com` test/tooling deps (e.g. golangci-lint) and is not shipped; the SBOM and license inventory cover is the compiled set only.
 
-Known pins to watch: `tailscale.com` is pre-release (`v1.105.0-pre.…`) exactly as `tailcat v0.8.0` requires — bump only with tailcat, never independently. Remote tailcat binary download (`internal/backend/cloud.go`) is version- and SHA-256-pinned and verified on the VM before execution.
+Known pins to watch: `tailscale.com` is pre-release (`v1.105.0-pre.…`) exactly as `tailcat v0.8.0` requires: bump only with tailcat, never independently. Remote tailcat binary download (`internal/backend/cloud.go`) is version- and SHA-256-pinned and verified on the VM before execution.
 
 ## Adding a backend
 
-Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `--rvm-*` options (today only `host`). First add `"NAME"` to session's known-backend list — the lower package session validates stored files against it, so `Register` panics on unlisted names.
+Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `up` options (`host`). First add `"NAME"` to session's known-backend list: the lower package session validates stored files against it, so `Register` panics on unlisted names.
 
 - `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Cloud backends also set `s.Topic` before launch (persisted via `Env.Persist`, cleared once the address arrives), so a mid-provision rerun resumes waiting on the topic the running agent posts to instead of minting a fresh one nobody posts to. Set `s.Agent` before anything can fail, so `Release` can clean up.
-- `Cloud` returns true when the machine is disposable and its agent watches for `ReleaseFile` (`~/.rvm-release`, created by `run.sh` on exit unless `--rvm-keep`, or by `rm`'s wipe on a cloud VM); `provisionCloud` does the prompt and address wait for such backends.
+- `Cloud` returns true when the machine is disposable and its agent watches for `ReleaseFile` (`~/.sortie-release`, created by `run.sh` on exit unless `--keep`, or by `rm`'s wipe on a cloud VM); `provisionCloud` does the prompt and address wait for such backends.
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context (`probeTimeout`), but `provisionCloud` passes its own launch context. `rm` bounds its SSH probe with that timeout via `runState`/`Probe` and does not call `Status`.
 - A backend may also implement `Resume(ctx, s) (bool, error)` (only `grok` does): it re-opens the turn of an agent that ended early. `status` calls it for a running gauntlet or a VM-only session, `wait` on each poll that finds the run going, interactive `attach`/`ssh` every two minutes (`resumeWhile`), and `provisionCloud` once when a `Finished` agent ends before posting its address; each call reads `Status` once.
@@ -95,16 +95,19 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 ```mermaid
 flowchart TD
   A["Validate inputs and prepare required artifacts"] --> B["Save session"]
-  B --> C{"VM only?"}
-  C -->|Yes| E["Provision with selected backend"]
-  C -->|No| D["Try to add deploy key"]
+  B --> C{"Gauntlet profile?"}
+  C -->|Yes| D["Try to add deploy key"]
+  C -->|No| E["Provision with selected backend"]
   D --> E
   E --> F["Save provider address and dial SSH"]
-  F --> G{"VM only?"}
-  G -->|Yes| S["Return session or open shell"]
-  G -->|No| H["Upload files and run remote setup"]
+  F --> G{"Launch profile"}
+  G -->|Shell| S["Return session or open shell"]
+  G -->|Gauntlet| H["Upload files and run setup.sh"]
+  G -->|Script| P["Upload profile and run launch.sh in tmux"]
   H --> I["Return session or attach to tmux"]
+  P --> I
   B -. "Setup error or cancellation" .-> R["Roll back session resources"]
+  P -.-> R
   D -.-> R
   E -.-> R
   F -.-> R
@@ -112,7 +115,7 @@ flowchart TD
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
   classDef success fill:#bbf7d0,stroke:#16a34a,color:#14532d
   classDef danger fill:#fee2e2,stroke:#ef4444,color:#7f1d1d
-  class A,B,D,E,F,H setup
+  class A,B,D,E,F,H,P setup
   class S,I success
   class R danger
 ```
@@ -121,7 +124,9 @@ For the k0s deployment, see the [worker architecture and network paths](grok-tai
 
 ## On the machine
 
-`~/.rvm/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created) and `known_hosts` (github.com pinned), `gauntlet.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `rvm-github`, which no cloud VM URL rewrite matches, and sets `commit.gpgsign` and `tag.gpgsign` to false, overriding the cloud VM's global signing with the provider's key. `rm` deletes the directory after saving the log and checking for unpushed work.
+`~/.sortie/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created) and `known_hosts` (github.com pinned), `run.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `sortie-github`, which no cloud VM URL rewrite matches, and sets `commit.gpgsign` and `tag.gpgsign` to false, overriding the cloud VM's global signing with the provider's key. `rm` deletes the directory after saving the log and checking for unpushed work.
+
+A script profile (every profile but `gauntlet` and `shell`) uploads `vars`, `launch.sh`, `profile` (the built-in `internal/remote/profile_NAME.*` or `--profile-file`, run through its `#!` line) and, with `--env-file`, `env` (mode 600, NAME=VALUE lines checked locally by `checkEnvFile`). `launch.sh` starts itself in tmux session `sortie-ID`; there it exports `env` in a subshell (or passes it to `docker run --env-file` when `--image` is set), tees the profile's output into `run.log`, and records `exit-code` like `run.sh`. A script profile has no checkout, so `rm` saves `run.log` and wipes the directory without the unpushed-work check.
 
 Remote commands run through the user's login shell, which may be zsh: quote anything zsh expands, such as a tmux target starting with `=`.
 
@@ -129,6 +134,6 @@ Remote commands run through the user's login shell, which may be zsh: quote anyt
 
 Grok creation uses the CLI login in `~/.grok/auth.json` and the Connect protobuf start RPC. Creation is attempted once and uses the selected GitHub repo and branch.
 
-On Grok, `bootTailcat` (`internal/backend/grokenv.go`) first adds the same tailcat script as the `rvm-gauntlet-tailcat` terminal to the repo's personal environment (`SetPersonalEnvironmentJson`). Grok runs environment terminals at boot only when the environment has a `start` command, so `true # rvm-gauntlet` is added when there is none. Grok types a terminal's command into a shell after one round of expansion, so the command is the script base64-encoded and piped to `bash`. Grok also acknowledges, then skips, a write whose text matches an earlier version of the environment (`{}` included), so every write ends with a whitespace line encoding the time and is read back by JSON value (`sameJSON`, `internal/backend/grokenv.go` — the server may reformat its stored copy, so a byte compare would report a taken write as lost; an already-equal resend is skipped). The environment is restored (boot terminal and added `start` removed, `terminals` written as `[]`) once the address arrives or the launch fails. A launch skips this while another launch for the same repo is still waiting for its address (`cli.soleLaunch`), since the environment is per repo. An flock in the script makes the boot run and the agent's step 1 converge on one server. A crash between write and restore leaves the terminal in place until the next launch for that repo removes it.
+On Grok, `bootTailcat` (`internal/backend/grokenv.go`) first adds the same tailcat script as the `sortie-tailcat` terminal to the repo's personal environment (`SetPersonalEnvironmentJson`). Grok runs environment terminals at boot only when the environment has a `start` command, so `true # sortie` is added when there is none. Grok types a terminal's command into a shell after one round of expansion, so the command is the script base64-encoded and piped to `bash`. Grok also acknowledges, then skips, a write whose text matches an earlier version of the environment (`{}` included), so every write ends with a whitespace line encoding the time and is read back by JSON value (`sameJSON`, `internal/backend/grokenv.go`; the server may reformat its stored copy, so a byte compare would report a taken write as lost, and an already-equal resend is skipped). The environment is restored (boot terminal and added `start` removed, `terminals` written as `[]`) once the address arrives or the launch fails. A launch skips this while another launch for the same repo is still waiting for its address (`cli.soleLaunch`), since the environment is per repo. An flock in the script makes the boot run and the agent's step 1 converge on one server. A crash between write and restore leaves the terminal in place until the next launch for that repo removes it.
 
-The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with increasing waits, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.rvm-release`. The server runs from a key saved with `genkey --fixed-region` under a shell loop that restarts it, so a crashed server comes back on the same address. Before holding, the agent installs the repository's build and test dependencies, carries out `--rvm-message` (prompt text, validated by `backend.ValidateMessage`), and writes a summary to `~/.rvm-ready`; `run.sh` waits for that file (at most `backend.ReadyWait`, 45 min) and sources `~/.profile` before starting gauntlet. The agent loops, re-running immediately when a sleep returns or times out. N is 3500 s on Grok and 540 s on Antigravity; Grok moves a foreground command to the background after ~54 min, which is safe because the agent re-runs the release check at once. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.
+The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` to the ntfy topic (8 tries with increasing waits, since providers share rate-limited egress IPs), and then loop on `sleep N; test -e ~/.sortie-release`. The server runs from a key saved with `genkey --fixed-region` under a shell loop that restarts it, so a crashed server comes back on the same address. Before holding, the agent installs the repository's build and test dependencies, carries out `--message` (prompt text, validated by `backend.ValidateMessage`), and writes a summary to `~/.sortie-ready`; `run.sh` waits for that file (at most `backend.ReadyWait`, 45 min) and sources `~/.profile` before starting gauntlet. The agent loops, re-running immediately when a sleep returns or times out. N is 3500 s on Grok and 540 s on Antigravity; Grok moves a foreground command to the background after ~54 min, which is safe because the agent re-runs the release check at once. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.

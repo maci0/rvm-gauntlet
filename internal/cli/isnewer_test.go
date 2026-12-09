@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/version"
+	"github.com/maci0/sortie/internal/version"
 )
 
 func TestIsNewer(t *testing.T) {

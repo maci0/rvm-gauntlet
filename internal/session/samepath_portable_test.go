@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // TestResolveThroughSymlink pins that Resolve matches a session whose stored

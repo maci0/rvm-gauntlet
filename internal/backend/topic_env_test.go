@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestProvisionCloudTopicReader proves Env.TopicReader reaches the cloud prompt: with a
@@ -30,7 +30,7 @@ func TestProvisionCloudTopicReader(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_ = provisionCloud(ctx, grok{}, s, env, 540, launch)
-	wantTopic := "rvm-" + strings.Repeat("01", 16)
+	wantTopic := "sortie-" + strings.Repeat("01", 16)
 	if !strings.Contains(prompt, "https://ntfy.sh/"+wantTopic) {
 		t.Errorf("prompt lacks seeded topic %s:\n%s", wantTopic, prompt)
 	}
@@ -39,7 +39,7 @@ func TestProvisionCloudTopicReader(t *testing.T) {
 	s2 := &session.Session{ID: "1207-150000"}
 	env2 := Env{PubKey: env.PubKey, Notify: ntfy.Default(), Log: &bytes.Buffer{}}
 	_ = provisionCloud(ctx, grok{}, s2, env2, 540, launch)
-	if !strings.Contains(prompt, "https://ntfy.sh/rvm-") {
+	if !strings.Contains(prompt, "https://ntfy.sh/sortie-") {
 		t.Errorf("nil-reader prompt lacks crypto topic:\n%s", prompt)
 	}
 }

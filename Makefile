@@ -160,10 +160,10 @@ endif
 endif
 endif
 # `make release` without VERSION would otherwise run the full check+race gate
-# and then silently name every asset rvm-gauntlet_dev_*; fail at parse time.
+# and then silently name every asset sortie_dev_*; fail at parse time.
 ifeq ($(MAKECMDGOALS),release)
 ifeq ($(VERSION),dev)
-$(error make release: VERSION is required (e.g. make release VERSION=0.1.0); the default 'dev' would silently name every asset rvm-gauntlet_dev_* and stamp the binary dev — CI passes the tag-stripped version)
+$(error make release: VERSION is required (e.g. make release VERSION=0.1.0); the default 'dev' would silently name every asset sortie_dev_* and stamp the binary dev — CI passes the tag-stripped version)
 endif
 endif
 SCRATCH := $(CURDIR)/.scratch
@@ -172,7 +172,7 @@ SCRATCH := $(CURDIR)/.scratch
 # of "outside a repo" (and a dirty tree here also fails repo checks). The fallback is the
 # platform temp root (go env directory via TMPDIR/TEMP/TMP, else /tmp on POSIX hosts), never a
 # hardcoded /tmp on Windows where it does not exist.
-TEST_TMP := $(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp)))/rvm-gauntlet-test-tmp
+TEST_TMP := $(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp)))/sortie-test-tmp
 # go build -o sink for `cross`: /dev/null does not exist on Windows cmd/PowerShell hosts.
 ifeq ($(OS),Windows_NT)
 NULL_BIN := NUL
@@ -194,7 +194,7 @@ RUN ?=
 .DEFAULT_GOAL := help
 
 help:
-	@echo "make build      build binary to .scratch/rvm-gauntlet"
+	@echo "make build      build binary to .scratch/sortie"
 	@echo "make fmt        gofmt -s -w cmd internal"
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
@@ -206,7 +206,7 @@ help:
 
 build:
 	mkdir -p $(SCRATCH)
-	go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o $(SCRATCH)/rvm-gauntlet ./cmd/rvm-gauntlet
+	go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o $(SCRATCH)/sortie ./cmd/sortie
 
 fmt:
 	gofmt -s -w cmd internal
@@ -325,11 +325,11 @@ vuln:
 # plus the optional checks the tree already passes: masked-return and
 # set-e-suppression detection catch real defects, the rest are hygiene the
 # scripts already satisfy. One pass covers every shell file the gate owns
-# (internal/remote/*.sh + scripts/rvm-git-safe.sh) so no file is exempted
+# (internal/remote/*.sh + scripts/sortie-git-safe.sh) so no file is exempted
 # by a second, divergent flag list; check-unassigned-uppercase rides that
-# same pass only for rvm-git-safe.sh in a follow-up line because run.sh/
-# setup.sh read vars rendered into the sourced vars file by rvm-gauntlet.
-# require-double-brackets rides that same rvm-only pass: rvm-git-safe.sh is
+# same pass only for sortie-git-safe.sh in a follow-up line because run.sh/
+# setup.sh read vars rendered into the sourced vars file by sortie.
+# require-double-brackets rides that same sortie-only pass: sortie-git-safe.sh is
 # #!/bin/sh, where shellcheck's check does not fire, so it passes today and
 # a future bash-style edit introducing [ stays gated. It is not enabled on
 # the main pass: run.sh/setup.sh (bash) still use [ throughout.
@@ -343,7 +343,8 @@ vuln:
 # Workflow run blocks get the same shellcheck (scripts/check_workflow_shell.py,
 # stdlib extraction, fails loudly on an unrecognized run form): release.yml's
 # publish guard was an A && B || C chain no gate saw.
-# Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py
+# Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py and the
+# embedded Python launch profiles (internal/remote/*.py)
 # fails on syntax/warning regressions in every script, not only the two the
 # gate executes (make-sbom.py runs only at release; a syntax break there
 # otherwise surfaces after the tag push). py_compile writes __pycache__ beside
@@ -377,10 +378,10 @@ check:
 	( gate_run vet go vet ./... ) & pids="$$pids vet:$$!"; \
 	( gate_run go-fix go fix -diff ./... ) & pids="$$pids go-fix:$$!"; \
 	( gate_run mod-tidy go mod tidy -diff ) & pids="$$pids mod-tidy:$$!"; \
-	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
+	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/sortie-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
 	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
-	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
-	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) & pids="$$pids py-compile:$$!"; \
+	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/sortie-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
+	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py internal/remote/*.py ) & pids="$$pids py-compile:$$!"; \
 	gate_wait "$$pids" || exit 1; \
 	$(MAKE) test || exit 1; \
 	pids=""; clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
@@ -410,7 +411,7 @@ cross:
 	  ( _s=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
 	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go vet ./... >"$$gd/$$n.out" 2>&1 && \
 	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go fix -diff ./... >>"$$gd/$$n.out" 2>&1 && \
-	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o "$$gd/bin.$$n" ./cmd/rvm-gauntlet >>"$$gd/$$n.out" 2>&1; \
+	    CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' -o "$$gd/bin.$$n" ./cmd/sortie >>"$$gd/$$n.out" 2>&1; \
 	    _e=$$?; echo "$$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - _s )) $$_e" >"$$gd/$$n.res" ) & \
 	  pids="$$pids $$n:$$!"; \
 	done; \
@@ -437,18 +438,18 @@ release: check
 	rm -rf dist && mkdir -p dist
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
 	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \
-	    -o dist/rvm-gauntlet_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/rvm-gauntlet || exit 1; \
+	    -o dist/sortie_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/sortie || exit 1; \
 	done
 	cp LICENSE dist/LICENSE
-	{ echo "Third-party licenses for modules compiled into rvm-gauntlet."; \
+	{ echo "Third-party licenses for modules compiled into sortie."; \
 	  echo "Each module is under its own license below; this project is under"; \
 	  echo "the license in the accompanying asset LICENSE (GNU AGPL v3)."; echo; } > dist/THIRD-PARTY-LICENSES.txt; \
 	{ for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-	  GOOS=$${p%/*} GOARCH=$${p#*/} go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/rvm-gauntlet || exit 1; \
+	  GOOS=$${p%/*} GOARCH=$${p#*/} go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/sortie || exit 1; \
 	done; } > dist/.gomodules.txt || exit 1; \
 	LC_ALL=C sort -u dist/.gomodules.txt > dist/.gomodules.sorted.txt || exit 1; \
 	while IFS='|' read -r mod ver dir; do \
-	  [ "$$mod" = "github.com/maci0/rvm-gauntlet" ] && continue; \
+	  [ "$$mod" = "github.com/maci0/sortie" ] && continue; \
 	  [ -n "$$mod" ] || continue; \
 	  echo "=== $$mod $$ver ==="; \
 	  found=; \
@@ -464,5 +465,5 @@ release: check
 	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
-	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/rvm-gauntlet_$(VERSION).cdx.json $(VERSION)
-	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt rvm-gauntlet_* | LC_ALL=C sort) > checksums.txt; fi
+	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/sortie_$(VERSION).cdx.json $(VERSION)
+	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; fi

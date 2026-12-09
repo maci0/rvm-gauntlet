@@ -24,10 +24,10 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/version"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/version"
 )
 
 // apiBase is a var so tests can point the client at a local server.
@@ -537,9 +537,9 @@ var (
 	}
 	// Self is this tool, for update.
 	Self = Asset{
-		Repo: "maci0/rvm-gauntlet",
+		Repo: "maci0/sortie",
 		Binary: func(tag string) string {
-			return "rvm-gauntlet_" + strings.TrimPrefix(tag, "v") + "_" + runtime.GOOS + "_" + runtime.GOARCH
+			return "sortie_" + strings.TrimPrefix(tag, "v") + "_" + runtime.GOOS + "_" + runtime.GOARCH
 		},
 		Checksums: func(string) string { return "checksums.txt" },
 	}
@@ -677,7 +677,7 @@ func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel
 		return "", "", "", err
 	}
 	// Unique temp name: a fixed path+".tmp" lets two concurrent downloads (double-launched
-	// rvm-gauntlet, or update racing a launch) interleave write/rename and one process
+	// sortie, or update racing a launch) interleave write/rename and one process
 	// delete or rename the other's file mid-write. Rename over the destination is atomic,
 	// so running FetchLatest twice converges on the same verified file.
 	// Sweep partials stranded by a killed download (the deferred Remove
@@ -1003,7 +1003,7 @@ func retrySafeDelete(method, path string) bool {
 // crash window between a create succeeding on GitHub and its ID being
 // recorded locally: the key exists, the session never learns its ID, and
 // delete-by-ID can never name it. Matching by the session's unique title
-// ("rvm-gauntlet <id>") sweeps any such orphan; a rerun after a partial
+// ("sortie <id>") sweeps any such orphan; a rerun after a partial
 // sweep finds none left, so it converges on "no key with this title".
 // IDs vanishing mid-sweep count as deleted (404).
 func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string) (int, error) {

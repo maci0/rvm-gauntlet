@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/version"
+	"github.com/maci0/sortie/internal/github"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/version"
 )
 
 // update replaces the running binary with the latest release, verified against its checksums.txt.
 func (a *App) update(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	a.setUsage(fs, "rvm-gauntlet update [--check]", "")
+	a.setUsage(fs, "sortie update [--check]", "")
 	checkOnly := fs.Bool("check", false, "only report whether a newer release exists")
 	fs.BoolVar(checkOnly, "c", false, "short for --check")
 	help, err := a.parseFlagsErr(fs, args)
@@ -57,16 +57,24 @@ func (a *App) update(ctx context.Context, args []string) error {
 	current := "v" + strings.TrimPrefix(a.Version, "v")
 	if tag == current || version.CompareTags(tag, a.Version) == 0 || olderThree(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
-		fmt.Fprintf(a.Out, "rvm-gauntlet %s is the latest release\n", textbound.SingleLine(a.Version))
+		if a.json {
+			return a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag)})
+		}
+		fmt.Fprintf(a.Out, "sortie %s is the latest release\n", textbound.SingleLine(a.Version))
 		return nil
 	}
 	if *checkOnly {
 		// tag comes from the release API: collapse controls so a hostile
 		// tag cannot forge a second line or repaint the terminal.
-		fmt.Fprintf(a.Out, "rvm-gauntlet %s is available (running %s); run rvm-gauntlet update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
-		// Exit 1 (declared in EXIT STATUS) so a script can branch on the
-		// code alone; the line on stdout still carries the details.
-		return exitCode(1)
+		if a.json {
+			if err := a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), UpdateAvailable: true}); err != nil {
+				return err
+			}
+		} else {
+			fmt.Fprintf(a.Out, "sortie %s is available (running %s); run sortie update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
+		}
+		// An outcome code of its own (EXIT STATUS), so a script can tell it from a failed check.
+		return exitCode(exitUpdateAvailable)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -87,10 +95,17 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
 	}
+	if a.json {
+		res := updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), Changed: true}
+		if keptPrev {
+			res.Previous = optional(textbound.DisplayPath(self + ".prev"))
+		}
+		return a.emit(res)
+	}
 	if keptPrev {
-		fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s); previous binary kept at %s\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
+		fmt.Fprintf(a.Out, "sortie updated %s -> %s (%s); previous binary kept at %s\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
 	} else {
-		fmt.Fprintf(a.Out, "rvm-gauntlet updated %s -> %s (%s); no previous binary kept (could not preserve %s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
+		fmt.Fprintf(a.Out, "sortie updated %s -> %s (%s); no previous binary kept (could not preserve %s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))
 	}
 	return nil
 }
@@ -153,8 +168,8 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	// Sweep update temps stranded by a killed update (the deferred
 	// Remove below never ran); each is a whole release binary beside
 	// the installed one.
-	textbound.PruneStaleTempsAt(filepath.Dir(dst), ".rvm-gauntlet-update-*", textbound.StaleTempMaxAge, now)
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".rvm-gauntlet-update-*")
+	textbound.PruneStaleTempsAt(filepath.Dir(dst), ".sortie-update-*", textbound.StaleTempMaxAge, now)
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".sortie-update-*")
 	if err != nil {
 		return false, err
 	}

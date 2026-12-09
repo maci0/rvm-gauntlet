@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestListOmitsArgs pins the privacy fix: session Args are free-form gauntlet
@@ -20,7 +20,7 @@ func TestListOmitsArgs(t *testing.T) {
 	st := session.Store{Dir: dir}
 	s := &session.Session{
 		ID: "1207-155553", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:1",
-		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.rvm/1207-155553/r",
+		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.sortie/1207-155553/r",
 		Args:    []string{"--once", "--note", "Jane Q Public jane.qpublic@example.com /home/janeq/private-project"},
 		Created: time.Now(),
 	}
@@ -58,7 +58,7 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	if strings.Contains(err.Error(), "Jane") || strings.Contains(err.Error(), "jane@example.com") {
 		t.Errorf("doctor error echoes gauntlet values: %v", err)
 	}
-	if !strings.Contains(err.Error(), "only --rvm-") {
+	if !strings.Contains(err.Error(), "only --backend") {
 		t.Errorf("doctor error lost its guidance: %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestSessionValidateOmitsStoredFields(t *testing.T) {
 	s := &session.Session{
 		ID: "1207-155553", Backend: "ssh", Transport: session.TransportSSH,
 		Addr: "jane.qpublic@weird host:22", Repo: "o/r", Branch: "main",
-		Dir: "relative/janeq/private", Workdir: "~/.rvm/x",
+		Dir: "relative/janeq/private", Workdir: "~/.sortie/x",
 	}
 	err := st.Save(s)
 	if err == nil {
@@ -118,7 +118,7 @@ func TestSessionValidateOmitsStoredFields(t *testing.T) {
 	}
 	good := &session.Session{
 		ID: "1207-155554", Backend: "ssh", Transport: session.TransportSSH, Addr: "127.0.0.1:22",
-		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.rvm/1207-155554/r",
+		Repo: "o/r", Branch: "main", Dir: "/repos/r", Workdir: "~/.sortie/1207-155554/r",
 	}
 	if err := st.Save(good); err != nil {
 		t.Errorf("Save rejected valid session: %v", err)
@@ -131,7 +131,7 @@ func TestListShowsVersions(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
 	for _, s := range []*session.Session{
 		{ID: "1207-155553", Backend: "ssh", Repo: "o/r", Branch: "main", Created: time.Now(),
-			RvmVersion: "0.6.0", GauntletVersion: "v1.54.1", MicroagentVersion: "v0.9.2"},
+			SortieVersion: "0.6.0", GauntletVersion: "v1.54.1", MicroagentVersion: "v0.9.2"},
 		{ID: "1207-155554", Backend: "ssh", Repo: "o/old", Branch: "main", Created: time.Now()},
 	} {
 		if err := st.Save(s); err != nil {
@@ -143,7 +143,7 @@ func TestListShowsVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(out.String(), "\n")
-	if f := strings.Fields(lines[0]); strings.Join(f[len(f)-3:], " ") != "RVM GAUNTLET MICROAGENT" {
+	if f := strings.Fields(lines[0]); strings.Join(f[len(f)-3:], " ") != "SORTIE GAUNTLET MICROAGENT" {
 		t.Errorf("header = %q", lines[0])
 	}
 	for _, l := range lines {

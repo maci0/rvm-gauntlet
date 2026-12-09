@@ -14,7 +14,7 @@ import (
 
 func TestFileKeyPubAndErr(t *testing.T) {
 	// Missing file: cloud dial would fail with this same error, so doctor/prepare say it now.
-	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
 	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
 		t.Errorf("FileKeyPubAndErr(missing) = %v, want cloud-VM guidance", err)
 	}
@@ -32,7 +32,7 @@ func TestFileKeyPubAndErr(t *testing.T) {
 	if err := os.WriteFile(protected, pem.EncodeToMemory(enc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RVM_SSH_KEY", protected)
+	t.Setenv("SORTIE_SSH_KEY", protected)
 	if _, err := FileKeyPubAndErr(); err == nil {
 		t.Error("FileKeyPubAndErr(passphrase-protected) succeeded, want error")
 	}
@@ -45,7 +45,7 @@ func TestFileKeyPubAndErr(t *testing.T) {
 	if err := os.WriteFile(unprotected, pem.EncodeToMemory(plain), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RVM_SSH_KEY", unprotected)
+	t.Setenv("SORTIE_SSH_KEY", unprotected)
 	if _, err := FileKeyPubAndErr(); err != nil {
 		t.Errorf("FileKeyPubAndErr(unencrypted) = %v, want nil", err)
 	}
@@ -64,7 +64,7 @@ func TestFileKeyPubAndErr(t *testing.T) {
 		t.Errorf("FileKeyPubAndErr = %q, want %q", pub, want)
 	}
 	// Missing key: same cloud guidance, collapsed path, no raw home leak shape.
-	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
 	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "cloud VM") {
 		t.Errorf("FileKeyPubAndErr(missing) = %v, want cloud-VM guidance", err)
 	}

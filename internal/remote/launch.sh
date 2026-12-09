@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Runs on the machine at launch for a script profile (every profile but gauntlet and shell), after
+# vars, the profile and the optional env file are in ~/.sortie/<id>. With no argument it starts itself
+# in tmux session sortie-<id> and returns; safe to re-run. In tmux ("run") it runs the profile with the
+# env file exported, directly or in a container when IMAGE is set, appends its output to run.log,
+# records its exit status, and on a cloud VM releases it unless the session keeps it.
+set -euo pipefail
+# shellcheck source=/dev/null # vars is rendered per session by sortie
+. "$(dirname "$0")/vars"
+
+if [ "${1:-}" != run ]; then
+  # A live tmux session or a finished run means this session already launched.
+  if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=sortie-$ID" 2>/dev/null; }; then
+    exit 0
+  fi
+  command -v tmux >/dev/null || { echo "missing on this machine: tmux" >&2; exit 1; }
+  if [ -n "$IMAGE" ]; then
+    command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --image)" >&2; exit 1; }
+  fi
+  if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh run" 2>/dev/null; then
+    tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
+  fi
+  exit 0
+fi
+
+set +e
+# One-shot guard, as in run.sh: a replay must not start the profile twice.
+if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
+  exit 0
+fi
+cd "$D" || exit 1
+# The env file is KEY=VALUE lines, the format docker run --env-file reads: no quoting, # comments.
+# The launcher validated every key; values are taken verbatim and never put on argv, where secrets
+# would be visible. Exported in the subshell only; the command is fixed in the positional
+# parameters first, which no key can name, so a key such as D or ARGS cannot change what runs.
+env_args=()
+[ -r "$D/env" ] && env_args=(--env-file "$D/env")
+if [ -n "$IMAGE" ]; then
+  docker=(docker)
+  docker info >/dev/null 2>&1 || docker=(sudo -n docker)
+  # Privileged with host networking: cluster agents manage the host's interfaces and cgroups.
+  "${docker[@]}" run --rm --name "sortie-$ID" --privileged --network host \
+    -v "$D:$D" -w "$D" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
+else
+  (
+    set -- "$D/profile" "${ARGS[@]}"
+    if [ -r "$D/env" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        case $line in "" | "#"*) continue ;; *) ;; esac
+        export "${line%%=*}=${line#*=}"
+      done < "$D/env"
+    fi
+    exec "$@"
+  ) 2>&1 | tee -a "$D/run.log"
+fi
+code=${PIPESTATUS[0]}
+# Temp + rename, synced: `wait` and the guards above read exit-code, so it is whole or absent.
+if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
+  rm -f "$D/.exit-code.tmp.$$"
+  echo "sortie: failed to record exit code $code in $D/exit-code" >&2
+fi
+echo "profile exited with $code"
+if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
+  touch "$RELEASE" && sync
+  echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
+fi
+if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
+  exec "${SHELL}" || { echo "sortie: failed to exec shell ${SHELL}" >&2; exit 1; }
+fi
+exec "${BASH:-bash}" || exit 1

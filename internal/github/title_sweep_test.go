@@ -41,9 +41,9 @@ func (f *sweepFake) handler() http.Handler {
 // created) and nothing else; a rerun deletes nothing and succeeds.
 func TestDeleteDeployKeysByTitleSweep(t *testing.T) {
 	f := &sweepFake{keys: []deployKey{
-		{ID: 1, Title: "rvm-gauntlet 1207-120000", Key: "ssh-ed25519 AAAA1"},
-		{ID: 2, Title: "rvm-gauntlet 1207-120000", Key: "ssh-ed25519 AAAA2"},
-		{ID: 3, Title: "rvm-gauntlet 1207-120001", Key: "ssh-ed25519 AAAA3"},
+		{ID: 1, Title: "sortie 1207-120000", Key: "ssh-ed25519 AAAA1"},
+		{ID: 2, Title: "sortie 1207-120000", Key: "ssh-ed25519 AAAA2"},
+		{ID: 3, Title: "sortie 1207-120001", Key: "ssh-ed25519 AAAA3"},
 		{ID: 4, Title: "someone else", Key: "ssh-ed25519 AAAA4"},
 	}}
 	srv := httptest.NewServer(f.handler())
@@ -54,7 +54,7 @@ func TestDeleteDeployKeysByTitleSweep(t *testing.T) {
 	c := &Client{token: "tok", http: srv.Client(), attempts: 1}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	const title = "rvm-gauntlet 1207-120000"
+	const title = "sortie 1207-120000"
 	n, err := c.DeleteDeployKeysByTitle(ctx, "o/r", title)
 	if err != nil || n != 2 {
 		t.Fatalf("sweep = n=%d err=%v, want 2, nil", n, err)

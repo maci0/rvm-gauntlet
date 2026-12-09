@@ -16,13 +16,13 @@ import (
 // missing-path skip) and a populated one yields none either.
 func TestSyncFetchedRefs(t *testing.T) {
 	empty := t.TempDir()
-	if err := syncFetchedRefs(empty, "refs/remotes/rvm-1"); err != nil {
+	if err := syncFetchedRefs(empty, "refs/remotes/sortie-1"); err != nil {
 		t.Errorf("syncFetchedRefs(empty gitdir) = %v, want nil (missing paths skip)", err)
 	}
 	// Populated by a real pull fixture.
 	f := newFixture(t)
 	gitDir := filepath.Join(f.local, ".git")
-	ns := "refs/remotes/rvm-" + f.s.ID
+	ns := "refs/remotes/sortie-" + f.s.ID
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestSyncFetchedRefs(t *testing.T) {
 // TestSyncFetchedRefsLooseAndAncestors pins the walk the durability
 // comment claims: loose objects under objects/??/ and every ancestor
 // ref dir between gitDir and the fetched namespace are included, so a
-// first pull (creating refs/remotes/rvm-ID/) cannot ack a namespace
+// first pull (creating refs/remotes/sortie-ID/) cannot ack a namespace
 // whose parent entry was never synced. A loose object file and the
 // intermediate dirs are planted; syncFetchedRefs must succeed over
 // them (fsync itself is unobservable without a crash).
@@ -53,7 +53,7 @@ func TestSyncFetchedRefsLooseAndAncestors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(looseDir, "cdef0123456789"), []byte("loose object"), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	ns := "refs/remotes/rvm-1"
+	ns := "refs/remotes/sortie-1"
 	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
 	if err := os.MkdirAll(refDir, 0o755); err != nil {
 		t.Fatal(err)

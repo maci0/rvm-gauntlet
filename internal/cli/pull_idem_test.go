@@ -25,18 +25,18 @@ func TestPullRerunSameWip(t *testing.T) {
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("first pull: %v", err)
 	}
-	first := git(t, f.local, "rev-parse", "rvm-"+f.s.ID+"/wip")
+	first := git(t, f.local, "rev-parse", "sortie-"+f.s.ID+"/wip")
 	// Cross a second boundary: git idents are second-resolution, so without
 	// this the test would pass by clock luck even if each run minted anew.
 	time.Sleep(1100 * time.Millisecond)
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("second pull: %v", err)
 	}
-	second := git(t, f.local, "rev-parse", "rvm-"+f.s.ID+"/wip")
+	second := git(t, f.local, "rev-parse", "sortie-"+f.s.ID+"/wip")
 	if first != second {
 		t.Errorf("wip moved across an unchanged rerun: %s -> %s", first, second)
 	}
-	if got := git(t, f.local, "show", "rvm-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
+	if got := git(t, f.local, "show", "sortie-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
 		t.Errorf("wip new.md = %q", got)
 	}
 	// And the ref still names the pulled tree: rm accepts it as saved work.

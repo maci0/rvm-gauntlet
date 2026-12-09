@@ -34,8 +34,8 @@ def _build(env_extra: dict[str, str], binary: str) -> str:
 
 
 def _clean_hash() -> str:
-    # Build once cleanly (writes .scratch/rvm-gauntlet) and hash it.
-    scratch = os.path.join(ROOT, ".scratch", "rvm-gauntlet")
+    # Build once cleanly (writes .scratch/sortie) and hash it.
+    scratch = os.path.join(ROOT, ".scratch", "sortie")
     return _build({}, scratch)
 
 
@@ -45,7 +45,7 @@ def test_make_ignores_poisoned_goenv_file() -> None:
         goenv = os.path.join(d, "env")
         with open(goenv, "w", encoding="utf-8") as fh:
             fh.write("GOAMD64=v3\nGOPROXY=off\n")
-        got = _build({"GOENV": goenv}, os.path.join(ROOT, ".scratch", "rvm-gauntlet"))
+        got = _build({"GOENV": goenv}, os.path.join(ROOT, ".scratch", "sortie"))
     assert got == want, "GOENV file changed the binary (GOENV=off pin lost?)"
 
 
@@ -56,7 +56,7 @@ def test_make_ignores_poisoned_gomodcache() -> None:
     # ambient path would silently compile the tampered source. The Makefile
     # must re-derive GOMODCACHE and build the verified binary.
     with tempfile.TemporaryDirectory() as d:
-        got = _build({"GOMODCACHE": d}, os.path.join(ROOT, ".scratch", "rvm-gauntlet"))
+        got = _build({"GOMODCACHE": d}, os.path.join(ROOT, ".scratch", "sortie"))
     assert got == want, "ambient GOMODCACHE changed the binary (GOMODCACHE pin lost?)"
 
 
@@ -68,7 +68,7 @@ def test_make_ignores_bogus_goroot_gotmpdir_gopath_mode() -> None:
             "GOTMPDIR": "/nonexistent-gotmpdir",
             "GO111MODULE": "off",
         },
-        os.path.join(ROOT, ".scratch", "rvm-gauntlet"),
+        os.path.join(ROOT, ".scratch", "sortie"),
     )
     assert got == want, "ambient GOROOT/GOTMPDIR/GO111MODULE changed the binary"
 
@@ -85,7 +85,7 @@ def test_make_ignores_startup_invalid_go_env() -> None:
             "GOARM64": "banana",
             "GOFIPS140": "only",
         },
-        os.path.join(ROOT, ".scratch", "rvm-gauntlet"),
+        os.path.join(ROOT, ".scratch", "sortie"),
     )
     assert got == want, "startup-invalid ambient GOEXPERIMENT/GOARM64/GOFIPS140 changed the binary"
 
@@ -105,7 +105,7 @@ def test_make_builds_full_relro_pie() -> None:
         )
         return
     _clean_hash()
-    scratch = os.path.join(ROOT, ".scratch", "rvm-gauntlet")
+    scratch = os.path.join(ROOT, ".scratch", "sortie")
     out = subprocess.run(
         ["readelf", "-d", "-W", scratch], capture_output=True, text=True
     ).stdout

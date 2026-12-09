@@ -36,7 +36,7 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 	if err := kr.Add(agent.AddedKey{PrivateKey: priv}); err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(os.TempDir(), "rvm-agent-test.sock") // unix sockets cap paths at ~108 bytes; TempDir() can exceed it
+	sock := filepath.Join(os.TempDir(), "sortie-agent-test.sock") // unix sockets cap paths at ~108 bytes; TempDir() can exceed it
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 	}()
 
 	// No usable key file: auth must come from the agent alone.
-	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "no-such-key"))
 	t.Setenv("SSH_AUTH_SOCK", sock)
 	if err := HasUsableKey(); err != nil {
 		t.Fatalf("HasUsableKey via agent: %v", err)

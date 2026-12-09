@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // gitTimeout bounds one local git call; without it a hung or prompting git
@@ -47,13 +47,6 @@ const maxGitOutputBytes = 32 << 20
 // suffices there. A copy, so no caller can mutate the shared pin.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
-// SanitizedEnv returns the process env with GIT_CONFIG_* env config
-// stripped, for those same direct-git callers: env config would
-// otherwise outrank the static SafeConfigArgs pins (GIT_CONFIG_COUNT/
-// KEY/VALUE/PARAMETERS) or redefine the value a read reports.
-// GIT_CONFIG_GLOBAL/SYSTEM and repo-selection vars stay, as in GitCtx.
-func SanitizedEnv() []string { return textbound.SanitizedGitEnv() }
-
 // safeGitConfig pins command-bearing keys off. The hooksPath/attributesFile
 // values name the platform null device (os.DevNull: /dev/null on Linux/macOS,
 // NUL on Windows): a hardcoded /dev/null is a relative path on Windows, where
@@ -79,7 +72,7 @@ var safeGitConfig = []string{
 // attributes as filter=a=b) cannot: git splits a -c argument at its first
 // "=", so "-c filter.a=b.clean=cat" sets filter.a, not the a=b driver.
 // Those pins ride the GIT_CONFIG_COUNT env tier instead, whose values
-// are not split at "=", mirroring scripts/rvm-git-safe.sh. envPins are
+// are not split at "=", mirroring scripts/sortie-git-safe.sh. envPins are
 // ready GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= entries plus the COUNT.
 // Names are parsed from the repo's own config with the static safe prefix
 // (config --list executes nothing) so any driver name, including spaces

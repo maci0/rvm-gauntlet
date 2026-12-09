@@ -69,7 +69,7 @@ The setup uses IPv4 pod routing. Kubernetes NetworkPolicy enforcement and automa
 
 ## Keep Grok sessions active
 
-Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the Grok VM-only session IDs. It polls `status` every 30 seconds. Set `RVM_KEEPALIVE_BIN` to the launcher that owns those sessions. The live lab uses `rvm-gauntlet` and the `rvm-grok-keepalive` user service.
+Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the Grok VM-only session IDs. It polls `status` every 30 seconds. The script defaults to `sortie`. Set `RVM_KEEPALIVE_BIN` when a different launcher owns the sessions. The live lab's `rvm-grok-keepalive` user service points to the legacy binary for its existing workers.
 
 For a finished VM-only session, `status` can send a follow-up. It skips the call while the agent is running. Keep the Grok credential on the control host so recovery can continue when the guest is paused. In one idle probe, outbound heartbeats stopped about 15 minutes after the turn ended and resumed on the same boot after a follow-up. Grok does not publish an idle timeout. [Grok runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security#what-data-is-stored-where-and-for-how-long)
 

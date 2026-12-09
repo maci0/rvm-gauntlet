@@ -1,4 +1,4 @@
-// Package session stores rvm-gauntlet sessions as JSON files, one per remote run.
+// Package session stores sortie sessions as JSON files, one per remote run.
 package session
 
 import (
@@ -21,10 +21,11 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 type Session struct {
@@ -36,17 +37,18 @@ type Session struct {
 	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
-	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
-	Repo        string    `json:"repo"`    // owner/name on GitHub
-	Dir         string    `json:"dir"`     // local repo root
-	Workdir     string    `json:"workdir"` // repo checkout on the VM
-	Args        []string  `json:"args"`    // gauntlet flags as given
-	NoGauntlet  bool      `json:"no_gauntlet,omitempty"`
+	Base        string    `json:"base"`              // commit the run started from; pull bundles what came after it
+	Repo        string    `json:"repo"`              // owner/name on GitHub
+	Dir         string    `json:"dir"`               // local repo root
+	Workdir     string    `json:"workdir"`           // repo checkout on the VM
+	Args        []string  `json:"args"`              // gauntlet flags as given
+	Profile     string    `json:"profile,omitempty"` // launch profile (remote.Profiles); empty is gauntlet
+	Image       string    `json:"image,omitempty"`   // container image the profile runs in; empty: on the machine
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
 	// Versions at launch; empty in sessions from before they were recorded.
-	RvmVersion        string `json:"rvm_version,omitempty"`
+	SortieVersion     string `json:"sortie_version,omitempty"`
 	GauntletVersion   string `json:"gauntlet_version,omitempty"`
 	MicroagentVersion string `json:"microagent_version,omitempty"`
 }
@@ -61,6 +63,10 @@ const (
 // User, Workdir and Base into remote shell commands, local paths and dial
 // calls; a crafted file must not reach those sinks unchecked.
 var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
+
+// imagePattern is a container image reference as docker run takes it; a leading letter or digit keeps
+// it from reading as a docker flag.
+var imagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$`)
 
 // maxSessionFileBytes caps one session record Load buffers. save() writes
 // a MarshalIndent of Session — args are the only unbounded field and are
@@ -151,8 +157,14 @@ func (s *Session) validate() error {
 	if s.DeployKeyID < 0 {
 		return fmt.Errorf("bad deploy key id")
 	}
-	if s.NoGauntlet && (s.Workdir != "" || s.DeployKeyID != 0) {
-		return fmt.Errorf("VM-only session has checkout or deploy key metadata")
+	if s.Profile != "" && (s.Profile == remote.ProfileGauntlet || !remote.KnownProfile(s.Profile)) {
+		return errors.New("unknown profile")
+	}
+	if !s.Gauntlet() && (s.Workdir != "" || s.DeployKeyID != 0) {
+		return fmt.Errorf("%s session has checkout or deploy key metadata", s.Profile)
+	}
+	if s.Image != "" && !ValidImage(s.Image) {
+		return errors.New("bad image")
 	}
 	switch s.Transport {
 	case "", TransportTailcat, TransportSSH:
@@ -173,7 +185,7 @@ func (s *Session) validate() error {
 	if slices.ContainsFunc(s.Args, textbound.HasControl) {
 		return errors.New("args contain control characters")
 	}
-	for _, v := range []string{s.RvmVersion, s.GauntletVersion, s.MicroagentVersion} {
+	for _, v := range []string{s.SortieVersion, s.GauntletVersion, s.MicroagentVersion} {
 		if !validVersion(v) {
 			return errors.New("bad version")
 		}
@@ -231,7 +243,7 @@ func (s *Session) validate() error {
 		// clone, so a crafted session file naming "/", "~" or a broad
 		// absolute path must not load: pin it to the exact shapes
 		// backend.Workdir provisions (grok: /workspace; agy/ssh:
-		// ~/.rvm/<id>/<repo-name>). Empty stays loadable for minimal
+		// ~/.sortie/<id>/<repo-name>). Empty stays loadable for minimal
 		// legacy files that never reach setup.
 		want := ""
 		switch s.Backend {
@@ -240,7 +252,7 @@ func (s *Session) validate() error {
 		case "agy", sshBackend:
 			if s.Repo != "" {
 				_, name, _ := strings.Cut(s.Repo, "/")
-				want = "~/.rvm/" + s.ID + "/" + name
+				want = "~/.sortie/" + s.ID + "/" + name
 			}
 		}
 		if want == "" || s.Workdir != want {
@@ -284,7 +296,7 @@ func (s *Session) validate() error {
 }
 
 // validTopic reports whether topic has the shape ntfy.NewTopicFrom produces:
-// "rvm-" plus 32 lowercase hex chars (16 random bytes). Delegates to
+// "sortie-" plus 32 lowercase hex chars (16 random bytes). Delegates to
 // ntfy.ValidTopic so the minted shape and the persisted-file gate cannot
 // drift apart.
 func validTopic(topic string) bool { return ntfy.ValidTopic(topic) }
@@ -351,7 +363,7 @@ func ValidID(id string) bool {
 
 type Store struct{ Dir string }
 
-// DefaultStore is $XDG_STATE_HOME/rvm-gauntlet, else ~/.local/state/rvm-gauntlet. Per the XDG
+// DefaultStore is $XDG_STATE_HOME/sortie, else ~/.local/state/sortie. Per the XDG
 // spec a relative XDG_STATE_HOME does not name a state dir; DefaultStore
 // keeps the home fallback (so a test constructing a Store directly never
 // inherits a poisoned env), but the CLI must surface the misconfiguration
@@ -363,13 +375,13 @@ type Store struct{ Dir string }
 // prevent — so use the system temp dir, where the store at least stays put across cwd changes.
 func DefaultStore() Store {
 	if d := strings.Trim(os.Getenv("XDG_STATE_HOME"), " \t\r\n"); filepath.IsAbs(d) {
-		return Store{filepath.Join(d, "rvm-gauntlet")}
+		return Store{filepath.Join(d, "sortie")}
 	}
 	home, err := textbound.HomeDir()
 	if err != nil {
-		return Store{filepath.Join(os.TempDir(), "rvm-gauntlet-state")}
+		return Store{filepath.Join(os.TempDir(), "sortie-state")}
 	}
-	return Store{filepath.Join(home, ".local", "state", "rvm-gauntlet")}
+	return Store{filepath.Join(home, ".local", "state", "sortie")}
 }
 
 // StateDirErr reports a set-but-relative XDG_STATE_HOME: the value names
@@ -679,7 +691,7 @@ func (st Store) Load(id string) (*Session, error) {
 	// inherit the refusal (List names it like any corrupt file).
 	sf, err := openSessionFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("no session %s", id)
+		return nil, NotFoundError{"no session " + id}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(err))
@@ -814,13 +826,13 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		return nil, fmt.Errorf("no usable session in %s: %w (fix or delete the named file, see docs/recovery.md)", textbound.DisplayPath(st.Dir), listErr)
 	}
 	if len(all) == 0 {
-		return nil, errors.New("no sessions; start one with: rvm-gauntlet [gauntlet flags]")
+		return nil, NotFoundError{"no sessions; start one with: sortie up"}
 	}
 	if repoDir == "" {
 		if len(all) == 1 {
 			return all[0], nil
 		}
-		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (rvm-gauntlet ls)", len(all))
+		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (sortie ls)", len(all))
 	}
 	// Stat repoDir once: samePath stats both sides per session, so an
 	// N-session store paid 2N stats (plus NFC + Lower copies) on every
@@ -872,7 +884,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("no session for %s; give an ID (rvm-gauntlet ls)", textbound.DisplayPath(repoDir))
+	return nil, NotFoundError{"no session for " + textbound.DisplayPath(repoDir) + "; give an ID (sortie ls)"}
 }
 
 // repoOfDir reads dir's origin remote and returns owner/name when it is a
@@ -967,3 +979,26 @@ func validVersion(v string) bool {
 	}
 	return true
 }
+
+// Gauntlet reports whether the session runs gauntlet on a checkout of its repo: the default profile.
+func (s *Session) Gauntlet() bool { return s.Profile == "" }
+
+// ProfileName is the launch profile s runs, with the gauntlet default spelled out.
+func (s *Session) ProfileName() string {
+	if s.Gauntlet() {
+		return remote.ProfileGauntlet
+	}
+	return s.Profile
+}
+
+// Runs reports whether the session runs a profile in tmux on the machine: every profile but shell.
+func (s *Session) Runs() bool { return s.Profile != remote.ProfileShell }
+
+// ValidImage reports whether ref is a container image reference a session may record.
+func ValidImage(ref string) bool { return imagePattern.MatchString(ref) }
+
+// NotFoundError is a lookup that matched no session: an unknown ID, an empty store, or a repo
+// with none.
+type NotFoundError struct{ Msg string }
+
+func (e NotFoundError) Error() string { return e.Msg }

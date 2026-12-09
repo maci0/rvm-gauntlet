@@ -15,7 +15,7 @@ done
 
 while true; do
   for id in "$@"; do
-    "${RVM_KEEPALIVE_BIN:-rvm-gauntlet}" status "$id" || true
+    "${RVM_KEEPALIVE_BIN:-sortie}" status "$id" || true
   done
   sleep 30
 done

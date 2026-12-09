@@ -37,7 +37,7 @@ func (r *barrierReader) Read(p []byte) (int, error) {
 }
 
 // TestConcurrentUploadSamePath: two uploads racing to one destination (a
-// retried install, or a double-launched rvm-gauntlet) must not corrupt each
+// retried install, or a double-launched sortie) must not corrupt each
 // other through a shared temp file: both succeed, the destination holds
 // exactly one whole upload, and no temp files remain.
 func TestConcurrentUploadSamePath(t *testing.T) {
@@ -79,7 +79,7 @@ func TestConcurrentUploadSamePath(t *testing.T) {
 	}
 	ents, _ := os.ReadDir(filepath.Join(srv.Home, "x"))
 	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".rvm-tmp") || strings.Contains(e.Name(), ".rvm-upload-") {
+		if strings.HasSuffix(e.Name(), ".sortie-tmp") || strings.Contains(e.Name(), ".sortie-upload-") {
 			t.Errorf("temp upload left behind: %s", e.Name())
 		}
 	}

@@ -1,4 +1,4 @@
-module github.com/maci0/rvm-gauntlet
+module github.com/maci0/sortie
 
 go 1.27.4
 

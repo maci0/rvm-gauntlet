@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	neturl "net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -73,7 +72,7 @@ func TestAssetNames(t *testing.T) {
 	if got := Microagent.Checksums("v0.34.1"); got != "microagent-v0.34.1-x86_64-linux-musl.sha256" {
 		t.Errorf("microagent checksums %q", got)
 	}
-	wantSelf := "rvm-gauntlet_1.2.3_" + runtime.GOOS + "_" + runtime.GOARCH
+	wantSelf := "sortie_1.2.3_" + runtime.GOOS + "_" + runtime.GOARCH
 	if got := Self.Binary("v1.2.3"); got != wantSelf {
 		t.Errorf("self asset %q, want %q", got, wantSelf)
 	}
@@ -138,16 +137,6 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	if _, err := New("tok").download(context.Background(), srv.URL+"/ok"); err == nil || !strings.Contains(err.Error(), "untrusted") {
 		t.Errorf("download from untrusted host err = %v, want refusal", err)
 	}
-}
-
-// testHost extracts the hostname (no port) from an httptest server URL for trustedHosts.
-func testHost(t *testing.T, serverURL string) string {
-	t.Helper()
-	u, err := neturl.Parse(serverURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.Hostname()
 }
 
 // rewriteTransport dials the local TLS test server for every host while leaving
@@ -328,11 +317,11 @@ func TestLatestReleaseAndAddDeployKey(t *testing.T) {
 	if err != nil || rel.Tag != "v2.0.0" {
 		t.Errorf("latestRelease = %q, %v", rel.Tag, err)
 	}
-	id, err := c.AddDeployKey(context.Background(), "maci0/zos", "rvm-gauntlet x", "ssh-ed25519 AAAA")
+	id, err := c.AddDeployKey(context.Background(), "maci0/zos", "sortie x", "ssh-ed25519 AAAA")
 	if err != nil || id != 99 {
 		t.Errorf("AddDeployKey = %d, %v", id, err)
 	}
-	if sawBody["title"] != "rvm-gauntlet x" || sawBody["key"] != "ssh-ed25519 AAAA" || sawBody["read_only"] != false {
+	if sawBody["title"] != "sortie x" || sawBody["key"] != "ssh-ed25519 AAAA" || sawBody["read_only"] != false {
 		t.Errorf("AddDeployKey body = %v", sawBody)
 	}
 }

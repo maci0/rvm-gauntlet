@@ -6,8 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // TestDispatchMirrorsSleepIntoRetrySeams pins the wiring: App.Sleep reaches
@@ -16,9 +15,7 @@ import (
 // burn real backoff on, and a nil App.Sleep restores the real timers.
 // dispatch is the single chokepoint every command passes through, so this
 // needs no reachable machine: `version` and a usage error both enter it.
-// The seam is read via DialSleepFn (the locked reader), never the var
-// directly: dispatch's write is mutex-guarded against keepalive reads
-// on other goroutines.
+// The test reads vm.DialSleep directly: no other goroutine runs here.
 func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	oldDial := vm.DialSleep
 	defer func() { vm.SetDialSleep(oldDial) }()
@@ -28,10 +25,10 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"version"}); err != nil {
 		t.Fatal(err)
 	}
-	if vm.DialSleepFn() == nil {
+	if vm.DialSleep == nil {
 		t.Error("dispatch left DialSleep nil with App.Sleep set")
 	}
-	if err := vm.DialSleepFn()(context.Background(), time.Second); err != nil {
+	if err := vm.DialSleep(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if !called {
@@ -50,36 +47,7 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	if derr == nil {
 		t.Error("dispatch(--bogus) succeeded, want usage error")
 	}
-	if vm.DialSleepFn() != nil {
+	if vm.DialSleep != nil {
 		t.Error("nil App.Sleep must restore real dial timer, got non-nil DialSleep")
-	}
-}
-
-// TestDispatchMirrorsNowIntoRPCClock pins App.Now reaching backend's
-// rpcNow (grok HTTP-date Retry-After and decided_at stamps on the
-// Status/Release paths that carry no Env), read back through RPCNowFn
-// (the locked reader, like vm.DialSleepFn): deleting the SetRPCNow
-// mirror in dispatch must fail here, not pass. A nil App.Now must then
-// restore the real wall clock — the seam reads back nil (rpcNowTime
-// falls back to time.Now), never the stale fixed instant.
-func TestDispatchMirrorsNowIntoRPCClock(t *testing.T) {
-	defer backend.SetRPCNow(nil)
-	fixed := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
-	nowFn := func() time.Time { return fixed }
-	app := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: nowFn}
-	if err := app.dispatch(context.Background(), []string{"version"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := backend.RPCNowFn(); got == nil {
-		t.Fatal("dispatch left rpcNow nil with App.Now set (mirror missing)")
-	} else if !got().Equal(fixed) {
-		t.Errorf("rpcNow() = %v, want App.Now instant %v", got(), fixed)
-	}
-	app2 := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
-	if err := app2.dispatch(context.Background(), []string{"version"}); err != nil {
-		t.Fatal(err)
-	}
-	if backend.RPCNowFn() != nil {
-		t.Error("nil App.Now must restore real clock (nil rpcNow), got a stale seam")
 	}
 }

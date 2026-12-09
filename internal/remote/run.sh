@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tmux session rvm-<id>: run gauntlet with the forwarded flags, record its exit status, and on a cloud
+# tmux session sortie-<id>: run gauntlet with the forwarded flags, record its exit status, and on a cloud
 # VM release it unless the session keeps it. Stays open in a shell so the output can be read after.
-# shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
+# shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
 export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
 # One-shot guard: run.sh is normally launched once by setup.sh in tmux, but a
@@ -20,10 +20,10 @@ export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
 fi
-sync || echo "rvm-gauntlet: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
+sync || echo "sortie: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
 cd "$WORKDIR" || exit 1
 # gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which overrides the checkout's
-# core.sshCommand (setup.sh's deploy-key command for host alias rvm-github), so every push failed.
+# core.sshCommand (setup.sh's deploy-key command for host alias sortie-github), so every push failed.
 if ssh_cmd=$(git config core.sshCommand); then
   export GIT_SSH_COMMAND="$ssh_cmd"
 fi
@@ -37,13 +37,13 @@ esac
 # its ready file, then load ~/.profile, where it may have put new tools on PATH. $D/bin stays first.
 if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
   waited=0
-  [ -e "$READY" ] || echo "rvm-gauntlet: waiting up to $((READY_WAIT / 60)) min for the agent to install the repository's dependencies"
+  [ -e "$READY" ] || echo "sortie: waiting up to $((READY_WAIT / 60)) min for the agent to install the repository's dependencies"
   while [ ! -e "$READY" ] && [ "$waited" -lt "$READY_WAIT" ]; do
     sleep 2
     waited=$((waited + 2))
   done
   if [ -e "$READY" ]; then
-    echo "rvm-gauntlet: the agent reports:"
+    echo "sortie: the agent reports:"
     # head -c counts bytes: a multi-byte rune straddling byte 4000
     # (3999 ASCII + a 4-byte emoji) would print a lone lead byte.
     # iconv -c drops the split tail (and any other invalid byte) so
@@ -58,7 +58,7 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
     fi
     tr -d '\000-\010\013-\037\177' <<< "$summary"
   else
-    echo "rvm-gauntlet: no report from the agent after $((READY_WAIT / 60)) min; starting gauntlet anyway"
+    echo "sortie: no report from the agent after $((READY_WAIT / 60)) min; starting gauntlet anyway"
   fi
   # shellcheck source=/dev/null # user's login profile; not in this repo to follow
   [ -r "$HOME/.profile" ] && . "$HOME/.profile"
@@ -66,7 +66,7 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
 fi
 mkdir -p "$HOME/.cache"
 extra=(--sandbox-write "$HOME/.cache")
-log=(--log "$D/gauntlet.log")
+log=(--log "$D/run.log")
 # only a review run takes these; subcommands like version or runs reject flags they do not own
 case ${ARGS[0]:-} in ""|-*|review) ;; *) extra=() log=() ;; esac
 for a in "${ARGS[@]}"; do
@@ -94,7 +94,7 @@ code=$?
 # created it is already gone.
 if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
   rm -f "$D/.exit-code.tmp.$$"
-  echo "rvm-gauntlet: failed to record exit code $code in $D/exit-code" >&2
+  echo "sortie: failed to record exit code $code in $D/exit-code" >&2
 fi
 echo "gauntlet exited with $code"
 if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
@@ -109,6 +109,6 @@ fi
 # user expects) when it names an executable, else $BASH. A bare exec would
 # re-resolve on the (possibly $D/bin-prepended, musl-minimal) PATH.
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
-  exec "${SHELL}" || { echo "rvm-gauntlet: failed to exec shell ${SHELL}" >&2; exit 1; }
+  exec "${SHELL}" || { echo "sortie: failed to exec shell ${SHELL}" >&2; exit 1; }
 fi
 exec "${BASH:-bash}" || exit 1

@@ -2,8 +2,11 @@
 package remote
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
+	"path"
+	"slices"
 	"strings"
 )
 
@@ -13,16 +16,63 @@ var setup []byte
 //go:embed run.sh
 var run []byte
 
+//go:embed launch.sh
+var launch []byte
+
+// profiles holds the built-in script profiles, profile_NAME.EXT, each run through its shebang.
+//
+//go:embed profile_*.sh profile_*.py
+var profiles embed.FS
+
 // Setup is the setup.sh script run on the machine. A copy, so no caller can
 // mutate the embedded bytes other uploaders share.
 func Setup() []byte { return append([]byte(nil), setup...) }
 
-// Run is the run.sh script run on the machine.
+// Run is the run.sh script run on the machine for the gauntlet profile.
 func Run() []byte { return append([]byte(nil), run...) }
+
+// Launch is the launch.sh script that starts a script profile in tmux on the machine.
+func Launch() []byte { return append([]byte(nil), launch...) }
+
+// The profiles with no script: gauntlet runs setup.sh and run.sh, shell runs nothing, and custom runs
+// the user's own file.
+const (
+	ProfileGauntlet = "gauntlet"
+	ProfileShell    = "shell"
+	ProfileCustom   = "custom"
+)
+
+// ProfileScript returns the built-in script for a script profile, false for any other name.
+func ProfileScript(name string) ([]byte, bool) {
+	if !KnownProfile(name) {
+		return nil, false // also keeps glob metacharacters out of the pattern below
+	}
+	matches, err := fs.Glob(profiles, "profile_"+name+".*")
+	if err != nil || len(matches) != 1 {
+		return nil, false
+	}
+	b, err := profiles.ReadFile(matches[0])
+	return b, err == nil
+}
+
+// Profiles lists every profile name a launch accepts, sorted.
+func Profiles() []string {
+	names := []string{ProfileGauntlet, ProfileShell, ProfileCustom}
+	entries, _ := profiles.ReadDir(".") // embedded: cannot fail
+	for _, e := range entries {
+		base := strings.TrimSuffix(e.Name(), path.Ext(e.Name()))
+		names = append(names, strings.TrimPrefix(base, "profile_"))
+	}
+	slices.Sort(names)
+	return names
+}
+
+// KnownProfile reports whether name is a profile a session may record.
+func KnownProfile(name string) bool { return slices.Contains(Profiles(), name) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
 // It lives with the scripts it names, not with any one backend: cloud and ssh backends share it.
-const SessionDir = "~/.rvm/{id}"
+const SessionDir = "~/.sortie/{id}"
 
 // Vars is the per-session configuration the scripts source.
 type Vars struct {
@@ -32,6 +82,7 @@ type Vars struct {
 	Release                        string // release file a cloud VM's agent watches
 	Ready                          string // file a cloud agent writes once dependencies are installed; empty: no wait
 	ReadyWait                      int    // seconds run.sh waits for Ready before starting gauntlet anyway
+	Image                          string // container image launch.sh runs the profile in; empty: on the machine
 	Args                           []string
 }
 
@@ -52,6 +103,7 @@ func (v Vars) Render() []byte {
 	line("RELEASE", Path(v.Release))
 	line("READY", Path(v.Ready))
 	line("READY_WAIT", fmt.Sprint(v.ReadyWait))
+	line("IMAGE", Quote(v.Image))
 	q := make([]string, len(v.Args))
 	for i, a := range v.Args {
 		q[i] = Quote(a)

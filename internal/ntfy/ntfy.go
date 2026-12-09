@@ -12,10 +12,11 @@ import (
 	"net/http"
 	neturl "net/url"
 	"regexp"
+	"strings"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // defaultBase is the public ntfy server.
@@ -59,6 +60,9 @@ func (e *pollStatusError) Error() string {
 	return fmt.Sprintf("ntfy: %s", e.Status)
 }
 
+// TopicPrefix starts every ntfy topic NewTopicFrom produces.
+const TopicPrefix = "sortie-"
+
 // NewTopicFrom returns a random topic from r; it is the only secret protecting the address
 // report, and the address alone grants nothing without the SSH key. Production passes
 // crypto/rand: a predictable topic would let anyone post a fake tailcat address ahead of
@@ -69,17 +73,17 @@ func NewTopicFrom(r io.Reader) (string, error) {
 	if _, err := io.ReadFull(r, b); err != nil {
 		return "", fmt.Errorf("ntfy topic entropy: %w", err)
 	}
-	return "rvm-" + hex.EncodeToString(b), nil
+	return TopicPrefix + hex.EncodeToString(b), nil
 }
 
 // ValidTopic reports whether topic has the shape NewTopicFrom produces:
-// "rvm-" plus 32 lowercase hex chars (16 random bytes). session's
+// "sortie-" plus 32 lowercase hex chars (16 random bytes). session's
 // persisted-file gate delegates here so the two cannot drift apart.
 func ValidTopic(topic string) bool {
-	if len(topic) != 36 || topic[:4] != "rvm-" {
+	if len(topic) != len(TopicPrefix)+32 || !strings.HasPrefix(topic, TopicPrefix) {
 		return false
 	}
-	for _, c := range []byte(topic[4:]) {
+	for _, c := range []byte(topic[len(TopicPrefix):]) {
 		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
 			return false
 		}

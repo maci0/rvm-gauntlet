@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // A long agy's log must not buffer whole on every Status poll: the tail
@@ -18,7 +18,7 @@ func TestAgyLogTailBoundsRead(t *testing.T) {
 	id := "20260701-000000"
 	pad := bytes.Repeat([]byte("x"), (1<<20)+4096)
 	log := append(append([]byte{}, pad...), []byte("\nRESOURCE_EXHAUSTED refused\n")...)
-	if err := os.MkdirAll(filepath.Join(dir, "rvm-gauntlet", "agy"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "sortie", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(agyLogPath(&session.Session{ID: id}), log, 0o600); err != nil {

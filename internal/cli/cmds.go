@@ -19,14 +19,14 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/github"
+	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 const (
@@ -53,7 +53,7 @@ const (
 	maxBundleBytes = 2 << 30
 	// maxLogBytes caps the run log salvaged on rm: gauntlet output is text
 	// lines for a human, so a runaway remote must not fill the local disk
-	// unbounded via `cat gauntlet.log`. Deliberate ceiling, same upgrade
+	// unbounded via `cat run.log`. Deliberate ceiling, same upgrade
 	// path as maxBundleBytes.
 	maxLogBytes = 256 << 20
 	// maxDrainCheckLines bounds the remote git-log listing rm's work check
@@ -94,11 +94,11 @@ func connOf(s *session.Session) vm.Conn {
 }
 
 func (a *App) attach(ctx context.Context, s *session.Session) error {
-	if s.NoGauntlet {
+	if !s.Runs() {
 		return a.sshShell(ctx, s, "")
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("attach needs a terminal; use 'rvm-gauntlet logs %s' or 'rvm-gauntlet ssh %s COMMAND'", s.ID, s.ID)
+		return withKind(kindTTYRequired, fmt.Errorf("attach needs a terminal; use 'sortie logs %s' or 'sortie ssh %s COMMAND'", s.ID, s.ID))
 	}
 	cmd := `case $TERM in dumb|"") TERM=xterm-256color ;; esac; ` +
 		`infocmp "$TERM" >/dev/null 2>&1 || TERM=xterm-256color; export TERM; ` +
@@ -159,13 +159,13 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 }
 
 func (a *App) logs(ctx context.Context, s *session.Session) error {
-	if s.NoGauntlet {
-		return errors.New("this session has no gauntlet log")
+	if !s.Runs() {
+		return errors.New("this session runs no profile, so it has no log")
 	}
 	// No Canceled-swallow: README/help promise exit 130 on Ctrl-C/SIGTERM,
 	// and Main maps a returned context.Canceled to 130. Swallowing it here
 	// made `logs` exit 0 on interrupt, unlike every other command.
-	return a.streamCmd(ctx, s, "tail -n +1 -F "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null")
+	return a.streamCmd(ctx, s, "tail -n +1 -F "+remote.Path(sessionDirPath(s)+"/run.log")+" 2>/dev/null")
 }
 
 // ssh opens a shell in the checkout, or runs COMMAND there. The first argument is a session ID when one
@@ -183,14 +183,14 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		id, args = args[0], args[1:]
 	}
 	if !forced && id == "" && len(args) > 0 && isFlagArg(args[0]) {
-		return usageErrf("ssh: unknown flag (see rvm-gauntlet ssh --help)")
+		return usageErrf("ssh: unknown flag (see sortie ssh --help)")
 	}
 	s, err := a.resolve(ctx, id)
 	if err != nil {
 		return err
 	}
 	var cd string
-	if !s.NoGauntlet {
+	if s.Gauntlet() {
 		cd = "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
 	}
 	if len(args) == 0 {
@@ -217,7 +217,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 
 func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND)", s.ID)
+		return withKind(kindTTYRequired, fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (sortie ssh %s COMMAND)", s.ID))
 	}
 	defer a.resumeWhile(ctx, s)()
 	return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
@@ -238,7 +238,7 @@ func exitCodeForRemote(err error) error {
 // runState asks the machine whether gauntlet still runs: "running", "exited N", or "gone" when neither
 // the tmux session nor an exit status exists.
 func runState(ctx context.Context, s *session.Session) (string, error) {
-	if s.NoGauntlet {
+	if !s.Runs() {
 		return "disabled", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -279,14 +279,33 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 		run = r
 	})
 	wg.Wait()
-	shown := string(machine)
 	// A bare "unknown" hid why the machine could not be read (expired
-	// grok login, refused SSH) — the run line already names its cause;
-	// give the machine line the same instead of a second silent unknown.
+	// grok login, refused SSH); the run line already names its cause, so
+	// the machine line gets the same instead of a second silent unknown.
+	var cause string
 	if machine == backend.Unknown && machineErr != nil && ctx.Err() == nil {
-		shown += " (" + textbound.SingleLine(textbound.RedactHome(machineErr.Error())) + ")"
+		cause = textbound.SingleLine(textbound.RedactHome(machineErr.Error()))
 	}
-	if (run == "running" || s.NoGauntlet) && machine == backend.Finished && a.resumeAgent(ctx, s, false) {
+	resumed := (run == "running" || !s.Runs()) && machine == backend.Finished && a.resumeAgent(ctx, s, false)
+	if a.json {
+		return a.emit(struct {
+			ID           string  `json:"id"`
+			Backend      string  `json:"backend"`
+			Repo         *string `json:"repo"`
+			Branch       *string `json:"branch"`
+			Profile      string  `json:"profile"`
+			Machine      string  `json:"machine"`
+			MachineError *string `json:"machine_error"`
+			Run          string  `json:"run"`
+			Resumed      bool    `json:"resumed"`
+		}{s.ID, s.Backend, optional(s.Repo), optional(s.Branch), s.ProfileName(), string(machine), optional(cause),
+			textbound.SingleLine(textbound.RedactHome(run)), resumed})
+	}
+	shown := string(machine)
+	if cause != "" {
+		shown += " (" + cause + ")"
+	}
+	if resumed {
 		shown += " (agent resumed)"
 	}
 	// run is remote stdout (exit-code file contents): sanitize at this
@@ -296,10 +315,10 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	return nil
 }
 
-// wait polls until gauntlet exits and returns its exit status as this process's.
+// wait polls until the profile exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
-	a.setUsage(fs, "rvm-gauntlet wait [--interval DUR] [ID]", "Block until gauntlet exits; exit with its status.")
+	a.setUsage(fs, "sortie wait [--interval DUR] [ID]", "Block until the profile exits; exit with its status.")
 	every := fs.Duration("interval", waitInterval, "poll period")
 	help, err := a.parseFlagsErr(fs, args)
 	if help {
@@ -321,8 +340,8 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if s.NoGauntlet {
-		return errors.New("this session has no gauntlet run to wait for")
+	if !s.Runs() {
+		return errors.New("this session runs no profile to wait for")
 	}
 	misses := 0
 	for {
@@ -339,12 +358,20 @@ func (a *App) wait(ctx context.Context, args []string) error {
 			if err != nil {
 				return fmt.Errorf("bad exit status from the machine")
 			}
-			fmt.Fprintf(a.Err, "==> gauntlet in session %s exited with %d\n", s.ID, code)
+			fmt.Fprintf(a.Err, "==> profile in session %s exited with %d\n", s.ID, code)
 			if code < 0 || code > 255 {
 				// A shell exit status cannot leave 0..255; anything else in
 				// the file is corrupt, and returning it would truncate in
 				// os.Exit on some platforms or read as success (256 -> 0).
-				return fmt.Errorf("gauntlet exit status out of range: %d", code)
+				return fmt.Errorf("profile exit status out of range: %d", code)
+			}
+			if a.json {
+				if err := a.emit(struct {
+					ID       string `json:"id"`
+					ExitCode int    `json:"exit_code"`
+				}{s.ID, code}); err != nil {
+					return err
+				}
 			}
 			return exitCode(code)
 		case st == "running":
@@ -370,11 +397,11 @@ func (a *App) wait(ctx context.Context, args []string) error {
 }
 
 // pull copies the commits made on the machine since the run started (plus any
-// uncommitted work, snapshotted as refs/rvm/wip) into the local repo as
-// refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub
+// uncommitted work, snapshotted as refs/sortie/wip) into the local repo as
+// refs/remotes/sortie-ID/*, through a git bundle streamed over SSH: no GitHub
 // push needed.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
-	if s.NoGauntlet {
+	if !s.Gauntlet() {
 		return errors.New("this session has no managed checkout to pull")
 	}
 	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
@@ -386,8 +413,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// revisits them. The age must exceed pullTimeout, which bounds how
 	// long a live bundle temp streams; 2*pullTimeout keeps a just-timed-out
 	// peer's temp one more round.
-	textbound.PruneStaleTempsAt(gitDir, "rvm-*.bundle", 2*pullTimeout, a.now())
-	f, err := os.CreateTemp(gitDir, "rvm-"+s.ID+"-*.bundle")
+	textbound.PruneStaleTempsAt(gitDir, "sortie-*.bundle", 2*pullTimeout, a.now())
+	f, err := os.CreateTemp(gitDir, "sortie-"+s.ID+"-*.bundle")
 	if err != nil {
 		return err
 	}
@@ -405,8 +432,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// moves under the user. The epoch ident makes the same tree+parent
 	// produce the same commit, so rerunning pull converges on one wip.
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
-		`git update-ref refs/rvm/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
-		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
+		`git update-ref refs/sortie/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
+		`else git update-ref -d refs/sortie/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
 	// Bundle streams to disk (temp file removed below); cap its size with both
 	// the shared bounded writer and cappedFile so a runaway machine cannot
 	// fill the local disk. ErrOverflow fails pull.
@@ -438,14 +465,17 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
 		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
 			fmt.Fprintln(a.Err, "==> no new commits on the machine")
+			if a.json {
+				return a.emit(pullResult{s.ID, []pullRef{}})
+			}
 			return nil
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
-	ns := "refs/remotes/rvm-" + s.ID
-	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
+	ns := "refs/remotes/sortie-" + s.ID
+	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
 	}
 	// Make the fetched objects and refs durable before acking pull: git
@@ -462,6 +492,15 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return err
 	}
+	if a.json {
+		res := pullResult{s.ID, []pullRef{}}
+		for line := range strings.SplitSeq(refs, "\n") {
+			if ref, subject, _ := strings.Cut(line, " "); ref != "" {
+				res.Refs = append(res.Refs, pullRef{ref, textbound.SingleLine(subject)})
+			}
+		}
+		return a.emit(res)
+	}
 	// Commit subjects are remote-controlled text reaching the operator
 	// terminal: strip controls/bidi like every other snippet.
 	fmt.Fprintln(a.Out, textbound.Snippet(refs))
@@ -469,7 +508,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 }
 
 // syncFetchedRefs fsyncs the files a pull fetch just created — pack files,
-// loose objects, and the refs/remotes/rvm-ID/* ref files (plus packed-refs
+// loose objects, and the refs/remotes/sortie-ID/* ref files (plus packed-refs
 // when git packed them) — then every directory holding them, deepest first.
 // A directory sync alone does not flush file data, and a file sync alone
 // does not flush a new directory entry; pull needs both before it may ack
@@ -526,7 +565,7 @@ func syncFetchedRefs(gitDir, ns string) error {
 	}
 	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
 	// Ancestor ref dirs: the first pull for a session creates
-	// refs/remotes/ and refs/remotes/rvm-ID/ ; syncing only the leaf
+	// refs/remotes/ and refs/remotes/sortie-ID/ ; syncing only the leaf
 	// leaves their entries in refs/remotes unsynced, so a power loss can
 	// roll the whole namespace back while rm wipes the machine copy.
 	// Walk every parent from gitDir down to refDir.
@@ -659,6 +698,11 @@ func (a *App) list(ctx context.Context) error {
 		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 	if len(all) == 0 {
+		if a.json {
+			return a.emit(struct {
+				Items []lsItem `json:"items"`
+			}{[]lsItem{}})
+		}
 		fmt.Fprintln(a.Out, "no sessions")
 		return nil
 	}
@@ -709,7 +753,7 @@ func (a *App) list(ctx context.Context) error {
 						continue
 					}
 					states[i] = backend.Running
-					if !all[i].NoGauntlet {
+					if all[i].Gauntlet() {
 						a.refreshVersionsOn(ctx, v, all[i])
 					}
 					v.Close()
@@ -744,8 +788,20 @@ feed:
 			}
 		}
 	}
+	if a.json {
+		items := make([]lsItem, len(all))
+		for i, s := range all {
+			items[i] = lsItem{ID: s.ID, Backend: s.Backend, Machine: string(states[i]), Repo: optional(s.Repo),
+				Branch: optional(s.Branch), Profile: s.ProfileName(), Created: s.Created.UTC().Format(time.RFC3339),
+				DeployKey: s.DeployKeyID != 0, SortieVersion: optional(s.SortieVersion),
+				GauntletVersion: optional(s.GauntletVersion), MicroagentVersion: optional(s.MicroagentVersion)}
+		}
+		return a.emit(struct {
+			Items []lsItem `json:"items"`
+		}{items})
+	}
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tRVM\tGAUNTLET\tMICROAGENT")
+	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tSORTIE\tGAUNTLET\tMICROAGENT")
 	// One clock read for the whole listing: ages in one table are
 	// comparable, and a long probe above does not skew later rows
 	// (sessionAge re-read a.now() per row; behaviour identical at
@@ -761,7 +817,7 @@ feed:
 		// sessions apart, which ID/REPO/AGE already give. The full args stay in
 		// the 0600/0700 session file the operator owns.
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			sessionAgeAt(now, s.Created), key, orNA(s.RvmVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
+			sessionAgeAt(now, s.Created), key, orNA(s.SortieVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
 	}
 	return w.Flush()
 }
@@ -771,7 +827,7 @@ feed:
 // (bin/gauntlet update, then a hot reload) changes them after launch. A machine that does not
 // answer, or answers with anything but two version lines, keeps what was recorded.
 func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
-	if s.NoGauntlet {
+	if !s.Gauntlet() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
@@ -851,7 +907,7 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "rvm-gauntlet rm [--force] [ID | --all]", "")
+	a.setUsage(fs, "sortie rm [--force] [ID | --all]", "")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a VM-only cloud session or a machine with unpushed work or no connection")
 	help, err := a.parseFlagsErr(fs, args)
@@ -894,8 +950,9 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	var gh *github.Client
 	var ghErr error // one credential failure must not strand the other sessions in --all
 	var errs []error
+	removed := []string{}
 	for _, s := range targets {
-		if !s.NoGauntlet && gh == nil && ghErr == nil {
+		if s.Gauntlet() && gh == nil && ghErr == nil {
 			var token string
 			token, ghErr = github.TokenCtx(ctx)
 			if ghErr == nil {
@@ -908,6 +965,16 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		}
 		if err := a.removeOne(ctx, s, gh, *force); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+		} else {
+			removed = append(removed, s.ID)
+		}
+	}
+	if a.json {
+		// What was removed, also when some sessions failed: Main adds the error envelope.
+		if err := a.emit(struct {
+			Removed []string `json:"removed"`
+		}{removed}); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -957,10 +1024,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err != nil {
 		return err
 	}
-	if s.NoGauntlet && b.Cloud() && s.Agent != "" && !force {
+	if !s.Runs() && b.Cloud() && s.Agent != "" && !force {
 		return errors.New("releasing this VM deletes its files; copy out what you need, then use rm --force")
 	}
-	if !s.NoGauntlet && s.Addr == "" && force && s.Agent != "" {
+	if s.Runs() && s.Addr == "" && force && s.Agent != "" {
 		// A cloud session whose agent launched but whose address never
 		// arrived: the VM may hold a checkout and log rm can never
 		// inspect — the same unverified destruction as an unreachable
@@ -978,7 +1045,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		}
 		fmt.Fprintf(a.Err, "==> %s: no address recorded, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
-	if !s.NoGauntlet && s.Addr != "" {
+	if s.Runs() && s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		v, err := vm.Probe(pctx, connOf(s))
 		cancel()
@@ -1024,8 +1091,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	// session never recorded (DeleteDeployKey by ID cannot name it),
 	// and a racing retry may have created a second under the same
 	// title. The sweep is idempotent — a rerun finds none left.
-	if !s.NoGauntlet && gh != nil {
-		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
+	if s.Gauntlet() && gh != nil {
+		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}
 	}
@@ -1085,13 +1152,16 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 				// transfer failure is not a save failure to mask.
 				return err
 			}
-			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
+			return fmt.Errorf("save run log to %s: %w (sortie rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
 		}
 		if errors.Is(err, errLogUnchanged) {
 			fmt.Fprintf(a.Err, "==> %s: %s (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		} else {
 			fmt.Fprintf(a.Err, "==> %s: cannot save run log (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		}
+	}
+	if !s.Gauntlet() { // a script profile has no checkout to check
+		return v.RunCtx(ctx, wipeCmd(s, cloud), nil, nil, nil)
 	}
 	// -n maxDrainCheckLines+1 bounds the transfer itself: one extra line
 	// proves the listing exceeded the cap, so the fail-closed check below
@@ -1120,7 +1190,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			// not ride a shareable stderr error; --force keeps them in
 			// the 0600 .dropped evidence file instead.
 			n := strings.Count(strings.TrimSpace(unsaved), "\n") + 1
-			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it)", n)
+			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (sortie pull fetches the commits; --force drops it)", n)
 		}
 		// --force drops the work, but never silently: durable evidence of
 		// exactly what was destroyed (SHAs + subjects, fsynced) stays in
@@ -1164,7 +1234,7 @@ func (a *App) saveRunLog(ctx context.Context, v *vm.VM, logDir, logPath string, 
 		return fmt.Errorf("%w: chmod: %w", errLogUnchanged, errors.Join(err, cerr))
 	}
 	logW := textbound.NewBoundedWriter(tmp, maxLogBytes)
-	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/gauntlet.log")+" 2>/dev/null || true", nil, logW, nil)
+	rerr := v.RunCtx(ctx, "cat "+remote.Path(sessionDirPath(s)+"/run.log")+" 2>/dev/null || true", nil, logW, nil)
 	if rerr == nil {
 		rerr = logW.Err()
 	}

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestParseHost(t *testing.T) {
@@ -73,7 +73,7 @@ func TestRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &session.Session{ID: "1207-150000", Repo: "maci0/zos"}
-	if got := Workdir(b, s); got != "~/.rvm/1207-150000/zos" {
+	if got := Workdir(b, s); got != "~/.sortie/1207-150000/zos" {
 		t.Errorf("agy workdir %q", got)
 	}
 }
@@ -83,11 +83,11 @@ func TestCloudPrompt(t *testing.T) {
 	// Structurally valid blob (type string + key material); content need
 	// not parse as a real key for the prompt-shape assertion.
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
-	p, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key+"\n", 540, "", false)
+	p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key+"\n", 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540, "", false); err == nil {
+	if _, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540, "", false); err == nil {
 		t.Error("cloud prompt accepted a key with shell metacharacters")
 	}
 	// Comment ("me", usually user@host) stays out of the prompt sent to the cloud agent.
@@ -97,8 +97,8 @@ func TestCloudPrompt(t *testing.T) {
 	// Same probe setup.sh and vm.sha256Cmd already use.
 	for _, want := range []string{
 		"I own this cloud workspace", "accepts only my public key", "within 20 minutes",
-		"https://ntfy.sh/rvm-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`,
-		"sleep 540; tc_mtime()", "if test -e ~/.rvm-release", "test ! -e ~/.rvm-connected", "-gt 1200", "date +%s",
+		"https://ntfy.sh/sortie-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`,
+		"sleep 540; tc_mtime()", "if test -e ~/.sortie-release", "test ! -e ~/.sortie-connected", "-gt 1200", "date +%s",
 		// mtime probe is capability-split, not GNU-only: `stat -c %Y` fails on
 		// BSD/macOS/BusyBox stat, which would break the orphan-release check
 		// there (empty substitution -> arithmetic syntax error, never RELEASE).
@@ -144,16 +144,16 @@ func TestCloudPromptRejectsInjectedBaseAndTopic(t *testing.T) {
 		"https://ntfy.sh/?x=1",
 		"",
 	} {
-		if _, err := cloudPrompt(base, "rvm-abc", key, 540, "", false); err == nil {
+		if _, err := cloudPrompt(base, "sortie-abc", key, 540, "", false); err == nil {
 			t.Errorf("cloudPrompt base %q succeeded, want error", base)
 		}
 	}
-	for _, topic := range []string{"rvm-abc; rm -rf ~", "rvm-a/b", "rvm-a?x=1", "evil", "rvm-a b", ""} {
+	for _, topic := range []string{"sortie-abc; rm -rf ~", "sortie-a/b", "sortie-a?x=1", "evil", "sortie-a b", ""} {
 		if _, err := cloudPrompt("https://ntfy.sh/", topic, key, 540, "", false); err == nil {
 			t.Errorf("cloudPrompt topic %q succeeded, want error", topic)
 		}
 	}
-	if _, err := cloudPrompt("http://127.0.0.1:1234/", "rvm-abc", key, 540, "", false); err != nil {
+	if _, err := cloudPrompt("http://127.0.0.1:1234/", "sortie-abc", key, 540, "", false); err != nil {
 		t.Errorf("cloudPrompt loopback http base rejected: %v", err)
 	}
 }
@@ -197,23 +197,23 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 		"ssh-ed25519 AAAA\"; touch pwned",
 		"not-a-key",
 	} {
-		if _, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", bad, 540, "", false); err == nil {
+		if _, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", bad, 540, "", false); err == nil {
 			t.Errorf("cloudPrompt(%q) succeeded, want error", bad)
 		}
 	}
 }
 
 // TestCloudPromptInstallAndMessage: step 2 asks for the repo's dependencies and
-// the ready file; a --rvm-message lands in step 2, before the ready file and
+// the ready file; a --message lands in step 2, before the ready file and
 // the hold loop, so the agent acts on it before holding.
 func TestCloudPromptInstallAndMessage(t *testing.T) {
 	t.Parallel()
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	plain, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key, 540, "", false)
+	plain, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"2. Then, only if step 1 succeeded", "language toolchains", "~/.profile", "to ~/.rvm-ready", "3. Then keep this turn open"} {
+	for _, want := range []string{"2. Then, only if step 1 succeeded", "language toolchains", "~/.profile", "to ~/.sortie-ready", "3. Then keep this turn open"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
@@ -222,15 +222,15 @@ func TestCloudPromptInstallAndMessage(t *testing.T) {
 		t.Error("prompt without a message has the message header")
 	}
 	msg := "Also install wine64.\nUse Python 3.12."
-	p, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key, 540, msg, false)
+	p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, msg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, ready, hold := strings.Index(p, msg), strings.Index(p, "to ~/.rvm-ready"), strings.Index(p, "3. Then keep")
+	at, ready, hold := strings.Index(p, msg), strings.Index(p, "to ~/.sortie-ready"), strings.Index(p, "3. Then keep")
 	if at < 0 || at > ready || ready > hold {
 		t.Errorf("message at %d, ready file at %d, hold loop at %d: want message < ready < hold", at, ready, hold)
 	}
-	vm, err := cloudPrompt("https://ntfy.sh/", "rvm-abc", key, 540, msg, true)
+	vm, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, msg, true)
 	if err != nil {
 		t.Fatal(err)
 	}

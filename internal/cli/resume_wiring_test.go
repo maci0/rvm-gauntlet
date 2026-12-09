@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // The CLI side of agent resume (status/wait/attach): only grok's backend

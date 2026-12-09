@@ -53,7 +53,7 @@ func FuzzWithBootTerminal(f *testing.F) {
 		}
 		// envJSON is untrusted peer bytes: invalid UTF-8 must refuse
 		// (encoding/json would silently replace it with U+FFFD), never
-		// succeed with mangled values. command is rvm's own base64
+		// succeed with mangled values. command is sortie's own base64
 		// block in production, always valid UTF-8; gate the splice
 		// assertions on that precondition and only demand no-panic
 		// otherwise (json.Marshal lossily replaces bad bytes).

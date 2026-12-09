@@ -9,7 +9,7 @@ import (
 // TestNewTopicFromShortReader: a short/erroring entropy reader must not
 // silently degrade to a predictable all-zero (or partially zero) topic.
 // The topic is the only secret guarding the tailcat address report
-// (THREAT_MODEL T2): an empty reader yielding rvm-000...0 is guessable by
+// (THREAT_MODEL T2): an empty reader yielding sortie-000...0 is guessable by
 // anyone, letting them post a fake address ahead of the VM. Production
 // NewTopicFrom returns an error instead; this pins the failing-reader case
 // topic_test.go does not cover (its short readers are plain bytes readers).
@@ -30,7 +30,7 @@ func TestNewTopicFromShortReader(t *testing.T) {
 	}
 	// Full-entropy reader still works.
 	got, err := NewTopicFrom(strings.NewReader(strings.Repeat("x", 32)))
-	if err != nil || len(got) != len("rvm-")+32 {
+	if err != nil || len(got) != len("sortie-")+32 {
 		t.Errorf("full-read topic = %q len %d err %v", got, len(got), err)
 	}
 }

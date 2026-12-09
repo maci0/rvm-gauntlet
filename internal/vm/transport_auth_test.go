@@ -11,7 +11,7 @@ import (
 // auth() would offer file+agent keys to a dial path that has no defined
 // authentication contract.
 func TestAuthForUnknownTransport(t *testing.T) {
-	t.Setenv("RVM_SSH_KEY", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(t.TempDir(), "missing"))
 	t.Setenv("SSH_AUTH_SOCK", "")
 	if _, _, err := authFor("carrier-pigeon"); err == nil || !strings.Contains(err.Error(), "unknown transport") {
 		t.Errorf("authFor(carrier-pigeon) err = %v, want unknown transport", err)

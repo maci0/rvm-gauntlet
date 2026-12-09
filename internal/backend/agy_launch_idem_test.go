@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestAgyLaunchRerunConverges: launch runs the agy TUI in a detached tmux
-// session named rvm-ID. A rerun (the launch step retried after an ambiguous
-// failure, or a double-launched rvm-gauntlet) must adopt the live session
+// session named sortie-ID. A rerun (the launch step retried after an ambiguous
+// failure, or a double-launched sortie) must adopt the live session
 // the first attempt started, not fail on the duplicate name and leak the
 // first agent. tmux refuses `new-session` with a duplicate name; the
 // session already carrying this run's prompt is the launch the rerun
@@ -23,7 +23,7 @@ func TestAgyLaunchRerunConverges(t *testing.T) {
 # new-session fails when the session name is taken; has-session reports it live.
 echo "tmux $*" >> "` + filepath.Join(dir, "calls") + `"
 case "$1" in
-  new-session) echo "duplicate session: rvm-x" >&2; exit 1 ;;
+  new-session) echo "duplicate session: sortie-x" >&2; exit 1 ;;
   has-session) exit 0 ;;
   *) exit 0 ;;
 esac
@@ -49,8 +49,8 @@ esac
 	if err := (agy{}).launch(context.Background(), s, "prompt"); err != nil {
 		t.Fatalf("rerun launch over its own live tmux session: %v (must converge to success)", err)
 	}
-	if s.Agent != "rvm-1207-150000" {
-		t.Errorf("Agent = %q, want rvm-1207-150000", s.Agent)
+	if s.Agent != "sortie-1207-150000" {
+		t.Errorf("Agent = %q, want sortie-1207-150000", s.Agent)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "calls"))
 	if !strings.Contains(string(b), "has-session") {

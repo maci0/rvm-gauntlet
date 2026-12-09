@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func TestDefaultStoreXDG(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_STATE_HOME", "relstate")
-	if got := DefaultStore().Dir; got != "/home/u/.local/state/rvm-gauntlet" {
+	if got := DefaultStore().Dir; got != "/home/u/.local/state/sortie" {
 		t.Errorf("relative XDG_STATE_HOME: Dir = %q", got)
 	}
 	t.Setenv("XDG_STATE_HOME", " /xdg/state ")
-	if got := DefaultStore().Dir; got != "/xdg/state/rvm-gauntlet" {
+	if got := DefaultStore().Dir; got != "/xdg/state/sortie" {
 		t.Errorf("padded absolute XDG_STATE_HOME: Dir = %q", got)
 	}
 	t.Setenv("XDG_STATE_HOME", "")
-	if got := DefaultStore().Dir; got != "/home/u/.local/state/rvm-gauntlet" {
+	if got := DefaultStore().Dir; got != "/home/u/.local/state/sortie" {
 		t.Errorf("empty XDG_STATE_HOME: Dir = %q", got)
 	}
 }

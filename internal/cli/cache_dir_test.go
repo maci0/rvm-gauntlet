@@ -28,8 +28,8 @@ func TestCacheDirXDGEdges(t *testing.T) {
 	abs := filepath.Join(t.TempDir(), "cache")
 	t.Setenv("XDG_CACHE_HOME", "  "+abs+"  ")
 	d, err := cacheDir()
-	if err != nil || d != filepath.Join(abs, "rvm-gauntlet") {
-		t.Errorf("cacheDir(padded abs) = %q, %v; want %q", d, err, filepath.Join(abs, "rvm-gauntlet"))
+	if err != nil || d != filepath.Join(abs, "sortie") {
+		t.Errorf("cacheDir(padded abs) = %q, %v; want %q", d, err, filepath.Join(abs, "sortie"))
 	}
 	// Blank-but-set counts as unset and falls back to the home-based
 	// default, never a cwd-relative ".cache/...".
@@ -42,16 +42,16 @@ func TestCacheDirXDGEdges(t *testing.T) {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		if want := filepath.Join(home, "Library", "Caches", "rvm-gauntlet"); d != want {
+		if want := filepath.Join(home, "Library", "Caches", "sortie"); d != want {
 			t.Errorf("cacheDir(blank) darwin = %q, want %q", d, want)
 		}
 	case "windows":
 		// Falls through to ~/.cache when LocalAppData is blank.
-		if want := filepath.Join(home, ".cache", "rvm-gauntlet"); d != want && d != filepath.Join(strings.TrimSpace(getenvForTest("LocalAppData")), "rvm-gauntlet") {
+		if want := filepath.Join(home, ".cache", "sortie"); d != want && d != filepath.Join(strings.TrimSpace(getenvForTest("LocalAppData")), "sortie") {
 			t.Errorf("cacheDir(blank) windows = %q", d)
 		}
 	default:
-		if want := filepath.Join(home, ".cache", "rvm-gauntlet"); d != want {
+		if want := filepath.Join(home, ".cache", "sortie"); d != want {
 			t.Errorf("cacheDir(blank) = %q, want %q", d, want)
 		}
 	}
@@ -61,7 +61,7 @@ func TestCacheDirXDGEdges(t *testing.T) {
 	// Blank XDG with an empty (but set) HOME: textbound.HomeDir rejects the
 	// ("", nil) home os.UserHomeDir can return for HOME="", so cacheDir
 	// errors rather than joining onto "" and returning a cwd-relative
-	// ".cache/rvm-gauntlet". Where the passwd database supplies a home
+	// ".cache/sortie". Where the passwd database supplies a home
 	// anyway (os/user fallback), the result is that absolute home — what
 	// must never happen is a relative path.
 	t.Setenv("HOME", "")

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // TestReadSmallPubBoundsSiblingRead pins the bound on doctor's sibling

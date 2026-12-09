@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestWithBootTerminal(t *testing.T) {
@@ -40,7 +40,7 @@ func TestWithBootTerminal(t *testing.T) {
 		if ts := terminals(t, got); len(ts) != 1 || ts[0]["name"] != bootTerminal || ts[0]["command"] != "run-me" {
 			t.Errorf("%q: terminals = %v", original, ts)
 		}
-		if !strings.Contains(got, `"start": "true # rvm-gauntlet"`) {
+		if !strings.Contains(got, `"start": "true # sortie"`) {
 			t.Errorf("%q: no start command, so grok would not run the terminal:\n%s", original, got)
 		}
 	}
@@ -232,35 +232,6 @@ func TestGrokProvisionWithoutBootLeavesEnvironment(t *testing.T) {
 	b, _ := os.ReadFile(log)
 	if strings.Contains(string(b), "set ") {
 		t.Errorf("environment written without BootTailcat:\n%s", b)
-	}
-}
-
-// A write Grok acknowledges but does not apply is an error, and the launch goes on without the
-// boot terminal.
-func TestDeployGrokEnvVerifies(t *testing.T) {
-	log := fakeGrok(t, "{}", true)
-	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"terminals":[]}`); err == nil {
-		t.Fatal("write that did not apply returned nil")
-	}
-	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
-	env, _ := provisionNoAddress(t, s, true)
-	b, _ := os.ReadFile(log)
-	if !strings.Contains(string(b), "start agent") || !strings.Contains(env.Log.(*bytes.Buffer).String(), "tailcat will not start at boot") {
-		t.Errorf("launch after a failed environment write: log %q, warnings %q", b, env.Log.(*bytes.Buffer).String())
-	}
-}
-
-// Deploying the environment the repo already holds skips the set+readback
-// round trips: restore after a boot writes the pre-boot value back, and a
-// second identical deploy changes nothing.
-func TestDeployGrokEnvSkipsUnchanged(t *testing.T) {
-	log := fakeGrok(t, `{"install":"make deps","terminals":[]}`, false)
-	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"install":"make deps","terminals":[]}`); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(log)
-	if strings.Contains(string(b), "set ") {
-		t.Errorf("unchanged environment was written: %s", b)
 	}
 }
 

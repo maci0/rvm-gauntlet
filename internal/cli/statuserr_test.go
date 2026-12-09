@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // ls must name why a machine reads unknown (here: no grok login, so the

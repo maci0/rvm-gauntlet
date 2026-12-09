@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
+	"github.com/maci0/sortie/internal/ntfy"
 )
 
 // TestAppSleepReachesNtfy pins the wiring: App.Sleep (the `wait` poll seam)

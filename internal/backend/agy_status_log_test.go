@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestAgyStatusLogClassification: agy.Status decides Refused/Failed/Running
@@ -26,7 +26,7 @@ func TestAgyStatusLogClassification(t *testing.T) {
 	t.Setenv("PATH", dir)
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	if err := os.MkdirAll(filepath.Join(cache, "rvm-gauntlet", "agy"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(cache, "sortie", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	writeLog := func(body string) {
@@ -72,7 +72,7 @@ func TestAgyReleaseAbsentSessionRemovesLog(t *testing.T) {
 	stubTmux(t, 1) // has-session exits 1: absent
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	if err := os.MkdirAll(filepath.Join(cache, "rvm-gauntlet", "agy"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(cache, "sortie", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(agyLogPath(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {

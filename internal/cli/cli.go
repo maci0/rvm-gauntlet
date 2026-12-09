@@ -1,4 +1,4 @@
-// Package cli implements the rvm-gauntlet commands: dispatch, flag parsing,
+// Package cli implements the sortie commands: dispatch, flag parsing,
 // launch/rollback, and every subcommand. It is the top layer: it imports
 // every lower package and no lower package imports it.
 package cli
@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,55 +24,55 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
-// defaultBackend is used when neither --rvm-backend nor RVM_BACKEND names one.
+// defaultBackend is used when neither --backend nor SORTIE_BACKEND names one.
 const defaultBackend = "grok"
 
 // usageHeader is the first line of usage, repeated at the top of per-command help.
-const usageHeader = "rvm-gauntlet: run gauntlet for this git repo on a remote machine, attached like a local run\n"
+const usageHeader = "sortie: start a remote machine and run a launch profile on it over SSH\n"
 
-const usage = `rvm-gauntlet: run gauntlet for this git repo on a remote machine, attached like a local run
+const usage = `sortie: start a remote machine and run a launch profile on it over SSH
+
+EXAMPLES
+  sortie up -- review -r project       run gauntlet on this repo's branch, attached
+  sortie up --profile=shell            a disposable VM with a shell
+  sortie up --profile=k0s --env-file=k0s.env --detach
+                                       join a k0s cluster as a worker
 
 USAGE
-  rvm-gauntlet [rvm flags] [gauntlet flags...]   start a machine, run gauntlet there, attach
-  rvm-gauntlet attach [ID]                       reattach to the run (detach: Ctrl-b d)
-  rvm-gauntlet logs [ID]                         follow the gauntlet log
-  rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the checkout
-  rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
-  rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
-  rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-  rvm-gauntlet ls|list                           list sessions, machine state and installed versions
-  rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
-  rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
-  rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
-  rvm-gauntlet version|--version|-version        print the version
-  rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
-
-RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
-  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)
-  --rvm-host=[USER@]HOST[:PORT]
-                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts
-  --rvm-detach         start the run but do not attach
-  --rvm-no-gauntlet    open a shell without running gauntlet (Grok still needs a repo)
-  --rvm-keep           keep a cloud VM alive after gauntlet exits
-  --rvm-message=TEXT   extra instructions for a cloud agent, carried out after it installs the
-                       repository's dependencies and before gauntlet starts (no secrets: the
-                       provider CLI receives it as an argument)
-  --rvm-help           show this help
+  sortie up [flags] [-- ARGS...]       start a machine, run a profile, attach (see up --help)
+  sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
+  sortie logs [ID]                     follow the run log
+  sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
+  sortie status [ID]                   machine state and whether the profile still runs
+  sortie wait [--interval DUR] [ID]    block until the profile exits; exit with its status
+  sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
+  sortie ls|list                       list sessions, machine state and installed versions
+  sortie rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
+  sortie doctor [--backend=NAME] [--host=HOST]
+                                       check local prerequisites for a backend
+  sortie update [--check]              replace this binary with the latest checksum-verified release
+  sortie version|--version|-version    print the version
+  sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
+  sortie help [COMMAND]                show help for the whole CLI or one command
 
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
+GLOBAL FLAGS (before the command)
+  -o, --output=FMT     auto, text or json (default auto, which is text); json prints one JSON
+                       document on stdout and reports an error as a JSON line on stderr
+
 ENVIRONMENT
-  RVM_BACKEND          default backend (grok, agy or ssh, case-insensitive; default grok)
-  RVM_SSH_KEY          SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
+  SORTIE_BACKEND       default backend (grok, agy or ssh, case-insensitive; default grok)
+  SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
                        unencrypted (its public half is derived from it), for ssh, ssh-agent keys
                        (SSH_AUTH_SOCK) are offered too
   SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
@@ -79,44 +80,72 @@ ENVIRONMENT
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
-  XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/rvm-gauntlet (default
-                       ~/.local/state/rvm-gauntlet; a relative value is an error)
-  XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /rvm-gauntlet,
-                       i.e. ~/.cache/rvm-gauntlet on Linux, ~/Library/Caches/rvm-gauntlet on macOS;
-                       on Windows, $LocalAppData/rvm-gauntlet when XDG_CACHE_HOME is blank;
+  XDG_STATE_HOME       sessions live in $XDG_STATE_HOME/sortie (default
+                       ~/.local/state/sortie; a relative value is an error)
+  XDG_CACHE_HOME       release downloads cache (default: os.UserCacheDir + /sortie,
+                       i.e. ~/.cache/sortie on Linux, ~/Library/Caches/sortie on macOS;
+                       on Windows, $LocalAppData/sortie when XDG_CACHE_HOME is blank;
                        a relative XDG_CACHE_HOME is an error, a relative LocalAppData is ignored)
   TERM                 terminal type sent to the machine (default xterm-256color when unset
                        or containing whitespace/controls)
 
 EXIT STATUS
   0    success; wait and ssh also exit 0 when the remote command exits 0
-  1    an error (see the message on stderr); doctor uses it for a failed check;
-       update --check also exits 1 when a newer release is available
+  1    an error (see the message on stderr); doctor uses it for a failed check
   2    a usage error: a bad flag or argument, before anything ran
+  3    update --check: a newer release is available
   130  interrupted (Ctrl-C or SIGTERM)
   Any other code comes only from wait or ssh, mirroring the remote exit status.
+
+Docs and issues: https://github.com/maci0/sortie
+`
+
+// upUsage is up's help; its verbs are the backend names, the default backend and the profile names.
+const upUsage = `Usage: sortie up [flags] [-- ARGS...]
+
+Start a machine, run a launch profile on it, and attach. ARGS go to the profile: gauntlet's flags
+for the gauntlet profile, or a script profile's own arguments.
+
+  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)
+  --host=[USER@]HOST[:PORT]
+                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts
+  --profile=NAME       what runs on the machine: %s (default gauntlet);
+                       shell opens a shell, the rest run a script
+  --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
+  --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH
+                       (mode 600), so join tokens never reach the agent prompt or argv
+  --image=REF          run the script profile in this container image (docker on the machine,
+                       privileged, host network)
+  --detach             start the run but do not attach
+  --keep               keep a cloud VM alive after the profile exits
+  --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
+                       repository's dependencies and before the profile starts (no secrets: the
+                       provider receives it in the agent's prompt)
+  -h, --help           show this help
 `
 
 // cmdUsage holds per-command help for commands without their own flag.FlagSet:
 // one "Usage: ..." line plus a short note, printed by every help path
 // (CMD --help, CMD -h, help CMD) instead of the whole global text. wait, rm
 // and update keep their FlagSet usage (with global header) as the single
-// source, so the flag defaults cannot drift; doctor has no FlagSet of its
-// own, so its entry lists the --rvm-* flags it accepts.
+// source, so the flag defaults cannot drift; up and doctor parse their flags
+// by hand, so their entries list them.
 var cmdUsage = map[string]string{
-	"attach":  "Usage: rvm-gauntlet attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n",
-	"logs":    "Usage: rvm-gauntlet logs [ID]\n\nFollow the gauntlet log. ID defaults as for attach.\n",
-	"status":  "Usage: rvm-gauntlet status [ID]\n\nMachine state and whether gauntlet still runs. ID defaults as for attach.\n",
-	"pull":    "Usage: rvm-gauntlet pull [ID]\n\nFetch the run's commits and uncommitted work (rvm-ID/wip). ID defaults as for attach.\n",
-	"ssh":     "Usage: rvm-gauntlet ssh [ID] [COMMAND...]\n\nShell, or one command, in the checkout. The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
-	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the rvm-gauntlet that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
-	"list":    "Usage: rvm-gauntlet list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the rvm-gauntlet that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
-	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
-	"version": "Usage: rvm-gauntlet version|--version|-version\n\nPrint the version.\n",
+	"up":      upUsage,
+	"attach":  "Usage: sortie attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n",
+	"logs":    "Usage: sortie logs [ID]\n\nFollow the run log. ID defaults as for attach.\n",
+	"status":  "Usage: sortie status [ID]\n\nMachine state and whether the profile still runs. ID defaults as for attach.\n",
+	"pull":    "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n",
+	"ssh":     "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
+	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
+	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
+	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  -h, --help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
+	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",
+	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
 
 // cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
-// doctor's entry carries the two usage format verbs (backend names, default).
+// up's and doctor's entries carry usage format verbs (backend names, default, profiles).
 func (a *App) cmdHelp(cmd string) {
 	text, ok := cmdUsage[cmd]
 	if !ok {
@@ -124,11 +153,14 @@ func (a *App) cmdHelp(cmd string) {
 		return
 	}
 	fmt.Fprint(a.Out, usageHeader)
-	if cmd == "doctor" {
+	switch cmd {
+	case "up":
+		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
+	case "doctor":
 		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend)
-		return
+	default:
+		fmt.Fprint(a.Out, text)
 	}
-	fmt.Fprint(a.Out, text)
 }
 
 // exitCode is an error that carries a process exit status and prints nothing.
@@ -149,6 +181,8 @@ type App struct {
 	Version string
 	Out     io.Writer
 	Err     io.Writer
+	// json is set by -o json: data commands print JSON and Main reports errors as a JSON envelope.
+	json bool
 	// writeMu serializes writes to Out/Err that can be concurrent: an SSH
 	// RunCtx copies stdout/stderr from separate goroutines onto one sink
 	// (setup/rollback pass a.Err for both), and resumeWhile's goroutine
@@ -256,41 +290,68 @@ func Main(version string, args []string) int {
 	defer stop()
 	outW := textbound.NewOnceWriter(os.Stdout)
 	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
-	err := a.dispatch(ctx, args)
+	return a.exit(ctx, a.dispatch(ctx, args), outW.Err())
+}
+
+// exit reports err, or a failed stdout write (werr), and returns the process exit status.
+func (a *App) exit(ctx context.Context, err, werr error) int {
 	var code exitCode
-	var uerr usageError
 	switch {
 	case err == nil:
 		// Data that never reached stdout (closed fd, full disk) must not
 		// read as success: help, version, ls and friends ignore their
 		// Fprint errors, so the recorder is the only witness. A command
-		// that already failed keeps its own code/message above this.
-		if werr := outW.Err(); werr != nil {
-			fmt.Fprintln(a.Err, "rvm-gauntlet: write stdout:", textbound.SingleLine(textbound.RedactFSErr(werr).Error()))
-			return 1
+		// that already failed keeps its own code/message below.
+		if werr != nil {
+			return a.report(kindIO, 1, "write stdout: "+textbound.RedactFSErr(werr).Error())
 		}
 		// A command that swallowed cancellation into success (status/ls
 		// render their cancelled probes as "unknown" and return nil) must
-		// still read as interrupted, per the EXIT STATUS contract above:
-		// 130 on Ctrl-C/SIGTERM, never a plain 0.
+		// still read as interrupted: 130 on Ctrl-C/SIGTERM, never a plain 0.
 		if errors.Is(ctx.Err(), context.Canceled) {
-			fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
-			return 130
+			return a.report(kindInterrupted, 130, "interrupted")
 		}
 		return 0
 	case errors.As(err, &code):
+		// A remote exit status (wait, ssh) or an outcome: no error to report.
 		return int(code)
-	case errors.As(err, &uerr):
-		if uerr.msg != "" {
-			fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(textbound.RedactHome(uerr.msg)))
-		}
-		return 2
-	case errors.Is(err, context.Canceled):
-		fmt.Fprintln(a.Err, "rvm-gauntlet: interrupted")
-		return 130
 	}
-	fmt.Fprintln(a.Err, "rvm-gauntlet:", textbound.SingleLine(textbound.RedactHome(err.Error())))
-	return 1
+	kind, exit := errorKindOf(err)
+	msg := err.Error()
+	switch {
+	case kind == kindInterrupted:
+		msg = "interrupted"
+	case kind == kindUsage && msg == "":
+		// The flag package already printed the problem.
+		if !a.json {
+			return exit
+		}
+		msg = "invalid arguments (see sortie --help)"
+	}
+	return a.report(kind, exit, msg)
+}
+
+// report prints an error on stderr, as one sanitized line in text mode or as the JSON error
+// envelope under -o json, and returns exit.
+func (a *App) report(kind string, exit int, msg string) int {
+	msg = textbound.SingleLine(textbound.RedactHome(msg))
+	if !a.json {
+		fmt.Fprintln(a.Err, "sortie:", msg)
+		return exit
+	}
+	type envelope struct {
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+	}
+	b, err := json.Marshal(struct {
+		Error envelope `json:"error"`
+	}{envelope{kind, msg}})
+	if err != nil { // two strings always marshal; keep the text line if that ever changes
+		fmt.Fprintln(a.Err, "sortie:", msg)
+		return exit
+	}
+	fmt.Fprintln(a.Err, string(b))
+	return exit
 }
 
 func (a *App) dispatch(ctx context.Context, args []string) error {
@@ -303,6 +364,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
 	backend.SetLockClock(a.Now, a.Sleep)
+	args, err := a.parseGlobalFlags(args)
+	if err != nil {
+		return err
+	}
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
@@ -314,7 +379,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// (update reads only the cache dir, which fails on its own), and
 	// doctor must stay runnable so it can report this line. The launch
 	// path is not gated here: run() checks it after parseRunFlags, so a
-	// --rvm-* usage error (exit 2) or --rvm-help wins over this one.
+	// --sortie-* usage error (exit 2) or --sortie-help wins over this one.
 	if a.storeFromEnv && storeBackedCmd(cmd) && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
@@ -327,7 +392,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		if !hasDoubleDash(rest) && isFlagArg(first(rest)) {
-			return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
+			return usageErrf("%s: unknown flag (see sortie %s --help)", cmd, cmd)
 		}
 		rest = stripDoubleDash(rest)
 		if len(rest) > 1 {
@@ -357,7 +422,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
-			return usageErrf("%s: unknown flag (see rvm-gauntlet %s --help)", cmd, cmd)
+			return usageErrf("%s: unknown flag (see sortie %s --help)", cmd, cmd)
 		}
 		rest = stripDoubleDash(rest)
 		if len(rest) > 0 {
@@ -368,7 +433,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.remove(ctx, rest)
 	case "doctor":
 		return a.doctor(ctx, rest)
-	case "update", "upgrade":
+	case "update":
 		return a.update(ctx, rest)
 	case "version", "--version", "-version":
 		if isHelpArg(rest) {
@@ -376,14 +441,29 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
-			return usageErrf("%s: unknown flag (see rvm-gauntlet version --help)", cmd)
+			return usageErrf("%s: unknown flag (see sortie version --help)", cmd)
 		}
 		rest = stripDoubleDash(rest)
 		if len(rest) > 0 {
 			return usageErrf("%s takes no arguments", cmd)
 		}
-		fmt.Fprintln(a.Out, "rvm-gauntlet", a.Version)
+		if a.json {
+			return a.emit(struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			}{"sortie", a.Version})
+		}
+		fmt.Fprintln(a.Out, "sortie", a.Version)
 		return nil
+	case "schema":
+		if isHelpArg(rest) {
+			a.cmdHelp("schema")
+			return nil
+		}
+		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
+			return usageErrf("schema: unknown flag (see sortie schema --help)")
+		}
+		return a.schema(rest)
 	case "help":
 		if isHelpArg(rest) {
 			a.help()
@@ -396,7 +476,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		}
 		if len(rest) == 1 {
 			if !afterDashDash && isFlagArg(rest[0]) {
-				return usageErrf("help: unknown flag (see rvm-gauntlet --help)")
+				return usageErrf("help: unknown flag (see sortie --help)")
 			}
 			if rest[0] == "help" {
 				a.help()
@@ -407,12 +487,12 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				return nil
 			}
 			switch rest[0] {
-			case "wait", "rm", "update", "upgrade":
+			case "wait", "rm", "update":
 				// Own a FlagSet: dispatch to the command's own --help so
 				// `help CMD` matches `CMD --help` exactly.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:
-				return usageErrf("unknown command (see rvm-gauntlet --help)")
+				return usageErrf("unknown command (see sortie --help)")
 			}
 		}
 		a.help()
@@ -423,43 +503,16 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		return a.dispatch(ctx, append([]string{"help"}, rest...))
+	case "up":
+		return a.run(ctx, rest)
+	case "":
+		a.help()
+		return nil
 	}
-	if isHelpToken(cmd) {
-		// --help=x here (bare spellings dispatched above): a value on a
-		// boolean spelling. Refuse instead of forwarding a mistyped help
-		// request to gauntlet as a launch flag.
-		return usageErrf("%s takes no value (see rvm-gauntlet --help)", strings.SplitN(cmd, "=", 2)[0])
+	if name, _, _ := strings.Cut(cmd, "="); isHelpToken(cmd) || name == "--version" || name == "-version" {
+		return usageErrf("%s takes no value (see sortie --help)", name) // the bare spellings are dispatched above
 	}
-	if isVersionToken(cmd) && cmd != "--version" && cmd != "-version" {
-		// --version=x (or -version=x): a value on a boolean spelling, like
-		// --rvm-detach=yes. Refuse here rather than forwarding it to
-		// gauntlet, where nothing runs until a machine is up.
-		return usageErrf("%s takes no value (see rvm-gauntlet version --help)", strings.SplitN(cmd, "=", 2)[0])
-	}
-	if sub, ok := dashedCommand(cmd); ok {
-		return usageErrf("%s is not a flag; did you mean rvm-gauntlet %s?", cmd, sub)
-	}
-	return a.run(ctx, args)
-}
-
-// dashedCommands are the subcommands gauntlet has no flag for (it has --list,
-// --version and --help), so a leading --rm or -status is a mistyped command
-// and must not launch a machine with it as a gauntlet flag.
-var dashedCommands = []string{"attach", "logs", "ssh", "status", "wait", "pull", "ls", "rm", "doctor", "update", "upgrade"}
-
-// isVersionToken reports whether arg names the version spelling
-// (--version/-version) with an optional "=value" attached.
-func isVersionToken(arg string) bool {
-	name, _, _ := strings.Cut(arg, "=")
-	return name == "--version" || name == "-version"
-}
-
-func dashedCommand(arg string) (string, bool) {
-	name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
-	if name == arg || !slices.Contains(dashedCommands, name) {
-		return "", false
-	}
-	return name, true
+	return usageErrf("unknown command (see sortie --help)")
 }
 
 // setUsage gives fs a Usage printing the command's usage line, its flag
@@ -475,27 +528,45 @@ func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 	}
 }
 
-// printFlagDefaults is fs.PrintDefaults with long flags spelled --name, as
-// every usage line documents them; flag.PrintDefaults renders -name, which
-// reads as a different flag. One-letter names keep one dash.
+// flagDescCol is the column flag descriptions start in, in every command's help.
+const flagDescCol = 23
+
+// printFlagDefaults lists fs's flags in the layout of up's and doctor's help: --name=VALUE, the
+// description at flagDescCol, a one-letter flag whose usage is "short for --NAME" folded into
+// that flag's line, then -h, --help.
 func printFlagDefaults(fs *flag.FlagSet) {
-	var buf bytes.Buffer
-	orig := fs.Output()
-	fs.SetOutput(&buf)
-	fs.PrintDefaults()
-	fs.SetOutput(orig)
-	for _, line := range strings.SplitAfter(buf.String(), "\n") {
-		if rest, ok := strings.CutPrefix(line, "  -"); ok && !strings.HasPrefix(rest, "-") {
-			name := rest
-			if i := strings.IndexAny(rest, " \t"); i >= 0 {
-				name = rest[:i]
-			}
-			if len(name) > 1 {
-				line = "  --" + rest
-			}
+	out := fs.Output()
+	shorts := map[string]string{} // long name -> one-letter alias
+	fs.VisitAll(func(f *flag.Flag) {
+		if long, ok := strings.CutPrefix(f.Usage, "short for --"); ok && len(f.Name) == 1 {
+			shorts[long] = f.Name
 		}
-		fmt.Fprint(orig, line)
+	})
+	line := func(left, desc string) {
+		if left = "  " + left; len(left)+2 > flagDescCol {
+			fmt.Fprintln(out, left)
+			left = ""
+		}
+		fmt.Fprintf(out, "%-*s%s\n", flagDescCol, left, desc)
 	}
+	fs.VisitAll(func(f *flag.Flag) {
+		if long, ok := strings.CutPrefix(f.Usage, "short for --"); ok && shorts[long] == f.Name {
+			return
+		}
+		value, desc := flag.UnquoteUsage(f)
+		left := "--" + f.Name
+		if value != "" {
+			left += "=" + strings.ToUpper(value)
+		}
+		if s := shorts[f.Name]; s != "" {
+			left = "-" + s + ", " + left
+		}
+		if value != "" && f.DefValue != "" && f.DefValue != "0" {
+			desc += " (default " + f.DefValue + ")"
+		}
+		line(left, desc)
+	})
+	line("-h, --help", "show this help")
 }
 
 // isHelpArg reports whether the first argument asks for help. "-help" is
@@ -534,8 +605,8 @@ func isHelpToken(arg string) bool {
 // anyHelpArg reports whether any argument before a "--" terminator asks
 // for help. The FlagSet commands (wait, rm, update) honor help tokens
 // anywhere flags may appear; doctor matches that, so
-// `doctor --rvm-backend=ssh --help` shows help instead of a misleading
-// "takes only --rvm-* flags" error. Everything after "--" is an operand,
+// `doctor --sortie-backend=ssh --help` shows help instead of a misleading
+// "takes only --sortie-* flags" error. Everything after "--" is an operand,
 // never help. Commands with operands (status ID, ssh COMMAND) keep
 // first-argument help only, so a later -h stays data.
 func anyHelpArg(args []string) bool {
@@ -574,7 +645,7 @@ func stripDoubleDash(args []string) []string {
 // (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
 // The flag package already writes the error line and usage into buf; Main
 // would repeat the message, so the returned usageError carries empty text
-// and Main prints only the "rvm-gauntlet: " prefix line suppressed below.
+// and Main prints only the "sortie: " prefix line suppressed below.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
@@ -584,16 +655,21 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
-		// Same "rvm-gauntlet: " prefix as every other error line; the
+		// Same "sortie: " prefix as every other error line; the
 		// usage that follows keeps its own lines bare.
-		fmt.Fprintf(a.Err, "rvm-gauntlet: %s", textbound.RedactHome(buf.String()))
+		fmt.Fprintf(a.Err, "sortie: %s", textbound.RedactHome(buf.String()))
 		return false, usageError{""}
 	}
 	return false, nil
 }
 
+// launchProfiles are the names --sortie-profile takes: every profile but custom, which --sortie-profile-file selects.
+func launchProfiles() []string {
+	return slices.DeleteFunc(remote.Profiles(), func(p string) bool { return p == remote.ProfileCustom })
+}
+
 func (a *App) help() {
-	fmt.Fprintf(a.Out, usage, strings.Join(backend.Names(), ", "), defaultBackend)
+	fmt.Fprint(a.Out, usage)
 }
 
 // withSession resolves the one optional ID argument a command takes.
@@ -633,40 +709,42 @@ func first(args []string) string {
 	return args[0]
 }
 
-// runFlags are the --rvm-* flags; everything else is forwarded to gauntlet.
+// runFlags are up's flags; the arguments after "--" go to the profile.
 type runFlags struct {
 	backend, host      string
 	message            string // extra instructions for a cloud agent's prompt
 	detach, keep, help bool
-	noGauntlet         bool
-	gauntlet           []string
+	profile            string   // session.Profile: "" is gauntlet
+	profileFile        string   // local script for the custom profile
+	envFile            string   // local KEY=VALUE file uploaded for a script profile
+	image              string   // container image a script profile runs in
+	gauntlet           []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
 
-// parseRunFlags takes --rvm-NAME and --rvm-NAME=VALUE (or --rvm-NAME VALUE for valued flags) anywhere
-// on the line, up to a "--" after which everything is gauntlet's. An unknown --rvm- flag is an error,
-// never forwarded. The backend name (env or flag) is normalized like a hostname: trimmed, then
-// lower-cased — "SSH", "Grok", "AGY" are the same backends as "ssh", "grok", "agy", and rejecting
-// them after the host check read as "--rvm-host is for the ssh backend, not SSH". Normalizing here
-// (one place) also keeps the value recorded in the session file canonical, so session validation,
-// doctor, and backend.New all see the same spelling.
+// parseRunFlags takes --NAME and --NAME=VALUE (or --NAME VALUE for valued flags) in any order, and
+// -h/--help, up to a "--" after which everything goes to the profile. Any other argument before "--"
+// is a usage error, so a mistyped flag fails before a machine starts instead of reaching the profile.
+// The backend name (env or flag) is normalized like a hostname: trimmed, then case-folded, so "SSH"
+// and "ssh" are one backend and the session file records the canonical spelling.
 func parseRunFlags(args []string) (runFlags, error) {
-	f := runFlags{backend: foldBackendName(textbound.TrimEnvToken(os.Getenv("RVM_BACKEND")))}
+	f := runFlags{backend: foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_BACKEND")))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" { // the rest goes to gauntlet as given; gauntlet itself rejects a "--"
+		if arg == "--" {
 			f.gauntlet = append(f.gauntlet, args[i+1:]...)
 			break
 		}
-		name, ok := strings.CutPrefix(arg, "--rvm-")
-		if !ok {
-			if near := nearRvmFlag(arg); near != "" {
-				return f, usageErrf("%s is not a flag; did you mean --%s?", strings.SplitN(arg, "=", 2)[0], near)
-			}
-			f.gauntlet = append(f.gauntlet, arg)
+		if isHelpToken(arg) {
+			f.help = true
 			continue
+		}
+		name, ok := strings.CutPrefix(arg, "--")
+		if !ok || name == "" {
+			// The argument is not echoed: it may be free-form text meant for the profile.
+			return f, usageErrf("unexpected argument; profile arguments go after -- (see sortie up --help)")
 		}
 		name, val, hasVal := strings.Cut(name, "=")
 		value := func() (string, error) {
@@ -675,7 +753,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				v = val
 			} else {
 				if i+1 >= len(args) {
-					return "", usageErrf("--rvm- flag needs a value")
+					return "", usageErrf("--%s needs a value", name)
 				}
 				i++
 				v = args[i]
@@ -685,7 +763,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			// A host never legitimately starts with a Unicode space.
 			v = textbound.TrimEnvToken(v)
 			if v == "" {
-				return "", usageErrf("--rvm- flag needs a value")
+				return "", usageErrf("--%s needs a value", name)
 			}
 			if name == "backend" {
 				v = foldBackendName(v)
@@ -694,7 +772,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		}
 		boolean := func(dst *bool) error {
 			if hasVal {
-				return usageErrf("--rvm- flag takes no value")
+				return usageErrf("--%s takes no value", name)
 			}
 			*dst = true
 			return nil
@@ -708,101 +786,60 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "message":
 			if f.message, err = value(); err == nil {
 				if verr := backend.ValidateMessage(f.message); verr != nil {
-					err = usageErrf("--rvm-message: %v", verr)
+					err = usageErrf("--message: %v", verr)
 				}
 			}
 		case "detach":
 			err = boolean(&f.detach)
-		case "no-gauntlet":
-			err = boolean(&f.noGauntlet)
+		case "profile":
+			if f.profile, err = value(); err == nil {
+				switch {
+				case f.profile == remote.ProfileGauntlet:
+					f.profile = ""
+				case f.profile == remote.ProfileCustom || !remote.KnownProfile(f.profile):
+					err = usageErrf("unknown --profile; use one of %s, or --profile-file", strings.Join(launchProfiles(), ", "))
+				}
+			}
+		case "profile-file":
+			f.profileFile, err = value()
+		case "env-file":
+			f.envFile, err = value()
+		case "image":
+			if f.image, err = value(); err == nil && !session.ValidImage(f.image) {
+				err = usageErrf("--image: not a container image reference")
+			}
 		case "keep":
 			err = boolean(&f.keep)
-		case "help":
-			err = boolean(&f.help)
 		default:
-			if near := nearRvmFlag("--rvm-" + name); near != "" {
-				err = usageErrf("unknown --rvm- flag; did you mean --%s?", near)
-			} else {
-				err = usageErrf("unknown --rvm- flag (see rvm-gauntlet --rvm-help)")
-			}
+			err = usageErrf("unknown flag (see sortie up --help)") // not echoed: the name may be free-form text
 		}
 		if err != nil {
 			return f, err
 		}
 	}
 	if f.help {
-		return f, nil // help wins over the host/backend cross-check below: nothing runs
+		return f, nil // help wins over the cross-checks below: nothing runs
 	}
-	if f.noGauntlet && len(f.gauntlet) != 0 {
-		return f, usageErrf("--rvm-no-gauntlet takes no gauntlet arguments")
+	if f.profileFile != "" {
+		if f.profile != "" {
+			return f, usageErrf("--profile and --profile-file are exclusive")
+		}
+		f.profile = remote.ProfileCustom
+	}
+	script := f.profile != "" && f.profile != remote.ProfileShell
+	if f.profile == remote.ProfileShell && len(f.gauntlet) != 0 {
+		return f, usageErrf("--profile=shell takes no arguments")
+	}
+	if !script && (f.envFile != "" || f.image != "") {
+		return f, usageErrf("--env-file and --image are for script profiles, not gauntlet or shell")
 	}
 	if f.host != "" && f.backend != "ssh" {
-		return f, usageErrf("--rvm-host is for the ssh backend only")
+		return f, usageErrf("--host is for the ssh backend only")
 	}
 	if f.message != "" && f.backend == "ssh" {
-		return f, usageErrf("--rvm-message is for cloud backends; the ssh backend has no agent to read it")
+		return f, usageErrf("--message is for cloud backends; the ssh backend has no agent to read it")
 	}
 	return f, nil
-}
-
-// rvmFlags are the --rvm- flag names, for catching a mistyped one before it reaches gauntlet,
-// which rejects it only after the machine is up and its dependencies are installed.
-var rvmFlags = []string{"rvm-backend", "rvm-host", "rvm-detach", "rvm-keep", "rvm-no-gauntlet", "rvm-message", "rvm-help"}
-
-// rvmTypoDistance is how many single-character edits from an --rvm- flag name still read
-// as a typo of it. No gauntlet flag is within 3 edits of one (checked against gauntlet's
-// goldenFlagNames, 95 flags, 2026-12-08).
-const rvmTypoDistance = 2
-
-// nearRvmFlag returns the --rvm- flag arg is a typo of, "" when it is not one.
-func nearRvmFlag(arg string) string {
-	name := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
-	if name == strings.SplitN(arg, "=", 2)[0] {
-		return "" // not a flag
-	}
-	// Case-fold before measuring: "--RVM-BACKEND" is the same mistyped flag
-	// as "--rvm-bakend", but rune Levenshtein counted 8 case edits for it
-	// and forwarded it to gauntlet, which rejects it only after the
-	// machine is up (the failure this check exists to prevent). Folding
-	// keeps every gauntlet flag the case-sensitive distance already
-	// cleared: none folds within the threshold either.
-	name = foldBackendName(name)
-	for _, f := range rvmFlags {
-		if editDistance(name, f) <= rvmTypoDistance {
-			return f
-		}
-	}
-	return ""
-}
-
-// editDistance is the Levenshtein distance between a and b, by rune:
-// a mistyped flag's accented letter is one wrong character, not two
-// wrong bytes, so a two-accent near miss still reads as the typo it is.
-// Inputs are NFC-normalized first: an NFD accent is base+combining-mark
-// (2 runes), so "--rvm-m\u00ebss\u00e4ge" spelled NFD counted 4 edits
-// and lost its suggestion where the NFC spelling counted 2.
-func editDistance(a, b string) int {
-	ra, rb := []rune(norm.NFC.String(a)), []rune(norm.NFC.String(b))
-	prev := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	// One reused row instead of one allocation per input rune: cur[j] is
-	// fully overwritten for j>=1 and cur[0] per i, and prev/cur swap roles
-	// each row, so the result is identical to allocating per row.
-	cur := make([]int, len(rb)+1)
-	for i := 1; i <= len(ra); i++ {
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev, cur = cur, prev
-	}
-	return prev[len(rb)]
 }
 
 // foldBackendName canonicalizes a backend name (env or flag) for the closed
@@ -816,9 +853,8 @@ func foldBackendName(s string) string {
 	// ASCII fast path: NFC is identity on ASCII and cases.Fold is plain
 	// lower-casing there (no long-s/ß/Kelvin expansions — those are
 	// non-ASCII), identical to the general path below. Backend names
-	// are ASCII in every real invocation, and nearRvmFlag folds every
-	// gauntlet arg, so avoiding Fold's per-call caser allocation here
-	// matters; the general path still handles the confusable spellings.
+	// are ASCII in every real invocation, so the fast path skips Fold's
+	// per-call caser allocation; the general path still handles the confusable spellings.
 	ascii := true
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
@@ -859,10 +895,10 @@ func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(
 
 // tmuxTarget names the run's tmux session exactly (=), quoted because zsh expands a leading = and the
 // remote login shell may be zsh.
-func tmuxTarget(s *session.Session) string { return remote.Quote("=rvm-" + s.ID) }
+func tmuxTarget(s *session.Session) string { return remote.Quote("=sortie-" + s.ID) }
 
 // cacheDir holds verified release downloads. XDG_CACHE_HOME is a path
-// env (ASCII trim only, like XDG_STATE_HOME/RVM_SSH_KEY: a leading
+// env (ASCII trim only, like XDG_STATE_HOME/SORTIE_SSH_KEY: a leading
 // Unicode space is a real path character, never packet-trimmed away)
 // and is handled here rather than by os.UserCacheDir: a blank one
 // counts as unset (see DefaultStore for the same rule), while
@@ -873,32 +909,32 @@ func cacheDir() (string, error) {
 		if !filepath.IsAbs(d) {
 			return "", fmt.Errorf("path in $XDG_CACHE_HOME is relative")
 		}
-		return filepath.Join(d, "rvm-gauntlet"), nil
+		return filepath.Join(d, "sortie"), nil
 	}
 	if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
 		// Blank counts as unset, but os.UserCacheDir would still see the
 		// raw blank value and call it relative; use the platform default.
 		// textbound.HomeDir also rejects a ("", nil) empty home, which would
-		// otherwise yield a cwd-relative ".cache/rvm-gauntlet".
+		// otherwise yield a cwd-relative ".cache/sortie".
 		home, err := textbound.HomeDir()
 		if err != nil {
 			return "", err
 		}
 		switch runtime.GOOS {
 		case "darwin":
-			return filepath.Join(home, "Library", "Caches", "rvm-gauntlet"), nil
+			return filepath.Join(home, "Library", "Caches", "sortie"), nil
 		case "windows":
 			if d := strings.Trim(os.Getenv("LocalAppData"), " \t\r\n"); d != "" && filepath.IsAbs(d) {
-				return filepath.Join(d, "rvm-gauntlet"), nil
+				return filepath.Join(d, "sortie"), nil
 			}
 		}
-		return filepath.Join(home, ".cache", "rvm-gauntlet"), nil
+		return filepath.Join(home, ".cache", "sortie"), nil
 	}
 	d, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, "rvm-gauntlet"), nil
+	return filepath.Join(d, "sortie"), nil
 }
 
 func (a *App) step(format string, args ...any) {

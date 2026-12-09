@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const (
@@ -74,8 +74,8 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 // field name is accepted and clears the title.
 func nameAgent(ctx context.Context, s *session.Session) error {
 	name := fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID)
-	if s.NoGauntlet {
-		name = fmt.Sprintf("VM %s@%s (%s)", s.Repo, s.Branch, s.ID)
+	if !s.Gauntlet() {
+		name = fmt.Sprintf("%s VM %s@%s (%s)", s.Profile, s.Repo, s.Branch, s.ID)
 	}
 	return rpc(ctx, "RenameBackgroundComposer", map[string]string{
 		"bcId": s.Agent, "newName": name,
@@ -197,15 +197,6 @@ func SetRPCNow(now func() time.Time) {
 	rpcMu.Lock()
 	rpcNow = now
 	rpcMu.Unlock()
-}
-
-// RPCNowFn returns the current rpcNow seam under the same lock dispatch
-// writes through SetRPCNow with — the read side of that pair, for callers
-// (tests) outside the package, mirroring vm.DialSleepFn.
-func RPCNowFn() func() time.Time {
-	rpcMu.Lock()
-	defer rpcMu.Unlock()
-	return rpcNow
 }
 
 // rpcStatusError is a non-200 Connect response, mirroring github's
