@@ -34,6 +34,12 @@ RPO/RTO for this tool (there is no backup job of its own to schedule):
   deploy key deleted) but before the session file is removed leaves a
   session record pointing at a gone machine; re-run `rm` on it, or delete the
   file by hand.
+  A Grok agent whose session file is gone (deleted, a lost laptop) can
+  still hold its VM: `sortie doctor --backend=grok` lists it and
+  `sortie rm --force AGENT` archives it. An agent from the first window
+  still has Grok's own title, so doctor cannot tell it from the
+  account's other agents; its prompt releases the VM once no machine
+  has connected for 20 minutes.
 - **RPO, remote-only work:** everything `gauntlet` committed or pushed
   not, until `pull` or a push copies it off the machine. That window is
   the whole run; there is no point-in-time recovery of it (GitHub history

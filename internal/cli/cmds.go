@@ -910,7 +910,7 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "sortie rm [--force] [ID | --all]", "")
+	a.setUsage(fs, "sortie rm [--force] [ID | AGENT | --all]", "AGENT is a Grok agent ID (bc-...) no session tracks, as doctor --backend=grok lists them; rm --force AGENT archives it.")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a VM-only cloud session or a machine with unpushed work or no connection")
 	help, err := a.parseFlagsErr(fs, args)
@@ -927,6 +927,9 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	// there, valid or not: check it before ID validity.
 	if *all && fs.NArg() > 0 {
 		return usageErrf("rm takes an ID or --all, not both")
+	}
+	if id := fs.Arg(0); backend.ValidGrokAgentID(id) {
+		return a.removeGrokAgent(ctx, id, *force)
 	}
 	if id := fs.Arg(0); id != "" && !session.ValidID(id) {
 		return usageErrf("invalid session id")
@@ -981,6 +984,33 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// removeGrokAgent archives a Grok agent by ID (doctor --backend=grok lists the live ones). An agent
+// a session tracks goes through rm SESSION, which checks its checkout; an untracked one cannot be
+// checked, so it needs --force.
+func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error {
+	sessions, err := a.Store.List()
+	if err != nil {
+		return err
+	}
+	for _, s := range sessions {
+		if s.Backend == "grok" && s.Agent == id {
+			return fmt.Errorf("agent %s belongs to session %s; run sortie rm %s", id, s.ID, s.ID)
+		}
+	}
+	if !force {
+		return fmt.Errorf("no session tracks agent %s, so its run and checkout cannot be checked; rm --force %s archives it anyway", id, id)
+	}
+	if err := backend.ReleaseGrokAgent(ctx, id); err != nil {
+		return err
+	}
+	if a.json {
+		return a.emit(struct {
+			Removed []string `json:"removed"`
+		}{[]string{id}})
+	}
+	return nil
 }
 
 // ensureLogDir creates logDir (0700, plus any missing store ancestors)

@@ -24,6 +24,7 @@ First release under the sortie name. Releases up to 0.12.0 shipped as rvm-gauntl
 - `-o json` (before the command) prints one JSON document from `up --detach`, `status`, `wait`, `pull`, `ls`, `rm`, `doctor`, `update` and `version`, and reports failures as a JSON error envelope on stderr. `sortie schema [COMMAND]` prints the [clispec](https://clispec.dev) 0.3 capability document.
 - Launch profiles: `--profile` selects gauntlet (default), shell, k0s, nomad, or bench; `--profile-file` runs your own script; `--env-file` uploads `NAME=VALUE` lines to the profile; `--image` runs the profile inside `docker run --privileged --network host`.
 - A Grok launch that fails before its address arrives quotes the agent's last chat message in the error (one line, controls stripped, 300 bytes at most), so a refusal or a failed step shows without opening Grok.
+- `doctor --backend=grok` warns about each live Grok agent sortie launched that no session tracks (running, finished, failed or paused, not archived), such as one whose session file was lost; `rm --force AGENT` archives one by its `bc-...` ID. The account's other Grok agents and rvm-gauntlet's are not listed.
 
 
 ### Changed

@@ -124,6 +124,7 @@ func grokToken() (string, error) {
 var rpcReadOnly = map[string]bool{
 	"GetBackgroundComposerInfo":         true,
 	"GetBackgroundComposerConversation": true,
+	"ListBackgroundComposers":           true,
 	"GetPersonalEnvironmentJson":        true,
 }
 
@@ -363,27 +364,32 @@ func grokStatus(ctx context.Context, s *session.Session) (Status, bool, error) {
 		return Unknown, false, err
 	}
 	c := info.Composer.Composer
-	paused := !c.IsArchived && strings.HasSuffix(c.Status, "_PAUSED")
+	return grokStatusOf(s.Agent, c.Status, c.IsArchived)
+}
+
+// grokStatusOf maps a provider status to a Status, plus whether the agent is paused.
+func grokStatusOf(agent, status string, archived bool) (Status, bool, error) {
+	paused := !archived && strings.HasSuffix(status, "_PAUSED")
 	switch {
-	case c.IsArchived:
+	case archived:
 		return Stopped, false, nil
 	// QUEUED is a live agent the provider has not started yet: mapping it
 	// Unknown would block Release forever (its default fails closed) and
 	// strand a queued VM with no handle. PAUSED is the mirror: accepted
 	// then suspended, its turn over, so Release archives without asking
 	// the provider to resume it first.
-	case strings.HasSuffix(c.Status, "_RUNNING"), strings.HasSuffix(c.Status, "_CREATING"),
-		strings.HasSuffix(c.Status, "_QUEUED"):
+	case strings.HasSuffix(status, "_RUNNING"), strings.HasSuffix(status, "_CREATING"),
+		strings.HasSuffix(status, "_QUEUED"):
 		return Running, false, nil
-	case strings.HasSuffix(c.Status, "_ERROR"):
+	case strings.HasSuffix(status, "_ERROR"):
 		return Failed, false, nil
-	case strings.HasSuffix(c.Status, "_FINISHED"):
+	case strings.HasSuffix(status, "_FINISHED"):
 		return Finished, false, nil
-	case c.Status == "":
-		return Unknown, false, fmt.Errorf("grok status for agent %s: provider returned no status", s.Agent)
-	case strings.HasSuffix(c.Status, "_COMPLETED"), strings.HasSuffix(c.Status, "_CANCELLED"),
-		strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_SUCCEEDED"),
-		strings.HasSuffix(c.Status, "_PAUSED"):
+	case status == "":
+		return Unknown, false, fmt.Errorf("grok status for agent %s: provider returned no status", agent)
+	case strings.HasSuffix(status, "_COMPLETED"), strings.HasSuffix(status, "_CANCELLED"),
+		strings.HasSuffix(status, "_ARCHIVED"), strings.HasSuffix(status, "_SUCCEEDED"),
+		strings.HasSuffix(status, "_PAUSED"):
 		return Stopped, paused, nil
 	}
 	// Unrecognized provider status (new enum value, renamed field): fail
@@ -391,23 +397,33 @@ func grokStatus(ctx context.Context, s *session.Session) (Status, bool, error) {
 	// already-released and skips Archive, so mapping an unknown live
 	// state to Stopped would strand a running VM with no handle; ls
 	// showing unknown for a new terminal state is the safe direction.
-	return Unknown, false, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", s.Agent, c.Status)
+	return Unknown, false, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", agent, status)
+}
+
+// grokMessage is one chat message: MESSAGE_TYPE_HUMAN (the prompt, follow-ups) or MESSAGE_TYPE_AI.
+type grokMessage struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// grokConversation reads an agent's chat messages, oldest first.
+func grokConversation(ctx context.Context, agent string) ([]grokMessage, error) {
+	var conv struct {
+		Conversation []grokMessage `json:"conversation"`
+	}
+	err := rpc(ctx, "GetBackgroundComposerConversation", map[string]string{"bcId": agent}, &conv)
+	return conv.Conversation, err
 }
 
 // LastMessage returns the agent's latest non-empty chat message on one line, controls stripped,
 // capped at maxAgentMessageBytes. Grok returns no terminal output for the agent's commands, but its
 // own words say why it stopped (a refusal, a failed step).
 func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error) {
-	var conv struct {
-		Conversation []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"conversation"`
-	}
-	if err := rpc(ctx, "GetBackgroundComposerConversation", map[string]string{"bcId": s.Agent}, &conv); err != nil {
+	conv, err := grokConversation(ctx, s.Agent)
+	if err != nil {
 		return "", err
 	}
-	for _, m := range slices.Backward(conv.Conversation) {
+	for _, m := range slices.Backward(conv) {
 		if m.Type == "MESSAGE_TYPE_AI" {
 			if t := textbound.TruncateBytes([]byte(textbound.SingleLine(m.Text)), maxAgentMessageBytes); t != "" {
 				return t, nil

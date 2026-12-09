@@ -24,11 +24,51 @@ import (
 // as absent rather than failing doctor.
 const maxPubKeyBytes = 16 << 10
 
+// grokSortieAgents lists the live Grok agents sortie launched; tests swap it for a fixed list.
+var grokSortieAgents = backend.GrokSortieAgents
+
 // check is one doctor line: a failed check makes doctor exit 1, a warning does not.
 type check struct {
 	name string
 	err  error
 	warn bool
+}
+
+// grokAgentChecks names each live Grok agent sortie launched that no session tracks: it can hold a
+// VM, and only rm --force AGENT archives it.
+func (a *App) grokAgentChecks(ctx context.Context) []check {
+	const name = "Grok agents sortie launched"
+	agents, err := grokSortieAgents(ctx)
+	if err != nil {
+		return []check{{name: name, err: err, warn: true}}
+	}
+	sessions, err := a.Store.List()
+	if err != nil {
+		return []check{{name: name, err: err, warn: true}}
+	}
+	tracked := map[string]bool{}
+	for _, s := range sessions {
+		if s.Backend == "grok" && s.Agent != "" {
+			tracked[s.Agent] = true
+		}
+	}
+	var untracked []check
+	for _, ag := range agents {
+		if tracked[ag.ID] {
+			continue
+		}
+		state := string(ag.Status)
+		if ag.Paused {
+			state = "paused"
+		}
+		untracked = append(untracked, check{
+			name: fmt.Sprintf("Grok agent %s (%s) %q", ag.ID, state, ag.Name),
+			err:  fmt.Errorf("no session tracks it; sortie rm --force %s archives it", ag.ID), warn: true})
+	}
+	if len(untracked) == 0 {
+		return []check{{name: name + ": every live one has a session"}}
+	}
+	return untracked
 }
 
 // doctor reports whether a run with these flags could start, without starting anything.
@@ -202,8 +242,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	switch f.backend {
 	case "grok":
-		checks = append(checks,
-			check{name: "grok login", err: exists(filepath.Join(home, ".grok", "auth.json"))})
+		login := exists(filepath.Join(home, ".grok", "auth.json"))
+		checks = append(checks, check{name: "grok login", err: login})
+		if login == nil {
+			checks = append(checks, a.grokAgentChecks(ctx)...)
+		}
 	case "agy":
 		checks = append(checks,
 			check{name: "agy on PATH", err: onPath("agy")},
