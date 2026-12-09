@@ -15,10 +15,9 @@ import (
 )
 
 // During the address wait an unreadable agent status (dead login, provider
-// down) reads Unknown and the wait keeps polling — tolerating a transient
-// Unknown is right — but the cause was discarded, so the eventual timeout
-// error named neither the agent nor why its status could not be read.
-// The wait's failure must carry the last status cause.
+// down) reads Unknown and the wait keeps polling (a transient Unknown is
+// tolerated), but the timeout error must carry the last status cause, else
+// it names neither the agent nor why its status was unreadable.
 type unknownCloud struct{ fakeCloud }
 
 func (unknownCloud) StatusErr(context.Context, *session.Session) (Status, error) {

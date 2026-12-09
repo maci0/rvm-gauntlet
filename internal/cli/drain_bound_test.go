@@ -9,11 +9,10 @@ import (
 	"testing"
 )
 
-// A machine listing more not-on-remote commits than maxDrainCheckLines
-// must fail the rm work check closed: plain rm refuses and wipes
-// nothing; --force records the existing "unchecked:" evidence line (no
-// sha list, so no truncated-evidence lie) and then wipes. The commits
-// are created with one `git fast-import` process, not 4096 forks.
+// More not-on-remote commits than maxDrainCheckLines fails the rm work
+// check closed: plain rm refuses and wipes nothing; --force records the
+// "unchecked:" evidence line (no sha list, so no truncated evidence) and
+// wipes. One `git fast-import` process creates the commits, not 4096 forks.
 func TestRemoveOversizedWorkCheckFailsClosed(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")
@@ -41,8 +40,7 @@ func TestRemoveOversizedWorkCheckFailsClosed(t *testing.T) {
 		t.Fatalf("fast-import: %v\n%s", err, out)
 	}
 	git(t, repo, "reset", "-q", "--hard", "HEAD")
-	// Fixture already has 1 machine-only commit, so the listing now has
-	// maxDrainCheckLines+1 lines.
+	// Plus the fixture's machine-only commit: maxDrainCheckLines+1 lines.
 	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Fatalf("plain rm oversized check = %v, want refuse over cap\n%s%s", err, f.out, f.err)
 	}

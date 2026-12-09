@@ -12,18 +12,15 @@ import (
 	"github.com/maci0/sortie/internal/sshtest"
 )
 
-// logs() is tail -F over streamCmd: it only ends on cancel (Ctrl-C).
-// streamCmd runs the remote command on the caller's ctx, so cancelling
-// closes the SSH connection and the join returns promptly — the cancel
-// branch is reachable hermetically with a long-running remote command
-// and a cancellable ctx (no stdin seam needed: os.Stdin is unused by
-// the fake server's exec). Pin it directly: logs must propagate
-// context.Canceled (Main maps it to exit 130), never swallow it to nil
-// (the regression the logs comment records made logs exit 0 on Ctrl-C).
+// logs() is tail -F over streamCmd and ends only on cancel (Ctrl-C): it
+// must propagate context.Canceled (Main maps it to exit 130), never nil
+// (exit 0). streamCmd runs the remote command on the caller's ctx, so a
+// long-running remote command and a cancellable ctx reach the cancel
+// branch hermetically (the fake server's exec does not use os.Stdin).
 
-// streamCmd on its own: a command that finishes normally returns through
-// the done channel (not the cancel branch), its output lands on the app
-// writers, and a nonzero remote exit surfaces as an error.
+// A command that finishes normally returns through streamCmd's done
+// channel (not the cancel branch), its output lands on the app writers,
+// and a nonzero remote exit surfaces as an error.
 func TestStreamCmdRunsToCompletion(t *testing.T) {
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
@@ -44,15 +41,13 @@ func TestStreamCmdRunsToCompletion(t *testing.T) {
 	}
 }
 
-// TestStreamCmdCancel: cancelling the ctx mid-stream must return
-// promptly with context.Canceled — not pin the join on os.Stdin or the
-// remote command, and not swallow the cancel to nil (the regression
-// logs() recorded made it exit 0 on Ctrl-C; logs is a one-line
-// delegation to streamCmd, so this branch is its propagation path).
-// The remote command sleeps far past the cancel; only the ctx-close
-// teardown can end it. `exec` makes the server process the sleep
-// itself, so the test server's kill-on-hangup reaps it directly
-// instead of orphaning a grandchild holding the output pipe.
+// TestStreamCmdCancel: cancelling the ctx mid-stream returns promptly
+// with context.Canceled, neither blocked on os.Stdin or the remote command
+// nor swallowed to nil (logs delegates to streamCmd, so this is its
+// propagation path). The remote command sleeps far past the cancel, so
+// only the ctx-close teardown ends it; `exec` makes the server process
+// the sleep itself, so the test server's kill-on-hangup reaps it instead
+// of orphaning a grandchild holding the output pipe.
 func TestStreamCmdCancel(t *testing.T) {
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)

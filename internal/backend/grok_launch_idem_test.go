@@ -30,14 +30,13 @@ func TestGrokStartPayload(t *testing.T) {
 }
 
 // TestGrokLaunchRerunAdoptsRecordedAgent: re-running grok's launch on a
-// session that already recorded an agent must not spawn a second cloud
-// agent. A second create would count against the
-// plan limit, so a duplicate leaks a running VM the session file cannot
+// session with a recorded agent must not create a second one: it counts
+// against the plan limit and leaks a running VM the session file cannot
 // name (s.Agent would hold only the newcomer).
 func TestGrokLaunchRerunAdoptsRecordedAgent(t *testing.T) {
 	s := &session.Session{ID: "20261207-150405", Backend: "grok", Agent: "agent-existing", Dir: t.TempDir()}
-	// No grok binary is needed: the recorded-agent guard returns before
-	// any provider request.
+	// No grok binary needed: the recorded-agent guard returns before any
+	// provider request.
 	if err := (grok{}).launch(context.Background(), s, "prompt"); err != nil {
 		t.Fatalf("launch with recorded agent: %v, want nil (adopt, no CLI call)", err)
 	}
@@ -46,10 +45,10 @@ func TestGrokLaunchRerunAdoptsRecordedAgent(t *testing.T) {
 	}
 }
 
-// TestProvisionCloudRerunConverges: provisionCloud on an already-provisioned
-// session (agent and address recorded) is a no-op — it must neither launch
-// a second agent nor wait on a fresh ntfy topic the running agent never
-// posts to. A fresh session still launches exactly once.
+// TestProvisionCloudRerunConverges: provisionCloud on a provisioned session
+// (agent and address recorded) is a no-op: no second agent, no wait on a
+// fresh ntfy topic the running agent never posts to. A fresh session still
+// launches exactly once.
 func TestProvisionCloudRerunConverges(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK) // poll finds no address; waits time out below
@@ -82,8 +81,8 @@ func TestProvisionCloudRerunConverges(t *testing.T) {
 		t.Fatalf("rerun mutated session: agent=%q addr=%q, want unchanged", s.Agent, s.Addr)
 	}
 
-	// Fresh session: launches exactly once (the wait then times out, which
-	// is this test's stub topic behaviour, not a launch failure).
+	// Fresh session launches exactly once (the wait then times out on the
+	// stub topic, not a launch failure).
 	s2 := &session.Session{ID: "20261207-150406", Backend: "grok", Dir: t.TempDir()}
 	_ = provisionCloud(context.Background(), fakeCloud{}, s2, env, 540, launch)
 	if launched != 1 {

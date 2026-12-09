@@ -7,10 +7,9 @@ import (
 	"testing"
 )
 
-// TestRemoveForceNoAddressCloudRecordsEvidence pins the zero-address
-// cloud drop: agent launched (Agent set, persisted before the address
-// wait) but no address ever arrived, so rm --force cannot inspect
-// the checkout. Evidence must be recorded before Release; if
+// TestRemoveForceNoAddressCloudRecordsEvidence: the agent launched (Agent
+// persisted before the address wait) but no address arrived, so rm --force
+// cannot inspect the checkout. Evidence is recorded before Release; if
 // Release then fails closed the session survives for retry.
 func TestRemoveForceNoAddressCloudRecordsEvidence(t *testing.T) {
 	f := newFixture(t)

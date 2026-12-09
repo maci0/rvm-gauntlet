@@ -9,11 +9,10 @@ import (
 	"time"
 )
 
-// TestReplaceFileRefusesSymlinkDst pins the planted-symlink guard: a
-// symlinked dst (or .prev) in the install dir must fail closed before
-// any rename/link, leaving dst, the victim target, and .prev untouched.
-// os.Link follows a symlinked dst to its target inode, so without the
-// refusal the victim would silently become the rollback copy.
+// TestReplaceFileRefusesSymlinkDst: a planted symlink at dst (or .prev) in
+// the install dir fails closed before any rename/link, leaving dst, the
+// victim target, and .prev untouched. os.Link follows a symlinked dst to
+// its target inode, so the victim would silently become the rollback copy.
 func TestReplaceFileRefusesSymlinkDst(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("self-update refuses Windows before the symlink check")
@@ -44,8 +43,8 @@ func TestReplaceFileRefusesSymlinkDst(t *testing.T) {
 		t.Errorf(".prev after refusal: err %v, want absent", err)
 	}
 
-	// Regular dst but symlinked .prev: likewise refused (the link step
-	// removes .prev first; following it would alias the victim).
+	// Regular dst, symlinked .prev: refused too (the link step removes
+	// .prev first; following it would alias the victim).
 	dst2 := filepath.Join(dir, "dst2")
 	if err := os.WriteFile(dst2, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)

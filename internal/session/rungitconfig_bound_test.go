@@ -12,8 +12,8 @@ import (
 // TestRunGitConfigBoundByWaitDelay pins runGitConfig to execctx: a fake
 // git that exits at once but leaves a child holding its stdout pipe must
 // not pin Output until that child exits on its own (30s here). execctx's
-// WaitDelay bounds the wait instead (~5s); a plain CommandContext waited
-// the full 30s and kept the goroutine and pipe fd for the duration.
+// WaitDelay bounds the wait instead (~5s); a plain CommandContext would
+// wait the full 30s, holding the goroutine and pipe fd.
 func TestRunGitConfigBoundByWaitDelay(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake git")

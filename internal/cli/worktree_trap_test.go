@@ -8,8 +8,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// The scratch-index path must reach the EXIT trap through a variable, never
-// spliced into the trap string: q is single-quoted (or "$HOME"/'…'), and
+// The scratch-index path reaches the EXIT trap through a variable, never
+// spliced into the trap string: q is single-quoted (or "$HOME"/'…'), so
 // embedding it breaks quoting for paths containing a single quote.
 func TestWorktreeCmdTrapVar(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -20,7 +20,7 @@ func TestWorktreeCmdTrapVar(t *testing.T) {
 	if !strings.Contains(cmd, "trap 'rm -f \"$WIP_IDX\" \"$WIP_IDX.lock\"' EXIT") {
 		t.Fatalf("trap does not reference $WIP_IDX: %s", cmd)
 	}
-	// The whole command must at least parse under bash.
+	// The whole command parses under bash.
 	c := exec.Command("bash", "-n", "-c", cmd+" && { t=x; echo \"$t\"; }")
 	if out, err := c.CombinedOutput(); err != nil {
 		t.Fatalf("worktreeCmd fails bash -n: %v\n%s\n%s", err, cmd, out)

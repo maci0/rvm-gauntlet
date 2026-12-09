@@ -8,11 +8,10 @@ import (
 	"time"
 )
 
-// Timeout: do NOT parallel
-
 // Concurrent Do callers read the package sleep seam while another
 // goroutine swaps it under sleepMu: the snapshot under sleepMu must keep
-// the func-value read race-free under -race.
+// the func-value read race-free under -race. Not parallel: it swaps the
+// package sleep var.
 func TestConcurrentSleepSwap(t *testing.T) {
 	stop := make(chan struct{})
 	var swapWg sync.WaitGroup

@@ -24,13 +24,12 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	if err != nil || !f.help {
 		t.Errorf("--help: %+v, %v", f, err)
 	}
-	// Empty/blank --backend= and --host= are usage errors (README: blank flag value is an
-	// error, not the default), as are missing values; --backend= is already pinned in
-	// TestParseRunFlags, the rest belong here.
+	// Empty/blank --backend= and --host= are usage errors (README: a blank flag value is an
+	// error, not the default), as are missing values; TestParseRunFlags also pins --backend=.
 	for _, bad := range [][]string{
 		{"--host"},     // missing value at end
 		{"--keep=x"},   // boolean with value
-		{"--backend="}, // blank value is an error (documented in README/CHANGELOG); only an empty env value counts as unset, never falls back to the default
+		{"--backend="}, // blank value is an error (README/CHANGELOG), never the default; only an empty env value is unset
 		{"--host="},    // blank value is an error, never falls back to the default
 		{"--host=box", "--backend=agy"},
 	} {
@@ -53,9 +52,9 @@ func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	// Stub gh like newFixture: doctor resolves a token via the gh CLI,
-	// and the real gh can burn the 30s tokenTimeout probing the host
-	// keyring under a temp HOME.
+	// Stub gh like newFixture: doctor resolves a token via gh, and the
+	// real gh can burn the 30s tokenTimeout probing the host keyring
+	// under a temp HOME.
 	ghStub := filepath.Join(home, "bin")
 	if err := os.MkdirAll(ghStub, 0o755); err != nil {
 		t.Fatal(err)
@@ -185,8 +184,7 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 		t.Errorf("microagentConfig default = %q", got)
 	}
 	// Path env: ASCII trim only (like SORTIE_SSH_KEY). A leading NBSP is a
-	// real path character, not padding: trimming it would silently
-	// point at the different file past it.
+	// path character: trimming it would silently point at another file.
 	t.Setenv("MICROAGENT_CONFIG", "\u00a0/somewhere/custom.toml")
 	if got := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
 		t.Errorf("microagentConfig NBSP-led = %q, want the NBSP kept", got)
@@ -206,8 +204,8 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	local := wipeCmd(s, false)
 	// qSessionDir renders the session dir remote.Quoted ("$HOME"/'.sortie/1207-150000'), never a
-	// bare ~/.sortie/... (an unquoted ~ would not expand mid-word in every shell), and the
-	// cloud suffix is raw ~/.sortie-release appended after it.
+	// bare ~/.sortie/... (not every shell expands ~ mid-word); the cloud suffix is a raw
+	// ~/.sortie-release appended after it.
 	if strings.Contains(local, ".sortie-release") || !strings.Contains(local, `"$HOME"/'.sortie/1207-150000'`) {
 		t.Errorf("local wipe = %q", local)
 	}
@@ -218,8 +216,8 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 }
 
 // doctor checks what up needs for the chosen profile: only gauntlet needs
-// the GitHub token, microagent config and git identity, and gauntlet fails
-// outside a clean repo just as up does.
+// the GitHub token, microagent config and git identity, and it fails
+// outside a clean repo as up does.
 func TestDoctorFollowsProfile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -252,9 +250,9 @@ func TestDoctorFollowsProfile(t *testing.T) {
 	}
 }
 
-// rm's wipe must stop the profile itself, not only its tmux session: a
-// Nomad agent takes tmux's SIGHUP as "reload config" and keeps running,
-// and a container started with --image outlives its docker client.
+// rm's wipe stops the profile itself, not only its tmux session: a Nomad
+// agent takes tmux's SIGHUP as "reload config" and keeps running, and a
+// container started with --image outlives its docker client.
 func TestWipeCmdStopsProfileAndContainer(t *testing.T) {
 	home := t.TempDir()
 	s := &session.Session{ID: "1207-150000", Image: "ghcr.io/o/img:1"}

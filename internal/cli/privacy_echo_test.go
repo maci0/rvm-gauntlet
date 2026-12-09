@@ -11,7 +11,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestCorruptStoredIDAndUsageEchoesOmitted pins that load/usage errors do not echo peer-supplied stored IDs or free-form flag names/values.
+// TestCorruptStoredIDAndUsageEchoesOmitted: load/usage errors do not echo peer-supplied stored IDs or free-form flag names/values.
 func TestCorruptStoredIDAndUsageEchoesOmitted(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}

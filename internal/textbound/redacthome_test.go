@@ -7,8 +7,8 @@ import (
 
 func TestRedactHomeCollapsesHome(t *testing.T) {
 	home := t.TempDir()
-	// TempDir lives under the real $HOME on most hosts, but set an explicit
-	// fake home subtree by using HOME env: RedactHome reads os.UserHomeDir.
+	// Point HOME at a fake home subtree (TempDir may sit under the real
+	// $HOME): RedactHome reads os.UserHomeDir.
 	t.Setenv("HOME", home)
 	s := "fatal: cannot change to '" + home + "/janeq-private': No such"
 	got := RedactHome(s)

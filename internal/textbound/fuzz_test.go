@@ -12,7 +12,7 @@ import (
 // (remote stderr, provider error bodies) that reaches the operator terminal
 // and logs, so the result must never carry a control, bidi/format rune,
 // ESC/CR/LF that survived stripping, a split rune, or more than maxBytes
-// after trimming -- and stripping must be idempotent.
+// after trimming, and stripping must be idempotent.
 func FuzzTruncateBytes(f *testing.F) {
 	for _, s := range []string{
 		"hello",
@@ -54,11 +54,9 @@ func FuzzTruncateBytes(f *testing.F) {
 			if r == utf8.RuneError {
 				// Only a genuine invalid byte in the input may survive as
 				// RuneError; a cut must never manufacture one. Truncation
-				// drops an incomplete tail, so any RuneError in an
-				// otherwise-valid (or fully kept) prefix must come from
-				// the input itself. Check by requiring the input to be
-				// invalid UTF-8 whenever the output contains RuneError
-				// and the whole input fit under the cap.
+				// drops an incomplete tail, so when the whole input fit
+				// under the cap, a RuneError in the output requires
+				// invalid UTF-8 input.
 				if max >= len(in) && utf8.Valid(in) {
 					t.Fatalf("TruncateBytes manufactured U+FFFD from valid input %q: %q", in, got)
 				}

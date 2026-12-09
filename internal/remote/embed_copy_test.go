@@ -11,7 +11,7 @@ import (
 // mutate the embedded bytes other uploaders share (remote.go). Mutating a
 // returned slice must not change a later call, and the bytes must be the
 // embedded scripts (a shebang-led, multi-KiB script, not an empty stub):
-// a regression returning the shared backing array would let one launch's
+// returning the shared backing array would let one launch's
 // Vars-templating corrupt every later upload.
 func TestSetupRunReturnCopies(t *testing.T) {
 	t.Parallel()

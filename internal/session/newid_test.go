@@ -14,7 +14,7 @@ func TestNewIDUTC(t *testing.T) {
 		t.Fatalf("no tzdata (embedded copy too?): %v", err)
 	}
 	// 2026-11-01 fall-back (zdump: 01:30 occurs in EDT at 05:30Z and again in EST at 06:30Z):
-	// both instants share the local wall time the old format used, hence collided.
+	// both instants share one local wall time, so a local-time ID would collide.
 	edt := time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC).In(ny)
 	est := time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC).In(ny)
 	if edt.Format("150405") != est.Format("150405") {

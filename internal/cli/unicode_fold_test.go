@@ -3,8 +3,8 @@ package cli
 import "testing"
 
 // Fold-equal confusables of a registered ASCII name select that backend:
-// strings.ToLower left long s unfolded, so the long-s spelling of "ssh"
-// stored verbatim and failed later as unknown backend while "SSH" worked.
+// strings.ToLower leaves long s unfolded, so the long-s "ssh" would be
+// stored verbatim and later fail as unknown while "SSH" works.
 func TestBackendNameLongS(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
 	f, err := parseRunFlags([]string{"--backend=ſsh", "--host=box"})

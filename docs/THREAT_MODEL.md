@@ -1,7 +1,7 @@
 # Threat model: sortie
 
 Last reviewed: 2026-12-09. Scope: this repository, read from code and deployment artifacts. Owner
-and review cadence are not named in this repository (see §9).
+and review cadence: not named (§9).
 
 sortie is a single-user Go CLI (`cmd/sortie/main.go` → `internal/cli`). `sortie up` checks local
 prerequisites, starts a remote machine (Grok cloud VM, Antigravity environment, or a user-owned SSH
@@ -22,10 +22,10 @@ T14 rank by their impact column.
 
 | # | Threat | Boundary | Impact / exploitability | Evidence |
 |---|---|---|---|---|
-| T1 | Release integrity is same-origin only in the client: a binary and its SHA-256 come from the same GitHub release, and `update` replaces the running executable. A compromised release account or workflow ships a matching checksum. The release workflow publishes SLSA provenance for every asset, but no client code verifies it. `update` refuses on Windows before any token lookup, API call, or download, except `update --check`. | B2, B11 | Critical (code execution as the user on next run); needs GitHub or release compromise | `internal/github/github.go` `FetchLatest`, `FetchRelease`, `checksumFor`; `internal/cli/update.go` `update`, `replaceFileAt`; `.github/workflows/release.yml` `provenance` job |
-| T2 | A fake tailcat address posted to the ntfy topic is accepted when it is the only report in a poll, and the SSH host key on the tailcat path is not checked (`ssh.InsecureIgnoreHostKey`). Two different addresses in one poll are refused at once (`ErrConflict`); a lone early fake still wins. The topic is the only secret guarding the report, and it is visible to the cloud provider (prompt, Grok boot terminal), to ntfy.sh, and on agy to other local processes (prompt on the `agy` argv). | B3, B4, B6 | High; needs topic disclosure. The client then dials the attacker's server and offers it the key-file signer and an interactive session | `internal/ntfy/ntfy.go` `NewTopicFrom`, `WaitAddress`, `poll`, `addrRe`; `internal/vm/vm.go` `dialTailcat`, `authFor`; `internal/backend/cloud.go` `cloudPrompt`, `provisionCloud`; `internal/backend/agy.go` `launch` |
+| T1 | Client-side release integrity is same-origin only: a binary and its SHA-256 come from the same GitHub release, and `update` replaces the running executable, so a compromised release account or workflow ships a matching checksum. The workflow publishes SLSA provenance for every asset; no client code verifies it. On Windows, `update` (not `update --check`) refuses before any token lookup, API call, or download. | B2, B11 | Critical (code execution as the user on next run); needs GitHub or release compromise | `internal/github/github.go` `FetchLatest`, `FetchRelease`, `checksumFor`; `internal/cli/update.go` `update`, `replaceFileAt`; `.github/workflows/release.yml` `provenance` job |
+| T2 | A fake tailcat address posted to the ntfy topic is accepted when it is the only report in a poll (two different addresses in one poll are refused at once, `ErrConflict`), and the tailcat path does not check the SSH host key (`ssh.InsecureIgnoreHostKey`). The topic is the only secret guarding the report; it is visible to the cloud provider (prompt, Grok boot terminal), ntfy.sh, and, on agy, other local processes (prompt on the `agy` argv). | B3, B4, B6 | High; needs topic disclosure. The client then dials the attacker's server and offers it the key-file signer and an interactive session | `internal/ntfy/ntfy.go` `NewTopicFrom`, `WaitAddress`, `poll`, `addrRe`; `internal/vm/vm.go` `dialTailcat`, `authFor`; `internal/backend/cloud.go` `cloudPrompt`, `provisionCloud`; `internal/backend/agy.go` `launch` |
 | T3 | Secrets on the machine are readable by every process running as the SSH user there: `microagent.toml` and `deploy_key` for gauntlet, the `env` file (and the token file the k0s profile writes from it) for script profiles. sortie adds no isolation between workload and secrets; `--sandbox-write ~/.cache` is a gauntlet flag `run.sh` adds for review runs. On cloud VMs `run.sh` sources `~/.profile`, which the cloud agent may write. | B7, B9 | High if repo content, the cloud agent, or a profile's workload is hostile | `internal/cli/run.go` `install`; `internal/cli/profile.go` `launchProfile`; `internal/remote/run.sh`; `internal/remote/launch.sh`; `internal/remote/profile_k0s.sh` |
-| T4 | Secrets persist on the machine until wipe. Cloud rollback releases the agent without wiping, so files stay until the provider recycles the VM. `rm --force` on an unreachable machine forgets the session without wiping; it first writes a fsynced `ID.dropped` `unreachable:` record, but the machine files remain. | B7 | High (long-lived config; a deploy key is dead only after GitHub deletion succeeds); needs machine or provider access | `internal/cli/run.go` `rollback`; `internal/cli/cmds.go` `removeOne`, `drain`, `wipeCmd`, `writeDroppedWorkAt` |
+| T4 | Secrets persist on the machine until wipe. Cloud rollback releases the agent without wiping, so files stay until the provider recycles the VM. `rm --force` on an unreachable machine writes a fsynced `ID.dropped` `unreachable:` record, then forgets the session without wiping; the machine files remain. | B7 | High (long-lived config; a deploy key is dead only after GitHub deletion succeeds); needs machine or provider access | `internal/cli/run.go` `rollback`; `internal/cli/cmds.go` `removeOne`, `drain`, `wipeCmd`, `writeDroppedWorkAt` |
 | T5 | The per-session deploy key is write-capable (`read_only: false`) and stays valid on GitHub until `rm` or rollback deletes it. A lost create response is reconciled (`FindDeployKey` adopts a server-side key by title and key); `rm` and rollback also sweep by title (`DeleteDeployKeysByTitle`). A deleted session file still strands its key. | B8 | Medium-high: push rights to one repo | `internal/github/github.go` `AddDeployKey`, `FindDeployKey`, `DeleteDeployKey`, `DeleteDeployKeysByTitle`; `internal/cli/run.go` `start`, `rollback`; `internal/cli/cmds.go` `removeOne` |
 | T6 | An agy launch permanently adds the local directory to agy's `trustedWorkspaces` and starts `agy --dangerously-skip-permissions`. For script profiles the directory is the current working directory. One launch in an untrusted directory grants lasting trust. | B1 → agy | Medium; triggered by the operator's own invocation | `internal/backend/agy.go` `trustAgyWorkspace`, `launch`; `internal/cli/run.go` `prepare` |
 | T7 | `pull` streams a git bundle from the machine and fetches it into the local repo. A hostile or fake machine controls the objects and refs fed to local git and what the operator later checks out. `setup.sh` turns `commit.gpgsign`/`tag.gpgsign` off in the checkout, so pulled commits carry no provider signature to check. | B10 | Medium; needs a hostile machine | `internal/cli/cmds.go` `pull`, `worktreeCmd`; `internal/remote/setup.sh` |
@@ -75,9 +75,8 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `profile_*.sh`/`profile_*.py` (`internal/remote/remote.go` `//go:embed`, `profiles`,
   `ProfileScript`); the operator's `--profile-file`; `sortie ssh` commands.
 - **Repo scripts:** `scripts/sortie-git-safe.sh` (operator-run hardened `git` wrapper, shellchecked
-  by `make check`). `scripts/grok-*.sh` are experiment helpers for the Grok cluster docs; they are
-  not release assets and not in the `make check` shellcheck pass, and this model does not review
-  them.
+  by `make check`). `scripts/grok-*.sh` are experiment helpers for the Grok cluster docs: not
+  release assets, not in the `make check` shellcheck pass, not reviewed by this model.
 
 ### 2.2 Inputs that arrive from outside a trust boundary
 
@@ -113,9 +112,9 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   Geekbench tarball is extracted only if every member is a regular file or directory under its
   top-level directory with no `..`.
 - **Container image** named by `--image`, pulled by the machine's docker from its registry.
-- **Env-file values** are the operator's input, but the profiles splice some of them into config:
-  nomad allows only address and name characters in values spliced into HCL; k0s allows only
-  address characters in `NODE_IP` and a lowercase DNS name in `NODE_NAME`, which join the single
+- **Env-file values** are operator input that profiles partly splice into config: nomad allows
+  only address and name characters in values spliced into HCL; k0s allows only address characters
+  in `NODE_IP` and a lowercase DNS name in `NODE_NAME`, which join the single
   `--kubelet-extra-args` string.
 
 ### 2.3 Surfaces that do not exist
@@ -191,7 +190,7 @@ is the test SSH server in `internal/sshtest`. The CLI has no catch-all launch: l
 
 On the machine, `run.sh` and `launch.sh` claim a one-shot `running` marker with `noclobber` and skip
 when `exit-code` exists, and `setup.sh`/`launch.sh` skip when the tmux session is live, so a replay
-does not start the workload twice. These are same-user files the workload can delete; they are
+does not start the workload twice. These same-user files, which the workload can delete, are
 idempotency guards, not isolation.
 
 ### Secrets flow
@@ -251,8 +250,8 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
   the workload can rewrite the session dir, the shared caches under `~/.sortie/`, and the
   `running`/`exit-code` markers. In the no-image path of `launch.sh`, env-file keys are exported in
   a subshell after the profile command is fixed in its positional parameters, so no key (`D`,
-  `ARGS`, `PATH`) changes which file runs or its arguments (`TestLaunchEnvCannotRedirect`). DoS: the workload can fill the disk, hold tmux, or skip the
-  release file.
+  `ARGS`, `PATH`) changes which file runs or its arguments (`TestLaunchEnvCannotRedirect`). DoS:
+  the workload can fill the disk, hold tmux, or skip the release file.
 - **B8 GitHub push path (T5).** Elevation: anything on the machine that reads `deploy_key` can push
   to the repo until the key is deleted. Repudiation: pushes are attributable to the key title
   `sortie <id>`, not to a person.
@@ -317,9 +316,9 @@ Other files depend on these statements; each is checked by the code or test name
 
 ## 8. Abuse cases
 
-The operator is the only authenticated principal. The meaningful abusers are a malicious repo or
-workload, a deviating cloud agent, a compromised or fake machine, a compromised vendor or registry,
-and the operator's own flags.
+The operator is the only authenticated principal. Abusers: a malicious repo or workload, a deviating
+cloud agent, a compromised or fake machine, a compromised vendor or registry, and the operator's
+own flags.
 
 - **A1 Malicious repo or workload on the machine.** gauntlet and microagent work in the clone as
   the SSH user, with `deploy_key` and `microagent.toml` in the parent session dir. Repo content, or
@@ -354,9 +353,9 @@ and the operator's own flags.
   `rm` writes, and provider-side records. Deploy-key creation and deletion is inferable from
   session state and GitHub, not from a dedicated log.
 - **Disclosure path.** `SECURITY.md` records scope and support policy and states that no
-  disclosure contact is published; maintainers still need to designate one.
-- **Fix path.** Tag, release workflow, GitHub release with checksums, consumed by `update`. No
-  documented report-to-fix process exists beyond that.
+  disclosure contact is published; maintainers must still designate one.
+- **Fix path.** Tag, release workflow, GitHub release with checksums, consumed by `update`; no
+  other documented report-to-fix process.
 - **Ownership and cadence.** Not named in the repository.
 
 ## 10. Maintenance

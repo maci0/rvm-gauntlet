@@ -10,7 +10,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Commands whose help must print to stdout and return nil, not an error.
+// Commands whose help prints to stdout and returns nil, not an error.
 func TestSubcommandHelp(t *testing.T) {
 	for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "version", "wait", "rm", "update", "up", "doctor"} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -81,7 +81,7 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-// doctor -h/--help must not run checks; --help likewise.
+// doctor -h/--help must not run checks.
 func TestDoctorHelpNoChecks(t *testing.T) {
 	// Single-dash -help (Go flag spelling) helps on hand-parsed commands too.
 	for _, args := range [][]string{{"doctor", "-help"}, {"ls", "-help"}, {"attach", "-help"}, {"ssh", "-help"}, {"version", "-help"}} {
@@ -166,8 +166,8 @@ func TestPerCommandHelpConsistent(t *testing.T) {
 	}
 }
 
-// Long flags render --name in FlagSet help (PrintDefaults' -name reads as a
-// different flag), one-letter -c stays single-dash, in help and error usage.
+// Long flags render --name in FlagSet help and error usage (PrintDefaults'
+// -name reads as a different flag); one-letter -c stays single-dash.
 func TestFlagHelpDoubleDash(t *testing.T) {
 	for _, cmd := range []string{"wait", "rm", "update"} {
 		for _, args := range [][]string{{cmd, "--help"}, {cmd, "--bogus"}} {
@@ -204,9 +204,8 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 	}
 }
 
-// Every command, flag and environment line with a description on it, and every
-// wrapped description line below one, starts that description in the same
-// column as its section's first line.
+// Every command, flag and environment description, including wrapped lines,
+// starts in the same column as its section's first one.
 func TestHelpColumnsAlign(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	app.help()
@@ -277,9 +276,9 @@ func TestLaunchNeedsUpAndDashDash(t *testing.T) {
 // Every help spelling the FlagSet commands treat as ErrHelp (-h, --h,
 // -help, --help, each with an optional "=value" the flag package
 // discards) shows help on stdout with exit 0 on every command, top-level
-// included -- except the top-level "=value" forms, which are a usage
-// error (exit 2), never a forwarded launch flag. Near-miss spellings
-// (--he, --helpfoo) are not help anywhere.
+// included, except top-level "=value" forms: a usage error (exit 2),
+// never a forwarded launch flag. Near-misses (--he, --helpfoo) are never
+// help.
 func TestHelpSpellingsUniform(t *testing.T) {
 	for _, tok := range []string{"-h", "--h", "-help", "--help", "-h=x", "--h=x", "-help=x", "--help=x"} {
 		for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "doctor", "version", "wait", "rm", "update", "up"} {
@@ -334,9 +333,9 @@ func TestHelpSpellingsUniform(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"status", "--h=x=y"}); err != nil {
 		t.Errorf("status --h=x=y: err = %v, want help (nil)", err)
 	}
-	// `--help CMD extra` reaches the help case via the --help spelling:
-	// its usage error names help, not "--help". A doctor gauntlet-flag
-	// operand gets the same see-help pointer a bad flag gets elsewhere.
+	// `--help CMD extra` reaches the help case, so its usage error names
+	// help, not "--help". A doctor gauntlet-flag operand gets the same
+	// see-help pointer as a bad flag elsewhere.
 	for _, args := range [][]string{{"--help", "ls", "extra"}, {"help", "x", "y"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		err := app.dispatch(context.Background(), args)
@@ -356,8 +355,8 @@ func TestHelpSpellingsUniform(t *testing.T) {
 	}
 }
 
-// doctor starts nothing, so a launch-only --message must be refused
-// like --detach/--keep, not accepted silently.
+// doctor starts nothing, so it refuses the launch-only --message like
+// --detach/--keep, not accept it silently.
 func TestDoctorRejectsMessage(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.dispatch(context.Background(), []string{"doctor", "--message=install foo"})

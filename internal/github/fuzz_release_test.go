@@ -14,7 +14,7 @@ import (
 // filepath.Join(cacheDir, "releases", repo, tag, bin) and a prune victim
 // name under the per-repo dir, so anything validReleaseTag accepts must
 // stay a single plain component: no separators, no "..", no leading
-// dot/dash, no controls — otherwise a spoofed release writes an
+// dot/dash, no controls; otherwise a spoofed release writes an
 // executable outside the cache. Anything version.Parse accepts must
 // re-encode as its canonical dot-joined decimal form and compare
 // consistently (antisymmetric, reflexive); a wrapped huge component

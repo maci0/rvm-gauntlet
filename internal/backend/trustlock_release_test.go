@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// TestTrustLockReleaseKeepsSuccessor: stale-break transfer — holder A's lock
-// file is removed by B's stale-break, B re-creates it, then A's release must
-// not delete B's live lock.
+// TestTrustLockReleaseKeepsSuccessor: after B stale-breaks holder A's lock
+// file and re-creates it, A's release must not delete B's live lock.
 func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")
 
@@ -17,7 +16,7 @@ func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate B breaking A's stale lock: remove A's file, create B's.
+	// B breaks A's stale lock: remove A's file, create B's.
 	if err := os.Remove(a.path); err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +35,8 @@ func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	}
 }
 
-// TestTrustLockConcurrentAcquireExclusive: many racers, exactly one holder
-// at a time (checked via a counter that must never exceed 1).
+// TestTrustLockConcurrentAcquireExclusive: many racers, at most one holder
+// at a time (a counter never exceeds 1).
 func TestTrustLockConcurrentAcquireExclusive(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")
 	var wg sync.WaitGroup

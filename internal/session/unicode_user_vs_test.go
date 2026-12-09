@@ -9,10 +9,10 @@ import (
 // hasControl deliberately lets variation selectors through so an emoji
 // branch ("✈️" = U+2708 U+FE0F) stays valid, but a login user/agent is an
 // identifier dial parses with parseHost, which refuses any VS-bearing
-// user. Persisting "bo️" (bo + U+FE0F, invisible in most renderers yet a
-// different string from "bo") therefore loaded fine and failed only at
-// dial time. validate must refuse VS in user/agent at ingestion while
-// still accepting them in branch/dir (emoji names).
+// user. "bo️" (bo + U+FE0F, invisible in most renderers yet a different
+// string from "bo") would load and fail only at dial time. validate must
+// refuse VS in user/agent at ingestion while still accepting them in
+// branch/dir (emoji names).
 func TestValidateRejectsVariationSelectorUserAgent(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}
@@ -44,9 +44,9 @@ func TestValidateRejectsVariationSelectorUserAgent(t *testing.T) {
 	}
 }
 
-// Dir absoluteness was judged past ASCII spaces only (TrimLeft " "):
-// an NBSP-padded absolute dir ("\u00a0/r/repo") was refused while the
-// ASCII-padded spelling loaded. Judge past any Unicode space.
+// Dir absoluteness is judged past any Unicode space, not only ASCII
+// (TrimLeft " "): an NBSP-padded absolute dir ("\u00a0/r/repo") must load
+// like its ASCII-padded spelling.
 func TestValidateDirUnicodeSpacePaddingAbsolute(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}

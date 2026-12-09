@@ -7,15 +7,14 @@ import (
 	"testing"
 )
 
-// wait must fail closed on runState output outside the "running" /
-// "exited N" / "gone" protocol runState constructs: a remote anomaly
-// (banner bleeding into stdout, a wrapped exit-code file) previously
-// reset the miss counter in the default branch and waited forever.
+// wait fails closed on runState output outside its "running" / "exited
+// N" / "gone" protocol: a remote anomaly (banner bleeding into stdout, a
+// wrapped exit-code file) must not reset the miss counter and wait forever.
 func TestWaitRejectsUnknownRunState(t *testing.T) {
 	f := newFixture(t)
-	// Remove the finished run's exit-code so runState takes the tmux
-	// branch, then stub tmux (first on the remote PATH) to emit garbage
-	// stdout and exit 0, so runState returns that garbage verbatim.
+	// Without exit-code runState takes the tmux branch; the tmux stub
+	// (first on the remote PATH) prints garbage and exits 0, which
+	// runState returns verbatim.
 	if err := os.Remove(filepath.Join(f.remoteD, "exit-code")); err != nil {
 		t.Fatal(err)
 	}

@@ -9,12 +9,10 @@ import (
 // Peer bodies are not valid UTF-8 on the first latin-1 byte: a GitHub/ntfy/
 // grok error body or remote stderr echoing a POSIX filename with raw 0xFF
 // bytes must render as U+FFFD in the error the operator reads/pastes, not
-// as raw bytes. Before this, Snippet returned the raw string untouched
-// whenever no control was present (fast path) and strings.Map converted
-// the same bytes only when a control triggered it — encoding depended on
-// an unrelated byte in the same body. TruncateBytes kept interior invalid
-// bytes verbatim by design. Both now always emit valid UTF-8, one U+FFFD
-// per invalid byte, matching DisplayPath's shareable-path rule.
+// as raw bytes. Snippet (fast path and strings.Map path alike) and
+// TruncateBytes always emit valid UTF-8, one U+FFFD per invalid byte,
+// matching DisplayPath's shareable-path rule, so the encoding never
+// depends on an unrelated control byte in the same body.
 func TestSnippetAndTruncateReplaceInvalidUTF8(t *testing.T) {
 	t.Parallel()
 	for _, in := range []string{
@@ -70,8 +68,8 @@ func TestSnippetAndTruncateReplaceInvalidUTF8(t *testing.T) {
 			t.Errorf("Snippet not idempotent: %q -> %q -> %q", in, s1, s2)
 		}
 	}
-	// The synthesis hazard from keeping raw bytes is gone: C2, a dropped
-	// control, then 85 must not form U+0085 in the output.
+	// Synthesis hazard: C2, a dropped control, then 85 must not form
+	// U+0085 in the output.
 	got = TruncateBytes([]byte("\xc2\x18\x85hi"), 512)
 	if strings.ContainsRune(got, '\u0085') || !utf8.ValidString(got) {
 		t.Errorf("TruncateBytes synthesis case = %q, want no U+0085 and valid UTF-8", got)

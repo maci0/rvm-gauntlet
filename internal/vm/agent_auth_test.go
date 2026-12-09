@@ -14,8 +14,8 @@ import (
 
 // TestDialViaAgentOnlyKey proves the agent path end to end: with no usable key file, auth()
 // hands signing to the ssh-agent, and the agent connection must stay open through the
-// handshake. Closing it when the signers were snapshotted left signers that fail signing
-// with "use of closed network connection", so agent-only logins could never authenticate.
+// handshake. Closing it once the signers are snapshotted leaves them failing with "use of
+// closed network connection", so agent-only logins never authenticate.
 func TestDialViaAgentOnlyKey(t *testing.T) {
 	_, s := setup(t) // sshtest wrote the test client key under HOME/.ssh/id_ed25519
 

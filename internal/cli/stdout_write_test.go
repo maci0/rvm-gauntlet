@@ -9,10 +9,10 @@ import (
 )
 
 // A stdout write failure (full disk, file-size limit) must not read as
-// success: Main promotes it to exit 1 with a stderr note, for the
-// commands whose Fprint errors nobody checks. A read-only file as
-// stdout fails every write deterministically (EBADF, no SIGPIPE).
-// Sequential on purpose: it swaps the process stdout/stderr.
+// success: Main promotes it to exit 1 with a stderr note, covering
+// commands whose Fprint errors go unchecked. A read-only file as stdout
+// fails every write deterministically (EBADF, no SIGPIPE). Not parallel:
+// it swaps the process stdout/stderr.
 func TestMainReportsStdoutWriteFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ro")

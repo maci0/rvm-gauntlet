@@ -8,8 +8,8 @@ import (
 	"syscall"
 )
 
-// winchSignal is SIGWINCH where the platform delivers it (Unix). Windows has no
-// equivalent signal; resize is simply not forwarded there.
+// winchSignal delivers SIGWINCH. Windows has no equivalent; resize is not
+// forwarded there.
 func winchSignal() (c chan os.Signal, stop func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGWINCH)

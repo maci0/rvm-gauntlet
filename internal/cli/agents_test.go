@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// AGENTS.md is loaded whole into every agent session; pin its links and
-// load-bearing path references so a rename fails make check instead of
-// silently misleading agents.
+// AGENTS.md is loaded whole into every agent session; pinning its links and
+// load-bearing paths makes a rename fail make check instead of silently
+// misleading agents.
 func TestAgentsFileReferences(t *testing.T) {
 	root := filepath.Join("..", "..")
 	b, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
@@ -50,16 +50,16 @@ func TestAgentsFileReferences(t *testing.T) {
 			t.Errorf("AGENTS.md lost the release asset name %q", asset)
 		}
 	}
-	// The per-command help anchors AGENTS.md promises must stay where it says.
+	// Per-command help anchors AGENTS.md names stay where it says.
 	for _, anchor := range []string{"fs.Usage", "internal/cli/cmds.go", "internal/cli/update.go"} {
 		if !strings.Contains(text, anchor) {
 			t.Errorf("AGENTS.md lost the per-command help anchor %q", anchor)
 		}
 	}
-	// The gate and secret-handling anchors AGENTS.md promises must stay: the
-	// changelog step and gofmt scope in its `make check` list, `make cross`
-	// for GOOS-specific code, and public-half derivation (never the sibling
-	// `.pub`) for cloud backends.
+	// Gate and secret-handling anchors AGENTS.md names: the changelog step
+	// and gofmt scope in its `make check` list, `make cross` for GOOS-specific
+	// code, and public-half derivation (never the sibling `.pub`) for cloud
+	// backends.
 	for _, anchor := range []string{"scripts/check_changelog.py", "scripts/makefile_pins_test.py", "gofmt -s -l cmd internal", "make cross", "vm.FileKeyPubAndErr"} {
 		if !strings.Contains(text, anchor) {
 			t.Errorf("AGENTS.md lost the gate/secret anchor %q", anchor)

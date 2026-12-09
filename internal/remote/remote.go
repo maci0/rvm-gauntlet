@@ -24,8 +24,8 @@ var launch []byte
 //go:embed profile_*.sh profile_*.py
 var profiles embed.FS
 
-// Setup is the setup.sh script run on the machine. A copy, so no caller can
-// mutate the embedded bytes other uploaders share.
+// Setup is the setup.sh script run on the machine. Like Run and Launch it
+// returns a copy, so no caller can mutate the shared embedded bytes.
 func Setup() []byte { return append([]byte(nil), setup...) }
 
 // Run is the run.sh script run on the machine for the gauntlet profile.
@@ -71,7 +71,7 @@ func Profiles() []string {
 func KnownProfile(name string) bool { return slices.Contains(Profiles(), name) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
-// It lives with the scripts it names, not with any one backend: cloud and ssh backends share it.
+// It lives here, not in a backend: cloud and ssh backends share it.
 const SessionDir = "~/.sortie/{id}"
 
 // Vars is the per-session configuration the scripts source.

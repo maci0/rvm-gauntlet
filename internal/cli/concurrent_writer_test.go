@@ -10,9 +10,8 @@ import (
 
 // TestConcurrentErrWriter: ssh copies stdout/stderr from separate
 // goroutines onto one sink, and resumeWhile writes Err from its loop
-// goroutine while streamCmd copies. errWriter/writeErrLocked must
-// serialize a non-goroutine-safe sink (bytes.Buffer) so neither path
-// corrupts it under -race.
+// goroutine while streamCmd copies; errWriter/writeErrLocked must
+// serialize a non-goroutine-safe sink (bytes.Buffer) under -race.
 func TestConcurrentErrWriter(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -28,18 +27,16 @@ func TestConcurrentErrWriter(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	// 800 x-lines + 800 y-lines, each 1+digit+1+digits+LF: i,j<10 mostly,
-	// so lengths vary — assert line count, not bytes.
+	// 800 x-lines + 800 y-lines of varying length: count lines, not bytes.
 	if n := bytes.Count(buf.Bytes(), []byte("\n")); n != 1600 {
 		t.Errorf("lines = %d, want 1600 intact lines", n)
 	}
 }
 
 // TestConcurrentReconnectNotice: attach/ssh run resumeWhile (its loop
-// goroutine writes Err under writeMu) beside vm.Attach, whose
-// reconnecting callback fired unlocked — racing a non-goroutine-safe
-// sink and interleaving notices. reconnecting/step must take the same
-// lock under -race.
+// goroutine writes Err under writeMu) beside vm.Attach's reconnecting
+// callback; reconnecting/step must take the same lock, else they race a
+// non-goroutine-safe sink and interleave notices under -race.
 func TestConcurrentReconnectNotice(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

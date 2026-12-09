@@ -4,7 +4,7 @@ sortie turns a disposable cloud VM (Grok, Antigravity) or your own SSH server in
 
 ## Why
 
-Cloud coding agents come with a VM, but you only reach it through the agent's chat. sortie asks the agent to open an SSH server on that VM, then treats it like any SSH host: upload over SSH, run in tmux, attach, follow the log, wait for the exit code, release the VM when the profile ends. The same commands work on a server you own. A launch profile is the machine's cloud-init: what runs once it is up, with secrets uploaded over SSH instead of pasted into a prompt.
+Cloud coding agents come with a VM you reach only through the agent's chat. sortie asks the agent to open an SSH server on it, then treats it like any SSH host: upload over SSH, run in tmux, attach, follow the log, wait for the exit code, release the VM when the profile ends. The same commands work on a server you own. A launch profile is the machine's cloud-init: what runs once it is up, with secrets uploaded over SSH, not pasted into a prompt.
 
 ```sh
 sortie up --profile=shell             # a fresh VM, your terminal attached to it
@@ -16,7 +16,7 @@ sortie rm                             # stop the run and release the machine
 
 ## Install
 
-Download the binary for your platform from the [latest release](https://github.com/maci0/sortie/releases/latest), check it against `checksums.txt`, and put it on your `PATH`. Releases cover Linux and macOS on amd64 and arm64. Or build it:
+Download your platform's binary (Linux or macOS, amd64 or arm64) from the [latest release](https://github.com/maci0/sortie/releases/latest), check it against `checksums.txt`, and put it on your `PATH`. Or build it:
 
 ```sh
 go install github.com/maci0/sortie/cmd/sortie@latest
@@ -66,7 +66,7 @@ An ID defaults to the newest session for the current repo, or the only session o
 
 ### Scripting
 
-Put `-o json` before the command and data commands print one JSON document; a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+With `-o json` before the command, data commands print one JSON document; a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
 
 ```sh
 sortie -o json up --profile=shell --detach   # prints {"id":…,"backend":…,"profile":…}
@@ -93,7 +93,7 @@ sortie up --profile=k0s --env-file=k0s.env --detach
 sortie logs
 ```
 
-Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. A worker only joins a control plane it can reach; [Kubernetes over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
+Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way; `--image=REF` runs it inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH, never in the agent prompt or argv. A worker joins only a control plane it can reach; [Kubernetes over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
 
 ## Backends
 
@@ -103,7 +103,7 @@ Script profiles download a pinned, SHA-256-checked binary and run in tmux, loggi
 | `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
 | `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum | host-dependent |
 
-On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early. `status`, `wait`, and `attach` ask Grok to resume it while a run is active. A detached `shell` or worker session has nothing polling it, so keep it awake from a host you control:
+On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and `attach` ask Grok to resume it while a run is active. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
 
 ```sh
 while :; do sortie status "$id"; sleep 30; done
@@ -117,7 +117,7 @@ When the profile exits, the VM is released unless `--keep` was set. Copy files o
 
 Works: gauntlet runs on Grok and on your own SSH server, attach, logs, pull, rm, and self-update. Antigravity provisions VMs, but its agent refuses the SSH setup, so sortie cannot reach them.
 
-Partial: the k0s, nomad and bench profiles, `--profile-file`, `--env-file` and `--image` pass their tests with stubbed tools, but none has joined a live cluster or run on a cloud VM yet. The Geekbench step and license unlock are untested.
+Partial: the k0s, nomad and bench profiles, `--profile-file`, `--env-file` and `--image` pass their tests with stubbed tools; none has yet joined a live cluster or run on a cloud VM. The Geekbench step and license unlock are untested.
 
 ## Docs
 

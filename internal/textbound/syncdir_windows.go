@@ -8,12 +8,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// syncDirHandle flushes a directory handle on Windows. File.Sync on a
-// directory opened via os.Open fails there (directoriessync unsupported), so
-// every durable publish in this package (session store, release cache,
-// CLI logs, trust files) would fail on Windows even though the binary
-// is cross-compiled for windows/amd64. FlushFileBuffers on the same handle
-// is the windows equivalent; os.Open gives a handle FlushFileBuffers accepts.
+// syncDirHandle flushes a directory handle on Windows, where File.Sync on a
+// directory fails (directory sync unsupported) and would break every durable
+// publish in this package (session store, release cache, CLI logs, trust
+// files) on the windows/amd64 build. FlushFileBuffers accepts the os.Open
+// handle.
 func syncDirHandle(d *os.File) error {
 	return windows.FlushFileBuffers(windows.Handle(d.Fd()))
 }

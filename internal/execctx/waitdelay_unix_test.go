@@ -17,8 +17,8 @@ import (
 // TestCommandRunBoundedByPipeHoldingDescendant pins the WaitDelay bound:
 // a descendant that leaves the process group (setsid) survives the
 // group kill and keeps the inherited output pipes open; Run must still
-// return shortly after the delay instead of blocking until that
-// descendant exits (holding the caller, and its goroutine, with it).
+// return shortly after the delay, not block the caller and its
+// goroutine until that descendant exits.
 func TestCommandRunBoundedByPipeHoldingDescendant(t *testing.T) {
 	old := waitBound
 	waitBound = 300 * time.Millisecond

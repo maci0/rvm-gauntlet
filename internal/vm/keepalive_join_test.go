@@ -11,9 +11,8 @@ import (
 )
 
 // TestCloseJoinsKeepalive: Close must return only after the keepalive
-// goroutine exits. kaDone is the join signal the production Dial path
-// wires; this hand-built VM mirrors it (production VMs get kaDone from
-// Dial). A Close that returned while keepalive still ran would leak one
+// goroutine exits. kaDone is the join signal Dial wires; this hand-built
+// VM mirrors it. A Close that returned while keepalive still ran would leak one
 // goroutine (and its in-flight SendRequest) per closed connection.
 func TestCloseJoinsKeepalive(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

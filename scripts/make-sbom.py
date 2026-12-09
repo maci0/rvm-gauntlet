@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Emit a CycloneDX SBOM (JSON) for the modules compiled into sortie.
 
-Stdlib only: module list from `go list -deps` unioned over every release
-target (PLATFORMS below: a host-only listing omits darwin-only modules
-and claims linux-only ones for every shipped binary), SHA-256 hashes
-decoded from the h1: entries in go.sum (so the inventory is exactly
-what the build verified), license per module from its LICENSE/COPYING
-file. No network, no timestamp field: identical go.mod/go.sum yield
-identical bytes.
+Stdlib only: modules from `go list -deps` unioned over PLATFORMS (a
+host-only listing omits darwin-only modules and claims linux-only ones
+for every binary), SHA-256 hashes decoded from go.sum h1: entries (the
+inventory the build verified), license from each module's
+LICENSE/COPYING file. No network, no timestamp: identical go.mod/go.sum
+yield identical bytes.
 Usage: make-sbom.py <output.json> <version>
 """
 
@@ -21,8 +20,7 @@ import uuid
 
 MAIN = "github.com/maci0/sortie"
 
-# Release targets (`make release`): the SBOM covers every shipped binary,
-# so the module set is the union over all of them, not the build host's.
+# Release targets (`make release`); the SBOM covers every shipped binary.
 PLATFORMS = (
     ("linux", "amd64"),
     ("linux", "arm64"),
@@ -76,9 +74,7 @@ def module_license(mod_dir: str) -> "str | None":
 
 def go_sum_hashes() -> "dict[tuple[str, str], str]":
     hashes = {}
-    # go.sum is the verified inventory the SBOM claims to reflect; a missing
-    # or unreadable go.sum must fail the release, not silently emit an SBOM
-    # with no hashes.
+    # A missing or unreadable go.sum fails the release, never a hashless SBOM.
     with open("go.sum", encoding="utf-8") as fh:
         for line in fh:
             parts = line.split()
@@ -97,18 +93,14 @@ def go_sum_hashes() -> "dict[tuple[str, str], str]":
 
 
 def compiled_modules() -> "dict[str, tuple[str, str]]":
-    # Union over PLATFORMS with GOOS/GOARCH pinned per invocation: the
-    # ambient (or Makefile-exported host) target must not narrow the
-    # inventory to one OS, and `go list` for a foreign target still
-    # resolves Module.Dir from the shared module cache.
-    # GOFLAGS is rebuilt, not inherited: ambient tags/flags (e.g. a plain
-    # `go test` without ts_omit_*) would claim modules the shipped binary
-    # omits (tailscale.com/client/web + web-client-prebuilt JS assets) or
-    # drop modules it ships. The Makefile exports the shipped -tags set,
-    # so preserve any -tags= value it (or the caller) supplied verbatim
-    # and pin -mod=readonly; no ambient tag set means no tags, matching a
-    # plain `go list`. GOWORK/GOENV likewise pinned off so a stray
-    # workspace or `go env -w` cannot add/replace modules.
+    # GOOS/GOARCH pinned per PLATFORMS entry so the ambient target cannot
+    # narrow the inventory; a foreign target still resolves Module.Dir from
+    # the shared module cache. GOFLAGS is rebuilt, not inherited, so ambient
+    # flags cannot claim modules the binary omits (tailscale.com/client/web,
+    # web-client-prebuilt) or drop ones it ships: keep only a supplied
+    # -tags= (the Makefile exports the shipped set; none means no tags) and
+    # pin -mod=readonly. GOWORK/GOENV off so a stray workspace or
+    # `go env -w` cannot add/replace modules.
     tags = ""
     m = re.search(r"(?:^|\s)-tags=([^\s]+)", os.environ.get("GOFLAGS", ""))
     if m:
@@ -158,9 +150,8 @@ def main() -> int:
         digest = hashes.get((path, ver))
         if digest:
             comp["hashes"] = [{"alg": "SHA-256", "content": digest}]
-        # Fail the release rather than ship an inventory a scanner cannot
-        # use: every compiled module must carry a classified license and
-        # the go.sum-verified hash (missing go.sum already fails above).
+        # Every compiled module needs a classified license and a go.sum
+        # hash, else the release fails rather than ship an unusable inventory.
         if spdx is None or digest is None:
             print(
                 "make-sbom: %s %s: %s"

@@ -9,13 +9,12 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// TestDispatchMirrorsSleepIntoRetrySeams pins the wiring: App.Sleep reaches
-// the package-level seams (vm.DialSleep, backend rpcSleep via
-// SetRPCSleep) that dial/RPC call sites with no App value would otherwise
-// burn real backoff on, and a nil App.Sleep restores the real timers.
-// dispatch is the single chokepoint every command passes through, so this
-// needs no reachable machine: `version` and a usage error both enter it.
-// The test reads vm.DialSleep directly: no other goroutine runs here.
+// TestDispatchMirrorsSleepIntoRetrySeams: App.Sleep reaches the
+// package-level seams (vm.DialSleep, backend rpcSleep via SetRPCSleep)
+// that dial/RPC call sites with no App value would otherwise burn real
+// backoff on; nil App.Sleep restores the real timers. Every command
+// passes through dispatch, so `version` and a usage error test it with no
+// machine. Reading vm.DialSleep directly is safe: no other goroutine runs.
 func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	oldDial := vm.DialSleep
 	defer func() { vm.SetDialSleep(oldDial) }()
@@ -34,15 +33,12 @@ func TestDispatchMirrorsSleepIntoRetrySeams(t *testing.T) {
 	if !called {
 		t.Error("vm.DialSleep did not dispatch to App.Sleep")
 	}
-	// backend.rpcSleep has no exported reader, so its clearing proof
-	// lives in TestRPCSleepAndTrustClockSeams (backend); the dial seam
-	// above is the exported proof for this dispatch path. No manual
-	// SetRPCSleep(nil) here: that would prove the setter, not dispatch.
+	// backend.rpcSleep has no exported reader: its clearing is proven in
+	// backend's TestRPCSleepSeam, the dial seam proves this dispatch path.
+	// No manual SetRPCSleep(nil): that would prove the setter, not dispatch.
 	app2 := &App{Version: "v1", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
-	// --bogus is an unknown command/flag: dispatch returns its usageError
-	// before the mirror's clearing would be observable through output, so
-	// assert the error itself and then the cleared seam. (Previously the
-	// error was swallowed by a guard that could never fail.)
+	// Unknown --bogus: dispatch returns a usageError before the clearing is
+	// observable through output, so assert the error, then the cleared seam.
 	derr := app2.dispatch(context.Background(), []string{"--bogus"})
 	if derr == nil {
 		t.Error("dispatch(--bogus) succeeded, want usage error")

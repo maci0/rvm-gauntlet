@@ -16,7 +16,7 @@ import (
 // lifecycle: helpers run on a context tied to the keepalive goroutine
 // (and, per iteration, to the winning reply), so Close ends an abandoned
 // helper instead of leaving it parked in a Background wait until its
-// virtual deadline fires — one leaked goroutine per abandoned wait.
+// virtual deadline fires (one leaked goroutine per abandoned wait).
 func TestKeepaliveVirtualSleepCancelled(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -58,7 +58,7 @@ func TestKeepaliveVirtualSleepCancelled(t *testing.T) {
 	defer func() { keepaliveEvery = oldEvery }()
 
 	// A blocking virtual sleep: only ctx cancellation ends it. The
-	// in-flight count is the leak witness — a Background helper stays
+	// in-flight count is the leak witness: a Background helper stays
 	// parked here forever after Close.
 	var inflight atomic.Int32
 	SetDialSleep(func(ctx context.Context, _ time.Duration) error {

@@ -16,15 +16,15 @@ func TestParseHostRejectsUnicodeSpaceUser(t *testing.T) {
 			t.Errorf("parseHost(%q) accepted control/format char", spec)
 		}
 	}
-	// ASCII space user remains rejected, plain user still accepted.
+	// ASCII-space user rejected, plain user accepted.
 	if _, _, err := parseHost("u s@box"); err == nil {
 		t.Error("parseHost accepted ASCII-space user")
 	}
 	if u, a, err := parseHost("me@box"); err != nil || u != "me" || a != "box:22" {
 		t.Errorf("parseHost(me@box) = %q %q %v", u, a, err)
 	}
-	// Invisible Mn/Lo/Zl runes IDNA silently drops (verified: each mapped
-	// to box.example) must be rejected, not aliased onto one A-label.
+	// Invisible Mn/Lo/Zl runes IDNA silently drops (verified: each maps to
+	// box.example) must be rejected, not aliased onto one A-label.
 	for _, spec := range []string{
 		"bo\u034fx.example", "bo\ufe00x.example", "bo\u115fx.example",
 		"bo\u1160x.example", "bo\u17b4x.example", "bo\u2028x.example",
@@ -34,11 +34,10 @@ func TestParseHostRejectsUnicodeSpaceUser(t *testing.T) {
 			t.Errorf("parseHost(%q) accepted IDNA-droppable invisible rune", spec)
 		}
 	}
-	// Mongolian free variation selectors (Mn, U+180B-U+180D/U+180F)
-	// are IDNA-droppable exactly like the Cf set: bo+U+180B+cher.example
-	// maps to bocher.example, and a user carrying one passed
-	// hasHostControl unchecked while the host spelling was refused
-	// only by the A-label round-trip. Refuse them in user and host.
+	// Mongolian free variation selectors (Mn, U+180B-U+180D/U+180F) are
+	// IDNA-droppable like the Cf set (bo+U+180B+cher.example maps to
+	// bocher.example): refuse them in user and host, not only via the host's
+	// A-label round-trip.
 	for _, spec := range []string{
 		"bo᠋cher.example", "bo᠏cher.example",
 		"us᠋er@box", "us᠏er@box",
@@ -47,10 +46,9 @@ func TestParseHostRejectsUnicodeSpaceUser(t *testing.T) {
 			t.Errorf("parseHost(%q) accepted Mongolian FVS invisible rune", spec)
 		}
 	}
-	// An NFD-spelled user (macOS input) must persist NFC like the host
-	// (known_hosts compares the NFC form byte-for-byte): SSH user names
-	// are byte-compared, so the NFD and NFC spellings dialed different
-	// logins, and only the host half was folded.
+	// An NFD-spelled user (macOS input) persists NFC like the host
+	// (known_hosts compares NFC byte-for-byte): SSH user names are
+	// byte-compared, so NFD and NFC spellings dial different logins.
 	if u, addr, err := parseHost("café@box"); err != nil || u != "café" || addr != "box:22" {
 		t.Errorf("parseHost(NFD user) = %q %q %v, want NFC user", u, addr, err)
 	}

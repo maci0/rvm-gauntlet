@@ -46,8 +46,8 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 	rpcToken = func() (string, error) { return "tok", nil }
 	rpcEndpoint = srv.URL + "/"
 	rpcHTTPClient = srv.Client()
-	// Millisecond backoff: this proves attempt counts, not wall-clock waits
-	// (retry timing is internal/retry's, on a virtual clock).
+	// Millisecond backoff: this pins attempt counts, not waits (retry
+	// timing is internal/retry's, tested on a virtual clock).
 	rpcBackoffBase = time.Millisecond
 	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase = oldTok, oldEP, oldHC, oldBase })
 
@@ -65,9 +65,8 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("Release err = %v, want 503 surfaced", err)
 	}
-	// Release reads status first (its first Get 503s here, so the read
-	// retries once) then archives exactly once: the mutation still gets
-	// one attempt, never a retry.
+	// Release reads status first (its first Get 503s, so the read
+	// retries once), then archives exactly once, never retried.
 	if got := archives.Load(); got != 1 {
 		t.Errorf("mutating method attempts = %d, want 1", got)
 	}

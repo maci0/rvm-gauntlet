@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// TestReplaceFileKeepsPrevious pins the bad-release recovery path from
-// docs/recovery.md: update keeps the replaced binary beside dst as
-// dst+".prev" (replaced on each update), so a bad release is rolled back
-// locally without a re-download. A failed replace must leave dst intact.
+// TestReplaceFileKeepsPrevious pins docs/recovery.md's bad-release
+// recovery: update keeps the replaced binary as dst+".prev" (replaced
+// each update), so a bad release rolls back without a re-download. A
+// failed replace leaves dst intact.
 func TestReplaceFileKeepsPrevious(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -35,8 +35,8 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	if string(b) != "old-binary" {
 		t.Errorf("prev = %q, want old-binary", b)
 	}
-	// Second update: .prev now holds the just-replaced binary, not the
-	// original — one generation back is the whole retention promise.
+	// Second update: .prev holds the just-replaced binary, not the
+	// original; retention is one generation.
 	if err := os.WriteFile(src, []byte("newer-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -49,10 +49,10 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 }
 
 // TestReplaceFileRerunSameBinary: re-running replaceFile with the same src
-// bytes (double-invoked update, or a retry after a lost response) must
-// converge: dst stays installed and .prev keeps the pre-update binary.
-// Without the same-bytes guard the rerun hard-links the just-installed
-// binary over .prev, destroying the only rollback copy.
+// bytes (double-invoked update, retry after a lost response) converges: dst
+// stays installed and .prev keeps the pre-update binary. Without the
+// same-bytes guard the rerun hard-links the just-installed binary over
+// .prev, destroying the only rollback copy.
 func TestReplaceFileRerunSameBinary(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -77,7 +77,7 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 	}
 }
 
-// TestReplaceFilePrevFailureFailsClosed bracketing case: an unusable .prev fails closed.
+// TestReplaceFilePrevFailureFailsClosed: an unusable .prev fails closed.
 func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -103,10 +103,9 @@ func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	}
 }
 
-// TestEnsureLogDir pins the logs-dir contract both rm paths share: created
-// 0700 nested under a missing store dir, and a pre-existing wider dir
-// tightened. Durability (parent fsync) is the code's job; this pins the
-// observable half.
+// TestEnsureLogDir: the logs dir both rm paths share is created 0700 under
+// a missing store dir, and a pre-existing wider dir is tightened. Parent
+// fsync is unobservable here.
 func TestEnsureLogDir(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "state", "sortie")
 	logDir := filepath.Join(store, "logs")

@@ -10,9 +10,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestProvisionCloudTopicReader proves Env.TopicReader reaches the cloud prompt: with a
-// seeded reader the prompt (and thus the whole launch) is reproducible; with nil the
-// production crypto topic is used and still reaches the prompt.
+// TestProvisionCloudTopicReader: Env.TopicReader reaches the cloud prompt. A seeded reader
+// makes the prompt (and the launch) reproducible; nil uses the production crypto topic.
 func TestProvisionCloudTopicReader(t *testing.T) {
 	t.Parallel()
 	var prompt string
@@ -25,8 +24,8 @@ func TestProvisionCloudTopicReader(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
 		Notify: ntfy.Default(), Log: &bytes.Buffer{}, TopicReader: seeded}
-	// WaitAddress will fail (no VM posts), but the launch prompt is captured first.
-	// Cancelled ctx: prompt captured, then the wait aborts instead of polling 10m.
+	// Cancelled ctx: the prompt is captured, then WaitAddress (no VM posts) aborts
+	// instead of polling 10m.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_ = provisionCloud(ctx, grok{}, s, env, 540, launch)

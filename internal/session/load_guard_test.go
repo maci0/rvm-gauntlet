@@ -11,8 +11,8 @@ import (
 
 // TestLoadRefusesWidePermissions is the deny side of the ownership
 // chokepoint in Load (openSessionFile): a session file wider than the
-// 0600 save() writes is not this user's private record — another local
-// user planted or widened it — so Load/List/Resolve must refuse it
+// 0600 save() writes is not this user's private record (another local
+// user planted or widened it), so Load/List/Resolve must refuse it
 // rather than act on its addr/workdir/deploy-key fields. Windows has
 // no portable perm bits, so there the 0644 chmod is a no-op signal.
 func TestLoadRefusesWidePermissions(t *testing.T) {

@@ -81,8 +81,8 @@ func TestGrokToken(t *testing.T) {
 		t.Errorf("grokToken over corrupt auth err = %v, want parse context", err)
 	}
 	// A planted symlink at auth.json must not steer the credential read:
-	// OpenNoFollowRegular refuses it, like the private-key and microagent
-	// config reads. The wrapped cause is the open failure, never data.
+	// OpenNoFollowRegular refuses it (as for the private-key and microagent
+	// config reads); the wrapped cause is the open failure, never data.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	victim := filepath.Join(home, "victim.json")

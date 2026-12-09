@@ -14,11 +14,10 @@ import (
 )
 
 // Two concurrent Resume callers (wait and attach polling on independent
-// timers, or status beside attach) must send one follow-up between them:
-// each reads Finished, but the per-session lock serializes check-and-send
-// and the loser re-reads status inside the lock, seeing RUNNING once the
-// winner's follow-up lands. Without the lock every caller sends, and a
-// sequential rerun after the resume must stay a no-op too.
+// timers, or status beside attach) both read Finished but must send one
+// follow-up between them: the per-session lock serializes check-and-send,
+// and the loser re-reads status inside it, seeing RUNNING once the
+// winner's follow-up lands. A sequential rerun stays a no-op too.
 func TestGrokResumeConcurrentSendsOnce(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	var followups atomic.Int32

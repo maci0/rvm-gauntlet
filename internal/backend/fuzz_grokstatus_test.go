@@ -13,16 +13,15 @@ import (
 )
 
 // FuzzGrokStatusErr fuzzes (grok{}).StatusErr over the provider's
-// GetBackgroundComposerInfo JSON — the one untrusted document mapping a
-// cloud agent to Running/Finished/Failed/Stopped/Unknown. Stop is the
-// dangerous value: Release skips Archive on Stopped, so a live or
-// malformed status mapped there strands a running VM with no handle,
-// while Running/Finished/Failed stay archivable. The oracle is the
-// documented enum mapping, re-derived here from the raw bytes: archived
-// always Stopped; _RUNNING/_CREATING/_QUEUED Running; _ERROR Failed;
-// _FINISHED Finished; _COMPLETED/_CANCELLED/_ARCHIVED/_SUCCEEDED/_PAUSED
-// Stopped; empty or any other string Unknown with a cause; malformed /
-// wrong-typed JSON Unknown with a cause. No other Status may appear.
+// GetBackgroundComposerInfo JSON, the untrusted document mapping a cloud
+// agent to Running/Finished/Failed/Stopped/Unknown. Stopped is the
+// dangerous value: Release skips Archive on it, so a live or malformed
+// status mapped there strands a running VM with no handle (Running/
+// Finished/Failed stay archivable). Oracle, re-derived from the raw bytes:
+// archived always Stopped; _RUNNING/_CREATING/_QUEUED Running; _ERROR
+// Failed; _FINISHED Finished; _COMPLETED/_CANCELLED/_ARCHIVED/_SUCCEEDED/
+// _PAUSED Stopped; empty, any other string, or malformed/wrong-typed JSON
+// Unknown with a cause. No other Status may appear.
 func FuzzGrokStatusErr(f *testing.F) {
 	for _, b := range []string{
 		`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`,
@@ -56,10 +55,10 @@ func FuzzGrokStatusErr(f *testing.F) {
 		rpcToken = func() (string, error) { return "tok", nil }
 		rpcEndpoint = srv.URL + "/"
 		rpcHTTPClient = srv.Client()
-		// GetBackgroundComposerInfo is read-only, so rpc retries it
-		// (retry.Network: 5 attempts, 2s+ backoff). Pin one instant
-		// attempt: the mapping under test is per-response, and a
-		// malformed body must not burn seconds of backoff per seed.
+		// rpc retries the read-only GetBackgroundComposerInfo
+		// (retry.Network: 5 attempts, 2s+ backoff); zero the backoff so
+		// a malformed body burns no seconds per seed (the mapping is
+		// per-response).
 		rpcBackoffBase = 0
 		rpcSleep = func(ctx context.Context, d time.Duration) error { return nil }
 		t.Cleanup(func() {
@@ -114,10 +113,9 @@ func FuzzGrokStatusErr(f *testing.F) {
 		if !wantErr && err != nil {
 			t.Fatalf("StatusErr(%s) = %v, %v; want nil error for known status", body, got, err)
 		}
-		// Fail-closed invariant, stated directly: only the known
-		// terminal suffixes (or isArchived) may reach Stopped, and only
-		// on a clean decode. A future enum edit that widens Stopped
-		// must update both this oracle and this check together.
+		// Fail-closed: only the known terminal suffixes (or isArchived)
+		// reach Stopped, and only on a clean decode. An enum edit that
+		// widens Stopped must update this oracle and this check together.
 		if decErr == nil && got == Stopped && !doc.Composer.Composer.IsArchived {
 			s := doc.Composer.Composer.Status
 			if !(strings.HasSuffix(s, "_COMPLETED") || strings.HasSuffix(s, "_CANCELLED") ||
@@ -126,7 +124,7 @@ func FuzzGrokStatusErr(f *testing.F) {
 				t.Fatalf("StatusErr(%s) = Stopped for non-terminal status %q", body, s)
 			}
 		}
-		// Status() must agree with StatusErr()'s classification.
+		// Status() agrees with StatusErr().
 		if st := (grok{}).Status(context.Background(), &session.Session{Agent: "bc-1"}); st != got {
 			t.Fatalf("Status(%s) = %v, StatusErr = %v", body, st, got)
 		}

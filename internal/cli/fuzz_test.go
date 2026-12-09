@@ -27,9 +27,9 @@ func validVersionShape(s string) bool {
 	return true
 }
 
-// parseableVersion is validVersionShape plus "every component fits int":
-// version.Parse plus the three-component rule rejects an overflowing component as unparseable rather than
-// wrapping, so the oracle's parseable set is shape-valid AND fitting.
+// parseableVersion is validVersionShape plus "every component fits int": version.Parse
+// plus the three-component rule rejects an overflowing component as unparseable rather
+// than wrapping it.
 func parseableVersion(s string) bool {
 	if !validVersionShape(s) {
 		return false
@@ -44,8 +44,8 @@ func parseableVersion(s string) bool {
 }
 
 // bigVersionCompare is the oracle compareVersion must match for parseable
-// inputs: arbitrary-precision comparison, so an overflowing component
-// cannot wrap around and flip the ordering.
+// inputs: arbitrary precision, so an overflowing component cannot wrap and
+// flip the ordering.
 func bigVersionCompare(a, b string) int {
 	pa := strings.Split(strings.TrimPrefix(a, "v"), ".")
 	pb := strings.Split(strings.TrimPrefix(b, "v"), ".")
@@ -59,10 +59,9 @@ func bigVersionCompare(a, b string) int {
 	return 0
 }
 
-// FuzzCompareVersion fuzzes compareThree, the three-component view of version.CompareTags, behind update's
-// newer/older decisions. Tags arrive from the GitHub API, so overflow and
-// malformed shapes must degrade to "unparseable" (2), never to a wrapped
-// numeric comparison.
+// FuzzCompareVersion fuzzes compareThree, the three-component view of version.CompareTags
+// behind update's newer/older decisions. Tags come from the GitHub API, so overflow and
+// malformed shapes degrade to "unparseable" (2), never a wrapped numeric comparison.
 func FuzzCompareVersion(f *testing.F) {
 	for _, s := range [][2]string{
 		{"v0.1.2", "0.1.1"},

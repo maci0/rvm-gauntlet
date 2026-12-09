@@ -16,13 +16,11 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestGrokBootWarningRedactsLog pins the privacy rule for intermediate
-// backend warnings: env.Log is cli's Err (shareable stderr, pasted into bug
-// reports), so a provider-shaped error must not carry the username-bearing
-// home path or forge lines — the same SingleLine+RedactHome shaping cli
-// applies to every intermediate print. The boot warning is the reachable
-// instance: bootTailcat fails at the env RPC (grok login read), Grok
-// Provision warns and launches on without it.
+// TestGrokBootWarningRedactsLog: env.Log is cli's Err (shareable stderr,
+// pasted into bug reports), so an intermediate backend warning gets cli's
+// SingleLine+RedactHome shaping: no username-bearing home path, no forged
+// lines. Reachable instance: bootTailcat fails at the env RPC (grok login
+// read), and Grok Provision warns and launches without it.
 func TestGrokBootWarningRedactsLog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -9,7 +9,7 @@ import (
 )
 
 // TestRunScriptReadySummaryUTF8Boundary: the READY summary is capped with
-// head -c (bytes) — a 4-byte emoji straddling byte 4000 must not print a
+// head -c (bytes): a 4-byte emoji straddling byte 4000 must not print a
 // lone lead byte. The summary is piped through iconv -c, which drops the
 // split tail, so the printed report stays valid UTF-8.
 func TestRunScriptReadySummaryUTF8Boundary(t *testing.T) {

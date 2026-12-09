@@ -10,10 +10,9 @@ import (
 )
 
 // TestDrainRerunKeepsLogOnFailedSave: a previous rm saved the log, then died
-// before wiping (or the machine log was read but the saved copy is now the
-// only one). Re-running rm must not truncate that saved log before the new
-// remote read succeeds: a failed second save refuses (non-force) and leaves
-// the only copy intact.
+// before wiping, so the saved copy may be the only one. A rerun must not
+// truncate it before the new remote read succeeds: a failed second save
+// refuses (non-force) and leaves the copy intact.
 func TestDrainRerunKeepsLogOnFailedSave(t *testing.T) {
 	f := newFixture(t)
 	logDir := filepath.Join(f.app.Store.Dir, "logs")
@@ -24,9 +23,8 @@ func TestDrainRerunKeepsLogOnFailedSave(t *testing.T) {
 	if err := os.WriteFile(logPath, []byte("only copy\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Machine log unreadable here: remove remote log so cat yields nothing,
-	// then break the checkout so drain's save path errors via a dead VM:
-	// cancel the context so the remote cat fails immediately.
+	// A cancelled context fails drain's remote log read at once, like a
+	// dead VM.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	v, err := vm.Dial(context.Background(), connOf(f.s))
@@ -36,9 +34,9 @@ func TestDrainRerunKeepsLogOnFailedSave(t *testing.T) {
 	if err := f.app.drain(ctx, v, f.s, false, false); err == nil {
 		t.Fatal("drain with cancelled ctx succeeded; want refusal before wipe")
 	}
-	// Close before dispatching rm below: v's keepalive goroutine reads
-	// vm.DialSleep each tick, and dispatch rewrites it — holding v open
-	// across dispatch races the two (Close joins keepalive via kaDone).
+	// Close before dispatching rm: v's keepalive goroutine reads
+	// vm.DialSleep each tick and dispatch rewrites it (Close joins
+	// keepalive via kaDone).
 	v.Close()
 	if b, err := os.ReadFile(logPath); err != nil || string(b) != "only copy\n" {
 		t.Fatalf("failed rerun destroyed saved log: %q, %v", b, err)
@@ -46,7 +44,7 @@ func TestDrainRerunKeepsLogOnFailedSave(t *testing.T) {
 	if _, err := os.Stat(f.remoteD); err != nil {
 		t.Fatalf("refused drain wiped the machine: %v", err)
 	}
-	// Successful rerun still saves and proceeds to the work check/wipe.
+	// A successful rerun saves and proceeds to the work check/wipe.
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("pull: %v", err)
 	}

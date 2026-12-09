@@ -6,11 +6,10 @@ import (
 	"time"
 )
 
-// A delta-seconds value too large for int must cap at the largest
-// representable duration, not fall through to 0 (absent/malformed):
-// ParseRetryAfter's own contract says a hostile header must stay
-// positive, and callers treat 0 as "no hint" and retry sooner than
-// the server asked. The cap value matches the in-range overflow cap.
+// A delta-seconds value too large for int caps at the largest
+// representable duration (the in-range overflow cap), not 0
+// (absent/malformed): ParseRetryAfter keeps a hostile header positive,
+// and callers read 0 as "no hint" and retry sooner than the server asked.
 func TestParseRetryAfterOverflowCaps(t *testing.T) {
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	const maxSecs = int64(1<<63-1) / int64(time.Second)

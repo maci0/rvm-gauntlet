@@ -1,17 +1,12 @@
 """Pin that check_test_collection qualifies test names by package.
 
-The guard once keyed declared/collected tests by bare name, so a
-collected `FuzzReleaseTag` in one package (internal/github) masked an
-uncollected declaration of the same name in another (internal/cli) —
-a test running nowhere passed the gate. Keys are now
-`<import-path>.<Name>` with `-`/`/`/`.` normalized alike on both sides
-(go tool nm replaces `-` in package paths with `.`). Run:
-python3 scripts/check_test_collection_test.py  (or under pytest,
-via make check's py-compile; the Makefile runs this gate directly).
+Keyed by bare name, a collected `FuzzReleaseTag` in internal/github would
+mask an uncollected one in internal/cli. Keys are `<import-path>.<Name>`
+with non-identifier bytes normalized alike on both sides.
+Run: python3 scripts/check_test_collection_test.py (or under pytest).
 
-These tests do not compile any test binary: they pin the keying the
-guard's containment logic rests on, plus one structural check that the
-guard never keys a bare name into its collected set anymore.
+No test binary is compiled: these pin the keying, plus a structural check
+that the guard never keys a bare name.
 """
 
 import importlib.util
@@ -33,11 +28,8 @@ def test_qualified_distinguishes_same_name_in_two_packages() -> None:
 
 
 def test_qualified_matches_nm_dash_mangling() -> None:
-    # `_declared` derives the import path from `go list` (real dashes);
-    # `_collected` derives it from `go tool nm` symbols. nm keeps the
-    # dash too (`github.com/maci0/sortie/internal/cli.TestX`), so
-    # `_collected` must normalize the whole symbol with the same
-    # non-identifier -> dot rule before prefixing; both sides then agree.
+    # `_declared` takes the import path from `go list`, `_collected` from
+    # `go tool nm` symbols; both normalize non-identifier bytes to dots.
     import re
 
     from_list = _guard._qualified("github.com/maci0/sortie/internal/cli", "TestX")
@@ -47,8 +39,7 @@ def test_qualified_matches_nm_dash_mangling() -> None:
 
 
 def test_guard_has_no_bare_key_paths_left() -> None:
-    # Structural pin: no code path may add a bare test name to the
-    # collected set or key a declaration by it (the original hole).
+    # No code path may key a collected or declared test by bare name.
     with open(os.path.join(ROOT, "scripts", "check_test_collection.py"), encoding="utf-8") as fh:
         src = fh.read()
     assert "collected.add(base)" not in src, "bare-name collected key regressed"
@@ -60,7 +51,7 @@ def test_declared_keys_are_qualified() -> None:
     assert declared, "no declarations found"
     for key in declared:
         assert "." in key, f"unqualified declared key: {key}"
-    # The live cross-package collision that motivated the fix.
+    # The live cross-package collision.
     hits = [
         k
         for k, where in declared.items()

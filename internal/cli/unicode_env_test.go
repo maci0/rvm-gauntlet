@@ -3,9 +3,9 @@ package cli
 import "testing"
 
 // Non-path tokens trim Unicode whitespace like ASCII: an NBSP-padded or
-// BOM-prefixed backend name (clipboard from a Windows editor) selected
-// the same backend as the ASCII-padded spelling instead of failing as
-// unknown. Path envs keep ASCII-only trim (see vm.KeyPath).
+// BOM-prefixed backend name (pasted from a Windows editor) selects the
+// same backend as the ASCII-padded spelling, not fail as unknown. Path
+// envs keep ASCII-only trim (see vm.KeyPath).
 func TestBackendNameUnicodeSpacePadding(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "\u00a0SSH\u00a0")
 	f, err := parseRunFlags(nil)
@@ -21,8 +21,8 @@ func TestBackendNameUnicodeSpacePadding(t *testing.T) {
 	if err != nil || f.backend != "ssh" || f.host != "box" {
 		t.Errorf("NBSP host: %+v, %v", f, err)
 	}
-	// Unicode-space-only flag value is blank after trim: an error like
-	// the ASCII-blank case, not a silent backend/host.
+	// A Unicode-space-only flag value is blank after trim: an error, as
+	// for ASCII blank, not a silent backend/host.
 	if _, err := parseRunFlags([]string{"--backend=\u00a0"}); err == nil {
 		t.Error("NBSP-only backend value accepted, want error")
 	}

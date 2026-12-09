@@ -1,15 +1,15 @@
 version: 2
 updates:
-  # Actions are pinned by full SHA in the workflows; without this the pins rot
-  # until a runner or action version silently retires underneath them.
+  # Actions are pinned by full SHA; without this the pins rot until a runner or
+  # action version retires underneath them.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
-  # Go modules are exact-pinned in go.mod/go.sum (hashes verified against
-  # sum.golang.org); without this nothing proposes bumps, so a CVE fix in
-  # x/crypto/x/net/tailcat rots until someone runs `go get -u` by hand.
+  # Go modules are exact-pinned in go.mod/go.sum (verified against
+  # sum.golang.org); without this a CVE fix in x/crypto, x/net or tailcat
+  # waits for a manual `go get -u`.
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:

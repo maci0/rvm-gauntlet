@@ -11,12 +11,10 @@ import (
 )
 
 // TestAgyLaunchRerunConverges: launch runs the agy TUI in a detached tmux
-// session named sortie-ID. A rerun (the launch step retried after an ambiguous
-// failure, or a double-launched sortie) must adopt the live session
-// the first attempt started, not fail on the duplicate name and leak the
-// first agent. tmux refuses `new-session` with a duplicate name; the
-// session already carrying this run's prompt is the launch the rerun
-// wanted, so convergence is success.
+// session named sortie-ID. A rerun (launch retried after an ambiguous
+// failure, or a double-launched sortie) must succeed by adopting the live
+// session already carrying this run's prompt, not fail on tmux's
+// duplicate-name `new-session` refusal and leak the first agent.
 func TestAgyLaunchRerunConverges(t *testing.T) {
 	dir := t.TempDir()
 	stub := `#!/bin/sh
@@ -31,7 +29,7 @@ esac
 	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// agy binary must merely exist (launch only LookPaths it).
+	// launch only LookPaths agy.
 	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

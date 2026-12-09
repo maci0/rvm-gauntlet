@@ -12,9 +12,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestListOmitsArgs pins the privacy fix: session Args are free-form gauntlet
-// flags/values and may carry personal data (paths, prompts, names); ls must
-// not print them to stdout. The full args stay only in the 0600 session file.
+// TestListOmitsArgs: session Args are free-form gauntlet flags/values that may
+// carry personal data (paths, prompts, names), so ls does not print them; they
+// stay only in the 0600 session file.
 func TestListOmitsArgs(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}
@@ -40,15 +40,15 @@ func TestListOmitsArgs(t *testing.T) {
 	if !strings.Contains(out.String(), s.ID) || !strings.Contains(out.String(), "o/r@main") {
 		t.Errorf("ls output lost session identity:\n%s", out.String())
 	}
-	// The args must still be persisted: a later attach/log flow does not need
-	// them, but rm/pull key off the session file, and the operator owns it.
+	// Args stay persisted: rm/pull key off the session file, which the
+	// operator owns.
 	if _, err := os.Stat(filepath.Join(dir, s.ID+".json")); err != nil {
 		t.Errorf("session file missing after list: %v", err)
 	}
 }
 
-// TestDoctorUsageOmitsGauntletValues pins that doctor's usage error names the
-// problem without echoing the free-form gauntlet values the operator typed.
+// TestDoctorUsageOmitsGauntletValues: doctor's usage error names the problem
+// without echoing the free-form gauntlet values the operator typed.
 func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.doctor(context.Background(), []string{"--note", "Jane Q Public jane@example.com"})
@@ -63,8 +63,8 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	}
 }
 
-// TestUsageErrorsOmitArgv pins that no usage error echoes free-form argv:
-// the same rule as doctor, applied to every dispatch/FlagSet rejection.
+// TestUsageErrorsOmitArgv: no dispatch/FlagSet usage error echoes free-form
+// argv (doctor's rule).
 func TestUsageErrorsOmitArgv(t *testing.T) {
 	const secret = "Jane Q Public jane.qpublic@example.com"
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -97,9 +97,9 @@ func TestUsageErrorsOmitArgv(t *testing.T) {
 	}
 }
 
-// TestSessionValidateOmitsStoredFields pins that a corrupt/manipulated
-// session file's rejection names the field problem without echoing the
-// stored values (Dir names the user; User/Addr are peer-supplied).
+// TestSessionValidateOmitsStoredFields: rejecting a corrupt/manipulated
+// session file names the field problem without echoing stored values (Dir
+// names the user; User/Addr are peer-supplied).
 func TestSessionValidateOmitsStoredFields(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
 	s := &session.Session{

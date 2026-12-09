@@ -9,13 +9,12 @@ import (
 	"testing"
 )
 
-// TestUploadSyncsBeforeAck is the durability contract docs/recovery.md
-// claims for the remote install: UploadCtx fsyncs the staged file (and its
-// dir) and the destination dir after the rename, so a power loss or VM
-// crash right after a successful upload cannot roll the just-installed
-// deploy key, microagent config, or binary back to absent/short. A
-// filesystem without a sync command (never on supported hosts) fails the
-// upload loudly instead of acking.
+// TestUploadSyncsBeforeAck pins the remote install's durability: UploadCtx
+// fsyncs the staged file (and its dir) and the destination dir after the
+// rename, so a power loss or VM crash right after a successful upload cannot
+// roll the just-installed deploy key, microagent config, or binary back to
+// absent/short. A filesystem without a sync command (never on supported hosts)
+// fails the upload loudly instead of acking.
 func TestUploadSyncsBeforeAck(t *testing.T) {
 	srv, s := setup(t)
 	v, err := Dial(context.Background(), s)

@@ -35,7 +35,7 @@ func TestListTieBreakOnID(t *testing.T) {
 		}
 	}
 	// Resolve with no repo and multiple sessions must stay ambiguous (no accidental pick),
-	// and with an ID must return exactly that session — both independent of listing order.
+	// and with an ID must return exactly that session, both independent of listing order.
 	if _, err := st.Resolve("", ""); err == nil {
 		t.Error("Resolve(\"\",\"\") with 4 sessions succeeded, want ambiguity error")
 	}

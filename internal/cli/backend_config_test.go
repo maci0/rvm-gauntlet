@@ -11,9 +11,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Backend names from env or flag are configuration, and casing is not meaning:
-// "SSH"/"Grok" must select the same backend (and pass the --host pairing
-// check) instead of failing as an unknown backend or "host is for ssh, not SSH".
+// Backend names from env or flag are case-insensitive: "SSH"/"Grok" select the same backend
+// (and pass the --host pairing check), not fail as unknown or "host is for ssh, not SSH".
 func TestBackendNameCaseInsensitive(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", " SSH ")
 	f, err := parseRunFlags(nil)
@@ -53,8 +52,8 @@ func launchRepo(t *testing.T) {
 	t.Setenv("GH_TOKEN", "unused") // prepare must fail on the key before any token/network use
 }
 
-// prepare must refuse a backend whose SSH credential cannot work, before the
-// release downloads (and, for cloud, before a VM is provisioned for it).
+// prepare refuses a backend whose SSH credential cannot work before the release
+// downloads (and, for cloud, before a VM is provisioned).
 func TestPrepareValidatesSSHKey(t *testing.T) {
 	launchRepo(t)
 	home := t.TempDir()
@@ -82,7 +81,7 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 	}
 
 	// Cloud backend: the key file is the only credential, so a missing private
-	// key fails even before the .pub is read.
+	// key fails before the .pub is read.
 	f, err = parseRunFlags([]string{"--backend=grok"})
 	if err != nil {
 		t.Fatal(err)
@@ -91,13 +90,12 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 		t.Errorf("prepare grok without key file = %v, want key-file refusal", err)
 	}
 
-	// Cloud backend with a valid private key but a mismatched sibling .pub:
-	// the public half is derived from the private key, so prepare must NOT
-	// refuse on the sibling file (a launch that read .pub here would boot a
-	// VM no dial can authenticate to). Stop prepare hermetically at the
-	// microagent-config check — the first check after derivation, before
-	// any fetch — by pointing MICROAGENT_CONFIG at a missing file, and assert
-	// the refusal is that check, never a key/.pub refusal.
+	// Cloud backend, valid private key, mismatched sibling .pub: the public
+	// half is derived from the private key, so prepare must NOT refuse on the
+	// sibling (a launch reading .pub would boot a VM no dial can authenticate
+	// to). A missing MICROAGENT_CONFIG stops prepare hermetically at the
+	// microagent-config check (first after derivation, before any fetch); the
+	// refusal must be that check, never a key/.pub one.
 	priv, _, err := newDeployKey("1207-150000")
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +118,7 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 		strings.Contains(err.Error(), ".pub") || strings.Contains(err.Error(), "ssh-keygen") || strings.Contains(err.Error(), "no usable SSH key") {
 		t.Errorf("prepare grok with mismatched .pub = %v, want refusal past key derivation (microagent config), not a .pub refusal", err)
 	}
-	// Missing sibling .pub entirely: same — derivation needs no .pub file.
+	// No sibling .pub at all: same, derivation needs none.
 	if err := os.Remove(keyPath + ".pub"); err != nil {
 		t.Fatal(err)
 	}
@@ -129,9 +127,9 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 	}
 }
 
-// doctor must apply each backend's own credential rule: for grok the key-file
-// check (an agent does not count) and a public half derived from it, not mere
-// existence of a sibling .pub (which prepare no longer reads at all).
+// doctor applies each backend's own credential rule: for grok, the key-file check
+// (an agent does not count) and a public half derived from it, not existence of a
+// sibling .pub (prepare does not read it).
 func TestDoctorCloudKeyChecks(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

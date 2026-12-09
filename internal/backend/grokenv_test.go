@@ -88,9 +88,9 @@ func TestWithBootTerminal(t *testing.T) {
 	}
 }
 
-// fakeGrok serves the environment RPCs from envJSON (ignoring writes when frozen, and like Grok any
-// write whose text it has held before) and puts a grok
-// for agent creation. The log preserves the order of environment writes and starts.
+// fakeGrok serves the environment RPCs from envJSON (ignoring writes when frozen and, like Grok,
+// any write whose text it has held before) and puts a grok for agent creation. The log keeps
+// the order of environment writes and starts.
 func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -171,12 +171,11 @@ func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	allSteps := strings.Split(strings.TrimSuffix(strings.TrimPrefix(string(b), "--- "), "\n"), "\n--- ")
-	// Both deploy callers already hold the value they read under the
-	// per-repo lock, so each deploy must not re-read it: exactly one
-	// environment Get precedes each Set (caller read + write readback),
-	// never a second Get between a caller's read and its write. The
-	// address-wait alive polls (GetBackgroundComposerInfo) ride the same
-	// log and count for neither.
+	// Both deploy callers hold the value they read under the per-repo
+	// lock, so a deploy must not re-read it: exactly one environment Get
+	// precedes each Set (caller read + write readback), never a second
+	// between a caller's read and its write. Address-wait alive polls
+	// (GetBackgroundComposerInfo) share the log and count for neither.
 	{
 		gets := 0
 		for _, step := range allSteps {
@@ -250,10 +249,10 @@ func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
 	}
 }
 
-// A launch that may not boot tailcat itself (a peer launch for the repo is
-// still waiting) must strip the peer's boot terminal before its agent
-// starts: otherwise its VM boots the peer's block and posts this VM's
-// address to the peer's topic. The peer's agent still starts tailcat.
+// A launch that may not boot tailcat (a peer launch for the repo is still
+// waiting) must strip the peer's boot terminal before its agent starts,
+// else its VM runs the peer's block and posts this VM's address to the
+// peer's topic. The peer's agent still starts tailcat.
 func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
 	peer, _ := withBootTerminal(`{"install":"make deps"}`, "echo cGVlcg== | base64 -d | bash")
 	log := fakeGrok(t, peer, false)

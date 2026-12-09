@@ -19,7 +19,7 @@ func TestParseHost(t *testing.T) {
 		"Me@EXAMPLE.com:2222": "Me|example.com:2222",
 		"example.com.":        "|example.com:22",
 		"[FE80::1]:22":        "|fe80::1:22",
-		"a@b@box":             "", // '@' in user part: rejected here; session.validate also rejects it, so accepting here would strand the session at Load (see host_roundtrip_test.go)
+		"a@b@box":             "", // '@' in user part: session.validate rejects it too, so accepting it would strand the session at Load (host_roundtrip_test.go)
 		"":                    "",
 		"@box":                "",
 		"box:0":               "",
@@ -52,7 +52,7 @@ func TestRegistry(t *testing.T) {
 		t.Errorf("Names = %s", got)
 	}
 	// session.Load rejects files naming backends this build lacks; the two
-	// lists must agree (session cannot import backend, it is imported by it).
+	// lists must agree (backend imports session, so session cannot import it).
 	st := session.Store{Dir: t.TempDir()}
 	for _, n := range Names() {
 		if err := st.Save(&session.Session{ID: "0101-000000", Backend: n}); err != nil {
@@ -80,8 +80,8 @@ func TestRegistry(t *testing.T) {
 
 func TestCloudPrompt(t *testing.T) {
 	t.Parallel()
-	// Structurally valid blob (type string + key material); content need
-	// not parse as a real key for the prompt-shape assertion.
+	// Structurally valid blob (type string + key material); the prompt-shape
+	// assertion needs no real key.
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
 	p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key+"\n", 540, "", false)
 	if err != nil {
@@ -90,18 +90,17 @@ func TestCloudPrompt(t *testing.T) {
 	if _, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540, "", false); err == nil {
 		t.Error("cloud prompt accepted a key with shell metacharacters")
 	}
-	// Comment ("me", usually user@host) stays out of the prompt sent to the cloud agent.
-	// SHA-256 capability probe, not GNU name alone: a cloud VM image
-	// without coreutils has shasum but no sha256sum (BSD/BusyBox-minimal),
-	// and a bare `sha256sum -c` would exit 127 before tailcat ever starts.
-	// Same probe setup.sh and vm.sha256Cmd already use.
+	// Key comment ("me", usually user@host) stays out of the cloud prompt.
+	// SHA-256 is a capability probe (as in setup.sh and vm.sha256Cmd), not the
+	// GNU name: an image without coreutils (BSD/BusyBox-minimal) has shasum
+	// but no sha256sum, so a bare `sha256sum -c` exits 127 before tailcat starts.
 	for _, want := range []string{
 		"I own this cloud workspace", "accepts only my public key", "within 20 minutes",
 		"https://ntfy.sh/sortie-abc", `--ssh-authorized-keys="` + strings.Join(strings.Fields(key)[:2], " ") + `"`,
 		"sleep 540; tc_mtime()", "if test -e ~/.sortie-release", "test ! -e ~/.sortie-connected", "-gt 1200", "date +%s",
-		// mtime probe is capability-split, not GNU-only: `stat -c %Y` fails on
-		// BSD/macOS/BusyBox stat, which would break the orphan-release check
-		// there (empty substitution -> arithmetic syntax error, never RELEASE).
+		// mtime probe is capability-split: `stat -c %Y` fails on BSD/macOS/BusyBox,
+		// breaking the orphan-release check (empty substitution -> arithmetic
+		// syntax error, never RELEASE).
 		"stat -c %Y", "stat -f %m", "tc_mtime /tmp/tc.log",
 		tailcatSHA256, "command -v sha256sum", "shasum -a 256 -c -",
 	} {
@@ -112,12 +111,11 @@ func TestCloudPrompt(t *testing.T) {
 	if strings.Contains(p, key) {
 		t.Error("prompt leaks the public key comment")
 	}
-	// Step 1 must fail loudly when tailcat never started (a dead server +
-	// 8 failed posts must not exit 0 and keep the turn open for 10 minutes),
-	// and must not share fixed /tmp paths with a racing retry.
-	// No seq/RANDOM: the agent's shell may be dash (pre-POSIX, no RANDOM)
-	// and a musl-minimal VM may lack seq; a while counter + attempt-scaled
-	// sleep need neither.
+	// Step 1 must fail loudly when tailcat never started (a dead server + 8
+	// failed posts must not exit 0 and hold the turn open 10 minutes), and
+	// must not share fixed /tmp paths with a racing retry. No seq/RANDOM: the
+	// agent's shell may be dash (no RANDOM) and a musl-minimal VM may lack
+	// seq; a while counter + attempt-scaled sleep need neither.
 	for _, bad := range []string{"seq 30", "RANDOM"} {
 		if strings.Contains(p, bad) {
 			t.Errorf("prompt uses non-portable %q:\n%s", bad, p)
@@ -168,8 +166,8 @@ func TestValidatePubKey(t *testing.T) {
 	if key != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" {
 		t.Errorf("ValidatePubKey = %q, want type+blob only", key)
 	}
-	// A UTF-8 BOM (Windows editor) is an encoding declaration, not key
-	// material: the same key must validate with it stripped.
+	// A UTF-8 BOM (Windows editor) is not key material: the key must
+	// validate with it stripped.
 	if bomKey, err := ValidatePubKey("\ufeff"+good, "/k/id_ed25519"); err != nil || bomKey != key {
 		t.Errorf("ValidatePubKey(BOM) = %q, %v; want same key", bomKey, err)
 	}
@@ -178,9 +176,9 @@ func TestValidatePubKey(t *testing.T) {
 	if _, err := ValidatePubKey(good+" bad\xffcomment", "/k/id_ed25519"); err == nil {
 		t.Error("ValidatePubKey accepted invalid-UTF8 comment")
 	}
-	// The launch-time failure must name the key path it came from (prepare rejects
-	// a garbage .pub before provisioning, with a regenerable hint), collapsed:
-	// doctor/launch errors are shareable text and must not leak the home path.
+	// The launch-time failure (prepare rejects a garbage .pub before
+	// provisioning, with a regenerable hint) must name the key path,
+	// home-collapsed: doctor/launch errors are shareable and must not leak it.
 	for _, bad := range []string{"not-a-key", "", "ssh-ed25519 AAAA\"; touch pwned"} {
 		if _, err := ValidatePubKey(bad, "/k/id_ed25519"); err == nil ||
 			!strings.Contains(err.Error(), "k/id_ed25519") || !strings.Contains(err.Error(), "ssh-keygen") ||
@@ -203,9 +201,9 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 	}
 }
 
-// TestCloudPromptInstallAndMessage: step 2 asks for the repo's dependencies and
-// the ready file; a --message lands in step 2, before the ready file and
-// the hold loop, so the agent acts on it before holding.
+// TestCloudPromptInstallAndMessage: step 2 asks for the repo's dependencies
+// and the ready file; a --message lands in step 2 before the ready file and
+// hold loop, so the agent acts on it before holding.
 func TestCloudPromptInstallAndMessage(t *testing.T) {
 	t.Parallel()
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -248,9 +246,9 @@ func TestValidateMessage(t *testing.T) {
 			t.Errorf("ValidateMessage(%q) = %v", ok, err)
 		}
 	}
-	// Loopback http bases fold the hostname (net/url lowercases the
-	// scheme only): LOCALHOST is loopback, the Kelvin-sign spelling
-	// must not alias onto it under a Unicode fold.
+	// Loopback http bases case-fold the hostname (net/url lowercases only the
+	// scheme): LOCALHOST is loopback; the Kelvin-sign spelling must not alias
+	// onto it under a Unicode fold.
 	for _, okBase := range []string{"http://LOCALHOST:8080/", "http://LocalHost/"} {
 		if err := validPromptBase(okBase); err != nil {
 			t.Errorf("validPromptBase(%q) = %v, want loopback accepted", okBase, err)

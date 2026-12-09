@@ -65,11 +65,9 @@ func bootCommand(t *testing.T, envJSON string) string {
 }
 
 // Two launches for one repo race their boot-terminal deploy/restore: B
-// replaces A's boot terminal before A's VM has booted, so A's restore
-// must not strip B's terminal — it removes only the terminal it
-// deployed itself. B's restore then leaves the user's environment with
-// no boot terminal. The pre-fix restore replayed a snapshot taken
-// before B ever ran, deleting B's boot setup as a side effect.
+// replaces A's boot terminal before A's VM boots, so A's restore must
+// remove only the terminal A deployed (replaying a snapshot from before B
+// ran would delete B's). B's restore then leaves no boot terminal.
 func TestBootTailcatRestoreKeepsPeerTerminal(t *testing.T) {
 	fakeGrokEnvServer(t, `{"install":"make deps"}`)
 	ctx := context.Background()

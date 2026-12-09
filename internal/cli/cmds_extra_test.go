@@ -25,18 +25,17 @@ func TestWaitGoneAndBadInterval(t *testing.T) {
 	}
 }
 
-// TestWaitRejectsCorruptExitCode: the exit-code file is remote-controlled text
-// that wait parses into its own process exit status. A non-numeric value must
-// error (not poll forever), and 256 must error — returning exitCode(256) would
-// truncate to 0 (success) in os.Exit, masking a failed run as passed.
+// TestWaitRejectsCorruptExitCode: wait parses the remote-controlled exit-code
+// file into its own exit status. A non-numeric value must error (not poll
+// forever), and so must 256: os.Exit truncates it to 0, passing a failed run.
 func TestWaitRejectsCorruptExitCode(t *testing.T) {
 	for _, body := range []string{"bogus\n", "256\n", "-1\n"} {
 		f := newFixture(t)
 		if err := os.WriteFile(filepath.Join(f.remoteD, "exit-code"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		// Virtual sleep: a regression that polls instead of refusing must
-		// fail fast (cancelled ctx) rather than hang the suite.
+		// Virtual sleep: a regression that polls instead of refusing fails
+		// fast (cancelled ctx), not hang the suite.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		f.app.Sleep = func(context.Context, time.Duration) error { return context.Canceled }

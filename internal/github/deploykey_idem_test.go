@@ -81,7 +81,7 @@ func TestAddDeployKeyIdempotent(t *testing.T) {
 		// The lost-response case must reconcile inside the first call
 		// itself (AddDeployKey re-lists and adopts the key its POST
 		// created), so even the dropped run returns the id with no
-		// error — a caller must never see a failure for a key that
+		// error; a caller must never see a failure for a key that
 		// exists, or rm/rollback would have no id to delete.
 		if err1 != nil || id1 == 0 {
 			t.Fatalf("drop=%v: first call = id %d, %v; want the created key reconciled, no error", drop, id1, err1)

@@ -10,15 +10,14 @@ import (
 // ParseRetryAfter reads an HTTP Retry-After header: delta-seconds, or an
 // HTTP-date (RFC 9110 §10.2.3). Zero means absent, malformed, or already
 // past; callers fall back to their own backoff. now is injected so the
-// HTTP-date form stays testable without a real clock.
+// HTTP-date form is testable.
 func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 	v := strings.TrimSpace(h.Get("Retry-After"))
 	if v == "" {
 		return 0
 	}
-	// A hostile header must not overflow time.Duration into a
-	// negative/wrapped wait: cap at the largest representable
-	// whole seconds, so any positive delta stays positive.
+	// Cap at the largest representable whole seconds, so a hostile header
+	// cannot wrap time.Duration negative.
 	const maxSecs = int64(1<<63-1) / int64(time.Second)
 	if negative, digits := isDeltaSeconds(v); digits {
 		if negative {
@@ -28,9 +27,8 @@ func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 		if err == nil && int64(secs) <= maxSecs {
 			return time.Duration(secs) * time.Second
 		}
-		// A pure-digit delta past int range: Atoi reports ErrRange
-		// (and a clamped value), so cap instead of falling through
-		// to 0 — 0 reads as "no hint", retrying sooner than asked.
+		// Past int range (Atoi ErrRange): cap, since 0 would read as "no
+		// hint" and retry sooner than asked.
 		return time.Duration(maxSecs) * time.Second
 	}
 	if t, err := http.ParseTime(v); err == nil {
@@ -42,9 +40,7 @@ func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 }
 
 // isDeltaSeconds reports whether v is a delta-seconds token (optional
-// sign, then digits only) and whether it is negative. A signed or
-// digit-shaped value that overflows int stays a delta; a date or
-// garbage token does not.
+// sign, then digits; int overflow still counts) and whether it is negative.
 func isDeltaSeconds(v string) (negative, digits bool) {
 	s := v
 	if s == "" {

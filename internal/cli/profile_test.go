@@ -15,8 +15,8 @@ func TestScriptProfileSSH(t *testing.T) {
 	f := newFixture(t)
 	work := t.TempDir()
 	t.Chdir(work)
-	// tmux stub: runs the new session's command to completion instead of touching the host's tmux
-	// server, and reports no session, so launch.sh starts the run once.
+	// tmux stub: runs the new session's command to completion without the host's tmux server, and
+	// reports no session, so launch.sh starts the run once.
 	bin := filepath.Join(work, "bin")
 	tmux := "#!/bin/sh\ncase $1 in new-session) for a; do last=$a; done; exec sh -c \"$last\" ;; esac\nexit 1\n"
 	if err := os.MkdirAll(bin, 0o755); err != nil {

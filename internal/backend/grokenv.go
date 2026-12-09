@@ -24,15 +24,13 @@ import (
 
 var grokEnvMarkCounter atomic.Uint64
 
-// grokEnvMark returns a whitespace-only nonce line whose text is new on
-// every call: a process counter plus random bytes. A wall-clock stamp
-// (the old UnixNano binary mark) repeats after a backward clock step or
-// a replayed fixed App.Now (simulator), and Grok drops a write whose
-// text matches an earlier version — the boot terminal never deploys.
-// The counter alone repeats across processes (every launch starts at
-// 1), so the random half must actually fill: loop until it does; on a
-// persistent rand failure the counter alone still guarantees
-// in-process novelty — never a discarded short read as random.
+// grokEnvMark returns a whitespace-only nonce line, new on every call: a
+// process counter plus random bytes. Grok drops a write whose text matches
+// an earlier version, so the boot terminal would never deploy; a wall-clock
+// stamp repeats after a backward clock step or a fixed simulator App.Now.
+// The counter repeats across processes (each starts at 1), so the random
+// half is read until full; on persistent rand failure the counter still
+// guarantees in-process novelty.
 func grokEnvMark() string {
 	var b [8]byte
 	for filled := 0; filled < len(b); {
@@ -62,11 +60,10 @@ const (
 )
 
 // grokEnvLockPath names the per-repo lock serializing a Grok personal
-// environment read-modify-write across concurrent launches (double-
-// launched sortie). It lives in the cache dir beside the per-
-// session agy log; the lock file is removed on release, so retention
-// is one file per repo while a launch holds it. The repo reaches the
-// file name only as a hash, so no path component can be smuggled in.
+// environment read-modify-write across concurrent launches, in the cache
+// dir beside the per-session agy log; the lock file is removed on
+// release. The repo reaches the name only as a hash, so no path component
+// can be smuggled in.
 func grokEnvLockPath(repo string) (string, error) {
 	d, err := sortieCacheDir()
 	if err != nil {
@@ -104,12 +101,10 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	// every $variable in the block; base64 has no character a shell expands.
 	command := "echo " + base64.StdEncoding.EncodeToString([]byte(block)) + " | base64 -d | bash"
 	repo := "github.com/" + s.Repo
-	// Serialize the read-modify-write: two launches for one repo racing
-	// here both read the same original and each deployed its own boot
-	// terminal over the other's. The restore below re-reads inside the
-	// same lock instead of replaying its snapshot, so a rerun removes
-	// only the terminal it deployed (compare-and-strip): a peer launch
-	// that replaced ours keeps its terminal until its own restore.
+	// Serialize the read-modify-write: unlocked, two launches for one repo
+	// read the same original and each deploys over the other's terminal.
+	// The restore re-reads under the same lock (restoreGrokEnv) instead of
+	// replaying this snapshot.
 	lock, lerr := acquireGrokEnvLock(repo)
 	if lerr != nil {
 		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
@@ -138,14 +133,11 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	}, nil
 }
 
-// restoreGrokEnv removes only this launch's boot terminal: inside the
-// per-repo lock it re-reads the current environment, and when the boot
-// terminal's command is no longer ours (a peer launch replaced it) the
-// environment is left untouched for that peer's restore to clean. A
-// terminal nobody holds — a crashed earlier launch's — is also removed
-// only when it is the one this restore deployed; otherwise the next
-// launch's deploy replaces it and its restore strips it.
-// An empty command strips whatever boot terminal is there (a peer's included).
+// restoreGrokEnv removes the boot terminal only if its command is still
+// command (compare-and-strip, re-read under the per-repo lock). One a peer
+// launch replaced is left for that peer's restore; a crashed launch's is
+// replaced by the next launch's deploy and stripped by its restore. An
+// empty command strips whatever boot terminal is there (a peer's included).
 func restoreGrokEnv(ctx context.Context, repo, command string) error {
 	lock, err := acquireGrokEnvLock(repo)
 	if err != nil {
@@ -249,9 +241,8 @@ func grokEnvJSON(ctx context.Context, repo string) (string, error) {
 	return res.EnvironmentJSON, nil
 }
 
-// deployOneGrokEnv is deployGrokEnvFrom's write+readback, split so the caller can
-// skip it entirely when nothing changes: a write whose JSON value already is
-// the current environment changes nothing, and Grok drops it anyway.
+// deployOneGrokEnv is deployGrokEnvFrom's write+readback, split so the caller
+// can skip it when the JSON value is unchanged (Grok drops such a write anyway).
 func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 	envJSON = strings.TrimRight(envJSON, "\n") + "\n" + grokEnvMark() + "\n"
 	if err := rpc(ctx, "SetPersonalEnvironmentJson", map[string]string{"repoUrl": repo, "environmentJson": envJSON}, nil); err != nil {
@@ -261,19 +252,18 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 	if err != nil {
 		return err
 	}
-	// Compare JSON values, not text: the server may reformat its stored
-	// copy (whitespace, key order, \uXXXX escapes for non-ASCII) on the
-	// way back, and a byte compare then reports a taken write as lost.
+	// Compare JSON values, not text: the server may reformat its copy
+	// (whitespace, key order, \uXXXX escapes for non-ASCII).
 	if !sameJSON(got, envJSON) {
 		return fmt.Errorf("the Grok environment of %s did not take the write", repo)
 	}
 	return nil
 }
 
-// deployGrokEnvFrom writes envJSON as repo's personal environment unless it already equals
-// current, the value both callers (bootTailcat, restoreGrokEnv) read inside the per-repo lock
-// this deploy runs under. Grok acknowledges, then skips, a write whose text matches an earlier
-// version, so deployOneGrokEnv adds a whitespace nonce to every write.
+// deployGrokEnvFrom writes envJSON as repo's personal environment unless it equals current,
+// which both callers (bootTailcat, restoreGrokEnv) read under the per-repo lock this deploy
+// runs under. Grok acknowledges, then skips, a write whose text matches an earlier version,
+// so deployOneGrokEnv adds a whitespace nonce (grokEnvMark) to every write.
 func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error {
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
 		return nil
@@ -282,14 +272,12 @@ func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error
 }
 
 // sameJSON reports whether a and b hold equal JSON values, whatever their formatting.
-// Each side must be exactly one JSON document: a trailing second document
-// or garbage ("{} garbage") is not the same value as "{}". Numbers decode
-// with UseNumber and compare in normalized decimal form: plain float64
-// equates distinct integers past 2^53 (9007199254740993 == 9007199254740992),
-// which would read a changed grok environment back as unchanged and skip
-// the write, while big.Rat materializes 10^exp and refuses absurd
-// exponents (1e10000000 != itself, after seconds of work) — a hostile or
-// corrupt env document must compare cheaply and exactly instead.
+// Each side must be exactly one JSON document ("{} garbage" is not "{}").
+// Numbers compare via UseNumber in normalized decimal form
+// (normalizeJSONNumber), cheap and exact even for a hostile document:
+// float64 equates distinct integers past 2^53 (9007199254740993 ==
+// 9007199254740992), skipping a changed environment's write, and big.Rat
+// materializes 10^exp (1e10000000 != itself, after seconds of work).
 func sameJSON(a, b string) bool {
 	va, oka := decodeJSONValue(a)
 	vb, okb := decodeJSONValue(b)

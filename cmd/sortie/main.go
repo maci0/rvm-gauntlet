@@ -1,5 +1,5 @@
-// Command sortie runs gauntlet for the current git repo on a remote machine: a Grok or
-// Antigravity cloud VM, or an SSH server you own.
+// Command sortie borrows a remote machine (a Grok or Antigravity cloud VM, or an SSH server you
+// own) and runs a launch profile on it for the current git repo.
 package main
 
 import (

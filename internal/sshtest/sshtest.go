@@ -1,5 +1,5 @@
 // Package sshtest runs an in-process SSH server for tests: it accepts one client key and runs each exec
-// request with bash -c in a given home directory, like a login shell on a real server would.
+// request with bash -c in a given home directory, like a real server's login shell.
 package sshtest
 
 import (
@@ -26,8 +26,8 @@ type Server struct {
 	conns atomic.Int64
 }
 
-// Conns reports accepted SSH connections so far: a pin for
-// dial-count regressions (one probe must not become two dials).
+// Conns reports accepted SSH connections so far, to pin dial counts (one
+// probe must not become two dials).
 func (s *Server) Conns() int64 { return s.conns.Load() }
 
 // Start serves until the test ends. The client key it accepts is written to clientHome/.ssh/id_ed25519
@@ -104,12 +104,11 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 		return
 	}
 	go ssh.DiscardRequests(reqs) // answers keepalives with false, which still counts as alive
-	// done closes when the client disconnects (chans exhausted). Session
-	// kill watchers key off it: the per-channel reqs channel alone is not
-	// closed promptly on hangup, and a session waiting on its child while
-	// holding the channel open would deadlock cleanup (the child keeps
-	// writing to a channel nobody closes) — real sshd kills the child on
-	// hangup, so the double must too.
+	// done closes when the client disconnects (chans exhausted); session
+	// kill watchers key off it because per-channel reqs is not closed
+	// promptly on hangup. Without it a session waiting on its child would
+	// deadlock cleanup (the child keeps writing to a channel nobody closes);
+	// real sshd kills the child on hangup, so the double must too.
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	var acceptWg sync.WaitGroup
@@ -146,12 +145,10 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		cmd.Env = []string{"HOME=" + s.Home, "PATH=" + os.Getenv("PATH"), "SHELL=/bin/bash"}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 		setPgid(cmd)
-		// A client that disconnects mid-command must not leave the child running:
-		// kill it when the channel closes, like a real sshd would on hangup.
-		// Group kill: a grandchild inherits ch as its stdout/stderr pipe;
-		// killing only bash leaves it holding the copy goroutines (and
-		// Wait) past the client's hangup — the pin this watcher exists to
-		// prevent.
+		// Kill the child when the channel closes, like sshd on hangup. Group
+		// kill: a grandchild inherits ch as stdout/stderr, and killing only
+		// bash leaves it pinning the copy goroutines (and Wait) past the
+		// hangup.
 		killTree := func() {
 			if cmd.Process == nil {
 				return
@@ -171,10 +168,9 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 					_ = ch.Close()
 					killTree()
 				case <-hangup:
-					// Client gone: close the channel so the child's stdout/stderr
-					// copies fail at once and Wait returns, then kill it (a
-					// killed child whose copy goroutine is still blocked writing
-					// to a dead channel would otherwise pin Wait forever).
+					// Close first so the stdout/stderr copies fail at once;
+					// a copy goroutine blocked writing to a dead channel
+					// would pin Wait forever even after the kill.
 					_ = ch.Close()
 					killTree()
 				case <-done:

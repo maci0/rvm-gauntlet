@@ -13,8 +13,7 @@ import sys
 import unicodedata
 
 # Invisible format runes (Cf) plus the Mn fillers/joiners textbound drops:
-# a line holding only U+200B/U+034F is blank, not release content, and
-# str.strip() alone keeps U+200B (not whitespace) so it passed as content.
+# a line of only U+200B/U+034F is blank, and str.strip() keeps U+200B.
 _INVISIBLE = frozenset(
     chr(c)
     for c in (

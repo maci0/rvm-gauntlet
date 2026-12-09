@@ -1,12 +1,11 @@
 # Changelog
 
-All notable changes to sortie are documented here. This project
-follows [Semantic Versioning](https://semver.org/); while it is still
-0.x, breaking changes may land in minor releases, and any change that
-breaks a released interface is called out under a "Breaking" heading
-below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
-string, and the section here are kept in sync: `.github/workflows/release.yml`
-fails rather than publishing a tag with no section here.
+Notable changes to sortie, which follows [Semantic Versioning](https://semver.org/):
+while 0.x, minor releases may break interfaces, and any change that
+breaks a released interface is listed under "Breaking". Releases are
+tagged `vX.Y.Z`; the tag, embedded version string and section here
+match, and `.github/workflows/release.yml` refuses to publish a tag
+with no section here.
 
 ## 0.13.0
 
@@ -25,7 +24,6 @@ First release under the sortie name. Releases up to 0.12.0 shipped as rvm-gauntl
 - Launch profiles: `--profile` selects gauntlet (default), shell, k0s, nomad, or bench; `--profile-file` runs your own script; `--env-file` uploads `NAME=VALUE` lines to the profile; `--image` runs the profile inside `docker run --privileged --network host`.
 - A Grok launch that fails before its address arrives quotes the agent's last chat message in the error (one line, controls stripped, 300 bytes at most), so a refusal or a failed step shows without opening Grok.
 - `doctor --backend=grok` warns about each live Grok agent sortie launched that no session tracks (running, finished, failed or paused, not archived), such as one whose session file was lost; `rm --force AGENT` archives one by its `bc-...` ID. The account's other Grok agents and rvm-gauntlet's are not listed.
-
 
 ### Changed
 

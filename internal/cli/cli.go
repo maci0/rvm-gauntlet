@@ -125,12 +125,10 @@ for the gauntlet profile, or a script profile's own arguments.
   -h, --help           show this help
 `
 
-// cmdUsage holds per-command help for commands without their own flag.FlagSet:
-// one "Usage: ..." line plus a short note, printed by every help path
-// (CMD --help, CMD -h, help CMD) instead of the whole global text. wait, rm
-// and update keep their FlagSet usage (with global header) as the single
-// source, so the flag defaults cannot drift; up and doctor parse their flags
-// by hand, so their entries list them.
+// cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line plus a
+// short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
+// text. wait, rm and update use their FlagSet usage instead, so flag defaults cannot drift; up and
+// doctor parse flags by hand, so their entries list them.
 var cmdUsage = map[string]string{
 	"up":      upUsage,
 	"attach":  "Usage: sortie attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n",
@@ -145,8 +143,8 @@ var cmdUsage = map[string]string{
 	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
 
-// cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
-// up's and doctor's entries carry usage format verbs (backend names, default, profiles).
+// cmdHelp prints the global header plus cmdUsage[cmd]. up's and doctor's entries carry format
+// verbs (backend names, default, profiles).
 func (a *App) cmdHelp(cmd string) {
 	text, ok := cmdUsage[cmd]
 	if !ok {
@@ -184,56 +182,51 @@ type App struct {
 	Err     io.Writer
 	// json is set by -o json: data commands print JSON and Main reports errors as a JSON envelope.
 	json bool
-	// writeMu serializes writes to Out/Err that can be concurrent: an SSH
-	// RunCtx copies stdout/stderr from separate goroutines onto one sink
-	// (setup/rollback pass a.Err for both), and resumeWhile's goroutine
-	// writes Err while Interactive/vm.Attach write the same terminal
-	// writers. Production Out is a OnceWriter (its own mutex) and Err is
-	// os.Stderr (safe, atomic per Write on regular files/pipes, but a
-	// bytes.Buffer sink in tests/simulators is not); funnel every
-	// concurrent sink through errWriter/outWriter so the lock is the one
-	// guard regardless of the injected writer. Sequential Fprintf(a.Out/
-	// a.Err) call sites stay unlocked by convention (one goroutine owns
-	// them); only the concurrent sites below use the helpers. step/
-	// reconnecting/Log route here too: soleLaunch (called from Provision
-	// via Env.BootTailcat) and backend Env.Log writes can run while a
-	// step holds the lock, and the reconnect notice fires while
+	// writeMu serializes concurrent writes to Out/Err: an SSH RunCtx copies
+	// stdout/stderr from separate goroutines onto one sink (setup/rollback
+	// pass a.Err for both), and resumeWhile's goroutine writes Err while
+	// Interactive/vm.Attach write the same terminal. Production Out is a
+	// OnceWriter (own mutex) and Err is os.Stderr (atomic per Write on
+	// regular files/pipes), but a
+	// bytes.Buffer sink in tests/simulators is not, so every concurrent
+	// sink goes through errWriter and this lock guards any injected
+	// writer. Sequential Fprintf(a.Out/a.Err) sites stay unlocked (one
+	// goroutine owns them). step/reconnecting/Log lock too: soleLaunch
+	// (from Provision via Env.BootTailcat) and backend Env.Log can write
+	// while a step holds the lock, and the reconnect notice fires while
 	// resumeWhile writes from its loop goroutine.
 	writeMu sync.Mutex
 	Store   session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production
-	// Main): only then does a relative XDG_STATE_HOME fail commands,
-	// since an explicitly injected Store (tests, simulators) is the
-	// operator's chosen location regardless of env.
+	// Main): only then does a relative XDG_STATE_HOME fail commands; an
+	// injected Store (tests, simulators) is the chosen location.
 	storeFromEnv bool
-	// realOut marks Out as the process stdout (production Main, which
-	// wraps it in a OnceWriter): the launch terminal check keys on this
-	// instead of comparing Out to os.Stdout, which the wrapper breaks.
-	// Injected writers (tests, simulators) leave it false and skip the
-	// check, as they did when Out was a buffer.
+	// realOut marks Out as the process stdout (production Main wraps it
+	// in a OnceWriter, so comparing Out to os.Stdout fails): the launch
+	// terminal check keys on it. Injected writers leave it false and skip
+	// the check.
 	realOut bool
 	// Now is the wall clock for session timestamps and ages; nil uses time.Now.
-	// A simulator fixes it so every persisted instant in a run derives from one
-	// instant; the monotonic timers (retry, poll, keepalive) still use real time
-	// unless their own seam is set, so this alone does not replay a whole run.
+	// A simulator fixes it so every persisted instant derives from one instant;
+	// monotonic timers (retry, poll, keepalive) use real time unless their own
+	// seam is set, so this alone does not replay a run.
 	Now func() time.Time
-	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (production,
-	// via backend.Env). A simulator passes a seeded reader so the topic (and thus
-	// the cloud prompt's topic URL) reproduces; never wire a seeded reader in production.
+	// TopicReader supplies ntfy-topic entropy; nil uses crypto/rand (via
+	// backend.Env). A simulator passes a seeded reader so the topic (and the
+	// cloud prompt's topic URL) reproduces; never seeded in production.
 	TopicReader io.Reader
-	// Sleep waits between `wait` polls; nil uses a real timer. A simulator sets
-	// it to advance virtual time; ctx cancellation still wins in both paths.
-	// It also drives every retry backoff that goes through retry.Do with the
-	// wiring in dispatch/prepare/rm/update: GitHub API and release downloads
+	// Sleep waits between `wait` polls; nil uses a real timer; ctx
+	// cancellation wins either way. A simulator sets it to advance virtual
+	// time. Via the wiring in dispatch/prepare/rm/update it also drives every
+	// retry.Do backoff: GitHub API and release downloads
 	// (github.Client.WithSleep), SSH dial (vm.DialSleep) and the grok Connect
-	// RPC (backend.SetRPCSleep), so a seeded run's whole attempt sequence —
-	// not just the poll loop — replays on virtual time.
+	// RPC (backend.SetRPCSleep), so a seeded run's whole attempt sequence
+	// replays on virtual time.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
-// syncWriter serializes concurrent writes to a shared sink. ssh copies
-// stdout/stderr from separate goroutines, so passing one raw writer for
-// both (as setup/rollback did with a.Err) races its internal state.
+// syncWriter serializes concurrent writes to a shared sink: ssh copies
+// stdout/stderr from separate goroutines, so one raw writer for both races.
 type syncWriter struct {
 	mu *sync.Mutex
 	w  io.Writer
@@ -254,10 +247,9 @@ func (a *App) errWriter() io.Writer {
 }
 
 // writeErrLocked writes s to a.Err under writeMu. resumeWhile's goroutine
-// and streamCmd's SSH copy can both reach a.Err concurrently; the lock
-// keeps a non-goroutine-safe sink (bytes.Buffer) from corrupting.
-// streamCmd routes its copy through errWriter (this same lock) so the two
-// paths serialize against each other, not just within themselves.
+// and streamCmd's SSH copy (via errWriter, the same lock) can write a.Err
+// concurrently; the lock keeps a non-goroutine-safe sink (bytes.Buffer)
+// intact.
 func (a *App) writeErrLocked(s string) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
@@ -294,16 +286,15 @@ func (a *App) exit(ctx context.Context, err, werr error) int {
 	var code exitCode
 	switch {
 	case err == nil:
-		// Data that never reached stdout (closed fd, full disk) must not
-		// read as success: help, version, ls and friends ignore their
-		// Fprint errors, so the recorder is the only witness. A command
-		// that already failed keeps its own code/message below.
+		// Data that never reached stdout (closed fd, full disk) is not
+		// success: help, version, ls etc. ignore their Fprint errors, so the
+		// recorder is the only witness. A failed command keeps its own
+		// code/message below.
 		if werr != nil {
 			return a.report(kindIO, 1, "write stdout: "+textbound.RedactFSErr(werr).Error())
 		}
-		// A command that swallowed cancellation into success (status/ls
-		// render their cancelled probes as "unknown" and return nil) must
-		// still read as interrupted: 130 on Ctrl-C/SIGTERM, never a plain 0.
+		// status/ls render cancelled probes as "unknown" and return nil;
+		// Ctrl-C/SIGTERM still exits 130, never 0.
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return a.report(kindInterrupted, 130, "interrupted")
 		}
@@ -351,11 +342,11 @@ func (a *App) report(kind string, exit int, msg string) int {
 }
 
 func (a *App) dispatch(ctx context.Context, args []string) error {
-	// Mirror the injected sleep into the package-level retry seams (dial,
-	// grok RPC) whose call sites carry no App/Env: a simulated run then
-	// steps every retry backoff on virtual time, not just `wait` polls and
-	// the GitHub client (wired per-construction with WithSleep). Nil in
-	// production leaves the real timers in place.
+	// Mirror the injected clock and sleep into the package-level seams
+	// (dial, grok RPC, lock) whose call sites carry no App/Env, so a
+	// simulated run steps every retry backoff on virtual time (the GitHub
+	// client gets WithSleep per construction). Nil in production keeps the
+	// real timers.
 	vm.SetDialSleep(a.Sleep)
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
@@ -369,13 +360,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		cmd, rest = args[0], args[1:]
 	}
 	// A relative XDG_STATE_HOME names no state dir: fail every
-	// store-backed command at startup (mirroring cacheDir's relative
-	// rule) instead of silently using the home fallback store the
-	// operator did not configure. Help/version/update need no store
-	// (update reads only the cache dir, which fails on its own), and
-	// doctor must stay runnable so it can report this line. The launch
-	// path is not gated here: run() checks it after parseRunFlags, so a
-	// flag usage error (exit 2) or --help wins over this one.
+	// store-backed command at startup (like cacheDir's relative rule)
+	// rather than silently use the home fallback store. Help/version/update
+	// need no store (update's cache dir fails on its own); doctor must run
+	// to report this. up is checked in run() after parseRunFlags, so a
+	// usage error (exit 2) or --help wins.
 	if a.storeFromEnv && storeBackedCmd(cmd) && !isHelpArg(rest) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
@@ -484,8 +473,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			}
 			switch rest[0] {
 			case "wait", "rm", "update":
-				// Own a FlagSet: dispatch to the command's own --help so
-				// `help CMD` matches `CMD --help` exactly.
+				// FlagSet owners: `help CMD` is exactly `CMD --help`.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:
 				return usageErrf("unknown command (see sortie --help)")
@@ -511,9 +499,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	return usageErrf("unknown command (see sortie --help)")
 }
 
-// setUsage gives fs a Usage printing the command's usage line, its flag
-// defaults and an optional trailing note. parseFlagsErr captures it into a
-// buffer and replays it (adding the global header for help, not for errors).
+// setUsage gives fs a Usage printing the usage line, flag defaults and an
+// optional note. parseFlagsErr captures and replays it (with the global
+// header for help, not for errors).
 func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: %s\n\n", line)
@@ -565,19 +553,16 @@ func printFlagDefaults(fs *flag.FlagSet) {
 	line("-h, --help", "show this help")
 }
 
-// isHelpArg reports whether the first argument asks for help. "-help" is
-// Go's flag-package spelling, accepted by the FlagSet commands (wait, rm,
-// update) as well as the hand-parsed ones, so `CMD -help` helps everywhere
-// instead of falling through to a launch.
+// isHelpArg reports whether the first argument is a help token
+// (isHelpToken), so `CMD -help` helps on every command instead of
+// falling through to a launch.
 func isHelpArg(args []string) bool {
 	return len(args) > 0 && isHelpToken(args[0])
 }
 
 // storeBackedCmd reports whether cmd needs the session store (and thus
-// the dispatch-time XDG_STATE_HOME gate). "-h"/"--help" spellings fall
-// through to help dispatch; "--h"/"-h=..." land in the switch's help case
-// via isHelpToken, so they are not listed here: a bare "--h" would
-// resolve through anyHelpArg/rest or the help case instead.
+// the dispatch-time XDG_STATE_HOME gate). Help spellings as cmd are not
+// listed: dispatch handles them without the store.
 func storeBackedCmd(cmd string) bool {
 	switch cmd {
 	case "attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm":
@@ -586,25 +571,23 @@ func storeBackedCmd(cmd string) bool {
 	return false
 }
 
-// isHelpToken reports whether arg is a help spelling the FlagSet commands
-// (wait, rm, update) treat as flag.ErrHelp: -h, --h, -help and --help,
-// each with an optional "=value" the flag package discards before
-// ErrHelp. The hand-parsed commands accept exactly that set, so
-// `CMD --help=x` and `CMD --h` show help (stdout, exit 0) instead of a
-// usage error on one command and help on another. "--helpfoo" and "-he"
-// are not help spellings and stay ordinary flag arguments.
+// isHelpToken reports whether arg is a spelling the FlagSet commands
+// (wait, rm, update) treat as flag.ErrHelp: -h, --h, -help or --help,
+// each with an optional "=value" the flag package discards. Hand-parsed
+// commands accept the same set, so `CMD --help=x` and `CMD --h` show help
+// (stdout, exit 0) on every command. "--helpfoo" and "-he" are ordinary
+// flag arguments.
 func isHelpToken(arg string) bool {
 	name, _, _ := strings.Cut(arg, "=")
 	return name == "-h" || name == "--h" || name == "-help" || name == "--help"
 }
 
-// anyHelpArg reports whether any argument before a "--" terminator asks
-// for help. The FlagSet commands (wait, rm, update) honor help tokens
-// anywhere flags may appear; doctor matches that, so
-// `doctor --backend=ssh --help` shows help instead of a misleading
-// "doctor takes only ..." error. Everything after "--" is an operand,
-// never help. Commands with operands (status ID, ssh COMMAND) keep
-// first-argument help only, so a later -h stays data.
+// anyHelpArg reports whether any argument before a "--" terminator is a
+// help token. The FlagSet commands (wait, rm, update) honor help anywhere
+// flags may appear; doctor matches, so `doctor --backend=ssh --help`
+// shows help, not a "doctor takes only ..." error. Commands with operands
+// (status ID, ssh COMMAND) check only the first argument, so a later -h
+// stays data.
 func anyHelpArg(args []string) bool {
 	for _, arg := range args {
 		if arg == "--" {
@@ -617,19 +600,17 @@ func anyHelpArg(args []string) bool {
 	return false
 }
 
-// isFlagArg reports whether arg looks like a flag: a leading "-" followed by
-// at least one more character. A bare "-" is an ordinary argument (a bad
-// session ID, or an extra argument), never a flag. "--" also qualifies, but
-// callers strip it (stripDoubleDash) before checking what follows it.
+// isFlagArg reports whether arg is "-" plus at least one character. A bare
+// "-" is an ordinary argument. "--" also matches; callers strip it
+// (stripDoubleDash) first.
 func isFlagArg(arg string) bool { return len(arg) > 1 && arg[0] == '-' }
 
 // hasDoubleDash reports whether args opens with the "--" terminator, after
 // which no argument is a flag.
 func hasDoubleDash(args []string) bool { return len(args) > 0 && args[0] == "--" }
 
-// stripDoubleDash drops a leading "--" terminator, mirroring flag.FlagSet:
-// the FlagSet subcommands (wait, rm, update) already accept it, so the
-// hand-parsed ones do too.
+// stripDoubleDash drops a leading "--" terminator, as flag.FlagSet does
+// for wait, rm and update.
 func stripDoubleDash(args []string) []string {
 	if hasDoubleDash(args) {
 		return args[1:]
@@ -639,9 +620,8 @@ func stripDoubleDash(args []string) []string {
 
 // parseFlagsErr parses fs with output captured so help prints once to stdout
 // (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
-// The flag package already writes the error line and usage into buf; Main
-// would repeat the message, so the returned usageError carries empty text
-// and Main prints only the "sortie: " prefix line suppressed below.
+// The flag package already wrote the error and usage into buf, so the returned
+// usageError has empty text and Main prints nothing more in text mode.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
@@ -651,8 +631,7 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
 		}
-		// Same "sortie: " prefix as every other error line; the
-		// usage that follows keeps its own lines bare.
+		// "sortie: " prefixes the error line only; usage lines stay bare.
 		fmt.Fprintf(a.Err, "sortie: %s", textbound.RedactHome(buf.String()))
 		return false, usageError{""}
 	}
@@ -683,14 +662,13 @@ func (a *App) withSession(ctx context.Context, args []string, fn func(*session.S
 	return fn(s)
 }
 
-// resolveCtxTop is the repo-top lookup resolve uses; a var so a test
-// can prove the explicit-id path never pays it (nor hangs on it).
+// resolveCtxTop is resolve's repo-top lookup; a var so a test can prove
+// the explicit-id path never calls (or hangs on) it.
 var resolveCtxTop = gitrepo.TopCtx
 
 func (a *App) resolve(ctx context.Context, id string) (*session.Session, error) {
-	// An explicit id needs no repo lookup at all: Load by id only. Skipping
-	// the git call keeps a broken/hung git (or a cancelled ctx) from
-	// blocking a command that already named its session.
+	// An explicit id skips the git lookup, so a broken/hung git (or a
+	// cancelled ctx) cannot block a command that named its session.
 	if id != "" {
 		return a.Store.Resolve(id, "")
 	}
@@ -717,11 +695,11 @@ type runFlags struct {
 	gauntlet           []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
 
-// parseRunFlags takes --NAME and --NAME=VALUE (or --NAME VALUE for valued flags) in any order, and
-// -h/--help, up to a "--" after which everything goes to the profile. Any other argument before "--"
-// is a usage error, so a mistyped flag fails before a machine starts instead of reaching the profile.
-// The backend name (env or flag) is normalized like a hostname: trimmed, then case-folded, so "SSH"
-// and "ssh" are one backend and the session file records the canonical spelling.
+// parseRunFlags takes --NAME, --NAME=VALUE (or --NAME VALUE for valued flags) and help tokens in any
+// order, up to a "--" after which everything goes to the profile. Any other argument before "--" is a
+// usage error, so a mistyped flag fails before a machine starts. The backend name (env or flag) is
+// trimmed and case-folded, so "SSH" and "ssh" are one backend and the session records the canonical
+// spelling.
 func parseRunFlags(args []string) (runFlags, error) {
 	f := runFlags{backend: foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_BACKEND")))}
 	if f.backend == "" {
@@ -754,9 +732,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 				i++
 				v = args[i]
 			}
-			// Backend/host are tokens, not paths: Unicode-space padding
-			// and a BOM (editor/Windows clipboard) trim like ASCII does.
-			// A host never legitimately starts with a Unicode space.
+			// Backend/host are tokens, not paths (a host never starts
+			// with a Unicode space): Unicode-space padding and a BOM
+			// (editor/Windows clipboard) trim like ASCII space.
 			v = textbound.TrimEnvToken(v)
 			if v == "" {
 				return "", usageErrf("--%s needs a value", name)
@@ -840,17 +818,13 @@ func parseRunFlags(args []string) (runFlags, error) {
 
 // foldBackendName canonicalizes a backend name (env or flag) for the closed
 // ASCII set backend registers: NFC + full case folding. strings.ToLower
-// alone leaves fold-equal confusables unfolded — a name beginning with long s
-// stays unfolded — so that spelling failed as unknown backend while "SSH" worked.
-// cases.Fold maps long-s to s, sharp-s to ss, Kelvin sign to k; NFC
-// collapses NFD spellings. No NFKC: fullwidth forms stay unknown, a
-// different token, not a case variant.
+// alone misses fold-equal spellings: cases.Fold maps long-s to s, sharp-s
+// to ss, Kelvin sign to k; NFC collapses NFD spellings. No NFKC: fullwidth
+// forms are a different token, not a case variant, and stay unknown.
 func foldBackendName(s string) string {
-	// ASCII fast path: NFC is identity on ASCII and cases.Fold is plain
-	// lower-casing there (no long-s/ß/Kelvin expansions — those are
-	// non-ASCII), identical to the general path below. Backend names
-	// are ASCII in every real invocation, so the fast path skips Fold's
-	// per-call caser allocation; the general path still handles the confusable spellings.
+	// ASCII fast path, identical to the general path (NFC is identity and
+	// Fold is lower-casing on ASCII): skips Fold's per-call caser
+	// allocation for the usual ASCII names.
 	ascii := true
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
@@ -884,9 +858,8 @@ func sessionDirPath(s *session.Session) string {
 	return strings.ReplaceAll(remote.SessionDir, "{id}", s.ID)
 }
 
-// qSessionDir is sessionDirPath shell-quoted for the remote login shell; IDs come from session
-// state, so they must never reach a remote command unquoted. Paths handed to vm.Upload stay
-// raw: Upload quotes them itself.
+// qSessionDir is sessionDirPath quoted for the remote login shell: IDs come from session state
+// and never reach a remote command unquoted. vm.Upload paths stay raw: Upload quotes them.
 func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(s)) }
 
 // tmuxTarget names the run's tmux session exactly (=), quoted because zsh expands a leading = and the
@@ -895,11 +868,9 @@ func tmuxTarget(s *session.Session) string { return remote.Quote("=sortie-" + s.
 
 // cacheDir holds verified release downloads. XDG_CACHE_HOME is a path
 // env (ASCII trim only, like XDG_STATE_HOME/SORTIE_SSH_KEY: a leading
-// Unicode space is a real path character, never packet-trimmed away)
-// and is handled here rather than by os.UserCacheDir: a blank one
-// counts as unset (see DefaultStore for the same rule), while
-// UserCacheDir treats a padded or blank value as a relative path and
-// errors.
+// Unicode space is a real path character) handled here, not by
+// os.UserCacheDir: blank counts as unset (as in DefaultStore), while
+// UserCacheDir errors on a padded or blank value as relative.
 func cacheDir() (string, error) {
 	if d := strings.Trim(os.Getenv("XDG_CACHE_HOME"), " \t\r\n"); d != "" {
 		if !filepath.IsAbs(d) {
@@ -908,10 +879,9 @@ func cacheDir() (string, error) {
 		return filepath.Join(d, "sortie"), nil
 	}
 	if _, set := os.LookupEnv("XDG_CACHE_HOME"); set {
-		// Blank counts as unset, but os.UserCacheDir would still see the
-		// raw blank value and call it relative; use the platform default.
-		// textbound.HomeDir also rejects a ("", nil) empty home, which would
-		// otherwise yield a cwd-relative ".cache/sortie".
+		// Blank: os.UserCacheDir would call it relative, so use the
+		// platform default. textbound.HomeDir rejects an empty home, which
+		// would yield a cwd-relative ".cache/sortie".
 		home, err := textbound.HomeDir()
 		if err != nil {
 			return "", err
@@ -934,7 +904,7 @@ func cacheDir() (string, error) {
 }
 
 func (a *App) step(format string, args ...any) {
-	// args include operator/network text (tags, workdirs); a raw embedded
-	// newline/escape must not forge a second log line or repaint the terminal.
+	// args carry operator/network text (tags, workdirs): an embedded
+	// newline/escape must not forge a log line or repaint the terminal.
 	a.writeErrLocked(fmt.Sprintf("%s\n", "==> "+textbound.SingleLine(textbound.RedactHome(fmt.Sprintf(format, args...)))))
 }

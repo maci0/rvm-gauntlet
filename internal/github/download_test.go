@@ -24,9 +24,8 @@ func TestDownloadRefusesForeignHosts(t *testing.T) {
 		if _, err := c.download(context.Background(), url); err == nil {
 			t.Errorf("download(%q) succeeded", url)
 		}
-		// downloadTo streams the (larger) binary the same way and must refuse the same URLs:
-		// it previously had no check at all, so the checksums file was guarded but the
-		// binary it verifies was not.
+		// downloadTo streams the (larger) binary and must refuse the same URLs, or the
+		// checksums file is guarded but the binary it verifies is not.
 		dst := filepath.Join(t.TempDir(), "bin")
 		if _, err := c.downloadTo(context.Background(), url, dst); err == nil {
 			t.Errorf("downloadTo(%q) succeeded", url)

@@ -13,14 +13,13 @@ import (
 	"github.com/maci0/sortie/internal/retry"
 )
 
-// TestDeleteDeployKeyRetriesTransient: DeleteDeployKey is a naturally
-// idempotent operation (delete by id; a key already gone is 404, which
-// DeleteDeployKey maps to success), so a transient failure mid-delete —
-// a 503, or a lost response after the server applied the delete — must
-// be retried by api like a GET, not strand the session on the first
-// attempt. rm/rollback rerun the whole removal after such a failure,
-// but each rerun pays a full machine probe; the retry belongs here,
-// inside the one call whose rerun is provably safe.
+// TestDeleteDeployKeyRetriesTransient: DeleteDeployKey is idempotent
+// (delete by id; an already-gone key is 404, mapped to success), so a
+// transient failure mid-delete (a 503, or a lost response after the
+// server applied the delete) must be retried by api like a GET, not
+// strand the session on the first attempt. rm/rollback rerun the whole
+// removal after such a failure, but each rerun pays a full machine
+// probe; the retry belongs inside the one call whose rerun is provably safe.
 func TestDeleteDeployKeyRetriesTransient(t *testing.T) {
 	var deletes atomic.Int32
 	gone := false
@@ -57,9 +56,9 @@ func TestDeleteDeployKeyRetriesTransient(t *testing.T) {
 	apiBase = srv.URL
 	t.Cleanup(func() { apiBase = old })
 
-	// Millisecond backoff: this proves the attempt count converges, it must
-	// not burn Network's real 2s+4s waits (the retry-after timing itself is
-	// retry's job, pinned in internal/retry with a virtual clock).
+	// Millisecond backoff: this proves the attempt count converges without
+	// burning Network's real 2s+4s waits (retry-after timing is pinned in
+	// internal/retry with a virtual clock).
 	fast := retry.Policy{Attempts: 5, Base: time.Millisecond, Max: time.Millisecond}
 	c := &Client{token: "tok", http: srv.Client(), retryPolicy: &fast}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

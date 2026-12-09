@@ -40,7 +40,7 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 	}
 	// A repo dir with a leading space, and a branch that is a single NBSP plus a name
 	// (legal per check-ref-format: only ASCII space is banned), must survive GitCtx
-	// verbatim except for git's trailing newline. TrimSpace used to eat both.
+	// verbatim except for git's trailing newline. TrimSpace would eat both.
 	base := t.TempDir()
 	dir := filepath.Join(base, " leading repo")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -254,9 +254,9 @@ func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
 	t.Setenv("HOME", home)
 	repo := filepath.Join(home, "janeq-private-repo")
 	// A nonexistent -C dir makes git fail deterministically ("cannot
-	// change to ..."), so the assertions below always run: previously a
-	// stray global config could make git succeed and the test skipped —
-	// the leak check passed without ever looking at an error.
+	// change to ..."), so the assertions always run; otherwise a stray
+	// global config could make git succeed and the leak check pass
+	// without ever seeing an error.
 	if _, err := GitCtx(context.Background(), "-C", repo, "config", "user.email"); err == nil {
 		t.Fatalf("git -C %s config succeeded, want failure on the missing dir", repo)
 	} else {

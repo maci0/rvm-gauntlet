@@ -8,13 +8,12 @@ import (
 )
 
 // FuzzValidPubKey fuzzes validPubkey, the prompt-safety gate for the
-// authorized_keys line doctor reads from the sibling .pub. Its accepted
-// type+blob is embedded verbatim inside a double-quoted shell argument in
-// the cloud prompt (cloudPrompt), so any accepted value must be free of
-// every character that could break that quoting or split the line, and
-// must re-validate identically (round-trip): a missed metacharacter is
-// shell injection into the agent's prompt, and a value that validates
-// once but not again would strand a launch between prepare and prompt.
+// authorized_keys line doctor reads from the sibling .pub. cloudPrompt
+// embeds the accepted type+blob verbatim in a double-quoted shell
+// argument, so an accepted value must hold no character that breaks that
+// quoting or splits the line (else shell injection into the prompt), and
+// must re-validate identically (else a launch strands between prepare and
+// prompt).
 func FuzzValidPubKey(f *testing.F) {
 	blob := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef-structurally-valid-blob"))
 	for _, s := range []string{
@@ -55,8 +54,8 @@ func FuzzValidPubKey(f *testing.F) {
 		if strings.ContainsAny(got, "\r\n\"$`\\;|&<>(){}[]!#*?~ \t") && !strings.Contains(got, " ") {
 			t.Fatalf("validPubkey(%q) accepted shell-unsafe %q", in, got)
 		}
-		// Exactly one space separates type and blob; nothing else may ride
-		// along (no comment, no metacharacter, no second key line).
+		// Exactly type, one space, blob: no comment, metacharacter, or
+		// second key line.
 		fields := strings.Fields(got)
 		if len(fields) != 2 {
 			t.Fatalf("validPubkey(%q) = %q, want exactly type+blob", in, got)
@@ -81,24 +80,22 @@ func FuzzValidPubKey(f *testing.F) {
 		if derr != nil || len(decoded) < 16 {
 			t.Fatalf("validPubkey(%q) accepted blob that does not decode to >=16 bytes: %q (%v)", in, fields[1], derr)
 		}
-		// The blob must consist solely of base64 alphabet + padding:
-		// DecodeString alone tolerates discarded non-zero trailing bits
-		// (e.g. "...01="), which are inert here — the accepted text is
-		// embedded verbatim, never re-decoded — so only the charset is
-		// asserted, not canonical trailing bits.
+		// Blob is base64 alphabet + padding only. Non-canonical trailing
+		// bits (e.g. "...01=", tolerated by DecodeString) are inert since
+		// the text is embedded verbatim, never re-decoded, so only the
+		// charset is asserted.
 		for _, r := range fields[1] {
 			if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '+' || r == '/' || r == '=') {
 				t.Fatalf("validPubkey(%q) accepted non-base64 char %q in blob %q", in, r, fields[1])
 			}
 		}
-		// Round-trip: the accepted line re-validates to itself.
+		// The accepted line re-validates to itself.
 		again, err := validPubkey(got)
 		if err != nil || again != got {
 			t.Fatalf("validPubkey round-trip: validPubkey(%q) = %q, %v; want %q (from %q)", got, again, err, got, in)
 		}
-		// Cross the trust boundary validPubkey exists for: the value
-		// cloudPrompt embeds in a double-quoted shell argument must not
-		// be able to terminate that quoting or expand inside it.
+		// The value cloudPrompt embeds in a double-quoted shell argument
+		// must not terminate that quoting or expand inside it.
 		prompt, err := cloudPrompt("https://ntfy.sh/", "sortie-fuzz", in, 1, "", false)
 		if err != nil {
 			t.Fatalf("validPubkey accepted %q but cloudPrompt rejected it: %v", in, err)

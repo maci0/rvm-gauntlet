@@ -3,9 +3,9 @@ package textbound
 import "testing"
 
 // TestRedactHomeTrailingSeparator: $HOME with a trailing separator (a
-// padded HOME env) must still collapse — DisplayPath's Rel rule copes,
-// RedactHome's literal match missed it, leaking the username-bearing
-// home verbatim into shareable snippets.
+// padded HOME env) must still collapse, as under DisplayPath's Rel rule;
+// a literal match misses it, leaking the username-bearing home verbatim
+// into shareable snippets.
 func TestRedactHomeTrailingSeparator(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home+"/")

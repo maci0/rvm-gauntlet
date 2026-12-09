@@ -85,10 +85,10 @@ func FuzzDisplayPathAndRedactHome(f *testing.F) {
 		// requires equality (after SingleLine): a substring check for
 		// early components false-fires when a dropped component's text
 		// equals a kept one (all-"a" paths). Home-collapsed output
-		// (~...) carries the full home-relative tail, so the oracle
-		// there is Rel-based: output[1:] is SingleLine(Rel(home, in)).
+		// (~...) carries the full home-relative tail, so there the
+		// oracle is output[1:] == SingleLine(Rel(home, in)).
 		// DisplayPath output is display text, not a path: re-rendering
-		// "~/x" need not be idempotent, so no idempotence claim here.
+		// "~/x" need not be idempotent, so no idempotence claim.
 		if strings.HasPrefix(dp, "~") {
 			p2 := strings.ToValidUTF8(in, "�")
 			if rel, err := filepath.Rel(norm.NFC.String(home), norm.NFC.String(p2)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+sep) {

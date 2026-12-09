@@ -9,9 +9,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// agyLog must honor a padded-absolute XDG_CACHE_HOME and treat a blank one
-// as unset (home cache), like cli.cacheDir; os.UserCacheDir errors on both
-// and the old TempDir fallback silently split the agy log from the cache.
+// agyLog, like cli.cacheDir, honors a padded-absolute XDG_CACHE_HOME and
+// treats a blank one as unset (home cache); os.UserCacheDir errors on both,
+// and a TempDir fallback would split the agy log from the cache.
 func TestAgyLogCacheDirRules(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	s := &session.Session{ID: "1207-150000"}
@@ -31,16 +31,16 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("blank XDG: agyLog err = %v", err)
 	}
-	// Blank counts as unset: platform cache dir (cli.cacheDir rule),
-	// never a hardcoded ~/.cache split from every other cache file.
+	// Blank is unset: platform cache dir (cli.cacheDir rule), never a
+	// hardcoded ~/.cache split from the other cache files.
 	if want, err := userCacheDir(); err != nil {
 		t.Fatalf("userCacheDir() = %v", err)
 	} else if want2 := filepath.Join(want, "sortie", "agy", s.ID+".log"); got != want2 {
 		t.Errorf("blank XDG: agyLog = %q, want %q (platform cache dir)", got, want2)
 	}
 
-	// Relative XDG_CACHE_HOME refuses (like cli.cacheDir) instead of
-	// falling back to the temp dir, which split the log from the cache.
+	// Relative XDG_CACHE_HOME errors (like cli.cacheDir), never falls back
+	// to the temp dir.
 	t.Setenv("XDG_CACHE_HOME", "relative/cache")
 	if got, err := agyLog(s); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("relative XDG: agyLog = %q, %v, want relative refusal", got, err)
@@ -50,8 +50,8 @@ func TestAgyLogCacheDirRules(t *testing.T) {
 	}
 }
 
-// agyLogPath is agyLog for tests that must plant/read the log file: a
-// resolution error here is a test-environment failure, not behavior.
+// agyLogPath is agyLog for tests that plant or read the log: a resolution
+// error is a test-environment failure, not behavior.
 func agyLogPath(s *session.Session) string {
 	p, err := agyLog(s)
 	if err != nil {

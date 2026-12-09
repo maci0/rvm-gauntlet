@@ -11,9 +11,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// ls must name why a machine reads unknown (here: no grok login, so the
-// RPC token load fails) instead of a bare "unknown" column that sends
-// the operator debugging the provider instead of their login.
+// ls names why a machine reads unknown (here: no grok login, so the RPC
+// token load fails); a bare "unknown" sends the operator debugging the
+// provider instead of their login.
 func TestListWarnsProbeCause(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home) // no ~/.grok/auth.json
@@ -36,12 +36,12 @@ func TestListWarnsProbeCause(t *testing.T) {
 	}
 }
 
-// soleLaunch on a corrupt store must warn with the List cause instead
-// of silently disabling the boot terminal (fail-closed, but visible).
+// soleLaunch on a corrupt store warns with the List cause rather than
+// silently disabling the boot terminal (fail-closed, but visible).
 func TestSoleLaunchWarnsListError(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}
-	// Plant a corrupt session file so List errors.
+	// A corrupt session file makes List error.
 	if err := os.WriteFile(filepath.Join(dir, "1207-999999.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}

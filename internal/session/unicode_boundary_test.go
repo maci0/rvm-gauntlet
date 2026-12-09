@@ -14,10 +14,9 @@ import (
 // U+2029 line separators, invisible Mn/Lo fillers IDNA/display drop
 // (U+034F, U+115F/U+1160, U+17B4/U+17B5), and lone surrogate escapes
 // (which encoding/json decodes to U+FFFD, silently corrupting the stored
-// field). Variation selectors are in legitimately used emoji/branch
-// names, so they are not rejected; replacements produced by json decoding
-// a surrogate CAN be told apart only pre-decode, so the raw file bytes
-// are scanned for \ud800-\udfff escapes.
+// field). Variation selectors appear in legitimate emoji/branch names, so
+// they pass. A U+FFFD decoded from a surrogate is distinguishable only
+// pre-decode, so the raw file bytes are scanned for \ud800-\udfff escapes.
 func TestValidateRejectsFormatChars(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	for _, tc := range []struct{ name, body, id string }{

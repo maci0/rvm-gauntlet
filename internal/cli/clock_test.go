@@ -9,9 +9,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestAppClockInjection pins the deterministic clock seam: with Now fixed, sessionAge
-// and the start-of-run timestamp are pure functions of the injected instant, and the
-// nil-Now default still tracks the real wall clock.
+// TestAppClockInjection: with Now fixed, sessionAge and the start-of-run timestamp are
+// pure functions of the injected instant; nil Now tracks the wall clock.
 func TestAppClockInjection(t *testing.T) {
 	t.Parallel()
 	fixed := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
@@ -25,11 +24,11 @@ func TestAppClockInjection(t *testing.T) {
 	if got := sessionAgeAt(fixed, fixed.Add(-2*time.Hour)); got != 2*time.Hour {
 		t.Errorf("sessionAgeAt = %s, want 2h", got)
 	}
-	// Session ID derives only from the injected instant: same instant, same ID, byte-for-byte.
+	// Session ID derives only from the injected instant.
 	if a, b := session.NewID(app.now()), session.NewID(fixed); a != b {
 		t.Errorf("NewID(injected) = %s, want %s", a, b)
 	}
-	// Default (nil Now) still works and is near wall time.
+	// nil Now is near wall time.
 	def := &App{}
 	if d := def.now().Sub(time.Now()); d < -time.Minute || d > time.Minute {
 		t.Errorf("default now skew = %s, want ~0", d)
@@ -41,13 +40,12 @@ func TestAppClockInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Store = st
-	// list() probes backends, which for ssh is offline; age must still render from `fixed`.
+	// list() probes backends (ssh is offline here); age still renders from `fixed`.
 	if err := app.list(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	// sessionAgeAt rounds to the minute, so 3h renders exactly "3h0m" —
-	// pin that one rendering (a looser "contains 3h" would also pass a
-	// wrong 3-days/3-weeks age and hide an injected-clock regression).
+	// sessionAgeAt rounds to the minute, so 3h renders exactly "3h0m";
+	// a looser "contains 3h" would pass a wrong 3-days/3-weeks age.
 	if out := app.Out.(*bytes.Buffer).String(); !strings.Contains(out, "3h0m") {
 		t.Errorf("list output %q lacks exact injected 3h0m age", out)
 	}

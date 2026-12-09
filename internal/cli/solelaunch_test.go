@@ -41,9 +41,9 @@ func TestSoleLaunch(t *testing.T) {
 	if app.soleLaunch(me) {
 		t.Error("a pending launch for the same repo does not block the boot terminal")
 	}
-	// A zero Created (legacy/minimal) has no instant to judge: it is a
-	// crashed launch, not a forever-pending one (now.Sub(zero) saturates
-	// negative, which used to block every later launch of the repo).
+	// A zero Created (legacy/minimal) counts as a crashed launch, not a
+	// forever-pending one that blocks every later launch of the repo
+	// (now.Sub(zero) saturates).
 	zeroed := &session.Session{ID: "20261208-005800", Backend: "grok", Repo: "o/zero"}
 	if err := st.Save(zeroed); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestSoleLaunch(t *testing.T) {
 		t.Error("a zero-Created addressless session blocks the boot terminal")
 	}
 	// A future Created (clock stepped back) clamps to pending, like
-	// sessionAgeAt: negative sat-age must not read as long-expired.
+	// sessionAgeAt: a negative age must not read as long-expired.
 	future := &session.Session{ID: "20261208-005950", Backend: "grok", Repo: "o/future", Created: now.Add(time.Hour)}
 	if err := st.Save(future); err != nil {
 		t.Fatal(err)

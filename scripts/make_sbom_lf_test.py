@@ -1,12 +1,11 @@
 """Pin that make-sbom.py emits LF bytes on every platform.
 
-The CycloneDX SBOM ships in release assets and its bytes feed checksums;
-on a Windows (or CRLF-translating) host, open(..., "w") without
-newline= would translate "\n" to CRLF and change the asset. Also pin
-that ambient GOFLAGS tags cannot widen/narrow the compiled inventory:
-a bogus service tag must not pull in tailscale.com/client/web (and its
-web-client-prebuilt assets), which the shipped ts_omit_* build omits.
-Run: python3 scripts/make_sbom_lf_test.py  (or under pytest).
+The SBOM is a release asset covered by checksums; on a CRLF-translating
+host, open(..., "w") without newline= would change its bytes. Also pin
+that ambient GOFLAGS cannot widen/narrow the compiled inventory: it must
+not pull in tailscale.com/client/web (and its web-client-prebuilt
+assets), which the shipped ts_omit_* build omits, and that a missing
+go.sum fails. Run: python3 scripts/make_sbom_lf_test.py (or under pytest).
 """
 import json
 import subprocess
@@ -29,11 +28,9 @@ def test_sbom_lf() -> None:
 
 
 def test_sbom_ignores_ambient_goflags() -> None:
-    # Ambient GOFLAGS must not widen the inventory: -mod=mod is dropped
-    # (rebuilt to -mod=readonly) and a stray GOWORK ignored, while a
-    # supplied -tags= is carried verbatim. With ts_omit_webclient the
-    # web-client-prebuilt module (JS assets only compiled untagged)
-    # must stay absent and the shipped tailcat module present.
+    # -mod=mod becomes -mod=readonly and a stray GOWORK is ignored; -tags=
+    # is carried verbatim. With ts_omit_webclient, web-client-prebuilt (JS
+    # assets compiled only untagged) stays absent and tailcat present.
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "sbom.json")
@@ -54,8 +51,7 @@ def test_sbom_ignores_ambient_goflags() -> None:
 
 
 def test_sbom_missing_go_sum_fails() -> None:
-    # go.sum is the verified inventory the SBOM hashes; a missing go.sum
-    # must fail the release, not silently emit a hashless SBOM.
+    # A missing go.sum must fail, not emit a hashless SBOM.
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "sbom.json")
         r = subprocess.run(

@@ -2,9 +2,7 @@ name: release
 on:
   push:
     tags: ["v*"]
-# No workflow-level token: `contents: write` is scoped to the publish job
-# below, so the build/tag-check steps run with the default read-only token
-# and a compromised build step cannot publish over the release.
+# Read-only by default: `contents: write` is scoped to the release job.
 permissions:
   contents: read
 # One release run at a time per tag, never cancelled: a cancelled publish can leave a half-uploaded release.
@@ -16,8 +14,8 @@ jobs:
     outputs:
       subjects: ${{ steps.build.outputs.subjects }}
     runs-on: ubuntu-24.04
-    # Only this job publishes (`gh release upload`/`edit`); the write token
-    # never reaches steps that merely build or check the tag.
+    # Only this job publishes (`gh release upload`/`edit`); only its Publish
+    # step gets the token (GH_TOKEN), not the build or tag-check steps.
     permissions:
       contents: write
     timeout-minutes: 20
@@ -28,7 +26,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # Explicit, so the module cache does not silently vanish if a future action version flips its default.
+          # Explicit, so a changed action default cannot drop the module cache.
           cache: true
           cache-dependency-path: go.sum
       - name: Check tag and CHANGELOG before building
@@ -37,67 +35,52 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$v" || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z" >&2; exit 1; }
           awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > dist-notes.md
-          # Non-empty means content lines, not just a heading: scripts/check_changelog.py
-          # enforces the AGENTS.md rule that the section must be non-empty, so a
-          # header-only stub cannot publish an empty release note.
+          # The section needs content lines, not just headings (AGENTS.md).
           PYTHONWARNINGS=error python3 scripts/check_changelog.py "$v" || exit 1
-      # `make release` runs `make check`, which requires shellcheck on PATH: the ubuntu
-      # runner image ships it, but install it guarded so a future image without it cannot
-      # fail the release after the tag check has passed. Pinned to the noble (24.04)
-      # candidate so a floating install cannot silently change the gate's version.
+      # `make release` runs `make check`, which needs shellcheck: the image ships it; the
+      # guarded install covers a future image without it. Pinned to the noble (24.04)
+      # candidate so the gate's version only changes deliberately.
       - run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck=0.9.0-1; }
       - name: Build
         id: build
         run: |
           set -eu -o pipefail
           make release VERSION="${GITHUB_REF_NAME#v}"
-          # Fail the release if checksums.txt does not verify against the
-          # built assets (a truncated/stale checksum list must not ship).
+          # A truncated or stale checksums.txt must not ship.
           (cd dist && sha256sum -c checksums.txt)
-          # Subjects for SLSA provenance: the signed inventory downstream
-          # `update` verifies is checksums.txt itself plus the binaries,
-          # LICENSE, THIRD-PARTY and SBOM it does not list. Attest every
-          # asset except the provenance file the generator adds.
+          # SLSA provenance subjects: every asset except the provenance file
+          # the generator adds (checksums.txt, which `update` verifies, plus the
+          # binaries, LICENSE, THIRD-PARTY and the SBOM it does not list).
           v="${GITHUB_REF_NAME#v}"
-          # With pipefail set above, a sha256sum failure (a missing release
-          # binary) fails the step and never reaches the encode: run
-          # sha256sum first, then encode, so no empty subjects can publish.
+          # sha256sum runs before the encode, so a missing binary fails the
+          # step and no empty subjects publish.
           subjects_raw=$(cd dist && sha256sum "sortie_${v}_linux_amd64" "sortie_${v}_linux_arm64" "sortie_${v}_darwin_amd64" "sortie_${v}_darwin_arm64" "sortie_${v}.cdx.json" LICENSE THIRD-PARTY-LICENSES.txt checksums.txt)
           subjects=$(printf '%s' "$subjects_raw" | base64 -w0)
           echo "subjects=$subjects" >> "$GITHUB_OUTPUT"
-      # dist-notes.md is extracted before the build and reused as the release notes:
-      # `make release` recreates dist/, so a notes file under dist/ would not survive it.
+      # dist-notes.md lives outside dist/, which `make release` recreates.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu -o pipefail
-          # Assert the exact asset set `update` and the checksummed contract expect
-          # before anything is published, so a missing/extra file fails here rather
-          # than shipping a half-set release. checksums.txt covers dist/sortie_*
-          # plus LICENSE/THIRD-PARTY (see Makefile); the SBOM is named per AGENTS.md.
+          # Assert the asset set `update` and the checksums expect before publishing
+          # anything. checksums.txt covers dist/sortie_* plus LICENSE/THIRD-PARTY (see
+          # Makefile); the SBOM is named per AGENTS.md.
           v="${GITHUB_REF_NAME#v}"
-          # if-form, not A && B || C: the || arm must run only when a test
-          # fails, never when the chain succeeds and the error arm's echo
-          # happens to succeed/fail.
+          # if-form, not A && B || C, so the error arm runs only when a test fails.
           if ! { test -f "dist/sortie_${v}_linux_amd64" && test -f "dist/sortie_${v}_linux_arm64" && test -f "dist/sortie_${v}_darwin_amd64" && test -f "dist/sortie_${v}_darwin_arm64"; }; then
             echo "dist/ misses a release binary for $v" >&2; ls dist >&2; exit 1
           fi
           if ! { test -f dist/checksums.txt && test -f dist/LICENSE && test -f dist/THIRD-PARTY-LICENSES.txt && test -f "dist/sortie_${v}.cdx.json"; }; then
             echo "dist/ misses release metadata for $v" >&2; ls dist >&2; exit 1
           fi
-          # Keep the release a draft until every asset is uploaded AND read back,
-          # then publish it, so `update` never sees checksums.txt and a binary from
-          # different uploads — and never new notes over old assets.
-          # Re-running after a failed upload must finish the job: a missing release
-          # is created as a draft; a draft left by a failed attempt is completed and
-          # only then undrafted; an already-published release (prior attempt
-          # finished) is hidden back to a draft first, because `upload --clobber`
-          # deletes each asset before re-uploading it (gh warns the originals are
-          # lost if the upload then fails) and `edit` would publish new
-          # title/notes over the old set. Editing notes before the upload would
-          # expose that same half-updated state on the draft path too, so notes
-          # are written only after the verified upload, just before undrafting.
+          # Keep the release a draft until every asset is uploaded AND read back, so
+          # `update` never sees checksums.txt and a binary from different uploads, nor
+          # new notes over old assets. A rerun finishes the job: a missing release is
+          # created as a draft; a leftover draft is completed; a published release is
+          # first hidden back to a draft, since `upload --clobber` deletes each asset
+          # before re-uploading it. Notes are written only after the verified upload,
+          # just before undrafting.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
           else
@@ -109,19 +92,14 @@ jobs:
             is_draft=true
           fi
           # Explicit list, not dist/sortie_*: the glob also matches the SBOM
-          # (sortie_${v}.cdx.json), uploading it twice, and would silently
-          # ship any stray sortie_* file make release left in the directory.
+          # (uploading it twice) and any stray sortie_* file.
           assets="dist/sortie_${v}_linux_amd64 dist/sortie_${v}_linux_arm64 dist/sortie_${v}_darwin_amd64 dist/sortie_${v}_darwin_arm64 dist/checksums.txt dist/LICENSE dist/THIRD-PARTY-LICENSES.txt dist/sortie_${v}.cdx.json"
-          # Word splitting of $assets is intentional here (the list above is
-          # fixed literals, no glob chars or spaces in an element); quoting
-          # it would pass one bogus "a b c" path to gh instead of 8 assets.
+          # $assets is split on purpose: fixed literals, no glob chars or spaces.
           # shellcheck disable=SC2086 # intentional splitting of the fixed asset list above
           gh release upload "$GITHUB_REF_NAME" $assets --clobber
-          # Read the asset set back and compare it exactly before undrafting: an
-          # upload that reports success but drops or renames a file must fail
-          # here, while the release is still an invisible draft a rerun can redo.
-          # The provenance job's *.intoto.jsonl from an earlier run are not this
-          # job's uploads, so a rerun skips them instead of staying a draft.
+          # Compare the uploaded set exactly before undrafting, so a dropped or
+          # renamed file fails while the draft is still invisible and redoable.
+          # An earlier run's provenance *.intoto.jsonl are excluded.
           # shellcheck disable=SC2086 # intentional splitting of the fixed asset list above
           want=$(for f in $assets; do basename "$f"; done | LC_ALL=C sort)
           got=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".intoto.jsonl") | not)' | LC_ALL=C sort)
@@ -132,9 +110,9 @@ jobs:
             exit 1
           fi
           gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file dist-notes.md --draft=false
-  # SLSA provenance for every shipped asset. The generator verifies its own
-  # ref at runtime and fails on a SHA pin, so it is the one deliberate
-  # exception to full-SHA action pins (v2.1.0 = f7dd8c54c2067bafc12ca7a55595d5ee9b75204a).
+  # SLSA provenance for every shipped asset. The generator verifies its own ref
+  # at runtime and fails on a SHA pin: the one exception to full-SHA action pins
+  # (v2.1.0 = f7dd8c54c2067bafc12ca7a55595d5ee9b75204a).
   provenance:
     needs: release
     permissions:

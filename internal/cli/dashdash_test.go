@@ -1,6 +1,6 @@
-// Leading "--" ends flag parsing for the hand-parsed commands too, like
-// flag.FlagSet (wait/rm/update): what follows is a positional, never a flag
-// or help. A bare "-" is a positional (bad ID), never a flag.
+// Leading "--" ends flag parsing for the hand-parsed commands too, as in
+// flag.FlagSet (wait/rm/update): what follows is positional, never a flag
+// or help. A bare "-" is positional (bad ID), never a flag.
 package cli
 
 import (

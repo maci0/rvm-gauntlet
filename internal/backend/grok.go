@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	// grokWaitS is a ~58-minute sleep holding the VM between agent steps. Grok moves a foreground
-	// command to the background after ~54 min; cloudPrompt tells the agent to re-run the release
-	// check immediately when a sleep returns or times out, so the longer wait is safe.
+	// grokWaitS is a ~58-minute sleep holding the VM between agent steps. Grok backgrounds a
+	// foreground command after ~54 min; safe because cloudPrompt has the agent re-run the release
+	// check at once when a sleep returns or times out.
 	grokWaitS = 3500
 	// cursorRPC is the Connect endpoint the grok CLI itself calls, authenticated with its own login.
 	cursorRPC  = "https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/"
@@ -72,8 +72,8 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 	if err != nil {
 		return err
 	}
-	// After the address, so the provider has already titled the agent from its prompt and does not
-	// overwrite this name. A failed rename costs only the label.
+	// After the address, so the provider's prompt-derived title does not overwrite this name. A
+	// failed rename costs only the label.
 	if err := nameAgent(ctx, s); err != nil && env.Log != nil {
 		fmt.Fprintf(env.Log, "warning: could not name agent %s: %s\n", s.Agent, textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
@@ -106,8 +106,7 @@ func grokToken() (string, error) {
 	var auth map[string]struct {
 		Key string `json:"key"`
 	}
-	// auth.json holds only the session entry; cap the decode at 1MiB so a
-	// runaway/corrupt file cannot be buffered whole on every rpc call.
+	// 1MiB cap: a runaway/corrupt auth.json is not buffered whole every rpc call.
 	if err := json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&auth); err != nil {
 		return "", fmt.Errorf("grok login in ~/.grok/auth.json: parse: %w", err)
 	}
@@ -117,10 +116,9 @@ func grokToken() (string, error) {
 	return auth["cursor::session"].Key, nil
 }
 
-// rpcReadOnly marks the Connect methods that are safe to retry: reads may
-// re-issue on transient failures, mutations (Archive*) get one attempt, like
-// the GitHub client's non-safe methods — a retry after a lost response could
-// re-issue a state change whose first outcome is unknown.
+// rpcReadOnly marks the Connect methods safe to retry on transient failures.
+// Mutations (Archive*) get one attempt (like the GitHub client's non-safe methods): a
+// retry after a lost response could repeat a state change.
 var rpcReadOnly = map[string]bool{
 	"GetBackgroundComposerInfo":         true,
 	"GetBackgroundComposerConversation": true,
@@ -135,42 +133,33 @@ func rpcAttempts(method string) int {
 	return 1
 }
 
-// Test seams (mirroring github.apiBase): tests point the client at a local
-// server and a fake login instead of ~/.grok/auth.json. rpcBackoffBase is
-// the retry wait before the second attempt; a test proving the retry count
-// shrinks it to milliseconds instead of burning Network's real 2s+ waits
-// (attempt counts stay rpcAttempts-driven either way).
+// Test seams (like github.apiBase): tests point the client at a local server
+// and a fake login instead of ~/.grok/auth.json. rpcBackoffBase is the wait
+// before the second attempt; retry-count tests shrink it to milliseconds
+// (attempt counts stay rpcAttempts-driven).
 var (
 	rpcToken    = grokToken
 	rpcEndpoint = cursorRPC
-	// rpcHTTPClient returns the process-wide Connect client: one Transport
-	// for every rpc call, so keep-alive connections pool and retry attempts
-	// reuse them. A fresh &http.Client{Timeout: rpcTimeout} per call (the
-	// old default) builds a new Transport each time — its idle connections
-	// linger unreachable until the idle timeout, one fresh TCP+TLS+HTTP/2
-	// handshake per Status poll in ls, and the bodies that were read to EOF
-	// cannot hand their connection to the next call. Tests replace the
-	// whole pointer (srv.Client()).
+	// rpcHTTPClient is the process-wide Connect client: one Transport, so
+	// keep-alive connections pool across calls and retries instead of one
+	// TCP+TLS+HTTP/2 handshake per ls Status poll. Tests replace the whole
+	// pointer (srv.Client()).
 	rpcHTTPClient  = &http.Client{Timeout: rpcTimeout, Transport: &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second}}
 	rpcBackoffBase = retry.Network.Base
-	// rpcSleep waits between Connect retries; production leaves it nil
-	// (retry's real timer). A simulator sets it — mirrored from
-	// cli.App.Sleep at wiring — so retry backoff steps virtual time
-	// instead of host time, like rpcNow for the Retry-After parse.
+	// rpcSleep waits between Connect retries; nil is retry's real timer. A
+	// simulator sets it (SetRPCSleep) so backoff steps virtual time.
 	rpcSleep func(ctx context.Context, d time.Duration) error
-	// rpcNow supplies the wall clock for HTTP-date Retry-After parsing;
-	// production leaves it nil (time.Now in rpcNowTime). A simulator/test
-	// sets it so a date-form hint derives a reproducible wait, mirroring
-	// github.Client.now. Status/Release carry no Env, so — like rpcToken —
-	// this seam is package-level rather than threaded through Backend.
+	// rpcNow is the wall clock for HTTP-date Retry-After parsing; nil is
+	// time.Now. A simulator/test sets it for a reproducible wait, like
+	// github.Client.now. Package-level (like rpcToken) because
+	// Status/Release carry no Env.
 	rpcNow func() time.Time
 )
 
 // rpcMu guards rpcSleep/rpcNow: cli.dispatch rewires both per run while
-// `ls`/`status` worker goroutines still read them through rpc — an
-// unguarded write races those reads (same shape as vm.DialSleep). Writes
-// go through SetRPCSleep/SetRPCNow, reads through rpcSleepFn/rpcNowTime;
-// tests assign the vars directly before any concurrent reader exists.
+// `ls`/`status` worker goroutines read them through rpc (same shape as
+// vm.DialSleep). Writes go through SetRPCSleep/SetRPCNow, reads through
+// rpcSleepFn/rpcNowTime; tests assign the vars before any concurrent reader.
 var rpcMu sync.Mutex
 
 // rpcNowTime is the rpc clock: the injected rpcNow, else the real wall clock.
@@ -191,8 +180,8 @@ func rpcSleepFn() func(ctx context.Context, d time.Duration) error {
 }
 
 // SetRPCSleep mirrors cli.App.Sleep into rpcSleep; nil keeps retry's real
-// timer. Status/Release carry no Env/App, so cli.dispatch does this once
-// per run — the same package-level shape as rpcNow/rpcToken.
+// timer. cli.dispatch calls it once per run, since Status/Release carry no
+// Env/App.
 func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 	rpcMu.Lock()
 	rpcSleep = sleep
@@ -200,22 +189,19 @@ func SetRPCSleep(sleep func(ctx context.Context, d time.Duration) error) {
 }
 
 // SetRPCNow mirrors cli.App.Now into rpcNow; nil keeps the real wall clock.
-// Like SetRPCSleep, cli.dispatch does this once per run — the same
-// package-level shape as SetRPCSleep/rpcToken — so grok's HTTP-date
-// Retry-After waits and decided_at stamps derive from the App clock
-// (a simulator's seeded instant) instead of the host wall clock.
-// Status/Release carry no Env/App and rpc/Status/Release do not receive
-// Env.Now explicitly (launchAt receives Env.Now explicitly instead).
+// cli.dispatch calls it once per run (Status/Release carry no Env/App), so
+// grok's HTTP-date Retry-After waits and decided_at stamps derive from the
+// App clock (a simulator's seeded instant). launchAt receives Env.Now
+// explicitly instead.
 func SetRPCNow(now func() time.Time) {
 	rpcMu.Lock()
 	rpcNow = now
 	rpcMu.Unlock()
 }
 
-// rpcStatusError is a non-200 Connect response, mirroring github's
-// statusError: callers and tests match the numeric Code (errors.As)
-// instead of substring-matching the rendered status text, whose wording
-// is the peer's, not ours.
+// rpcStatusError is a non-200 Connect response, like github's statusError:
+// callers and tests match the numeric Code (errors.As), not the peer-worded
+// status text.
 type rpcStatusError struct {
 	Method string
 	Code   int
@@ -234,14 +220,11 @@ func (e *rpcStatusError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Method, e.Status)
 }
 
-// rpcClient is rpcHTTPClient with redirects held to the initial host:
-// rpc carries the grok login token, and a redirect to another host (or
-// an https->http downgrade on the same host) must not carry it off-host
-// or in cleartext. Tests point rpcEndpoint at a loopback server, whose
-// same-host hops still pass. The shared client is copied, never
-// mutated; a test-set CheckRedirect on it still runs first. *blocked is
-// set when a hop is rejected, so rpc fails permanently instead of
-// retrying a refusal.
+// rpcClient is rpcHTTPClient with redirects held to the initial host: rpc
+// carries the grok login token, which must not go off-host or in cleartext
+// (https->http downgrade). The shared client is copied, never mutated; a
+// test-set CheckRedirect on it still runs first. A rejected hop sets
+// *blocked, so rpc fails permanently instead of retrying the refusal.
 func rpcClient(blocked *atomic.Bool) *http.Client {
 	base := rpcHTTPClient
 	if base == nil {
@@ -294,9 +277,8 @@ func rpcPayload(ctx context.Context, method, contentType string, payload []byte,
 	}
 	var blocked atomic.Bool
 	hc := rpcClient(&blocked)
-	// Snapshot the test seams once per call: a test reassigns them
-	// (defer-restore) while retry attempts here still read them, and a
-	// torn read could send an attempt at a stale endpoint or client.
+	// Snapshot the test seams once per call: a test's defer-restore while
+	// retries run could otherwise send an attempt at a stale endpoint.
 	endpoint, base := rpcEndpoint, rpcBackoffBase
 	policy := retry.Network
 	policy.Base = base
@@ -342,8 +324,7 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 }
 
 // StatusErr is Status with the RPC cause on Unknown, so ls/status/Release
-// can name why the provider could not be read (no login, 401, timeout)
-// instead of a bare "unknown" that reads as provider silence.
+// can name why the provider could not be read (no login, 401, timeout).
 func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	st, _, err := grokStatus(ctx, s)
 	return st, err
@@ -373,11 +354,9 @@ func grokStatusOf(agent, status string, archived bool) (Status, bool, error) {
 	switch {
 	case archived:
 		return Stopped, false, nil
-	// QUEUED is a live agent the provider has not started yet: mapping it
-	// Unknown would block Release forever (its default fails closed) and
-	// strand a queued VM with no handle. PAUSED is the mirror: accepted
-	// then suspended, its turn over, so Release archives without asking
-	// the provider to resume it first.
+	// QUEUED is a live, not yet started agent: as Unknown, Release (fail
+	// closed) would block forever and strand the VM. PAUSED is accepted then
+	// suspended, its turn over: Release archives it without resuming first.
 	case strings.HasSuffix(status, "_RUNNING"), strings.HasSuffix(status, "_CREATING"),
 		strings.HasSuffix(status, "_QUEUED"):
 		return Running, false, nil
@@ -392,11 +371,9 @@ func grokStatusOf(agent, status string, archived bool) (Status, bool, error) {
 		strings.HasSuffix(status, "_PAUSED"):
 		return Stopped, paused, nil
 	}
-	// Unrecognized provider status (new enum value, renamed field): fail
-	// closed as Unknown, never Stopped. Release treats Stopped as
-	// already-released and skips Archive, so mapping an unknown live
-	// state to Stopped would strand a running VM with no handle; ls
-	// showing unknown for a new terminal state is the safe direction.
+	// Unrecognized status (new enum value, renamed field): Unknown, never
+	// Stopped, which Release takes as released and skips Archive, stranding
+	// a live VM. ls showing unknown for a new terminal state is safe.
 	return Unknown, false, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", agent, status)
 }
 
@@ -440,27 +417,21 @@ const holdFollowup = "My run on this VM is still going. Go back to step 3 now: r
 // Grok recycles a finished agent's VM, run and all. resumed reports whether a follow-up was sent.
 // Callers use it only while the run still goes: after the run, step 3 prints RELEASE at once.
 //
-// The status check and the follow-up POST are one read-modify-write across
-// processes: wait and attach poll Resume on independent timers (and an
-// operator can run status beside attach), so without serialization two
-// callers both read Finished before either POST lands and the agent gets
-// the same follow-up twice — a non-idempotent append the provider has no
-// deduplication key for. The per-session trust lock (O_EXCL file, stale-break
-// for a crashed holder) serializes check-and-send across processes; the
-// waiter re-reads status inside the lock, so it sends nothing once the
-// first caller's follow-up has flipped the agent to RUNNING. The lock file
-// lives in the cache dir beside the per-session log, one per session,
-// removed on release. A lost-response send (POST landed, reply dropped)
-// reconciles: the RPC error path re-reads status once and, only on a
-// proven non-Finished state, adopts the landed follow-up as this call's
-// resume instead of erroring into a duplicate send on the next poll.
+// The status check and follow-up POST are one read-modify-write across
+// processes: wait and attach (and an operator's status) poll Resume on
+// independent timers, and two callers both reading Finished would send the
+// follow-up twice, a non-idempotent append the provider cannot dedup. A
+// per-session trust lock (resumeLockPath) serializes check-and-send; the
+// waiter re-reads status inside it, so it sends nothing once the first
+// follow-up flipped the agent to RUNNING. A lost-response send (POST
+// landed, reply dropped) re-reads status once and, only on a proven
+// non-Finished state, adopts the landed follow-up as this call's resume.
 func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err error) {
 	if s.Agent == "" {
 		return false, nil
 	}
-	// An unreadable status is a failure the caller warns on, not a silent
-	// "not finished": folding a token/RPC error into (false, nil) hid a
-	// dead-login resume loop behind silence (resumeAgent warns on err).
+	// An unreadable status is an error (resumeAgent warns on it), not a
+	// silent "not finished" that would hide a dead-login resume loop.
 	if st, serr := (grok{}).StatusErr(ctx, s); serr != nil {
 		return false, fmt.Errorf("check agent %s before resume: %w", s.Agent, serr)
 	} else if st != Finished {
@@ -472,30 +443,23 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 	}
 	lock, lerr := acquireTrustLock(lockPath)
 	if lerr != nil {
-		// Fail soft like the status check above: a lock that cannot be
-		// taken (held past lockTimeout) must not error the caller's own
-		// work — the next poll retries. (false, nil) claims no resume,
-		// exactly like a non-Finished status.
+		// Fail soft: a lock held past lockTimeout must not error the
+		// caller's work; the next poll retries. (false, nil) claims no resume.
 		return false, nil
 	}
 	defer lock.release()
-	// Re-check under the lock: the caller ahead of us may already have
-	// sent this turn's follow-up. Propagate an unreadable recheck like
-	// the first check above: folding it into (false, nil) via Status
-	// hid a transient RPC failure behind a silent "not finished".
+	// Re-check under the lock: the caller ahead may already have sent this
+	// turn's follow-up. An unreadable recheck errors like the first check.
 	if st, serr := (grok{}).StatusErr(ctx, s); serr != nil {
 		return false, fmt.Errorf("recheck agent %s before resume: %w", s.Agent, serr)
 	} else if st != Finished {
 		return false, nil
 	}
 	if err := rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": holdFollowup}, nil); err != nil {
-		// Lost-response reconcile: the POST may have landed server-side
-		// before its reply was dropped. If a fresh status read proves the
-		// agent left Finished, this call's follow-up already landed —
-		// adopt it (resumed=true) instead of erroring, because the next
-		// poll would re-read Finished (status flip lag) and send a second
-		// identical follow-up the provider cannot dedup. Only a proven
-		// non-Finished adopts; Finished or unreadable keeps the error.
+		// The POST may have landed before its reply was dropped. A fresh
+		// status proving the agent left Finished adopts it (resumed=true);
+		// erroring would let the next poll, under status-flip lag, send a
+		// duplicate. Finished or unreadable keeps the error.
 		if st, serr := (grok{}).StatusErr(ctx, s); serr == nil && st != Finished {
 			return true, nil
 		}
@@ -504,10 +468,10 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 	return true, nil
 }
 
-// resumeLockPath names the per-session lock file Resume serializes on, in
-// the cache dir that holds the per-session log (agyLog) — one of the few
-// local paths a grok session has. s.ID is validated at session load and
-// reaches the file name only through that validation.
+// resumeLockPath names the per-session trust-lock target Resume serializes
+// on, in the cache dir of the per-session log (agyLog); the lock file
+// (target plus .lock) is removed on lock release. s.ID reaches the name
+// only through session-load validation.
 func resumeLockPath(s *session.Session) (string, error) {
 	logPath, err := agyLog(s)
 	if err != nil {
@@ -522,17 +486,14 @@ func resumeLockPath(s *session.Session) (string, error) {
 
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).
 //
-// Idempotent: rm/rollback retry Release after any failure, and Archive
-// itself is never retried (rpcAttempts=1) because a lost-response archive
-// may have landed server-side. So Release first reads status: an already
-// stopped/archived agent needs no second archive, and a retry after a
-// lost-response 503 adopts the archive that applied instead of issuing
-// another. Only a proven live agent is archived: an unreadable status
-// (Unknown — provider down, login missing/expired, ctx cancelled) fails
-// closed instead of archiving blind and reporting success, because a
-// caller that forgets the session on this error path would strand a
-// maybe-live agent with no handle. The session survives the error, so
-// rm can be retried once the provider answers.
+// Idempotent: rm/rollback retry Release after any failure, and Archive is
+// never retried (rpcAttempts=1) since a lost-response archive may have
+// landed. So Release reads status first: a stopped/archived agent needs no
+// second archive (a retry after a lost-response 503 adopts the one that
+// applied). Only a proven live agent is archived; an unreadable status
+// (provider down, login missing/expired, ctx cancelled) fails closed rather
+// than archive blind and report success, which would let a caller forget a
+// maybe-live agent. The session survives the error, so rm can be retried.
 func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
 		return nil
@@ -544,8 +505,8 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 	case st == Stopped, st == Running, st == Finished, st == Failed, st == Refused:
 		return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
 	default: // Unknown: no proven state; never archive blind.
-		// Name the cause: a bare "unreadable" sent the operator to retry
-		// blind instead of re-running grok login or awaiting the provider.
+		// Name the cause, so the operator knows to re-run grok login or
+		// await the provider.
 		if serr != nil {
 			return fmt.Errorf("release agent %s: status unreadable (%w); session kept for retry", s.Agent, serr)
 		}

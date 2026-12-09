@@ -16,9 +16,8 @@ import (
 // re-parse identically, and ordering must match big-integer comparison
 // (no overflow wrap), be antisymmetric and reflexive. CompareTags
 // must agree: 2 iff either side is unparseable, else Compare's result.
-// The exported API is also exercised from other packages' fuzz tests,
-// but this package had no harness of its own: a regression in Parse's
-// digit/overflow gate was only reachable via those wider surfaces.
+// Other packages' fuzz tests reach this API only through wider surfaces;
+// this harness hits Parse's digit/overflow gate directly.
 func FuzzParseAndCompare(f *testing.F) {
 	for _, s := range []string{
 		"v1.2.3",

@@ -11,12 +11,10 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestGrokReleaseIdempotent: calling Release twice on an already-archived
-// agent must converge to success, not fail. rm is retried after a crash
-// between Release and session removal; a second Archive on an archived
-// composer may error server-side, stranding the session forever. The
-// second execution reads status first and skips the archive when the
-// agent is already stopped/archived.
+// TestGrokReleaseIdempotent: a second Release (rm retried after a crash
+// between Release and session removal) must succeed. A second Archive may
+// error server-side, stranding the session forever, so Release reads
+// status first and skips archiving a stopped/archived agent.
 func TestGrokReleaseIdempotent(t *testing.T) {
 	var archives atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -24,15 +22,14 @@ func TestGrokReleaseIdempotent(t *testing.T) {
 		case r.URL.Path == rpcEndpointPath("GetBackgroundComposerInfo"):
 			fmt.Fprint(w, `{"composer":{"composer":{"status":"COMPOSER_STATUS_ARCHIVED","isArchived":true}}}`)
 		case r.URL.Path == rpcEndpointPath("ArchiveBackgroundComposer"):
-			// Second archive errors, like a stateful provider that rejects
-			// archiving an already-archived agent.
+			// Second archive errors, like a provider rejecting re-archive.
 			if archives.Add(1) > 1 {
 				w.WriteHeader(http.StatusBadRequest)
 				fmt.Fprint(w, `{"message":"already archived"}`)
 				return
 			}
-			// First server-side archive succeeds but the reply is lost is
-			// not simulated here; this handler models the sequential rerun.
+			// Models the sequential rerun; the lost-reply case is
+			// TestGrokReleaseLostResponse.
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprint(w, `{}`)
 		default:
@@ -60,9 +57,9 @@ func TestGrokReleaseIdempotent(t *testing.T) {
 }
 
 // TestGrokReleaseLostResponse: Archive lands server-side but the reply is
-// dropped. rpc never retries the mutation (rpcAttempts=1), Release returns
-// the error, and the caller retries Release. The retry must reconcile by
-// status (now archived) and succeed without a second archive.
+// dropped. rpc never retries the mutation (rpcAttempts=1), so Release
+// errors and the caller retries it; the retry must reconcile by status
+// (now archived) and succeed without a second archive.
 func TestGrokReleaseLostResponse(t *testing.T) {
 	var archives atomic.Int32
 	var archived atomic.Bool
@@ -77,8 +74,7 @@ func TestGrokReleaseLostResponse(t *testing.T) {
 		case r.URL.Path == rpcEndpointPath("ArchiveBackgroundComposer"):
 			archives.Add(1)
 			archived.Store(true)
-			// Fail the first archive as a lost response / transient 503 after
-			// applying the change server-side.
+			// First archive: applied server-side, then a 503 (lost response).
 			w.WriteHeader(http.StatusServiceUnavailable)
 			fmt.Fprint(w, `{"message":"try again"}`)
 		default:
@@ -106,7 +102,7 @@ func TestGrokReleaseLostResponse(t *testing.T) {
 }
 
 func rpcEndpointPath(method string) string {
-	// rpc concatenates rpcEndpoint+method; httptest sets rpcEndpoint to
-	// srv.URL+"/", so the request path is "/"+method.
+	// rpc requests rpcEndpoint+method and rpcEndpoint is srv.URL+"/", so
+	// the path is "/"+method.
 	return "/" + method
 }

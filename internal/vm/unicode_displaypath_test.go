@@ -11,7 +11,7 @@ import (
 
 // DisplayPath is the shareable rendering: a $HOME path must collapse to ~/...
 // even when $HOME and the path disagree in normalization (macOS reports
-// NFD, git/config NFC). Byte prefix matching leaked the full home path.
+// NFD, git/config NFC). Byte prefix matching would leak the full home path.
 func TestDisplayPathNFDHome(t *testing.T) {
 	home := t.TempDir() + "/café"
 	t.Setenv("HOME", home)

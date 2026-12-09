@@ -8,7 +8,7 @@ import (
 )
 
 // TestResolveSameFileDir pins samePath's capability branch: when both paths
-// exist, os.SameFile decides — a symlinked spelling of the repo dir (and, on
+// exist, os.SameFile decides: a symlinked spelling of the repo dir (and, on
 // a case-insensitive filesystem, a case variant) is the same directory and
 // must resolve, while a different existing directory must not.
 func TestResolveSameFileDir(t *testing.T) {

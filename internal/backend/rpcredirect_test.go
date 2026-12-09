@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// rpc() carries the grok login token: a redirect to a different host must
-// be refused before the token can follow it there. A same-host hop still
-// works.
+// rpc() carries the grok login token: a cross-host redirect is refused
+// before the token follows it; a same-host hop works.
 func TestRPCRedirectRefusedCrossHost(t *testing.T) {
 	var leaked atomic.Bool
 	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

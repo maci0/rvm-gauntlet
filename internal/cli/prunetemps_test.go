@@ -9,9 +9,9 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// saveRunLog sweeps stranded per-ID temps before publishing: a killed pull/rm strands its pattern temp (the deferred Remove never
-// runs); the next pull/save for that session must sweep the stale
-// copy while leaving a fresh one's publish untouched.
+// saveRunLog sweeps stranded per-ID temps before publishing: a killed pull/rm strands its
+// pattern temp (the deferred Remove never runs), and the next pull/save for that session
+// sweeps the stale copy without touching a fresh one's publish.
 func TestPruneLogTempsSweepsStaleSameIDOnly(t *testing.T) {
 	dir := t.TempDir()
 	id := "20261207-150405"

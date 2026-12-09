@@ -9,8 +9,7 @@ import (
 // A crafted session file carries its branch straight into the remote
 // clone/checkout argv (remote.Vars -> setup.sh clone --branch), so
 // validate must refuse the same ref shapes gitrepo.ValidBranch refuses
-// at Check time on the live path. Before this, "main.lock", "/lead",
-// "a@{b}", "@", "a//b", "trail.", "trail/" all loaded cleanly.
+// at Check time on the live path.
 func TestLoadRejectsInvalidBranchShapes(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}

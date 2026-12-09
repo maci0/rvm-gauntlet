@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// A non-200 RPC response carries its numeric code like github's
-// statusError sibling, instead of living only in the rendered status
-// text: callers match Code with errors.As, not substrings.
+// A non-200 RPC error carries its numeric Code (like github's
+// statusError), not only the status text: callers match it with
+// errors.As, not substrings.
 func TestRPCErrorCarriesCode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Custom reason phrase: the code, not the text, is the contract.

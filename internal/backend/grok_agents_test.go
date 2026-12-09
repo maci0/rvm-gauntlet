@@ -30,10 +30,10 @@ func fakeGrokRPC(t *testing.T, handler func(method, body string) string) *[]stri
 	return &calls
 }
 
-// The response shape is ListBackgroundComposers' and GetBackgroundComposerConversation's as read
-// from a live account on 2026-12-09: isArchived is true or null, statuses carry the
-// BACKGROUND_COMPOSER_STATUS_ prefix. Only live agents titled like nameAgent and prompted with
-// promptMark are sortie's; the account's own Grok work and rvm-gauntlet's agents are not.
+// Response shapes of ListBackgroundComposers and GetBackgroundComposerConversation as read from
+// a live account on 2026-12-09: isArchived is true or null, statuses carry the
+// BACKGROUND_COMPOSER_STATUS_ prefix. Sortie's agents are only live ones titled like nameAgent
+// and prompted with promptMark, not the account's own Grok work or rvm-gauntlet's agents.
 func TestGrokSortieAgentsKeepsOnlySortieLaunches(t *testing.T) {
 	var listBody string
 	calls := fakeGrokRPC(t, func(method, b string) string {

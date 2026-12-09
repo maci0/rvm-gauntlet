@@ -16,7 +16,7 @@ import (
 const testAgent = "bc-420b0603-12e7-47ba-9217-5500e0ac8a0b"
 
 // rm AGENT archives only an agent no session tracks, and only with --force: a tracked agent goes
-// through rm SESSION (which checks its checkout), an untracked one cannot be checked at all.
+// through rm SESSION (which checks its checkout); an untracked one cannot be checked.
 func TestRemoveGrokAgent(t *testing.T) {
 	f := newFixture(t)
 	f.s.Backend, f.s.Agent, f.s.Workdir, f.s.Transport = "grok", testAgent, "/workspace", "tailcat"

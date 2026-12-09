@@ -27,8 +27,8 @@ func TestGrokStatusUnknownProviderStatus(t *testing.T) {
 		{"COMPOSER_STATUS_ARCHIVED", Stopped},
 		{"COMPOSER_STATUS_SUCCEEDED", Stopped},
 		{"COMPOSER_STATUS_FINISHED", Finished},
-		// PAUSED: turn over, Release archives it — Unknown would block
-		// Release forever. QUEUED: live but unstarted, provisional Running
+		// PAUSED: turn over, Release archives it (Unknown would block
+		// Release forever). QUEUED: live but unstarted; provisional Running
 		// keeps Release/archival reachable on the same terms.
 		{"COMPOSER_STATUS_PAUSED", Stopped},
 		{"COMPOSER_STATUS_QUEUED", Running},

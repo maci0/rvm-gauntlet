@@ -16,7 +16,7 @@ func TestParseGitIdentity(t *testing.T) {
 		name, email, cfg string
 	}{
 		{"Jane Doe", "j@example.com", "user.name\nJane Doe\x00user.email\nj@example.com\x00"},
-		// Newline in value must survive whole (was truncated at line break).
+		// A newline in a value survives whole, not truncated at the break.
 		{"a\nb-injected", "e@example.com", "user.name\na\nb-injected\x00user.email\ne@example.com\x00"},
 		{"\nlead", "e@example.com", "user.name\n\nlead\x00user.email\ne@example.com\x00"},
 		{"trail\n", "e@example.com", "user.name\ntrail\n\x00user.email\ne@example.com\x00"},
@@ -37,7 +37,7 @@ func TestParseGitIdentity(t *testing.T) {
 	}
 }
 
-// End-to-end: the -z listing prepare() runs must round-trip a
+// End-to-end: the -z listing prepare() runs round-trips a
 // newline-bearing user.name through a real git.
 func TestGitIdentityRoundTripNewline(t *testing.T) {
 	dir := t.TempDir()

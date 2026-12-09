@@ -1,32 +1,29 @@
 #!/bin/sh
-# sortie-git-safe: run git with sortie's hardened -c prefix so a crafted
-# .git/config in an untrusted checkout cannot execute code while you merely
-# inspect it (core.fsmonitor off, pager cat, hooks /dev/null, sshCommand
-# batch-mode ssh, credential helper cleared, protocol.allow=user,
-# diff.external cleared, attributes file /dev/null), plus per-driver pins
-# for every filter/textconv/merge driver the repo config names (clean/
-# smudge/textconv to cat, process/external-command/merge drivers emptied) --
-# the same policy internal/gitrepo applies to the tool's own git calls.
-# This wrapper covers your own interactive git in the checkout.
+# sortie-git-safe: run your own interactive git with sortie's hardened -c
+# prefix, so a crafted .git/config in an untrusted checkout cannot execute
+# code while you inspect it (core.fsmonitor off, pager cat, hooks /dev/null,
+# sshCommand batch-mode ssh, credential helper cleared, protocol.allow=user,
+# diff.external cleared, attributes file /dev/null), plus pins for every
+# filter/textconv/merge driver the repo config names (clean/smudge/textconv
+# to cat, process/external-command/merge drivers emptied). Same policy as
+# internal/gitrepo applies to the tool's own git calls.
 # Usage: sortie-git-safe <git args...>
 set -eu
 real_git=$(command -v git) || { echo "sortie-git-safe: git not found on PATH" >&2; exit 127; }
 
-# Platform null device + temp root: a hardcoded /dev/null is a relative
-# path on Windows (git would hunt a hooks dir literally named dev/null
-# under a crafted repo), and /tmp does not exist there either. Mirrors
-# internal/gitrepo's os.DevNull pin; TMPDIR/TEMP/TMP fall through on POSIX
-# where TEMP/TMP are usually unset.
+# Platform null device and temp root: on Windows /dev/null is relative (a
+# crafted repo could plant a dev/null hooks dir) and /tmp does not exist.
+# Mirrors internal/gitrepo's os.DevNull pin. POSIX usually leaves TEMP/TMP
+# unset, so TMPDIR or /tmp wins there.
 case "$(uname -s 2>/dev/null || echo unknown)" in
   MINGW*|MSYS*|CYGWIN*) devnull=NUL ;;
   *) devnull=/dev/null ;;
 esac
 tmp_root=${TMPDIR:-${TEMP:-${TMP:-/tmp}}}
 
-# Strip caller GIT_CONFIG_* env config (same rule as
-# gitrepo.sanitizedGitEnv): an env-defined driver would otherwise escape
-# the listing below, and a caller GIT_CONFIG_COUNT would collide with the
-# pins set further down.
+# Strip caller GIT_CONFIG_* env config (as textbound.SanitizedGitEnv does):
+# an env-defined driver would escape the listing below, and a caller
+# GIT_CONFIG_COUNT would collide with the pins.
 env_list=$(env)
 while IFS= read -r line; do
   v=${line%%=*}
@@ -38,10 +35,9 @@ done <<EOF
 $env_list
 EOF
 
-# The options before the subcommand select the repo (-C, --git-dir, -c ...), exactly as for the
-# real command, so the listing runs with them. n counts them; a value given as the next argument
-# is counted too. Anything after the subcommand is the subcommand's own (diff -C is copy
-# detection, not a directory).
+# Options before the subcommand (-C, --git-dir, -c ...) select the repo, so the listing runs with
+# them. n counts them, including a value given as the next argument. Anything after the
+# subcommand is its own (diff -C is copy detection).
 n=0
 skip=""
 for a in "$@"; do
@@ -58,9 +54,8 @@ for a in "$@"; do
   n=$((n + 1))
 done
 
-# git config --list over the first n arguments. The rotation keeps "$@" quoting intact in POSIX
-# sh, which has no arrays. A failed listing fails the wrapper: git run without the pins would run
-# the repo's drivers.
+# git config --list over the first n arguments; the rotation keeps "$@" quoting in array-less
+# POSIX sh. A failed listing fails the wrapper: git without the pins would run the repo's drivers.
 listing=$(
   total=$#
   j=0
@@ -74,20 +69,18 @@ listing=$(
 ) || { echo "sortie-git-safe: cannot list the repo's config drivers; refusing to run git unpinned" >&2; exit 1; }
 
 # Pin every driver the repo's own config names (local and worktree scope), mirroring
-# gitrepo.driverOverrides. Plain (non-z) listing: a value embedding a newline can forge a fake
-# line, which only adds a spurious pin (fail-safe: never enables a command). Names outside a
-# bare token are skipped; git cannot address such a driver by name. Pins ride the
-# GIT_CONFIG_COUNT env tier (command-tier precedence, above repo config), so the caller's argv
-# stays verbatim.
+# gitrepo.driverOverrides. Plain (non-z) listing: a value embedding a newline can forge a line,
+# which only adds a spurious pin, never enables a command. Names that are not a bare token are
+# skipped; git cannot address them by name. Pins ride the GIT_CONFIG_COUNT env tier
+# (command-tier precedence, above repo config), so the caller's argv stays verbatim.
 #
-# A driver name may itself contain "=" (subsection a=b in filter.a=b.clean): splitting the
-# listing line at the first "=" would truncate the key there and let that driver's command run.
-# Try every "=" split instead and pin at the first whose key ends in a known driver suffix; a
-# wrong split at worst adds a spurious pin. The pins file is tab-separated for the same reason
-# (key may contain "=").
+# A driver name may contain "=" (filter.a=b.clean): splitting at the first "=" would truncate
+# the key and let that driver run. So try every "=" split and pin the first key ending in a
+# known driver suffix (a wrong split at worst adds a spurious pin). The pins file is
+# tab-separated for the same reason.
 tab=$(printf '\t')
-# mktemp (0600, O_EXCL): the pins file feeds the exec'd git's env config, so a predictable name
-# is a symlink pre-plant that would truncate a victim file and feed attacker lines in.
+# mktemp (0600, O_EXCL): the pins file feeds git's env config, and a predictable name invites a
+# symlink pre-plant that truncates a victim file and feeds attacker lines in.
 pins_file=$(mktemp "$tmp_root/sortie-git-safe.XXXXXX") || exit 99
 trap 'rm -f "$pins_file"' EXIT HUP INT TERM
 while IFS= read -r line; do
@@ -132,8 +125,7 @@ sort -u -o "$pins_file" "$pins_file"
 i=0
 while IFS="$tab" read -r k v; do
   [ -n "$k" ] || continue
-  # The variable name is a fixed prefix and a counter; k and v are only ever values, never
-  # parsed as shell.
+  # Variable names are a fixed prefix and a counter; k and v are values, never parsed as shell.
   export "GIT_CONFIG_KEY_$i=$k" "GIT_CONFIG_VALUE_$i=$v"
   i=$((i + 1))
 done < "$pins_file"
@@ -144,8 +136,8 @@ if [ "$i" -gt 0 ]; then
   export GIT_CONFIG_COUNT
 fi
 
-# diff.external cannot be unset by -c (an empty value is run as a command), so the commands that
-# run it get --no-ext-diff right after the subcommand; any other command that reaches it fails.
+# -c cannot unset diff.external (an empty value is run as a command), so diff/log/show/whatchanged
+# get --no-ext-diff right after the subcommand; any other command reaching it fails.
 sub=""
 j=0
 for a in "$@"; do

@@ -58,10 +58,9 @@ func TestSetupZigTarGate(t *testing.T) {
 		{top + "/zig", tar.TypeReg, "", "x\n"},
 		{top + "/abs", tar.TypeSymlink, "/etc", ""},
 	}
-	// The gate shells out to tar -tJf/-tvJf/-xJf, so a tarball must be xz;
-	// github.com/klauspost/compress is not a dependency, and xz via python3
-	// in the test would couple CI to it. Craft the .tar.xz with the system
-	// xz binary when present (skipped above when absent).
+	// The gate shells out to tar -tJf/-tvJf/-xJf, so the tarball must be xz.
+	// github.com/klauspost/compress is not a dependency and python3 xz would
+	// couple CI to it, so use the system xz binary (skipped above if absent).
 	buildXZ := func(t *testing.T, members []member) (tarPath, sha string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -161,8 +160,8 @@ exit 0
 		if err := os.WriteFile(filepath.Join(d, "setup.sh"), Setup(), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		// Workdir must keep its .git so setup skips cloning (git stub only
-		// echoes; a real clone is beside the point here).
+		// Workdir keeps its .git so setup skips cloning (the git stub only
+		// echoes).
 		if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}

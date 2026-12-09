@@ -34,7 +34,7 @@ func TestParseHostUnicodeAndIDNA(t *testing.T) {
 	if _, _, err := parseHost(string([]byte{'b', 0xff, 'x'})); err == nil {
 		t.Error("parseHost accepted invalid UTF-8 host")
 	}
-	// Turkish İ host: IDNA maps it (not ToLower expansion). Must not contain combining dot above in A-label.
+	// Turkish İ host: IDNA maps it (not ToLower expansion); no combining dot above in the A-label.
 	if _, addr, err := parseHost("\u0130stanbul.example"); err == nil {
 		if strings.Contains(addr, "i\u0307") {
 			t.Errorf("Turkish İ expanded by ToLower: %q", addr)
@@ -55,8 +55,8 @@ func TestTrustDedupNFCNFD(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(path)
-	// Parse the stored list: exactly one entry, the pre-existing NFD path
-	// verbatim (dedup must not append a second NFC spelling beside it).
+	// Stored list: exactly one entry, the pre-existing NFD path verbatim
+	// (dedup must not append an NFC spelling beside it).
 	var settings struct {
 		Trusted []string `json:"trustedWorkspaces"`
 		Other   string   `json:"other"`
@@ -67,7 +67,7 @@ func TestTrustDedupNFCNFD(t *testing.T) {
 	if len(settings.Trusted) != 1 || settings.Trusted[0] != nfd || settings.Other != "keep" {
 		t.Errorf("agy trustedWorkspaces = %q (other=%q), want exactly the existing NFD entry", settings.Trusted, settings.Other)
 	}
-	// Re-trust must not grow the list: the file must be unchanged.
+	// Re-trust leaves the file unchanged.
 	before := string(out)
 	if err := trustAgyWorkspace(nfd); err != nil {
 		t.Fatal(err)

@@ -13,9 +13,9 @@ import (
 
 // TestKeyAndKnownHostsErrorsCollapseHome pins that every key-path failure
 // rendering (doctor output is shareable bug-report text) collapses $HOME
-// to ~/, including via %w-wrapped os errors — as FileKeyPubAndErr already does
-// (privacy_paths_test.go). FileKeyPubAndErr wrapped the raw
-// *PathError, and knownHosts' mismatch branch formatted the raw path.
+// to ~/, including via %w-wrapped os errors (privacy_paths_test.go): neither
+// FileKeyPubAndErr's wrapped *PathError nor knownHosts' mismatch branch may
+// carry the raw path.
 func TestKeyAndKnownHostsErrorsCollapseHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

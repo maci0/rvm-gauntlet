@@ -16,22 +16,19 @@ import (
 // The collapsed form joins with the platform separator, never hardcoded "/".
 func DisplayPath(p string) string {
 	if !utf8.ValidString(p) {
-		// Arbitrary POSIX bytes (legal filenames, invalid UTF-8): a
-		// raw byte string through SingleLine would emit them verbatim
-		// into shareable output (mojibake/terminal garbage). Replace
-		// each invalid byte with U+FFFD — the same lossy-visible rule
-		// Snippet applies to interior invalid bytes' controls — and
-		// still collapse a home prefix in text form below via the
-		// cleaned string.
+		// Invalid UTF-8 (legal POSIX filenames) would pass SingleLine
+		// verbatim into shareable output as terminal garbage: replace
+		// invalid bytes with U+FFFD, then collapse home on the cleaned
+		// string.
 		p = strings.ToValidUTF8(p, "\ufffd")
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		// Compare NFC-normalized: macOS reports $HOME paths in NFD while
-		// git/config may carry NFC (and vice versa); byte matching missed
-		// the home collapse and leaked the username-bearing path. Then
-		// Rel, not a home+"/" prefix: separators differ (Windows), a
-		// trailing separator on $HOME would defeat the prefix, and a
-		// sibling like $HOME2 must not collapse (Rel yields ".." then).
+		// NFC on both sides: macOS reports $HOME in NFD while git/config
+		// may carry NFC (or the reverse), and a byte mismatch leaks the
+		// username-bearing path. Rel, not a home+"/" prefix: separators
+		// differ (Windows), a trailing separator on $HOME defeats a
+		// prefix, and a sibling like $HOME2 must not collapse (Rel yields
+		// ".." then).
 		np, nh := norm.NFC.String(p), norm.NFC.String(home)
 		if rel, err := filepath.Rel(nh, np); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if rel == "." {
@@ -40,14 +37,13 @@ func DisplayPath(p string) string {
 			return "~" + string(filepath.Separator) + SingleLine(rel)
 		}
 	}
-	// Collapsed like every shareable rendering: paths are operator input
-	// (env paths, config dirs) and doctor output is pasted into bug
-	// reports, so home components and embedded controls must not survive.
+	// Paths are operator input (env paths, config dirs) and doctor output
+	// lands in bug reports, so home components and embedded controls must
+	// not survive.
 	clean := filepath.Clean(p)
-	// Trailing two components via separator scans: the old
-	// Split+Join allocated the whole component slice (and its strings)
-	// to keep only the last two. With fewer than two separators the
-	// whole cleaned path is the joined form (root "/" included).
+	// Trailing two components by separator scan (no component slice).
+	// With fewer than two separators the whole cleaned path is kept (root
+	// "/" included).
 	sep := string(filepath.Separator)
 	joined := clean
 	if idx := strings.LastIndex(clean, sep); idx > 0 {
@@ -69,29 +65,25 @@ func RedactHome(s string) string {
 		return s
 	}
 	// Clean folds a trailing-separator $HOME (padded env) that a literal
-	// match would miss, leaking the username-bearing path verbatim.
+	// match would miss.
 	nh := filepath.Clean(norm.NFC.String(home))
 	ns := norm.NFC.String(s)
 	if !strings.Contains(ns, nh) {
 		return s
 	}
-	// Redact on the NFC text, not the raw spellings: a peer tool may
-	// report the same home in NFD (macOS) while $HOME here is NFC, and
-	// byte-matching either spelling misses the other form — the
-	// username-bearing path then leaks verbatim (DisplayPath already
-	// compares NFC-normalized). Boundary-aware: a sibling sharing $HOME
-	// as a prefix ($HOME2) is not under $HOME (DisplayPath's Rel rule),
-	// so only a match at the end of the text or before a path separator
-	// collapses. NFC is identity on already-NFC text, so the common
-	// case returns the redacted input unchanged apart from the collapse.
+	// Redact the NFC text: a peer tool may report home in NFD (macOS)
+	// while $HOME is NFC, and a byte match on either spelling misses the
+	// other (as in DisplayPath). redactHomeOnce keeps $HOME2 siblings. NFC
+	// is identity on NFC text, so the common case changes only the
+	// collapse.
 	return redactHomeOnce(ns, nh)
 }
 
 // HomeDir returns the user's home directory, treating an empty result as an
-// error: os.UserHomeDir can return ("", nil) with $HOME empty-but-set, and
-// filepath.Join("", ...) is then cwd-relative — the silent cwd dependence
-// the XDG rules in session.DefaultStore/cli.cacheDir exist to prevent.
-// Callers building paths from the home must not ignore the error.
+// error: os.UserHomeDir returns ("", nil) for an empty-but-set $HOME, and
+// filepath.Join("", ...) is then cwd-relative, the cwd dependence the XDG
+// rules in session.DefaultStore/cli.cacheDir prevent. Callers building paths
+// from the home must not ignore the error.
 func HomeDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err == nil && home == "" {
@@ -100,13 +92,11 @@ func HomeDir() (string, error) {
 	return home, err
 }
 
-// SyncDir fsyncs dir so a create/rename/link inside it survives power
-// loss. One home for the open+Sync+Close sequence every durable publish
-// needs (session store, release cache, CLI logs, backend trust files);
-// callers wrap the returned error with their own context. Callers surface
-// a failure instead of reporting durable success: a rejected directory
-// sync must not pass as saved. Windows has no directory Sync via os.File;
-// syncDirHandle (syncdir_windows.go) uses FlushFileBuffers there.
+// SyncDir fsyncs dir so a create/rename/link inside it survives power loss,
+// for every durable publish (session store, release cache, CLI logs, backend
+// trust files). Callers wrap the error with their own context and surface
+// it: a rejected directory sync must not pass as saved. On Windows
+// syncDirHandle (syncdir_windows.go) uses FlushFileBuffers.
 func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
@@ -142,10 +132,8 @@ func MissingDirs(dir string) []string {
 }
 
 // RedactFSErr strips the path-carrying layer from a filesystem error for
-// shareable messages, keeping the errno text; ErrNotExist reads as
-// "no such file". It is the one home for the wrapped-error rendering the
-// SSH (vm), session-store and CLI layers all need; those packages import it
-// instead of keeping private copies that drift.
+// shareable messages, keeping the errno text; ErrNotExist reads as "no such
+// file". Shared by vm, session and cli so the rendering cannot drift.
 func RedactFSErr(err error) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.New("no such file")
@@ -178,10 +166,9 @@ func redactHomeOnce(s, h string) string {
 	}
 }
 
-// unwrapPathErr drops the *PathError layer (which carries the raw path) from
-// err when one is present, keeping the inner errno text for diagnostics;
-// otherwise err itself. errors.As unwraps only the outermost such layer;
-// deeper wraps keep their types and Err().
+// unwrapPathErr returns the Err of the outermost *PathError in err's chain
+// (else *LinkError, else *SyscallError), dropping the raw path but keeping
+// the errno text; otherwise err. Deeper wraps keep their types.
 func unwrapPathErr(err error) error {
 	var pe *os.PathError
 	var le *os.LinkError

@@ -29,9 +29,9 @@ func (failingBackend) Release(context.Context, *session.Session) error {
 	return errors.New("release failed\x1b[2J\nFAKE: cleanup complete")
 }
 
-// Rollback's cleanup warning renders joined backend/GitHub errors once, at
-// the operator terminal, outside Main's top-level shaping: a peer-shaped
-// error must not repaint the terminal or forge a second log line there.
+// Rollback's cleanup warning renders joined backend/GitHub errors at the
+// operator terminal, outside Main's top-level shaping: a peer-shaped error
+// must not repaint the terminal or forge a second log line.
 func TestRollbackWarningIsSingleLine(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")

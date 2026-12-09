@@ -11,8 +11,8 @@ import (
 
 // A release document without tag_name (renamed field, proxy rewrite) must
 // fail with a contract error, not derive asset names from "" and a cache
-// path under releases/<repo>// — and an unrelated asset on an untrusted
-// host must not fail a fetch that never follows it.
+// path under releases/<repo>//. An unrelated asset on an untrusted host
+// must not fail a fetch that never follows it.
 func TestFetchLatestMissingTagAndUnrelatedAsset(t *testing.T) {
 	tag := "v1.0.0"
 	binName := Gauntlet.Binary(tag)

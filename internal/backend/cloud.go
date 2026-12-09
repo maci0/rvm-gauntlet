@@ -40,22 +40,19 @@ const (
 // A var so tests can shrink it (like vm.DialRetry).
 var AddressTimeout = 10 * time.Minute
 
-// BootWindow is how long a launch that has no address yet may still be waiting
-// for one, for cli's soleLaunch (per-repo boot-terminal gating): longer than
-// AddressTimeout, so a still-waiting launch still blocks, while an older
-// addressless session is a crashed launch. Owned here so the two bounds
-// cannot drift apart (cli's copy had to stay manually in step with a literal).
+// BootWindow is how long an addressless launch may still be waiting for its
+// address, for cli's soleLaunch (per-repo boot-terminal gating): longer than
+// AddressTimeout, so a still-waiting launch blocks, while an older addressless
+// session is a crashed launch. Derived here so the two bounds cannot drift.
 func BootWindow() time.Duration { return AddressTimeout + 5*time.Minute }
 
-// ValidatePubKey is validPubkey with the key's path named on failure, for the
-// launch-time check in cli.prepare that rejects a bad public-key line before any
-// machine starts. The line validated at launch is derived from the private key
-// (vm.FileKeyPubAndErr); doctor also validates a sibling .pub it finds that way.
-// (validPubkey stays the prompt-safety gate; this only rewords its error.)
-// The path is shown collapsed (~/…) via textbound.DisplayPath: doctor output is
-// shareable bug-report text, and a launch refusal (cli.prepare returns this
-// error to stderr) must not leak the username-bearing home path either. The
-// regeneration hint uses the collapsed form too.
+// ValidatePubKey is validPubkey (the prompt-safety gate) with the key's path
+// named on failure, for cli.prepare's check that rejects a bad public-key line
+// before any machine starts. At launch the line is derived from the private
+// key (vm.FileKeyPubAndErr); doctor also validates a sibling .pub it finds.
+// The path, in the error and its regeneration hint, is collapsed (~/…) via
+// textbound.DisplayPath: doctor output and launch refusals are shareable and
+// must not leak the username-bearing home path.
 func ValidatePubKey(pubkey, keyPath string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -68,16 +65,15 @@ func ValidatePubKey(pubkey, keyPath string) (string, error) {
 // validPubkey parses pubkey as exactly one authorized_keys line (type + base64
 // blob + optional comment) and returns only type+blob to embed: the comment
 // (usually user@host) is personal data the cloud agent does not need.
-// The cloud prompt embeds the result inside a double-quoted shell argument within a single-quoted sh -c script
-// the agent is told to run as written, so anything that could break out of
-// that quoting (", ', $, backtick, newline, ;) must be rejected here.
+// The cloud prompt embeds the result in a double-quoted argument inside a
+// single-quoted sh -c script the agent runs as written, so anything that could
+// break that quoting (", ', $, backtick, newline, ;) must be rejected here.
 func validPubkey(pubkey string) (string, error) {
-	// A .pub saved by a Windows editor may carry a UTF-8 BOM; TrimSpace does
-	// not remove U+FEFF, so the key type would read as "\ufeffssh-ed25519".
-	// Drop one leading BOM (the encoding declaration, not key material).
+	// Drop one leading UTF-8 BOM (Windows editors); TrimSpace keeps U+FEFF,
+	// so the key type would read as "\ufeffssh-ed25519".
 	pubkey = strings.TrimPrefix(pubkey, "\ufeff")
-	// Invalid UTF-8 anywhere (including a discarded comment) is not a key
-	// ssh-keygen wrote; reject it rather than passing bytes through.
+	// Invalid UTF-8 anywhere (even in the discarded comment) is not a key
+	// ssh-keygen wrote.
 	if !utf8.ValidString(pubkey) {
 		return "", errors.New("invalid SSH public key")
 	}
@@ -130,38 +126,31 @@ const promptMark = "using sortie (https://github.com/maci0/sortie)"
 // within seconds.
 //
 // Step 1 is rerun-safe: an agent that loses its first attempt (interrupted
-// after the server started, a second turn re-issuing step 1) must converge,
-// not restart tailcat. The download/extract half runs only when ./tailcat
-// is absent, and the server starts only when no address is logged yet; a
-// rerun over a live server re-posts the logged address instead of
-// truncating tc.log with a bind failure and posting an empty one. The
-// address post is likewise once per dir: a `posted` marker records the
-// address a successful curl delivered, so a live-server rerun skips the
-// duplicate ntfy notification entirely; the marker dies with the stale
-// dir, so a fresh dir posts again. A rerun
-// whose predecessor server died takes a fresh dir and removes the stale
-// one (shape-guarded: the link name is in shared /tmp, so only a
-// mktemp-shaped target is ever deleted), or every ambiguous-failure rerun
-// would accumulate another stale tailcat tree (binary, tarball, log).
-// A rerun first stops the dead supervisor's process group, so an orphaned
-// tailcat cannot hold the key.
+// after the server started, a second turn re-issuing step 1) converges
+// instead of restarting tailcat. Download/extract runs only when ./tailcat is
+// absent; the server starts only when no address is logged, so a rerun over
+// a live server reuses the logged address instead of truncating tc.log with
+// a bind failure and posting an empty one. A `posted` marker records the
+// address a successful curl delivered, so the post happens once per dir.
+// A rerun whose server died first stops the dead supervisor's process group
+// (so an orphaned tailcat cannot hold the key), then takes a fresh dir and
+// removes the stale one, else each rerun leaks a tailcat tree. The removal
+// is shape-guarded: the link lives in shared /tmp, so only a mktemp-shaped
+// target is deleted.
 //
-// The server outlives a crash: it runs from a key saved with a fixed DERP
-// region (tailcat genkey --fixed-region), under a loop that restarts it, so
-// the restarted server answers on the address sortie recorded. The
-// key is synced right after genkey: without it a VM crash can roll the key
-// file back to absent, the next serve mints a fresh key and a fresh
-// address, and the session's recorded address points at nobody — the same
-// ack-not-durable window UploadCtx/run.sh close for the deploy key and the
-// exit-code marker. An ephemeral key gave every start a new address, so a
-// tailcat that died mid-run left the VM unreachable for good. tc.pid names
-// the loop, which
-// setsid makes its process group leader.
+// The server outlives a crash: it runs under a restart loop from a key saved
+// with a fixed DERP region (tailcat genkey --fixed-region), so it answers on
+// the address sortie recorded (an ephemeral key changed the address on every
+// start). The key is synced right after genkey: else a VM crash can roll the
+// key file back, the next serve mints a new address, and the recorded one
+// points at nobody (the ack-not-durable window UploadCtx/run.sh close for the
+// deploy key and exit-code marker). tc.pid names the loop, which setsid makes
+// its process group leader.
 //
 // Step 2 has the agent install what the repository needs to build and test,
-// then follow message (the user's --message, may be empty), then write
-// ReadyFile. Step 1 already posted the address, so sortie connects and
-// sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
+// follow message (the user's --message, may be empty), then write ReadyFile.
+// Step 1 already posted the address, so sortie connects and sets up in
+// parallel; run.sh holds gauntlet back until ReadyFile exists.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, general bool) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -205,14 +194,12 @@ func tailcatBlock(ntfyBase, topic, pubkey string) (string, error) {
 // tailcatBlockValidated is tailcatBlock for callers that already hold the
 // validPubkey-normalized key (cloudPrompt), so the pubkey parse runs once.
 func tailcatBlockValidated(ntfyBase, topic, key string) (string, error) {
-	// ntfyBase and topic are spliced unquoted into the shell block
-	// (curl ... %[4]s%[5]s), so any shell metacharacter, whitespace or
-	// newline in them is command injection on the VM, and a topic with
-	// / ? # would reshape the URL. The production base is the
-	// https://ntfy.sh/ constant and the topic is NewTopicFrom's shape;
-	// validate both here so a config/env-driven base or a direct caller
-	// cannot smuggle shell syntax past validPubkey's gate. Tests use http
-	// loopback bases (srv.URL): http is allowed only for loopback hosts.
+	// ntfyBase and topic are spliced unquoted into the shell block (curl ...
+	// %[4]s%[5]s): a shell metacharacter, whitespace or newline is command
+	// injection on the VM, and / ? # in a topic reshapes the URL. Production
+	// uses the https://ntfy.sh/ constant and NewTopicFrom's shape; validating
+	// here stops a config/env-driven base or direct caller smuggling shell
+	// syntax. http is allowed only for loopback hosts (tests' srv.URL).
 	if err := validPromptBase(ntfyBase); err != nil {
 		return "", err
 	}
@@ -242,11 +229,7 @@ func validPromptBase(base string) error {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		// net/url lowercases the scheme but not the host, so compare the
-		// hostname case-folded (ASCII-only: hostnames here are protocol
-		// tokens, and strings.ToLower folds e.g. U+212A to k — an
-		// ASCII fold refuses the Kelvin spelling instead of aliasing it
-		// onto loopback).
+		// net/url lowercases the scheme but not the host; fold it ASCII-only.
 		h := asciiLowerHost(u.Hostname())
 		if h != "127.0.0.1" && h != "::1" && h != "localhost" {
 			return errors.New("invalid ntfy base URL for cloud prompt")
@@ -260,10 +243,9 @@ func validPromptBase(base string) error {
 	return nil
 }
 
-// asciiLowerHost lowercases ASCII letters only: the loopback-host
-// comparison above is a protocol-token check, and a Unicode fold
-// (strings.ToLower maps U+212A KELVIN SIGN to k) must not alias a
-// non-ASCII spelling onto "localhost".
+// asciiLowerHost lowercases ASCII letters only: the loopback-host check
+// compares protocol tokens, and a Unicode fold (strings.ToLower maps U+212A
+// KELVIN SIGN to k) must not alias a non-ASCII spelling onto "localhost".
 func asciiLowerHost(s string) string {
 	b := []byte(s)
 	for i, c := range b {
@@ -293,24 +275,18 @@ func validPromptTopic(topic string) bool {
 // wait for the VM to report its tailcat address, failing early if the agent dies.
 func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
-	// Idempotent rerun: a session that already recorded its agent and
-	// address is fully provisioned — a Provision retry after an ambiguous
-	// failure must converge on it, not launch a second agent (grok cloud
-	// send has no dedup key and counts against the plan limit, orphaning
-	// the first VM since s.Agent would name only the newcomer) and not
-	// wait on a fresh topic the running agent never posts to. Same guard
-	// shape as agy's tmux-name check and grok Release's status-first
-	// reconcile; the launchAt guard covers a direct grok launch call.
+	// Agent and address recorded: fully provisioned. A retry after an
+	// ambiguous failure converges here instead of launching a second agent
+	// (grok cloud send has no dedup key, counts against the plan limit, and
+	// s.Agent would name only the newcomer, orphaning the first VM). The
+	// launchAt guard covers a direct grok launch call.
 	if s.Agent != "" && s.Addr != "" {
 		return nil
 	}
-	// Mid-provision rerun (agent recorded, address not yet): the running
-	// agent posts to exactly one topic, the one in its launch prompt. Reuse
-	// the persisted topic and simply resume the wait — generating a fresh
-	// topic here would wait forever on a topic nobody posts to, and (before
-	// the agent check below) risk a second launch. The topic is persisted
-	// before launch, so a crash between launch and the agent persist below
-	// still leaves the session able to name the topic the agent has.
+	// Agent recorded, no address yet: the agent posts only to the topic in
+	// its launch prompt, so reuse the persisted topic and resume the wait; a
+	// fresh one would wait forever. The topic is persisted before launch, so
+	// a crash before the agent persist below still names the agent's topic.
 	topic := s.Topic
 	if topic == "" {
 		topicSrc := env.TopicReader
@@ -338,9 +314,9 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 			return err
 		}
 	}
-	// Persist the agent id before the long address wait: a kill or crash in that window
-	// otherwise orphans a running cloud VM that counts against the plan limit, with no
-	// session file naming it for rm/rollback to release.
+	// Persist the agent id before the long address wait: a kill there would otherwise orphan
+	// a running cloud VM (counting against the plan limit) that no session file names for
+	// rm/rollback.
 	if env.Persist != nil {
 		if err := env.Persist(s); err != nil {
 			return fmt.Errorf("record agent %s: %w", s.Agent, err)
@@ -350,11 +326,10 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		fmt.Fprintf(env.Log, "agent %s started; waiting for its VM\n", s.Agent)
 	}
 	resumed := false // one re-open per wait: polling must not spam followups
-	// lastStatusErr keeps the cause of the latest unreadable status
-	// (Unknown): polling tolerates it — an agent that just started may
-	// read Unknown transiently — but discarding it left the eventual
-	// timeout naming neither the agent nor why its status was unreadable
-	// (a dead login reads exactly like a slow VM for the full wait).
+	// lastStatusErr keeps the latest unreadable-status (Unknown) cause.
+	// Polling tolerates Unknown (a just-started agent may read it
+	// transiently), but the timeout error names the cause, so a dead login
+	// is told apart from a slow VM.
 	var lastStatusErr error
 	alive := func() error {
 		st, serr := StatusErrOf(ctx, b, s)
@@ -368,11 +343,9 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 			return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
 		case Finished:
 			// The agent ended its turn before posting its address (step 1
-			// done, or refused, but no hold): Grok recycles a finished
-			// agent's VM, run and all. Re-open the turn once instead of
-			// aborting a launch Resume could save. A backend with no
-			// Resume, a failed re-open, or a state that moved on fails
-			// as before.
+			// done or refused, no hold); Grok recycles a finished agent's
+			// VM. Re-open the turn once via Resume; no Resume, a failed
+			// re-open, or a state that moved on fails.
 			r, ok := b.(interface {
 				Resume(context.Context, *session.Session) (bool, error)
 			})
@@ -406,10 +379,8 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		return err
 	}
 	s.Transport, s.Addr, s.User = session.TransportTailcat, addr, ""
-	// The topic's one job is done; retaining it would keep the address
-	// secret in the session file for no re-execution benefit (the rerun
-	// guard above keys on Agent+Addr). Next provision (none: fully
-	// provisioned) would mint a fresh one.
+	// Drop the spent topic: it is a secret (it reveals the address), and the
+	// rerun guard above keys on Agent+Addr, not on it.
 	s.Topic = ""
 	return nil
 }

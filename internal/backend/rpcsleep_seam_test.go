@@ -38,8 +38,8 @@ func TestRPCSleepSeam(t *testing.T) {
 	if got := (grok{}).Status(ctx, &session.Session{Agent: "a"}); got != Running {
 		t.Fatalf("Status after one 503 = %v, want Running (read retried)", got)
 	}
-	// Network.Max (30s) caps the 1h base — the recorded wait proves the
-	// seam fired, not the cap value.
+	// Network.Max (30s) caps the 1h base; the recorded wait proves the
+	// seam fired.
 	if len(waits) != 1 || waits[0] != retry.Network.Max {
 		t.Errorf("waits = %v, want [%s] through SetRPCSleep", waits, retry.Network.Max)
 	}

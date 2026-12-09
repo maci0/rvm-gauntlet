@@ -1,13 +1,12 @@
 """Pin that the Makefile ignores ambient Go toolchain state.
 
 Exported empty GOAMD64/GOPROXY/etc. do not beat the per-user `go env -w`
-file (GOENV), and an ambient GOROOT/GOTMPDIR/GO111MODULE otherwise breaks
-or redirects `make build`. An ambient GOMODCACHE pointing at tampered
-pre-seeded module source would compile unverified code despite the
-go.sum pins, so the Makefile re-derives it. Each case builds with a
-poisoned ambient env and requires the same binary hash as the clean
-build. Run: python3 scripts/makefile_pins_test.py  (or under pytest,
-via make check).
+file (GOENV), and an ambient GOROOT/GOTMPDIR/GO111MODULE would break or
+redirect `make build`. An ambient GOMODCACHE with tampered pre-seeded
+source would compile unverified code despite go.sum, so the Makefile
+re-derives it. Each case builds with a poisoned ambient env and requires
+the clean build's binary hash.
+Run: python3 scripts/makefile_pins_test.py (or under pytest, via make check).
 """
 
 import hashlib
@@ -51,10 +50,8 @@ def test_make_ignores_poisoned_goenv_file() -> None:
 
 def test_make_ignores_poisoned_gomodcache() -> None:
     want = _clean_hash()
-    # A pre-seeded cache with tampered module source: go trusts an existing
-    # GOMODCACHE entry without re-hashing against go.sum, so honoring the
-    # ambient path would silently compile the tampered source. The Makefile
-    # must re-derive GOMODCACHE and build the verified binary.
+    # go trusts an existing GOMODCACHE entry without re-hashing against
+    # go.sum, so the Makefile must re-derive GOMODCACHE.
     with tempfile.TemporaryDirectory() as d:
         got = _build({"GOMODCACHE": d}, os.path.join(ROOT, ".scratch", "sortie"))
     assert got == want, "ambient GOMODCACHE changed the binary (GOMODCACHE pin lost?)"
@@ -74,10 +71,10 @@ def test_make_ignores_bogus_goroot_gotmpdir_gopath_mode() -> None:
 
 
 def test_make_ignores_startup_invalid_go_env() -> None:
-    # Parse-time `go env` probes run before recipe exports apply, so an ambient
-    # value the go tool validates at startup (experiment names, arm64 level,
-    # FIPS mode) must be cleared in the probe itself — otherwise it fails with
-    # "cannot derive GOMODCACHE" while recipes would have run pinned-blank.
+    # Parse-time `go env` probes run before recipe exports apply, so ambient
+    # values go validates at startup (experiment names, arm64 level, FIPS
+    # mode) must be cleared in the probe itself, or it fails with "cannot
+    # derive GOMODCACHE".
     want = _clean_hash()
     got = _build(
         {
@@ -91,14 +88,13 @@ def test_make_ignores_startup_invalid_go_env() -> None:
 
 
 def test_make_builds_full_relro_pie() -> None:
-    # Linux (amd64/arm64) PIE must ship BIND_NOW (full RELRO), not partial
-    # RELRO: a dropped -bindnow in LDFLAGS would silently leave the GOT
-    # lazy-bound. Skipped elsewhere (readelf absent / Mach-O).
+    # Linux (amd64/arm64) PIE must ship BIND_NOW (full RELRO): a dropped
+    # -bindnow in LDFLAGS would leave the GOT lazy-bound. Skipped elsewhere
+    # (readelf absent / Mach-O).
     import shutil as _sh
     import sys as _sys
     if _sys.platform != "linux" or not _sh.which("readelf"):
-        # Never skip silently: the gate output must show this check did
-        # not run here (it runs on the linux CI leg, where readelf exists).
+        # Never skip silently (it runs on the linux CI leg).
         print(
             "makefile-pins: SKIP full-RELRO check "
             f"(platform={_sys.platform}, readelf={_sh.which('readelf')})"

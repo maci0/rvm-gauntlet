@@ -10,16 +10,15 @@ import (
 	"github.com/maci0/sortie/internal/ntfy"
 )
 
-// FuzzCloudPrompt fuzzes cloudPrompt's spliced inputs (ntfy base URL and
-// topic), the two values spliced unquoted into the shell block a cloud
-// agent runs as written (curl ... <base><topic>): any shell metacharacter,
-// whitespace, userinfo/query/fragment, or path reshaping in an accepted
-// value is command injection on the VM or a redirected address post. The
-// pubkey is a fixed structurally-valid line (its own gate is
-// FuzzValidPubKey), so acceptance here must be exactly the conjunction of
-// the base and topic gates, and every accepted splice must re-parse as
-// the same https (or loopback-http) URL with the topic as its final path
-// segment and no shell-breaking character anywhere in the spliced word.
+// FuzzCloudPrompt fuzzes the ntfy base URL and topic, spliced unquoted
+// into the shell block a cloud agent runs as written (curl ...
+// <base><topic>): a shell metacharacter, whitespace, userinfo/query/
+// fragment, or path reshaping in an accepted value is command injection on
+// the VM or a redirected address post. The pubkey is a fixed valid line
+// (gated by FuzzValidPubKey), so acceptance must equal base gate AND topic
+// gate, and every accepted splice must re-parse as the same https (or
+// loopback-http) URL with the topic as final path segment and no
+// shell-breaking character in the spliced word.
 func FuzzCloudPrompt(f *testing.F) {
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
 	bases := []string{
@@ -105,8 +104,8 @@ func FuzzCloudPrompt(f *testing.F) {
 			}
 			return
 		}
-		// The spliced word actually run by the agent's shell: base forced
-		// to a trailing slash, then the topic as one path segment.
+		// The word the agent's shell runs: base with a trailing slash, then
+		// the topic as one path segment.
 		spliced := strings.TrimSuffix(base, "/") + "/" + topic
 		if !strings.Contains(prompt, spliced) {
 			t.Fatalf("cloudPrompt(%q, %q) prompt lacks spliced URL %q", base, topic, spliced)
@@ -140,8 +139,8 @@ func FuzzCloudPrompt(f *testing.F) {
 		if !strings.HasSuffix(u.Path, "/"+topic) {
 			t.Fatalf("cloudPrompt(%q, %q) spliced path %q does not end in topic segment", base, topic, u.Path)
 		}
-		// The trusted key line rides along verbatim (comment stripped) in
-		// its double quotes; nothing accepted may terminate that quoting.
+		// The key line rides verbatim (comment stripped) in double quotes;
+		// nothing accepted may terminate that quoting.
 		wantKey := `"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="`
 		if !strings.Contains(prompt, "--ssh-authorized-keys="+wantKey) {
 			t.Fatalf("cloudPrompt(%q, %q) prompt lacks intact quoted key %s", base, topic, wantKey)
@@ -153,14 +152,12 @@ func FuzzCloudPrompt(f *testing.F) {
 }
 
 // FuzzCloudPromptBaseTopic fuzzes validPromptBase/validPromptTopic through
-// cloudPrompt, the other half of the shell-splice gate FuzzValidPubKey
-// covers for the key. ntfyBase and topic are spliced unquoted into the
-// shell block the cloud agent runs as written (curl ... %[4]s%[5]s), so any
-// accepted value must carry no shell metacharacter, whitespace or newline,
-// and must re-parse as an absolute https (loopback http) URL with no
-// userinfo, query, fragment or ".." path segment. A miss is command
-// injection on the VM. The key is a fixed structurally valid blob so the
-// base/topic checks are the ones under test.
+// cloudPrompt (FuzzValidPubKey covers the key half of the splice gate).
+// Both are spliced unquoted into the agent's shell block (curl ...
+// %[4]s%[5]s), so an accepted value must carry no shell metacharacter,
+// whitespace or newline, and re-parse as an absolute https (loopback http)
+// URL with no userinfo, query, fragment or ".." segment; a miss is command
+// injection on the VM. The key is a fixed valid blob.
 func FuzzCloudPromptBaseTopic(f *testing.F) {
 	blob := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef-structurally-valid-blob"))
 	key := "ssh-ed25519 " + blob
@@ -199,8 +196,8 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// Accepted base: note cloudPrompt normalizes a missing trailing
-		// slash before splicing, so splice checks use that form.
+		// Accepted base: cloudPrompt adds a missing trailing slash before
+		// splicing, so splice checks use that form.
 		splicedBase := strings.TrimSuffix(base, "/") + "/"
 		if !strings.Contains(prompt, splicedBase+topic) {
 			t.Fatalf("cloudPrompt(%q,%q) accepted but prompt lacks spliced %q%q", base, topic, splicedBase, topic)
@@ -230,8 +227,8 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 		if !utf8.ValidString(base) {
 			t.Fatalf("cloudPrompt accepted invalid-UTF-8 base %q", base)
 		}
-		// Accepted topic: exactly one URL path segment of the sortie- shape,
-		// spliced immediately after the base in the curl argument.
+		// Accepted topic: one sortie- shaped path segment, spliced right
+		// after the base in the curl argument.
 		if !strings.HasPrefix(topic, ntfy.TopicPrefix) || len(topic) <= len(ntfy.TopicPrefix) || len(topic) > 64 {
 			t.Fatalf("cloudPrompt accepted topic %q outside sortie- shape", topic)
 		}
@@ -243,9 +240,8 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 		if !strings.Contains(prompt, splicedBase+topic) {
 			t.Fatalf("cloudPrompt(%q,%q) accepted but prompt lacks spliced %q%q", base, topic, splicedBase, topic)
 		}
-		// The topic also names the stale-dir link on the VM
-		// (/tmp/sortie-tailcat-<topic>.current); a topic carrying "/" would
-		// reshape that path too.
+		// The topic also names the VM's stale-dir link
+		// (/tmp/sortie-tailcat-<topic>.current); a "/" would reshape it.
 		if strings.ContainsAny(topic, "/\\") {
 			t.Fatalf("cloudPrompt accepted topic %q with path separator", topic)
 		}

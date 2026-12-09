@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Regression: a session file with trailing data after the JSON object (a second
+// A session file with trailing data after the JSON object (a second
 // object, or garbage) is corrupt per Load's contract ("unknown keys, mismatch,
 // unknown backend/transport are corrupt"), but Decode alone accepts the first
 // value and silently ignores the rest.

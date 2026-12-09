@@ -1,6 +1,6 @@
 # VM limits and benchmarks
 
-Measured 2026-12-09 with Antigravity CLI 1.5.25. Limits are account observations, and capacity can vary by image.
+Measured 2026-12-09 with Antigravity CLI 1.5.25. Limits are account observations; capacity can vary by image.
 
 | Backend | Concurrent environments | vCPU / RAM | Disk total / free at startup |
 | --- | --- | --- | --- |
@@ -8,13 +8,13 @@ Measured 2026-12-09 with Antigravity CLI 1.5.25. Limits are account observations
 | Antigravity | 15 in an earlier test (`RESOURCE_EXHAUSTED`); cap not retested | 2 / 7.77 GiB | 97.87 / 84.68 GiB overlay |
 | SSH | Host-dependent | Host-dependent | `sortie ssh ID 'df -h "$HOME" .'` |
 
-Grok refused the next launch. Removing the 28 probes restored the original count of 3. VM-only mode consumes one slot. The disk measurements cover the same filesystem at the root, working directory, and temporary directory on each cloud VM.
+Grok refused the next launch; removing the 28 probes restored the original 3. VM-only mode uses one slot. On each cloud VM the root, working directory, and temporary directory are the same measured filesystem.
 
-Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`, and **Overview > Terminal** provides an interactive shell. [Antigravity Kubernetes trial](antigravity-kubernetes.md) · [Launch diagnostics](provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
+Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`; **Overview > Terminal** gives an interactive shell. [Antigravity Kubernetes trial](antigravity-kubernetes.md) · [Launch diagnostics](provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
 
 ## Results
 
-Three fresh Linux x86_64 VMs per provider, one pass per VM. Means are arithmetic. SHA-256 processed 512 MiB per thread; memory copied 64 MiB 64 times. Disk used a 256 MiB temporary file with 1 MiB direct I/O, a write sync, and 4,096 seeded random reads at QD1. HTTPS downloaded the same 20,873,516-byte GitHub release binary each time (HTTP 200). Storage caches, location, and load can affect results.
+Three fresh Linux x86_64 VMs per provider, one pass each; arithmetic means. SHA-256 processed 512 MiB per thread; memory copied 64 MiB 64 times. Disk used a 256 MiB temporary file with 1 MiB direct I/O, a write sync, and 4,096 seeded random reads at QD1. HTTPS downloaded the same 20,873,516-byte GitHub release binary each time (HTTP 200). Storage caches, location, and load can affect results.
 
 | Metric | Grok 1 | Grok 2 | Grok 3 | Grok mean | Antigravity 1 | Antigravity 2 | Antigravity 3 | Antigravity mean |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -41,4 +41,4 @@ sortie rm        # keeps the log as logs/ID.log in the state dir
 
 On Antigravity, where the agent refuses SSH, run `internal/remote/profile_bench.py` with `python3 -u` in the managed terminal.
 
-See [Kubernetes over Tailscale on Grok VMs](grok-tailscale-kubernetes.md) for private networking.
+Private networking: [Kubernetes over Tailscale on Grok VMs](grok-tailscale-kubernetes.md).

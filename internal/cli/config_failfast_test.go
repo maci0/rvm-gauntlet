@@ -13,9 +13,8 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// A typo'd SORTIE_BACKEND is a configuration error: run() must name it before
-// the terminal check, so a detached-less launch in a non-terminal reports
-// the backend, not "attaching needs a terminal".
+// run() names a typo'd SORTIE_BACKEND before the terminal check: a non-detached
+// launch in a non-terminal reports the backend, not "attaching needs a terminal".
 func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "bogus")
 	app := &App{Out: os.Stdout, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -28,11 +27,10 @@ func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	}
 }
 
-// A default microagent config with no home anchored under the temp
-// dir: a file planted there passed doctor while a launch (HOME
-// restored) uploaded the real config — split-brain secrets. No home
-// plus no explicit MICROAGENT_CONFIG must refuse; an explicit
-// absolute path must need no home.
+// With no home, a default microagent config would anchor under the temp
+// dir: a file planted there passes doctor while a launch (HOME restored)
+// uploads the real config, split-brain secrets. No home and no explicit
+// MICROAGENT_CONFIG refuses; an explicit absolute path needs no home.
 func TestMicroagentConfigNoHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("MICROAGENT_CONFIG", "")
@@ -51,9 +49,8 @@ func TestMicroagentConfigNoHome(t *testing.T) {
 	}
 }
 
-// MICROAGENT_CONFIG naming a directory passed prepare's Stat check and only
-// failed at install, after a machine was provisioned. It must fail at
-// prepare, with the same words doctor reports.
+// MICROAGENT_CONFIG naming a directory passes Stat but fails at install, after
+// provisioning; prepare must refuse it, in doctor's words.
 func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := checkMicroagentConfig(dir); err == nil || !strings.Contains(err.Error(), "not a regular file") {
@@ -72,9 +69,9 @@ func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	if err := checkMicroagentConfig("relative/config.toml"); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("checkMicroagentConfig(relative) = %v, want relative refusal", err)
 	}
-	// An unreadable regular file passed Stat and failed only at install
-	// (after provisioning): it must fail here too. Root ignores mode bits,
-	// so only pin this where the open actually refuses.
+	// An unreadable regular file passes Stat but fails at install: it must
+	// fail here too. Root ignores mode bits, so pin this only where the
+	// open refuses.
 	if err := os.Chmod(cfg, 0o000); err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +83,8 @@ func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	if err := os.Chmod(cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A symlinked config passed this check (Stat/Open follow links) but
-	// install's no-follow upload refused it — after a VM was provisioned.
-	// The check must predict install exactly.
+	// Stat/Open follow a symlinked config but install's no-follow upload
+	// refuses it after provisioning; the check must predict install exactly.
 	link := filepath.Join(dir, "link.toml")
 	if err := os.Symlink(cfg, link); err != nil {
 		t.Skip(err)
@@ -98,9 +94,9 @@ func TestMicroagentConfigMustBeRegularFile(t *testing.T) {
 	}
 }
 
-// doctor's promise is "check local prerequisites ... without starting
-// anything": a relative XDG_CACHE_HOME makes every launch and update fail
-// at cacheDir(), so doctor must FAIL that line instead of passing silently.
+// doctor "check[s] local prerequisites ... without starting anything": a
+// relative XDG_CACHE_HOME fails every launch and update at cacheDir(), so
+// doctor must FAIL that line, not pass silently.
 func TestDoctorReportsCacheDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -122,10 +118,10 @@ func TestDoctorReportsCacheDir(t *testing.T) {
 	}
 }
 
-// A relative XDG_STATE_HOME silently sent sessions to the home fallback
-// store while the operator configured a custom location: store-backed
-// commands from a default-env App must refuse at dispatch, help/version
-// stay usable, and doctor reports the FAIL line instead of refusing.
+// A relative XDG_STATE_HOME must not silently send sessions to the home
+// fallback store: store-backed commands from a default-env App refuse at
+// dispatch, help/version stay usable, and doctor reports a FAIL line
+// instead of refusing.
 func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -140,11 +136,11 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
-	// The launch path's own help and usage errors need no store either:
-	// --help shows help, and an up usage error (here the value
-	// on a boolean flag) reports exit-2 wording, not the state refusal.
-	// A valid launch still refuses at the state gate (run checks it
-	// after parseRunFlags/backend validation).
+	// The launch path's help and usage errors need no store: --help shows
+	// help, and an up usage error (a value on a boolean flag) reports
+	// exit-2 wording, not the state refusal. A valid launch still refuses
+	// at the state gate (run checks it after parseRunFlags/backend
+	// validation).
 	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
@@ -161,10 +157,9 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 		t.Errorf("dispatch valid launch with relative XDG_STATE_HOME = %v, want state refusal", err)
 	}
 	// update reads no session state (only the cache dir, checked inside
-	// update itself), so a relative XDG_STATE_HOME must not block it:
-	// dispatch reaching update's own error (no token/network here) rather
-	// than the state refusal is the pin — any error naming XDG_STATE_HOME
-	// is the refusal above leaking through.
+	// update), so a relative XDG_STATE_HOME must not block it: dispatch
+	// reaches update's own error (no token/network here); an error naming
+	// XDG_STATE_HOME is the state refusal leaking through.
 	if err := app.dispatch(context.Background(), []string{"update", "--check"}); err != nil && strings.Contains(err.Error(), "XDG_STATE_HOME") {
 		t.Errorf("dispatch update with relative XDG_STATE_HOME = %v, want no state refusal", err)
 	}
@@ -175,9 +170,9 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	}
 }
 
-// A relative SORTIE_SSH_KEY resolved against the cwd: the same command from
-// another directory read a different key. doctor must FAIL the key line
-// with the relative refusal for both cloud and ssh backends.
+// A relative SORTIE_SSH_KEY resolves against the cwd, so the same command reads
+// a different key per directory: doctor FAILs the key line with the relative
+// refusal for cloud and ssh backends.
 func TestDoctorReportsRelativeSSHKey(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -191,9 +186,9 @@ func TestDoctorReportsRelativeSSHKey(t *testing.T) {
 	}
 }
 
-// A relative SSH_AUTH_SOCK dialed cwd-relative, unlike every sibling
-// path env: doctor must FAIL the key line for the ssh backend, while
-// cloud backends ignore the agent socket entirely.
+// A relative SSH_AUTH_SOCK dials cwd-relative, unlike every sibling path
+// env: doctor FAILs the key line for the ssh backend; cloud backends
+// ignore the agent socket.
 func TestDoctorReportsRelativeAgentSock(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

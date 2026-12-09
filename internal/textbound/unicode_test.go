@@ -24,7 +24,7 @@ func TestSnippetStripsBidiFormat(t *testing.T) {
 	if got := Snippet("\u202eevil"); strings.Contains(got, "\u202e") || !strings.Contains(got, "evil") {
 		t.Errorf("Snippet leading bidi = %q, want replacement + evil", got)
 	}
-	// CR is a control for Snippet too (was already, via isControl).
+	// CR is a control for Snippet too (via isControl).
 	if got := Snippet("a\rb"); strings.Contains(got, "\r") {
 		t.Errorf("Snippet kept CR: %q", got)
 	}

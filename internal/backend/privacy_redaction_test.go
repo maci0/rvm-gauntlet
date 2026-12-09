@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// Privacy: --host carries the SSH login (user@host). Its parse errors
-// reach shareable stderr, so the raw spec must never ride in them — the
-// only branch naming it was the non-ASCII IDNA round-trip rejection.
+// Privacy: --host carries the SSH login (user@host) and its parse errors
+// reach shareable stderr, so none may carry the raw spec (the non-ASCII
+// IDNA round-trip rejection is the branch at risk).
 func TestParseHostErrorOmitsSpec(t *testing.T) {
 	t.Parallel()
 	if _, _, err := parseHost("alice-priv@ｂｏｘ.example"); err == nil {
@@ -17,9 +17,9 @@ func TestParseHostErrorOmitsSpec(t *testing.T) {
 	}
 }
 
-// Privacy: the key-type field is the first whitespace token of the .pub
-// line; a malformed key can put a user@host-shaped token there. The error
-// must collapse controls/newlines instead of echoing it verbatim.
+// Privacy: the key-type field (first whitespace token of the .pub line)
+// of a malformed key can be user@host-shaped; the error must collapse
+// controls/newlines, not echo it verbatim.
 func TestValidPubKeyTypeErrorSanitizes(t *testing.T) {
 	t.Parallel()
 	blob := "AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

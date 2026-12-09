@@ -12,8 +12,8 @@ import (
 // come from the GitHub API (listDeployKeys pages), and the operator's
 // pubkey from the local key file; FindDeployKey/AddDeployKey converge
 // (no duplicate keys, no second key under the same title) only if
-// material equality is exactly "same first two Fields" — type plus
-// blob, comment and surrounding whitespace ignored — and title
+// material equality is exactly "same first two Fields" (type plus
+// blob; comment and surrounding whitespace ignored) and title
 // equality is exactly NFC equality. A fuzzed comment must never
 // manufacture a match for a different blob, and a genuine match must
 // survive any comment/whitespace/NFD respelling of either side.

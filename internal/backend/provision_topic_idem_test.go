@@ -16,8 +16,8 @@ import (
 )
 
 // TestProvisionCloudRerunKeepsTopic: a rerun after agent launch but before
-// the address arrived (Agent recorded, Addr empty) must not spawn a second
-// agent and must keep waiting on the topic the first agent posts to.
+// the address (Agent recorded, Addr empty) must not spawn a second agent
+// and must wait on the topic the first agent posts to.
 func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	var prompts []string
 	launch := func(_ context.Context, s *session.Session, p string) error {
@@ -25,7 +25,7 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 		s.Agent = "agent-1"
 		return nil
 	}
-	// Poll server captures topics seen.
+	// Poll server records topics seen.
 	var mu sync.Mutex
 	var topics []string
 	seen := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(topics) }
@@ -51,7 +51,7 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	if firstTopic == "" {
 		t.Fatalf("first provision did not persist topic: session=%+v", s)
 	}
-	// Simulate crash-restart: session reloaded with Agent but no Addr.
+	// Crash-restart: session reloaded with Agent but no Addr.
 	s2 := &session.Session{ID: s.ID, Backend: "grok", Agent: s.Agent, Topic: s.Topic}
 	before := len(seen())
 	_ = provisionCloud(context.Background(), fakeCloud{}, s2, env, 540, launch)
@@ -61,7 +61,7 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	if s2.Topic != firstTopic {
 		t.Fatalf("rerun topic = %q, want %q", s2.Topic, firstTopic)
 	}
-	// Rerun polls must hit first topic.
+	// Rerun polls hit the first topic.
 	found := false
 	after := seen()
 	for _, p := range after[before:] {
