@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,8 @@ const (
 	// cursorRPC is the Connect endpoint the grok CLI itself calls, authenticated with its own login.
 	cursorRPC  = "https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/"
 	rpcTimeout = 30 * time.Second
+	// maxAgentMessageBytes caps the agent chat message a failed launch quotes.
+	maxAgentMessageBytes = 300
 )
 
 type grok struct{}
@@ -119,8 +122,9 @@ func grokToken() (string, error) {
 // the GitHub client's non-safe methods — a retry after a lost response could
 // re-issue a state change whose first outcome is unknown.
 var rpcReadOnly = map[string]bool{
-	"GetBackgroundComposerInfo":  true,
-	"GetPersonalEnvironmentJson": true,
+	"GetBackgroundComposerInfo":         true,
+	"GetBackgroundComposerConversation": true,
+	"GetPersonalEnvironmentJson":        true,
 }
 
 func rpcAttempts(method string) int {
@@ -388,6 +392,29 @@ func grokStatus(ctx context.Context, s *session.Session) (Status, bool, error) {
 	// state to Stopped would strand a running VM with no handle; ls
 	// showing unknown for a new terminal state is the safe direction.
 	return Unknown, false, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", s.Agent, c.Status)
+}
+
+// LastMessage returns the agent's latest non-empty chat message on one line, controls stripped,
+// capped at maxAgentMessageBytes. Grok returns no terminal output for the agent's commands, but its
+// own words say why it stopped (a refusal, a failed step).
+func (grok) LastMessage(ctx context.Context, s *session.Session) (string, error) {
+	var conv struct {
+		Conversation []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"conversation"`
+	}
+	if err := rpc(ctx, "GetBackgroundComposerConversation", map[string]string{"bcId": s.Agent}, &conv); err != nil {
+		return "", err
+	}
+	for _, m := range slices.Backward(conv.Conversation) {
+		if m.Type == "MESSAGE_TYPE_AI" {
+			if t := textbound.TruncateBytes([]byte(textbound.SingleLine(m.Text)), maxAgentMessageBytes); t != "" {
+				return t, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // holdFollowup is the message Resume sends; the agent still has the launch prompt, so it knows step 3.

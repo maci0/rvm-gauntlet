@@ -388,6 +388,14 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 	}
 	addr, err := env.Notify.WaitAddress(ctx, topic, AddressTimeout, alive)
 	if err != nil {
+		if m, ok := b.(interface {
+			LastMessage(context.Context, *session.Session) (string, error)
+		}); ok && ctx.Err() == nil {
+			// Best effort: an unreadable conversation leaves the launch error as it was.
+			if msg, merr := m.LastMessage(ctx, s); merr == nil && msg != "" {
+				err = fmt.Errorf("%w (agent's last message: %q)", err, msg)
+			}
+		}
 		if lastStatusErr != nil {
 			return fmt.Errorf("%w (last status check of agent %s: %w)", err, s.Agent, lastStatusErr)
 		}
