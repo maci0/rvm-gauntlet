@@ -343,7 +343,8 @@ vuln:
 # Workflow run blocks get the same shellcheck (scripts/check_workflow_shell.py,
 # stdlib extraction, fails loudly on an unrecognized run form): release.yml's
 # publish guard was an A && B || C chain no gate saw.
-# Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py
+# Python gate: `PYTHONWARNINGS=error python3 -m py_compile` over scripts/*.py and the
+# embedded Python launch profiles (internal/remote/*.py)
 # fails on syntax/warning regressions in every script, not only the two the
 # gate executes (make-sbom.py runs only at release; a syntax break there
 # otherwise surfaces after the tag push). py_compile writes __pycache__ beside
@@ -380,7 +381,7 @@ check:
 	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
 	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
 	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/rvm-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
-	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py ) & pids="$$pids py-compile:$$!"; \
+	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py internal/remote/*.py ) & pids="$$pids py-compile:$$!"; \
 	gate_wait "$$pids" || exit 1; \
 	$(MAKE) test || exit 1; \
 	pids=""; clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \

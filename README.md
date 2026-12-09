@@ -40,7 +40,7 @@ rvm-gauntlet help [COMMAND]                show help for the whole CLI or one co
 up flags (ARGS after -- go to the profile: gauntlet's flags, or a script profile's arguments):
 --backend=NAME       grok, agy or ssh, case-insensitive (default: $RVM_BACKEND, else grok)
 --host=[USER@]HOST[:PORT]   server for the ssh backend
---profile=NAME       gauntlet (default), shell, k0s, k3s or nomad
+--profile=NAME       gauntlet (default), shell, bench, k0s, k3s or nomad
 --profile-file=PATH  run your own #! script instead of a built-in profile
 --env-file=PATH      NAME=VALUE lines exported to a script profile, uploaded over SSH (mode 600)
 --image=REF          run the script profile in this container image (privileged, host network)
@@ -62,6 +62,7 @@ A profile decides what runs once the machine is up on SSH, like cloud-init user 
 | `k3s` | K3s agent joining an existing server | `K3S_URL`, `K3S_TOKEN` |
 | `k0s` | k0s worker joining an existing controller | `K0S_TOKEN` |
 | `nomad` | Nomad client joining existing servers | `NOMAD_SERVERS` |
+| `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), printing one JSON line at the end; Geekbench 6 too with `GEEKBENCH=6` (unlicensed Geekbench uploads its results publicly) | nothing |
 
 ```sh
 rvm-gauntlet up --profile=k3s --env-file=k3s.env --detach -- --node-label=pool=grok

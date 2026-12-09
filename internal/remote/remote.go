@@ -21,7 +21,7 @@ var launch []byte
 
 // profiles holds the built-in script profiles, profile_NAME.EXT, each run through its shebang.
 //
-//go:embed profile_*.sh
+//go:embed profile_*.sh profile_*.py
 var profiles embed.FS
 
 // Setup is the setup.sh script run on the machine. A copy, so no caller can

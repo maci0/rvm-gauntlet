@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""bench launch profile: the docs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
+
+Run with cwd = the session dir ~/.rvm/<id>. Extra arguments are ignored with a warning.
+Human-readable lines go to stderr (same names as the documented recipe); the last stdout
+line is one JSON object with system facts and every metric (name, unit, value).
+Linux x86_64 only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the documented
+recipe does, so its numbers stay comparable.
+
+Env (the session's env file), all optional:
+  BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
+                           tests; numbers are not comparable)
+  BENCH_SKIP_NET           1 skips the HTTPS download
+  GEEKBENCH                6 also runs the Geekbench 6 CPU benchmark
+  GEEKBENCH_LICENSE_EMAIL  with GEEKBENCH_KEY: unlock Geekbench and run with --no-upload
+  GEEKBENCH_KEY
+
+WARNING: without a license, Geekbench uploads its results publicly to
+browser.geekbench.com; only a licensed copy can run with --no-upload. Geekbench takes the
+license only as `--unlock EMAIL KEY` on argv, so the key is visible in the process table
+for the few seconds the unlock runs.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import hashlib
+import json
+import mmap
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from typing import Any, NamedTuple
+
+MiB = 1024 * 1024
+HASH_BLOCK = 4 * MiB
+DOWNLOAD_URL = "https://github.com/maci0/rvm-gauntlet/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
+CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
+CURL_TIMEOUT_S = 45
+
+# Geekbench 6.7.1 Linux tarball from Primate Labs' CDN. SHA-256 pinned at first download on
+# 2026-12-09, not vendor-published (Primate Labs publishes no checksum).
+GEEKBENCH_VERSION = "6.7.1"
+GEEKBENCH_URL = f"https://cdn.geekbench.com/Geekbench-{GEEKBENCH_VERSION}-Linux.tar.gz"
+GEEKBENCH_SHA256 = "0ddca977deb6d9db4bd866485f9408e72e2869d0dea0737b18d4bfe472858ace"
+GEEKBENCH_TOP = f"Geekbench-{GEEKBENCH_VERSION}-Linux"
+DOWNLOAD_TIMEOUT_S = 300
+
+
+class Scale(NamedTuple):
+    hash_blocks: int  # 4 MiB blocks hashed per thread
+    mem_mib: int  # copied buffer size
+    mem_reps: int
+    disk_mib: int  # direct-I/O file size, written and read in 1 MiB chunks
+    random_reads: int  # 4 KiB reads at QD1
+
+
+SCALES = {
+    "full": Scale(hash_blocks=128, mem_mib=64, mem_reps=64, disk_mib=256, random_reads=4096),
+    "small": Scale(hash_blocks=2, mem_mib=1, mem_reps=4, disk_mib=4, random_reads=64),
+}
+
+
+def say(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
+
+
+def fail(message: str, code: int) -> None:
+    say(f"bench profile: {message}")
+    sys.exit(code)
+
+
+def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
+    metrics.append({"name": name, "unit": unit, "value": round(value, 6)})
+    say(f"{label} {value:.2f}")
+
+
+def mounts() -> list[tuple[str, str]]:
+    """(mount point, fs type) from /proc/self/mounts, octal escapes decoded."""
+    out = []
+    with open("/proc/self/mounts", encoding="utf-8") as f:
+        for line in f:
+            fields = line.split()
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[1])
+            out.append((point, fields[2]))
+    return out
+
+
+def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
+    table = mounts()
+    facts = []
+    for path in paths:
+        real = os.path.realpath(path)
+        fstype = max(
+            ((p, t) for p, t in table if real == p or real.startswith(p.rstrip("/") + "/")),
+            key=lambda pt: len(pt[0]),
+            default=("", "unknown"),
+        )[1]
+        st = os.statvfs(real)
+        facts.append({
+            "path": path,
+            "type": fstype,
+            "total_bytes": st.f_blocks * st.f_frsize,
+            "free_bytes": st.f_bavail * st.f_frsize,
+        })
+    return facts
+
+
+def system_facts(cpus: int) -> dict[str, Any]:
+    with open("/proc/meminfo", encoding="utf-8") as f:
+        first = f.readline().split()
+    if first[:1] != ["MemTotal:"] or first[2:] != ["kB"]:
+        raise RuntimeError(f"unexpected /proc/meminfo first line: {' '.join(first)}")
+    u = os.uname()
+    facts = {
+        "vcpus": cpus,
+        "mem_total_kib": int(first[1]),
+        "uname": f"{u.sysname} {u.machine}",
+        "df": disk_facts(["/", os.getcwd(), "/var/tmp"]),
+    }
+    for d in facts["df"]:
+        say(f"DF {d['path']} {d['type']} total={d['total_bytes']} free={d['free_bytes']}")
+    say(f"UNAME {facts['uname']}")
+    say(f"CPUS {cpus}")
+    say(f"MemTotal: {facts['mem_total_kib']} kB")
+    return facts
+
+
+def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
+    block = b"\xa5" * HASH_BLOCK
+    per_thread_mib = scale.hash_blocks * HASH_BLOCK / MiB
+
+    def hash_blocks(_: int) -> bytes:
+        digest = hashlib.sha256()
+        for _ in range(scale.hash_blocks):
+            digest.update(block)
+        return digest.digest()
+
+    t = time.perf_counter()
+    hash_blocks(0)
+    metric(metrics, "cpu_sha256_1_thread", "MiB/s", per_thread_mib / (time.perf_counter() - t), "CPU_1_MiBps")
+    t = time.perf_counter()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=cpus) as pool:
+        list(pool.map(hash_blocks, range(cpus)))
+    metric(metrics, "cpu_sha256_all_vcpus", "MiB/s", per_thread_mib * cpus / (time.perf_counter() - t), "CPU_ALL_MiBps")
+
+
+def bench_memory(metrics: list[dict[str, Any]], scale: Scale) -> None:
+    src = bytearray(b"\x5a") * (scale.mem_mib * MiB)
+    dst = bytearray(src)
+    t = time.perf_counter()
+    for _ in range(scale.mem_reps):
+        dst[:] = src
+    metric(metrics, "memory_copy", "MiB/s", scale.mem_mib * scale.mem_reps / (time.perf_counter() - t), "MEM_COPY_MiBps")
+
+
+def bench_disk(metrics: list[dict[str, Any]], scale: Scale) -> None:
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp, mmap.mmap(-1, MiB) as buffer:
+        buffer[:] = random.Random(42).randbytes(MiB)
+        fd = os.open(tmp + "/sample", os.O_CREAT | os.O_RDWR | os.O_DIRECT, 0o600)
+        try:
+            t = time.perf_counter()
+            for _ in range(scale.disk_mib):
+                if os.write(fd, buffer) != MiB:
+                    raise OSError("short direct write")
+            os.fdatasync(fd)
+            metric(metrics, "disk_seq_write_direct_sync", "MiB/s", scale.disk_mib / (time.perf_counter() - t), "DISK_WRITE_MiBps")
+            os.lseek(fd, 0, os.SEEK_SET)
+            t = time.perf_counter()
+            for _ in range(scale.disk_mib):
+                if os.readv(fd, [buffer]) != MiB:
+                    raise OSError("short direct read")
+            metric(metrics, "disk_seq_read_direct", "MiB/s", scale.disk_mib / (time.perf_counter() - t), "DISK_READ_MiBps")
+            offsets = random.Random(42).sample(range(scale.disk_mib * MiB // 4096), scale.random_reads)
+            with memoryview(buffer)[:4096] as small:
+                t = time.perf_counter()
+                for offset in offsets:
+                    if os.preadv(fd, [small], offset * 4096) != 4096:
+                        raise OSError("short 4 KiB read")
+                elapsed = time.perf_counter() - t
+            metric(metrics, "disk_4k_random_read_qd1", "IOPS", scale.random_reads / elapsed, "DISK_4KiB_QD1_IOPS")
+            metric(metrics, "disk_4k_random_read_qd1_latency", "us/op", elapsed * 1e6 / scale.random_reads, "DISK_4KiB_QD1_US")
+        finally:
+            os.close(fd)
+
+
+def bench_https(metrics: list[dict[str, Any]]) -> None:
+    if shutil.which("curl") is None:
+        raise OSError("curl is not on PATH")
+    out = subprocess.run(
+        ["curl", "-qfsSL", "--max-time", str(CURL_TIMEOUT_S), "-o", "/dev/null", "-w", CURL_FORMAT, DOWNLOAD_URL],
+        check=False, stdout=subprocess.PIPE, text=True,
+    )
+    say(f"HTTPS {out.stdout.strip()}")
+    if out.returncode != 0:
+        raise OSError(f"curl exited {out.returncode}")
+    fields = dict(kv.split("=", 1) for kv in out.stdout.split())
+    metrics.append({"name": "https_download", "unit": "bytes/s", "value": float(fields["Bps"])})
+    metrics.append({"name": "https_time_to_first_byte", "unit": "s", "value": float(fields["first_byte_s"])})
+    metrics.append({"name": "https_total_time", "unit": "s", "value": float(fields["total_s"])})
+    metrics.append({"name": "https_bytes", "unit": "bytes", "value": int(fields["bytes"])})
+
+
+def install_geekbench() -> str:
+    """Path to geekbench6 under ~/.rvm/geekbench/<version>, downloading and verifying once."""
+    root = os.path.join(os.path.expanduser("~"), ".rvm", "geekbench")
+    final = os.path.join(root, GEEKBENCH_VERSION)
+    binary = os.path.join(final, "geekbench6")
+    if os.access(binary, os.X_OK):
+        return binary
+    os.makedirs(root, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix=".install-", dir=root)
+    try:
+        archive = os.path.join(tmp, "geekbench.tar.gz")
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(GEEKBENCH_URL, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(archive, "wb") as out:
+            if not resp.geturl().startswith("https://cdn.geekbench.com/"):
+                raise OSError(f"Geekbench download redirected off cdn.geekbench.com: {resp.geturl()}")
+            while chunk := resp.read(MiB):
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != GEEKBENCH_SHA256:
+            raise OSError(f"Geekbench tarball SHA-256 {digest.hexdigest()}, want {GEEKBENCH_SHA256}")
+        with tarfile.open(archive) as tar:
+            members = tar.getmembers()
+            for m in members:
+                inside = m.name == GEEKBENCH_TOP or m.name.startswith(GEEKBENCH_TOP + "/")
+                if not inside or ".." in m.name.split("/") or not (m.isfile() or m.isdir()):
+                    raise OSError(f"unexpected Geekbench tarball member: {m.name}")
+            tar.extractall(tmp, members=members)
+        try:
+            # rename refuses a non-empty target, so the first racing install wins.
+            os.rename(os.path.join(tmp, GEEKBENCH_TOP), final)
+        except OSError:
+            if not os.access(binary, os.X_OK):
+                raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return binary
+
+
+def run_geekbench(email: str, key: str) -> dict[str, Any]:
+    licensed = bool(email)
+    if not licensed:
+        say("bench profile: WARNING: unlicensed Geekbench uploads results publicly to browser.geekbench.com")
+    say(f"bench profile: installing Geekbench {GEEKBENCH_VERSION}")
+    binary = install_geekbench()
+    result: dict[str, Any] = {"version": GEEKBENCH_VERSION, "uploaded": not licensed}
+    if licensed:
+        # Output is discarded: it can repeat the license email.
+        unlock = subprocess.run([binary, "--unlock", email, key], check=False,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if unlock.returncode != 0:
+            raise OSError(f"geekbench6 --unlock exited {unlock.returncode}")
+    argv = [binary, "--cpu"] + (["--no-upload"] if licensed else [])
+    lines = []
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stderr.write(line)
+            lines.append(line)
+    result["exit_code"] = proc.returncode
+    text = "".join(lines)
+    url = re.search(r"https://browser\.geekbench\.com/\S+", text)
+    if url:
+        result["result_url"] = url.group(0)
+    for kind in ("Single", "Multi"):
+        score = re.search(rf"{kind}-Core Score\s+(\d+)", text)
+        if score:
+            result[f"{kind.lower()}_core_score"] = int(score.group(1))
+    return result
+
+
+def main() -> int:
+    scale_name = os.environ.get("BENCH_SCALE") or "full"
+    if scale_name not in SCALES:
+        fail(f"BENCH_SCALE must be one of {', '.join(SCALES)}, not {scale_name!r}", 2)
+    geekbench = os.environ.get("GEEKBENCH", "")
+    if geekbench not in ("", "6"):
+        fail(f"GEEKBENCH must be 6 or unset, not {geekbench!r}", 2)
+    email = os.environ.get("GEEKBENCH_LICENSE_EMAIL", "")
+    key = os.environ.get("GEEKBENCH_KEY", "")
+    if bool(email) != bool(key):
+        fail("set both GEEKBENCH_LICENSE_EMAIL and GEEKBENCH_KEY in the env file, or neither", 2)
+    u = os.uname()
+    if (u.sysname, u.machine) != ("Linux", "x86_64"):
+        fail(f"this machine is {u.sysname} {u.machine}; only Linux x86_64 is supported", 1)
+    if len(sys.argv) > 1:
+        say(f"bench profile: ignoring arguments: {' '.join(sys.argv[1:])}")
+
+    scale = SCALES[scale_name]
+    cpus = len(os.sched_getaffinity(0))
+    say("BENCH_START")
+    report: dict[str, Any] = {"profile": "bench", "scale": scale_name, "system": system_facts(cpus)}
+    metrics: list[dict[str, Any]] = []
+    errors: dict[str, str] = {}
+    bench_cpu(metrics, scale, cpus)
+    bench_memory(metrics, scale)
+    try:
+        bench_disk(metrics, scale)
+    except OSError as err:
+        errors["disk"] = str(err)
+        say(f"DISK_ERROR {err}")
+    if os.environ.get("BENCH_SKIP_NET") == "1":
+        say("HTTPS skipped (BENCH_SKIP_NET=1)")
+    else:
+        try:
+            bench_https(metrics)
+        except (OSError, KeyError, ValueError) as err:
+            errors["https"] = str(err)
+            say(f"HTTPS_ERROR {err}")
+    code = 0
+    if geekbench:
+        try:
+            report["geekbench"] = run_geekbench(email, key)
+            if report["geekbench"]["exit_code"] != 0:
+                code = 1
+        except (OSError, tarfile.TarError) as err:
+            errors["geekbench"] = str(err)
+            say(f"GEEKBENCH_ERROR {err}")
+            code = 1
+    say("BENCH_END")
+    report["metrics"] = metrics
+    report["errors"] = errors
+    print(json.dumps(report, sort_keys=True), flush=True)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
