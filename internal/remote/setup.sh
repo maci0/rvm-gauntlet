@@ -139,19 +139,15 @@ git config tag.gpgsign false
 
 # Zig projects: install the version build.zig.zon asks for, checksum-verified, shared across sessions.
 zig_v=$(sed -n 's/.*minimum_zig_version *= *"\([^"]*\)".*/\1/p' build.zig.zon 2>/dev/null || true)
-# build.zig.zon is repo-controlled and zig_v becomes a path component and curl/jq inputs:
-# accept only a plain version token, never ../.., leading dashes, or shell/URL metacharacters.
+# build.zig.zon is repo-controlled and zig_v becomes a path under ~/.sortie/zig/, a symlink
+# target and curl/jq inputs: refuse anything but a plain version token (no ../.., leading dot,
+# or shell/URL metacharacters).
 case $zig_v in
-  ""|*[!0-9A-Za-z._-]*|.*) zig_v= ;;
+  "") ;;
+  *[!0-9A-Za-z._-]* | .* | *..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
   *) ;;
 esac
 if [ -n "$zig_v" ]; then
-  # build.zig.zon is repo-controlled input; the version becomes a path under
-  # ~/.sortie/zig/ and a symlink target. Reject anything but a plain version.
-  case $zig_v in
-    *[!0-9A-Za-z._-]*|.*|*..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
-    *) ;;
-  esac
   z=$HOME/.sortie/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
@@ -203,9 +199,8 @@ if [ -n "$zig_v" ]; then
     # the trap), so reruns cannot accumulate unbounded files - at most
     # one per in-flight install.
     mkdir -p "$HOME/.sortie/zig"
-    # XXXXXX last, with the suffix appended after: BSD mktemp rejects a
-    # template whose Xs are not at the end, GNU accepts both spellings.
-    zig_tar="$(mktemp "$D/zig-XXXXXX").tar.xz"
+    # No .tar.xz suffix: tar is told -J, and the file mktemp creates is the one removed below.
+    zig_tar=$(mktemp "$D/zig-XXXXXX")
     zig_tmpdir=$(mktemp -d "$HOME/.sortie/zig/.install-XXXXXX")
     trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
@@ -266,9 +261,10 @@ EOF
     fi
     tar -xJf "$zig_tar" -C "$zig_tmpdir" --strip-components=1 --no-same-owner --no-same-permissions
     # Publish by renaming into place only if still absent; a racer that
-    # lost keeps the winner's install (same checksum-verified content).
+    # lost keeps the winner's install (same checksum-verified content); mv -T refuses to nest
+    # this tree inside a directory the racer already published.
     if [ ! -x "$z/zig" ]; then
-      mv "$zig_tmpdir" "$z" 2>/dev/null || [ -x "$z/zig" ] || { echo "failed to install Zig $zig_v into $z" >&2; exit 1; }
+      mv -T "$zig_tmpdir" "$z" 2>/dev/null || [ -x "$z/zig" ] || { echo "failed to install Zig $zig_v into $z" >&2; exit 1; }
     fi
     rm -rf "$zig_tmpdir" "$zig_tar"
     trap - EXIT

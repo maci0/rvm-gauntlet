@@ -187,6 +187,9 @@ exit 0
 			if _, serr := os.Stat(filepath.Join(home, ".sortie", "zig", "0.13.0", "zig")); serr != nil {
 				t.Fatalf("%s: zig not installed: %v\nsetup: %s", name, serr, out)
 			}
+			if left, _ := filepath.Glob(filepath.Join(d, "zig-*")); len(left) != 0 {
+				t.Errorf("%s: install left temp files in the session dir: %v", name, left)
+			}
 			return
 		}
 		if err == nil {
