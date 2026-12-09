@@ -8,6 +8,10 @@ below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
 string, and the section here are kept in sync: `.github/workflows/release.yml`
 fails rather than publishing a tag with no section here.
 
+## 0.12.0
+
+- Adds --rvm-no-gauntlet for general-purpose SSH sessions. Fixes the GitHub release workflow so it can call the provenance generator.
+
 ## 0.11.0
 
 ### Breaking
