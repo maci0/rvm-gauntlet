@@ -108,6 +108,8 @@ On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailc
 while :; do sortie status "$id"; sleep 30; done
 ```
 
+For a long-lived worker, [Keep Grok sessions active](docs/grok-tailscale-kubernetes.md#keep-grok-sessions-active) has the polling script and a user service.
+
 When the profile exits, the VM is released unless `--keep` was set. Copy files out of a cloud VM before `rm --force ID`.
 
 ## Status
