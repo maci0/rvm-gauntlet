@@ -147,6 +147,13 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")
 	}
+	// Serialize with any other update of this install dir: interleaved, the second would link dst
+	// after the first replaced it, so .prev would hold the new release instead of the old one.
+	unlock, err := lockInstallDir(filepath.Dir(dst))
+	if err != nil {
+		return false, fmt.Errorf("lock %s for update: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+	}
+	defer unlock()
 	if err := refuseSymlinkDst(dst); err != nil {
 		return false, err
 	}
