@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 96" width="330" height="96" role="img" aria-labelledby="title">
+  <title id="title">sortie</title>
+  <style>
+    .word { stroke: #0f172a; }
+    @media (prefers-color-scheme: dark) { .word { stroke: #e2e8f0; } }
+  </style>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="22" fill="url(#tile)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 50 L36 62 L22 74" stroke="#f8fafc" stroke-width="7"/>
+    <path d="M46 66 C58 64 64 48 69 34" stroke="#93c5fd" stroke-width="4" stroke-dasharray="1 8"/>
+  </g>
+  <circle cx="73" cy="25" r="8" fill="#fbbf24"/>
+  <g class="word" transform="translate(124 3)" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28 40 C24 35 4 34 4 44 C4 53 30 51 30 60 C30 70 8 71 2 65"/>
+    <circle cx="58" cy="52" r="16"/>
+    <path d="M86 36 V68 M86 50 C86 40 96 35 108 37"/>
+    <path d="M124 22 V62 C124 68 130 70 138 66 M116 38 H136"/>
+    <path d="M152 38 V68"/>
+    <path d="M168 52 H198 C198 42 191 36 183 36 C174 36 168 43 168 52 C168 62 174 68 184 68 C190 68 194 66 197 62"/>
+  </g>
+  <circle cx="276" cy="26" r="5.5" fill="#fbbf24"/>
+</svg>

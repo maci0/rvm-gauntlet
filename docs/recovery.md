@@ -8,19 +8,20 @@ survives what:
 |---|---|---|
 | Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/sortie/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
 | Saved run logs | `logs/ID.log` beside them | Salvaged by `rm` to a temp in `logs/`, fsynced and renamed over `ID.log` with a directory `fsync` before the machine is wiped; creating `logs/` also fsyncs each newly created ancestor, so the first-ever `rm` cannot roll back to no-`logs/` after the wipe; a failed or empty transfer never truncates a previously saved log |
-| Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed — including an unreachable-machine forget (ssh and cloud alike, and a cloud agent launched whose address never arrived), and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
+| Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed, including an unreachable-machine forget (ssh and cloud alike, and a cloud agent launched whose address never arrived), and a failed work check, recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
 | Release binary cache | user cache dir | Disposable; downloaded to a temp, fsynced, checksum-verified, then renamed with a directory `fsync` whose failure surfaces (not best-effort, `textbound.SyncDir`, `internal/github/github.go` fetchRelease) and re-verified by hash on every fetch; re-downloaded on demand |
 | Remote checkout + unpushed commits | `~/.sortie/ID/` on the machine | Not backed up. Copy out with `pull` before `rm` (the bundle temp is fsynced before the local fetch, and the fetched pack/objects and ref files are fsynced after it, so a power loss cannot ack the pull then lose the only copy); plain `rm` refuses to wipe work found nowhere else, `rm --force` records it in `ID.dropped` then wipes |
-| Pulled work (after `pull`) | local repo objects + `refs/remotes/sortie-ID/*` (branch heads, plus `wip` for the uncommitted snapshot) | The salvage copy `rm`'s work check relies on: once `pull` returns, the objects and refs are fsynced in the local repo's own store (git fetch itself syncs nothing) and survive loss of the machine and of the session file. They are not separate files to back up — they ride the repo backup like any other local history — but the ref is the only name for machine-only commits: back up the whole repo including `.git`; loss of `.git` alone loses them even though `ID.dropped` still names their shas, and a restored repo without `.git` history cannot be salvaged from those shas |
+| Script profile run (`run.log`, `exit-code`, uploaded `env` file) | `~/.sortie/ID/` on the machine | Not backed up. `rm` saves `run.log` to `logs/ID.log` like a gauntlet log, then wipes the directory, the `env` file included; there is no checkout, so no unpushed-work check. Whatever the profile wrote elsewhere on the machine (a cluster join, `/var/lib` data) is the profile's to clean up |
+| Pulled work (after `pull`) | local repo objects + `refs/remotes/sortie-ID/*` (branch heads, plus `wip` for the uncommitted snapshot) | The salvage copy `rm`'s work check relies on: once `pull` returns, the objects and refs are fsynced in the local repo's own store (git fetch itself syncs nothing) and survive loss of the machine and of the session file. They are not separate files to back up (they ride the repo backup like any other local history), but the ref is the only name for machine-only commits: back up the whole repo including `.git`; loss of `.git` alone loses them even though `ID.dropped` still names their shas, and a restored repo without `.git` history cannot be salvaged from those shas |
 | Microagent config | local original (named by `MICROAGENT_CONFIG`) + `~/.sortie/ID/microagent.toml` on the machine | Uploaded per session; the local file is the backup and re-uploads on a fresh launch |
-| Deploy key (per-session ed25519 private key) | `~/.sortie/ID/deploy_key` on the machine only | **No local copy exists.** Generated in memory at launch, uploaded over SSH, never written to the local disk. Loss of the machine (or `rm` wipe) destroys the only copy — acceptable because the key is disposable: a fresh launch mints a new pair and a new GitHub registration (`rm`/rollback delete the old registration by id/title) |
-| agy CLI log (refusal/failure evidence for `agy` sessions) | `$XDG_CACHE_HOME/sortie/agy/ID.log` (user cache dir; `~/.cache/...` fallback) | Disposable cache, not in the state dir: lost with the cache dir (Status degrades to Unknown for a still-live tmux session, never Running) and removed by a successful `agy` Release. A failed Release keeps it — it is the only record of why the agent refused/failed |
+| Deploy key (per-session ed25519 private key) | `~/.sortie/ID/deploy_key` on the machine only | **No local copy exists.** Generated in memory at launch, uploaded over SSH, never written to the local disk. Loss of the machine (or `rm` wipe) destroys the only copy, which is acceptable because the key is disposable: a fresh launch mints a new pair and a new GitHub registration (`rm`/rollback delete the old registration by id/title) |
+| agy CLI log (refusal/failure evidence for `agy` sessions) | `$XDG_CACHE_HOME/sortie/agy/ID.log` (user cache dir; `~/.cache/...` fallback) | Disposable cache, not in the state dir: lost with the cache dir (Status degrades to Unknown for a still-live tmux session, never Running) and removed by a successful `agy` Release. A failed Release keeps it: it is the only record of why the agent refused/failed |
 | Cloud-prompt tailcat state (`tc.private.json`, `posted` marker, `tc.pid`) | `/tmp/sortie-tailcat-XXXXXX/` on the cloud VM | Ephemeral by design: the fixed-region key (synced right after `genkey`, so a VM crash cannot roll it back to absent and mint a fresh address under the recorded one) keeps the tailcat address stable across server restarts on that VM only. It does not survive VM recycling, and no backup restores a live cloud VM from it (see Laptop loss) |
-| Grok/agy trust entries | `~/.grok/trusted_folders.toml`, `~/.gemini/antigravity-cli/settings.json` | Written by this tool (fsynced temp+rename / synced append) but owned by grok/agy themselves; re-created on the next launch if lost. Not part of this tool's state to back up |
+| agy trust entries | `~/.gemini/antigravity-cli/settings.json` | Written by this tool (fsynced temp+rename) but owned by agy; re-created on the next launch if lost. Not part of this tool's state to back up |
 
 RPO/RTO for this tool (there is no backup job of its own to schedule):
 
-- **RPO, local state:** zero for acked session records — every save is
+- **RPO, local state:** zero for acked session records: every save is
   fsynced (data plus directory; a first save that creates the store dir
   also fsyncs each newly created ancestor) before the operation it
   enables proceeds, so power loss cannot acknowledge a session and then
@@ -31,10 +32,10 @@ RPO/RTO for this tool (there is no backup job of its own to schedule):
   bounded by retrying `rm`/`ls` from the session file; and the evidence
   ordering in `rm --force`: a crash after `Release` (machine released,
   deploy key deleted) but before the session file is removed leaves a
-  session record pointing at a gone machine — re `rm` it, or delete the
+  session record pointing at a gone machine; re-run `rm` on it, or delete the
   file by hand.
 - **RPO, remote-only work:** everything `gauntlet` committed or pushed
-  not — until `pull` or a push copies it off the machine. That window is
+  not, until `pull` or a push copies it off the machine. That window is
   the whole run; there is no point-in-time recovery of it (GitHub history
   is the PITR for pushed branches).
 - **RTO:** manual. A lost laptop re-provisions a fresh machine and
@@ -48,7 +49,7 @@ Disasters:
   reach them. Back up the state dir with your normal home backup;
   nothing restores a live cloud VM from it (the tailcat address is only
   useful while the agent holds its turn open). Restore is a plain
-  copy back to `$XDG_STATE_HOME/sortie/` — but a copy that widens
+  copy back to `/sortie/`, but a copy that widens
   modes (e.g. `cp`/`tar` without `-p`, a backup tool defaulting to
   0644) restores files `Load` then refuses as corrupt ("permissions …
   are wider than 0600" is the ownership guard, not damage):
@@ -58,11 +59,11 @@ Disasters:
   as a regular file owned by you. A restored session records the old
   machine's absolute repo path (`Dir`); id-less commands from the
   re-cloned repo at its new path still reach it when that path is gone
-  — `Resolve` falls back to the newest session for the same GitHub
+  because `Resolve` falls back to the newest session for the same GitHub
   repo (`TestResolveRestoredMovedRepo`), never across repos, and only
   while no session's recorded path still exists. Then verify before trusting it:
   `sortie ls` must list the restored sessions with no corrupt
-  warnings (any named file is still refused — re-check its mode/owner
+  warnings (any named file is still refused; re-check its mode/owner
   or fix/delete it per Corrupt session file below), and a `logs/ID.log`
   you expect is present. Note the restore proves only the local files:
   a restored cloud session's tailcat address is useful only while its
@@ -85,13 +86,13 @@ Disasters:
   renamed/removed), so a *newer*
   binary loads files an older release wrote. The reverse is false:
   `Load` disallows unknown fields, so a file a newer release wrote with
-  a new key is rejected as corrupt by an older binary — downgrading the
+  a new key is rejected as corrupt by an older binary, so downgrading the
   tool after a bad release therefore fails closed on any session that
   release touched, until those files are deleted by hand (above) or the
   fixed release replaces them. Do not roll back with live sessions you
   still need; finish or `rm` them on the current version first. If you
   must downgrade with such files present: after renaming `.prev` back,
-  the older binary names each rejected file as corrupt — `ls` still
+  the older binary names each rejected file as corrupt; `ls` still
   lists the survivors, and each rejected session must be finished or
   `rm`ed by hand *before* the downgrade if its machine is still needed
   (after the downgrade it is unreachable by id: release it in the
@@ -129,7 +130,7 @@ Disasters:
   sessions (they survive the session file, not the state dir).
   Signaled corruption is at least loud: `Load` refuses unknown
   fields, id mismatch, and mode/owner widening, and `List` names
-  corrupt files instead of silently dropping them — a truncated or
+  corrupt files instead of silently dropping them, so a truncated or
   half-written file never loads as a plausible session.
 
 Known gaps: no point-in-time recovery of remote-only work (GitHub

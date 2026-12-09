@@ -1,6 +1,6 @@
 # VM limits and benchmarks
 
-Measured 2026-12-09 with rvm-gauntlet 0.12.0 and Antigravity CLI 1.5.25. Limits are account observations, and capacity can vary by image.
+Measured 2026-12-09 with Antigravity CLI 1.5.25. Limits are account observations, and capacity can vary by image.
 
 | Backend | Concurrent environments | vCPU / RAM | Disk total / free at startup |
 | --- | --- | --- | --- |
@@ -29,90 +29,16 @@ Three fresh Linux x86_64 VMs per provider, one pass per VM. Means are arithmetic
 | HTTPS time to first byte (s) | 0.229101 | 0.184104 | 0.152714 | 0.188640 | 0.355172 | 0.338126 | 0.253540 | 0.315613 |
 | HTTPS total time (s) | 0.309448 | 0.258134 | 0.232516 | 0.266699 | 0.517064 | 0.555968 | 0.419414 | 0.497482 |
 
-<details>
-<summary>Reproduce the benchmark</summary>
+## Reproduce
 
-Run on a fresh VM with Python 3.9+ and curl. Use SSH for Grok or the managed terminal for Antigravity.
+The `bench` profile runs the same workloads and sizes and ends with one JSON line of results:
 
-```bash
-python3 -u - <<'RVM_BENCH'
-import concurrent.futures
-import hashlib
-import mmap
-import os
-import random
-import subprocess
-import tempfile
-import time
-
-MiB = 1024 * 1024
-cpus = len(os.sched_getaffinity(0))
-print("BENCH_START", flush=True)
-subprocess.run(["df", "-B1", "-T", "/", os.getcwd(), "/var/tmp"], check=True)
-subprocess.run(["uname", "-sm"], check=True)
-print("CPUS", cpus)
-with open("/proc/meminfo") as f:
-    print(f.readline().strip())
-
-block = b"\xa5" * (4 * MiB)
-def hash_512_mib(_):
-    digest = hashlib.sha256()
-    for _ in range(128):
-        digest.update(block)
-    return digest.digest()
-
-t = time.perf_counter()
-hash_512_mib(0)
-print(f"CPU_1_MiBps {512 / (time.perf_counter() - t):.2f}")
-t = time.perf_counter()
-with concurrent.futures.ThreadPoolExecutor(max_workers=cpus) as pool:
-    list(pool.map(hash_512_mib, range(cpus)))
-print(f"CPU_ALL_MiBps {512 * cpus / (time.perf_counter() - t):.2f}")
-
-src = bytearray(b"\x5a") * (64 * MiB)
-dst = bytearray(src)
-t = time.perf_counter()
-for _ in range(64):
-    dst[:] = src
-print(f"MEM_COPY_MiBps {4096 / (time.perf_counter() - t):.2f}")
-
-try:
-    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp, mmap.mmap(-1, MiB) as buffer:
-        buffer[:] = random.Random(42).randbytes(MiB)
-        fd = os.open(tmp + "/sample", os.O_CREAT | os.O_RDWR | os.O_DIRECT, 0o600)
-        try:
-            t = time.perf_counter()
-            for _ in range(256):
-                assert os.write(fd, buffer) == MiB
-            os.fdatasync(fd)
-            print(f"DISK_WRITE_MiBps {256 / (time.perf_counter() - t):.2f}")
-            os.lseek(fd, 0, os.SEEK_SET)
-            t = time.perf_counter()
-            for _ in range(256):
-                assert os.readv(fd, [buffer]) == MiB
-            print(f"DISK_READ_MiBps {256 / (time.perf_counter() - t):.2f}")
-            offsets = random.Random(42).sample(range(65536), 4096)
-            with memoryview(buffer)[:4096] as small:
-                t = time.perf_counter()
-                for offset in offsets:
-                    assert os.preadv(fd, [small], offset * 4096) == 4096
-                elapsed = time.perf_counter() - t
-            print(f"DISK_4KiB_QD1_IOPS {4096 / elapsed:.2f}")
-            print(f"DISK_4KiB_QD1_US {elapsed * 1e6 / 4096:.2f}")
-        finally:
-            os.close(fd)
-except OSError as err:
-    print(f"DISK_ERROR {err}")
-
-subprocess.run([
-    "curl", "-qfsSL", "--max-time", "45", "-o", "/dev/null", "-w",
-    "HTTPS code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}\\n",
-    "https://github.com/maci0/rvm-gauntlet/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64",
-], check=False)
-print("BENCH_END", flush=True)
-RVM_BENCH
+```sh
+sortie up --profile=bench --detach
+sortie logs      # follow until the JSON line, then Ctrl-C
+sortie rm        # keeps the log as logs/ID.log in the state dir
 ```
 
-</details>
+On Antigravity, where the agent refuses SSH, run `internal/remote/profile_bench.py` with `python3 -u` in the managed terminal.
 
-See [Kubernetes worker experiments](k3s-overlay.md) for private networking.
+See [Kubernetes over Tailscale on Grok VMs](grok-tailscale-kubernetes.md) for private networking.
