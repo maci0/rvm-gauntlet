@@ -295,7 +295,8 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		return "", pe
 	}
 	var addr string
-	cr := &countingReader{r: resp.Body}
+	// One byte past the cap is enough to tell an oversized body; nothing beyond it is read.
+	cr := &countingReader{r: io.LimitReader(resp.Body, maxPollBytes+1)}
 	sc := bufio.NewScanner(cr)
 	// Raise the 64KiB scanner cap: an oversized line must not silently truncate the stream (and
 	// with it a later, genuine message) while an earlier fake one still wins.
