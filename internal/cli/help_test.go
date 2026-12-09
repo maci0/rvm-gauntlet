@@ -204,36 +204,46 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 	}
 }
 
-// Every command and flag line with a description on it starts that description
-// in the same column as its section's first line.
+// Every command, flag and environment line with a description on it, and every
+// wrapped description line below one, starts that description in the same
+// column as its section's first line.
 func TestHelpColumnsAlign(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	app.help()
 	app.cmdHelp("up")
 	want := map[string]int{}
+	section := ""
+	check := func(col int, line string) {
+		if first, ok := want[section]; !ok {
+			want[section] = col
+		} else if col != first {
+			t.Errorf("%s description at column %d, want %d: %q", section, col, first, line)
+		}
+	}
 	for line := range strings.SplitSeq(app.Out.(*bytes.Buffer).String(), "\n") {
-		var section string
+		indent := len(line) - len(strings.TrimLeft(line, " "))
 		switch {
 		case strings.HasPrefix(line, "  sortie "):
 			section = "usage"
 		case strings.HasPrefix(line, "  --"), strings.HasPrefix(line, "  -h"):
 			section = "flags"
+		case indent == 2 && line[2] >= 'A' && line[2] <= 'Z':
+			section = "env"
+		case indent > 2 && section != "":
+			check(indent, line) // a wrapped description
+			continue
 		default:
+			section = ""
 			continue
 		}
 		gap := strings.Index(line[2:], "  ")
 		if gap < 0 {
 			continue // the name alone; its description is on the next line
 		}
-		col := 2 + gap + len(line[2+gap:]) - len(strings.TrimLeft(line[2+gap:], " "))
-		if first, ok := want[section]; !ok {
-			want[section] = col
-		} else if col != first {
-			t.Errorf("description at column %d, want %d: %q", col, first, line)
-		}
+		check(2+gap+len(line[2+gap:])-len(strings.TrimLeft(line[2+gap:], " ")), line)
 	}
-	if len(want) != 2 {
-		t.Fatalf("found sections %v, want usage and flags", want)
+	if len(want) != 3 {
+		t.Fatalf("found sections %v, want usage, flags and env", want)
 	}
 }
 

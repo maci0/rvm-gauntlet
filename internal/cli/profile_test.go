@@ -109,11 +109,11 @@ func TestProfileFlagErrors(t *testing.T) {
 	}{
 		{[]string{"--profile=nope"}, "unknown --profile"},
 		{[]string{"--profile=custom"}, "unknown --profile"},
-		{[]string{"--profile=k3s", "--profile-file=x"}, "exclusive"},
+		{[]string{"--profile=k0s", "--profile-file=x"}, "exclusive"},
 		{[]string{"--profile=shell", "--", "x"}, "takes no arguments"},
 		{[]string{"--env-file=e"}, "for script profiles"},
 		{[]string{"--profile=shell", "--image=alpine"}, "for script profiles"},
-		{[]string{"--profile=k3s", "--image=-v/:/x"}, "container image"},
+		{[]string{"--profile=k0s", "--image=-v/:/x"}, "container image"},
 	} {
 		_, err := parseRunFlags(tc.args)
 		var uerr usageError

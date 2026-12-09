@@ -43,8 +43,8 @@ const usage = `sortie: start a remote machine and run a launch profile on it ove
 EXAMPLES
   sortie up -- review -r project       run gauntlet on this repo's branch, attached
   sortie up --profile=shell            a disposable VM with a shell
-  sortie up --profile=k3s --env-file=k3s.env --detach
-                                             join a K3s cluster as a worker
+  sortie up --profile=k0s --env-file=k0s.env --detach
+                                       join a k0s cluster as a worker
 
 USAGE
   sortie up [flags] [-- ARGS...]       start a machine, run a profile, attach (see up --help)
@@ -57,7 +57,7 @@ USAGE
   sortie ls|list                       list sessions, machine state and installed versions
   sortie rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
   sortie doctor [--backend=NAME] [--host=HOST]
-                                             check local prerequisites for a backend
+                                       check local prerequisites for a backend
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie version|--version|-version    print the version
   sortie help [COMMAND]                show help for the whole CLI or one command
@@ -65,8 +65,8 @@ USAGE
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
 ENVIRONMENT
-  SORTIE_BACKEND          default backend (grok, agy or ssh, case-insensitive; default grok)
-  SORTIE_SSH_KEY          SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
+  SORTIE_BACKEND       default backend (grok, agy or ssh, case-insensitive; default grok)
+  SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
                        unencrypted (its public half is derived from it), for ssh, ssh-agent keys
                        (SSH_AUTH_SOCK) are offered too
   SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
@@ -131,8 +131,8 @@ var cmdUsage = map[string]string{
 	"status":  "Usage: sortie status [ID]\n\nMachine state and whether the profile still runs. ID defaults as for attach.\n",
 	"pull":    "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n",
 	"ssh":     "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
-	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
-	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
+	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
+	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
 	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  -h, --help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
 	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",
 }

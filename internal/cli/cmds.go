@@ -299,7 +299,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 // wait polls until gauntlet exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
-	a.setUsage(fs, "sortie wait [--interval DUR] [ID]", "Block until gauntlet exits; exit with its status.")
+	a.setUsage(fs, "sortie wait [--interval DUR] [ID]", "Block until the profile exits; exit with its status.")
 	every := fs.Duration("interval", waitInterval, "poll period")
 	help, err := a.parseFlagsErr(fs, args)
 	if help {

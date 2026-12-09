@@ -41,7 +41,7 @@ from typing import Any, NamedTuple
 
 MiB = 1024 * 1024
 HASH_BLOCK = 4 * MiB
-DOWNLOAD_URL = "https://github.com/maci0/rvm-gauntlet/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
+DOWNLOAD_URL = "https://github.com/maci0/sortie/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
 CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
 CURL_TIMEOUT_S = 45
 
