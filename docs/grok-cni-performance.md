@@ -2,6 +2,8 @@
 
 The current setup uses standard bridge and host-local CNI plugins with kernel Tailscale routes for the pod networks. The Kubernetes API and Headscale run locally. Cross-worker packets take the worker-to-worker Tailscale path. See the [setup and diagram](grok-tailscale-kubernetes.md).
 
+See [Grok VM location and userspace networking](grok-relay-and-userspace.md) for relay placement, Tailcat, and ZeroTier trials.
+
 ## Can the data path be relay-free?
 
 All four live managed workers passed UDP STUN, but mappings varied by destination, none reported a port mapping, and none had working internet IPv6. The private addresses repeat across guests. Earlier direct UDP tests received zero of 299 probes in each direction and kernel WireGuard never handshook. The system can use direct WireGuard when at least one side offers a reachable endpoint. No such worker endpoint was available on these managed VMs. [Tailscale NAT traversal](https://tailscale.com/blog/how-nat-traversal-works)
