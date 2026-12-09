@@ -57,16 +57,24 @@ func (a *App) update(ctx context.Context, args []string) error {
 	current := "v" + strings.TrimPrefix(a.Version, "v")
 	if tag == current || version.CompareTags(tag, a.Version) == 0 || olderThree(tag, a.Version) {
 		// Equal, or running ahead of the latest release: never downgrade.
+		if a.json {
+			return a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag)})
+		}
 		fmt.Fprintf(a.Out, "sortie %s is the latest release\n", textbound.SingleLine(a.Version))
 		return nil
 	}
 	if *checkOnly {
 		// tag comes from the release API: collapse controls so a hostile
 		// tag cannot forge a second line or repaint the terminal.
-		fmt.Fprintf(a.Out, "sortie %s is available (running %s); run sortie update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
-		// Exit 1 (declared in EXIT STATUS) so a script can branch on the
-		// code alone; the line on stdout still carries the details.
-		return exitCode(1)
+		if a.json {
+			if err := a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), UpdateAvailable: true}); err != nil {
+				return err
+			}
+		} else {
+			fmt.Fprintf(a.Out, "sortie %s is available (running %s); run sortie update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
+		}
+		// An outcome code of its own (EXIT STATUS), so a script can tell it from a failed check.
+		return exitCode(exitUpdateAvailable)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -86,6 +94,13 @@ func (a *App) update(ctx context.Context, args []string) error {
 	keptPrev, err := replaceFileAt(path, self, a.now())
 	if err != nil {
 		return fmt.Errorf("replace %s: %w", textbound.DisplayPath(self), err)
+	}
+	if a.json {
+		res := updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), Changed: true}
+		if keptPrev {
+			res.Previous = optional(textbound.DisplayPath(self + ".prev"))
+		}
+		return a.emit(res)
 	}
 	if keptPrev {
 		fmt.Fprintf(a.Out, "sortie updated %s -> %s (%s); previous binary kept at %s\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag), textbound.DisplayPath(self), textbound.DisplayPath(self+".prev"))

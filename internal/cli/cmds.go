@@ -98,7 +98,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 		return a.sshShell(ctx, s, "")
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("attach needs a terminal; use 'sortie logs %s' or 'sortie ssh %s COMMAND'", s.ID, s.ID)
+		return withKind(kindTTYRequired, fmt.Errorf("attach needs a terminal; use 'sortie logs %s' or 'sortie ssh %s COMMAND'", s.ID, s.ID))
 	}
 	cmd := `case $TERM in dumb|"") TERM=xterm-256color ;; esac; ` +
 		`infocmp "$TERM" >/dev/null 2>&1 || TERM=xterm-256color; export TERM; ` +
@@ -217,7 +217,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 
 func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (sortie ssh %s COMMAND)", s.ID)
+		return withKind(kindTTYRequired, fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (sortie ssh %s COMMAND)", s.ID))
 	}
 	defer a.resumeWhile(ctx, s)()
 	return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
@@ -279,14 +279,33 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 		run = r
 	})
 	wg.Wait()
-	shown := string(machine)
 	// A bare "unknown" hid why the machine could not be read (expired
-	// grok login, refused SSH) — the run line already names its cause;
-	// give the machine line the same instead of a second silent unknown.
+	// grok login, refused SSH); the run line already names its cause, so
+	// the machine line gets the same instead of a second silent unknown.
+	var cause string
 	if machine == backend.Unknown && machineErr != nil && ctx.Err() == nil {
-		shown += " (" + textbound.SingleLine(textbound.RedactHome(machineErr.Error())) + ")"
+		cause = textbound.SingleLine(textbound.RedactHome(machineErr.Error()))
 	}
-	if (run == "running" || !s.Runs()) && machine == backend.Finished && a.resumeAgent(ctx, s, false) {
+	resumed := (run == "running" || !s.Runs()) && machine == backend.Finished && a.resumeAgent(ctx, s, false)
+	if a.json {
+		return a.emit(struct {
+			ID           string  `json:"id"`
+			Backend      string  `json:"backend"`
+			Repo         *string `json:"repo"`
+			Branch       *string `json:"branch"`
+			Profile      string  `json:"profile"`
+			Machine      string  `json:"machine"`
+			MachineError *string `json:"machine_error"`
+			Run          string  `json:"run"`
+			Resumed      bool    `json:"resumed"`
+		}{s.ID, s.Backend, optional(s.Repo), optional(s.Branch), s.ProfileName(), string(machine), optional(cause),
+			textbound.SingleLine(textbound.RedactHome(run)), resumed})
+	}
+	shown := string(machine)
+	if cause != "" {
+		shown += " (" + cause + ")"
+	}
+	if resumed {
 		shown += " (agent resumed)"
 	}
 	// run is remote stdout (exit-code file contents): sanitize at this
@@ -296,7 +315,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	return nil
 }
 
-// wait polls until gauntlet exits and returns its exit status as this process's.
+// wait polls until the profile exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
 	a.setUsage(fs, "sortie wait [--interval DUR] [ID]", "Block until the profile exits; exit with its status.")
@@ -339,12 +358,20 @@ func (a *App) wait(ctx context.Context, args []string) error {
 			if err != nil {
 				return fmt.Errorf("bad exit status from the machine")
 			}
-			fmt.Fprintf(a.Err, "==> gauntlet in session %s exited with %d\n", s.ID, code)
+			fmt.Fprintf(a.Err, "==> profile in session %s exited with %d\n", s.ID, code)
 			if code < 0 || code > 255 {
 				// A shell exit status cannot leave 0..255; anything else in
 				// the file is corrupt, and returning it would truncate in
 				// os.Exit on some platforms or read as success (256 -> 0).
-				return fmt.Errorf("gauntlet exit status out of range: %d", code)
+				return fmt.Errorf("profile exit status out of range: %d", code)
+			}
+			if a.json {
+				if err := a.emit(struct {
+					ID       string `json:"id"`
+					ExitCode int    `json:"exit_code"`
+				}{s.ID, code}); err != nil {
+					return err
+				}
 			}
 			return exitCode(code)
 		case st == "running":
@@ -438,6 +465,9 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil && strings.Contains(errb.String(), "empty bundle") {
 		if head, herr := textbound.ReadCappedFile(path, len("# v2 git bundle\n\n")); herr == nil && len(head) <= len("# v2 git bundle\n\n") && strings.HasPrefix(string(head), "# v2 git bundle\n") {
 			fmt.Fprintln(a.Err, "==> no new commits on the machine")
+			if a.json {
+				return a.emit(pullResult{s.ID, []pullRef{}})
+			}
 			return nil
 		}
 	}
@@ -461,6 +491,15 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname:short) %(subject)", ns)
 	if err != nil {
 		return err
+	}
+	if a.json {
+		res := pullResult{s.ID, []pullRef{}}
+		for line := range strings.SplitSeq(refs, "\n") {
+			if ref, subject, _ := strings.Cut(line, " "); ref != "" {
+				res.Refs = append(res.Refs, pullRef{ref, textbound.SingleLine(subject)})
+			}
+		}
+		return a.emit(res)
 	}
 	// Commit subjects are remote-controlled text reaching the operator
 	// terminal: strip controls/bidi like every other snippet.
@@ -659,6 +698,11 @@ func (a *App) list(ctx context.Context) error {
 		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 	if len(all) == 0 {
+		if a.json {
+			return a.emit(struct {
+				Items []lsItem `json:"items"`
+			}{[]lsItem{}})
+		}
 		fmt.Fprintln(a.Out, "no sessions")
 		return nil
 	}
@@ -743,6 +787,18 @@ feed:
 					textbound.SingleLine(textbound.RedactHome(perr.Error())))
 			}
 		}
+	}
+	if a.json {
+		items := make([]lsItem, len(all))
+		for i, s := range all {
+			items[i] = lsItem{ID: s.ID, Backend: s.Backend, Machine: string(states[i]), Repo: optional(s.Repo),
+				Branch: optional(s.Branch), Profile: s.ProfileName(), Created: s.Created.UTC().Format(time.RFC3339),
+				DeployKey: s.DeployKeyID != 0, SortieVersion: optional(s.SortieVersion),
+				GauntletVersion: optional(s.GauntletVersion), MicroagentVersion: optional(s.MicroagentVersion)}
+		}
+		return a.emit(struct {
+			Items []lsItem `json:"items"`
+		}{items})
 	}
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tSORTIE\tGAUNTLET\tMICROAGENT")
@@ -894,6 +950,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	var gh *github.Client
 	var ghErr error // one credential failure must not strand the other sessions in --all
 	var errs []error
+	removed := []string{}
 	for _, s := range targets {
 		if s.Gauntlet() && gh == nil && ghErr == nil {
 			var token string
@@ -908,6 +965,16 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		}
 		if err := a.removeOne(ctx, s, gh, *force); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+		} else {
+			removed = append(removed, s.ID)
+		}
+	}
+	if a.json {
+		// What was removed, also when some sessions failed: Main adds the error envelope.
+		if err := a.emit(struct {
+			Removed []string `json:"removed"`
+		}{removed}); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)

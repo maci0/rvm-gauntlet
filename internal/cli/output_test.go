@@ -1,0 +1,166 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+)
+
+// runJSON runs one command line through dispatch and Main's exit path, returning stdout, stderr
+// and the exit status.
+func runJSON(t *testing.T, st session.Store, args ...string) (string, string, int) {
+	t.Helper()
+	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
+	app := &App{Version: "v9.9.9", Out: out, Err: errb, Store: st}
+	ctx := context.Background()
+	code := app.exit(ctx, app.dispatch(ctx, args), nil)
+	return out.String(), errb.String(), code
+}
+
+// schemaFor returns the schema entry of the named command.
+func schemaFor(t *testing.T, name string) schemaCommand {
+	t.Helper()
+	for _, c := range schemaCommands {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no schema entry for %s", name)
+	return schemaCommand{}
+}
+
+func fieldNames(fields []schemaField) []string {
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = f.Name
+	}
+	slices.Sort(names)
+	return names
+}
+
+func keys(m map[string]json.RawMessage) []string { return slices.Sorted(maps.Keys(m)) }
+
+// The JSON a command prints has exactly the fields its schema entry declares.
+func TestJSONOutputMatchesSchema(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	if err := st.Save(&session.Session{ID: "1207-155553", Backend: "ssh", Repo: "o/r", Branch: "main",
+		Created: time.Now(), SortieVersion: "0.13.0"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"version", "schema"} {
+		out, errOut, code := runJSON(t, st, "-o", "json", name)
+		var doc map[string]json.RawMessage
+		if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &doc) != nil {
+			t.Fatalf("%s: exit %d, stdout %q, stderr %q", name, code, out, errOut)
+		}
+		if got, want := keys(doc), fieldNames(schemaFor(t, name).OutputFields); !slices.Equal(got, want) {
+			t.Errorf("%s fields %v, schema declares %v", name, got, want)
+		}
+	}
+	out, _, code := runJSON(t, st, "--output=json", "ls")
+	var ls struct{ Items []map[string]json.RawMessage }
+	if code != 0 || json.Unmarshal([]byte(out), &ls) != nil || len(ls.Items) != 1 {
+		t.Fatalf("ls: exit %d, stdout %q", code, out)
+	}
+	if got, want := keys(ls.Items[0]), fieldNames(schemaFor(t, "ls").OutputFields[0].Items.Fields); !slices.Equal(got, want) {
+		t.Errorf("ls item fields %v, schema declares %v", got, want)
+	}
+	if string(ls.Items[0]["gauntlet_version"]) != "null" || string(ls.Items[0]["profile"]) != `"gauntlet"` {
+		t.Errorf("ls item %v: want null gauntlet_version and profile gauntlet", ls.Items[0])
+	}
+}
+
+// Under -o json a failure prints nothing but the error envelope on stderr, with the kind's exit
+// code; text mode keeps the plain message.
+func TestErrorEnvelope(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	for _, tc := range []struct {
+		args []string
+		kind string
+		code int
+	}{
+		{[]string{"-o", "json", "bogus"}, kindUsage, 2},
+		{[]string{"-o", "json", "status", "0101-000000"}, kindNotFound, 1},
+		{[]string{"-o", "json", "ls", "extra"}, kindUsage, 2},
+		{[]string{"-o", "json", "schema", "nope"}, kindUsage, 2},
+	} {
+		out, errOut, code := runJSON(t, st, tc.args...)
+		var env struct {
+			Error struct{ Kind, Message string }
+		}
+		if json.Unmarshal([]byte(errOut), &env) != nil || strings.Count(errOut, "\n") != 1 {
+			t.Fatalf("%v: stderr %q is not one envelope line", tc.args, errOut)
+		}
+		if env.Error.Kind != tc.kind || env.Error.Message == "" || code != tc.code || out != "" {
+			t.Errorf("%v: kind %q message %q exit %d stdout %q, want kind %s exit %d", tc.args,
+				env.Error.Kind, env.Error.Message, code, out, tc.kind, tc.code)
+		}
+	}
+	if _, errOut, code := runJSON(t, st, "status", "0101-000000"); errOut != "sortie: no session 0101-000000\n" || code != 1 {
+		t.Errorf("text mode: stderr %q exit %d", errOut, code)
+	}
+	if _, errOut, code := runJSON(t, st, "-o", "yaml", "ls"); !strings.Contains(errOut, "auto, text or json") || code != 2 {
+		t.Errorf("-o yaml: stderr %q exit %d", errOut, code)
+	}
+}
+
+// Every command dispatch knows has a schema entry, and the entries follow clispec's rules.
+func TestSchemaEntries(t *testing.T) {
+	want := []string{"help", "rm", "update", "wait"} // FlagSet commands and help have no cmdUsage entry
+	for name := range cmdUsage {
+		if name != "list" { // an alias of ls
+			want = append(want, name)
+		}
+	}
+	slices.Sort(want)
+	var got []string
+	kinds := map[string]int{}
+	for _, k := range errorKinds {
+		kinds[k.Kind] = k.ExitCode
+	}
+	for _, c := range schemaCommands {
+		got = append(got, c.Name)
+		switch c.OutputKind {
+		case "data":
+			if c.Cardinality == "" || len(c.OutputFields) == 0 || c.MediaType != "" {
+				t.Errorf("%s: data needs cardinality and output_fields, no media_type", c.Name)
+			}
+		case "opaque":
+			if c.MediaType == "" || c.Cardinality != "" || len(c.OutputFields) != 0 {
+				t.Errorf("%s: opaque needs media_type, no cardinality or output_fields", c.Name)
+			}
+		default:
+			t.Errorf("%s: output_kind %q", c.Name, c.OutputKind)
+		}
+		if c.Effects == "non_idempotent" && c.Extensions["x-idempotency"] == nil {
+			t.Errorf("%s: non_idempotent without a documented reason", c.Name)
+		}
+		for _, k := range c.Errors {
+			if _, ok := kinds[k]; !ok {
+				t.Errorf("%s: undeclared error kind %s", c.Name, k)
+			}
+		}
+		if c.RequiresTTY && !slices.Contains(c.Errors, kindTTYRequired) {
+			t.Errorf("%s: requires_tty without tty_required", c.Name)
+		}
+		if out, _, code := runJSON(t, session.Store{Dir: t.TempDir()}, c.Name, "--help"); code != 0 || out == "" {
+			t.Errorf("%s --help: exit %d", c.Name, code)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("schema commands %v, dispatch commands %v", got, want)
+	}
+	for code := range maps.Values(kinds) {
+		if code == exitUpdateAvailable {
+			t.Errorf("outcome code %d is also an error code", code)
+		}
+	}
+}

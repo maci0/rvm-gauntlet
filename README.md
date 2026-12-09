@@ -41,6 +41,7 @@ sortie doctor [--backend=NAME] [--host=HOST]
                                      check local prerequisites for a backend
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
+sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
 sortie help [COMMAND]                show help for the whole CLI or one command
 ```
 
@@ -60,7 +61,17 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 -h, --help           show help
 ```
 
-An ID defaults to the newest session for the current repo, or the only session outside a repo. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 130 interrupted; `wait` and `ssh` pass the remote exit code through.
+An ID defaults to the newest session for the current repo, or the only session outside a repo. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 130 interrupted; `wait` and `ssh` pass the remote exit code through.
+
+### Scripting
+
+Put `-o json` before the command and data commands print one JSON document; a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+
+```sh
+sortie -o json up --profile=shell --detach   # prints {"id":…,"backend":…,"profile":…}
+sortie -o json ls | jq -r '.items[].id'
+sortie schema status
+```
 
 ## Profiles
 

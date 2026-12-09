@@ -84,9 +84,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 	}
 	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		if f.profile == remote.ProfileShell {
-			return errors.New("opening a shell needs a terminal; start with --detach and connect with sortie ssh ID")
+			return withKind(kindTTYRequired, errors.New("opening a shell needs a terminal; start with --detach and connect with sortie ssh ID"))
 		}
-		return fmt.Errorf("attaching needs a terminal; start detached with --detach and follow with 'sortie wait' or 'sortie logs'")
+		return withKind(kindTTYRequired, errors.New("attaching needs a terminal; start detached with --detach and follow with 'sortie wait' or 'sortie logs'"))
 	}
 	l, err := a.prepare(ctx, f)
 	if err != nil {
@@ -105,6 +105,13 @@ func (a *App) run(ctx context.Context, args []string) error {
 		a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: sortie attach, stop: sortie rm)", s.ID)
 	}
 	if f.detach {
+		if a.json {
+			return a.emit(struct {
+				ID      string `json:"id"`
+				Backend string `json:"backend"`
+				Profile string `json:"profile"`
+			}{s.ID, s.Backend, s.ProfileName()})
+		}
 		return nil
 	}
 	return a.attach(ctx, s)

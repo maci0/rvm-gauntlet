@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -60,9 +61,14 @@ USAGE
                                        check local prerequisites for a backend
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie version|--version|-version    print the version
+  sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
   sortie help [COMMAND]                show help for the whole CLI or one command
 
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
+
+GLOBAL FLAGS (before the command)
+  -o, --output=FMT     auto, text or json (default auto, which is text); json prints one JSON
+                       document on stdout and reports an error as a JSON line on stderr
 
 ENVIRONMENT
   SORTIE_BACKEND       default backend (grok, agy or ssh, case-insensitive; default grok)
@@ -85,9 +91,9 @@ ENVIRONMENT
 
 EXIT STATUS
   0    success; wait and ssh also exit 0 when the remote command exits 0
-  1    an error (see the message on stderr); doctor uses it for a failed check;
-       update --check also exits 1 when a newer release is available
+  1    an error (see the message on stderr); doctor uses it for a failed check
   2    a usage error: a bad flag or argument, before anything ran
+  3    update --check: a newer release is available
   130  interrupted (Ctrl-C or SIGTERM)
   Any other code comes only from wait or ssh, mirroring the remote exit status.
 
@@ -135,6 +141,7 @@ var cmdUsage = map[string]string{
 	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
 	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  -h, --help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
 	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",
+	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
 
 // cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
@@ -174,6 +181,8 @@ type App struct {
 	Version string
 	Out     io.Writer
 	Err     io.Writer
+	// json is set by -o json: data commands print JSON and Main reports errors as a JSON envelope.
+	json bool
 	// writeMu serializes writes to Out/Err that can be concurrent: an SSH
 	// RunCtx copies stdout/stderr from separate goroutines onto one sink
 	// (setup/rollback pass a.Err for both), and resumeWhile's goroutine
@@ -281,41 +290,68 @@ func Main(version string, args []string) int {
 	defer stop()
 	outW := textbound.NewOnceWriter(os.Stdout)
 	a := &App{Version: version, Out: outW, Err: os.Stderr, Store: session.DefaultStore(), storeFromEnv: true, realOut: true}
-	err := a.dispatch(ctx, args)
+	return a.exit(ctx, a.dispatch(ctx, args), outW.Err())
+}
+
+// exit reports err, or a failed stdout write (werr), and returns the process exit status.
+func (a *App) exit(ctx context.Context, err, werr error) int {
 	var code exitCode
-	var uerr usageError
 	switch {
 	case err == nil:
 		// Data that never reached stdout (closed fd, full disk) must not
 		// read as success: help, version, ls and friends ignore their
 		// Fprint errors, so the recorder is the only witness. A command
-		// that already failed keeps its own code/message above this.
-		if werr := outW.Err(); werr != nil {
-			fmt.Fprintln(a.Err, "sortie: write stdout:", textbound.SingleLine(textbound.RedactFSErr(werr).Error()))
-			return 1
+		// that already failed keeps its own code/message below.
+		if werr != nil {
+			return a.report(kindIO, 1, "write stdout: "+textbound.RedactFSErr(werr).Error())
 		}
 		// A command that swallowed cancellation into success (status/ls
 		// render their cancelled probes as "unknown" and return nil) must
-		// still read as interrupted, per the EXIT STATUS contract above:
-		// 130 on Ctrl-C/SIGTERM, never a plain 0.
+		// still read as interrupted: 130 on Ctrl-C/SIGTERM, never a plain 0.
 		if errors.Is(ctx.Err(), context.Canceled) {
-			fmt.Fprintln(a.Err, "sortie: interrupted")
-			return 130
+			return a.report(kindInterrupted, 130, "interrupted")
 		}
 		return 0
 	case errors.As(err, &code):
+		// A remote exit status (wait, ssh) or an outcome: no error to report.
 		return int(code)
-	case errors.As(err, &uerr):
-		if uerr.msg != "" {
-			fmt.Fprintln(a.Err, "sortie:", textbound.SingleLine(textbound.RedactHome(uerr.msg)))
-		}
-		return 2
-	case errors.Is(err, context.Canceled):
-		fmt.Fprintln(a.Err, "sortie: interrupted")
-		return 130
 	}
-	fmt.Fprintln(a.Err, "sortie:", textbound.SingleLine(textbound.RedactHome(err.Error())))
-	return 1
+	kind, exit := errorKindOf(err)
+	msg := err.Error()
+	switch {
+	case kind == kindInterrupted:
+		msg = "interrupted"
+	case kind == kindUsage && msg == "":
+		// The flag package already printed the problem.
+		if !a.json {
+			return exit
+		}
+		msg = "invalid arguments (see sortie --help)"
+	}
+	return a.report(kind, exit, msg)
+}
+
+// report prints an error on stderr, as one sanitized line in text mode or as the JSON error
+// envelope under -o json, and returns exit.
+func (a *App) report(kind string, exit int, msg string) int {
+	msg = textbound.SingleLine(textbound.RedactHome(msg))
+	if !a.json {
+		fmt.Fprintln(a.Err, "sortie:", msg)
+		return exit
+	}
+	type envelope struct {
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+	}
+	b, err := json.Marshal(struct {
+		Error envelope `json:"error"`
+	}{envelope{kind, msg}})
+	if err != nil { // two strings always marshal; keep the text line if that ever changes
+		fmt.Fprintln(a.Err, "sortie:", msg)
+		return exit
+	}
+	fmt.Fprintln(a.Err, string(b))
+	return exit
 }
 
 func (a *App) dispatch(ctx context.Context, args []string) error {
@@ -328,6 +364,10 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	backend.SetRPCSleep(a.Sleep)
 	backend.SetRPCNow(a.Now)
 	backend.SetLockClock(a.Now, a.Sleep)
+	args, err := a.parseGlobalFlags(args)
+	if err != nil {
+		return err
+	}
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
@@ -407,8 +447,23 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		if len(rest) > 0 {
 			return usageErrf("%s takes no arguments", cmd)
 		}
+		if a.json {
+			return a.emit(struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			}{"sortie", a.Version})
+		}
 		fmt.Fprintln(a.Out, "sortie", a.Version)
 		return nil
+	case "schema":
+		if isHelpArg(rest) {
+			a.cmdHelp("schema")
+			return nil
+		}
+		if !hasDoubleDash(rest) && len(rest) > 0 && isFlagArg(rest[0]) {
+			return usageErrf("schema: unknown flag (see sortie schema --help)")
+		}
+		return a.schema(rest)
 	case "help":
 		if isHelpArg(rest) {
 			a.help()

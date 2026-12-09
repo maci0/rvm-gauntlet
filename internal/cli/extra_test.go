@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,9 +76,8 @@ func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	out := &bytes.Buffer{}
 	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.doctor(context.Background(), []string{"--backend=nosuch"})
-	var code exitCode
-	if !errors.As(err, &code) || code != 1 {
-		t.Errorf("doctor err = %v, want exitCode(1); out:\n%s", err, out.String())
+	if kind, code := errorKindOf(err); kind != kindCheckFailed || code != 1 {
+		t.Errorf("doctor err = %v (%s, exit %d), want check_failed exit 1; out:\n%s", err, kind, code, out.String())
 	}
 	for _, want := range []string{"FAIL", "backend:"} {
 		if !strings.Contains(out.String(), want) {

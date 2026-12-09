@@ -45,7 +45,7 @@ flowchart LR
 | Package | Owns |
 |---|---|
 | `cmd/sortie` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
-| `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand |
+| `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand; `-o json` output, the error envelope and its kinds (`output.go`), and the clispec capability document (`schema.go`) |
 | `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user), never a session record, so it imports no `session` package |
 | `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |

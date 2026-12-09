@@ -204,23 +204,46 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	}
 
+	type checkResult struct {
+		Name    string  `json:"name"`
+		Status  string  `json:"status"`
+		Message *string `json:"message"`
+	}
+	results := make([]checkResult, len(checks))
 	failed := false
-	for _, c := range checks {
-		mark := "ok  "
+	for i, c := range checks {
+		status := "ok"
 		switch {
 		case c.err != nil && c.warn:
-			mark = "warn"
+			status = "warn"
 		case c.err != nil:
-			mark, failed = "FAIL", true
+			status, failed = "fail", true
 		}
 		// One shareable line: c.err may wrap os errors carrying the raw
 		// key/config paths, and terminal escapes must not survive into the
 		// pasted output either.
-		fmt.Fprintf(a.Out, "%s  %s", mark, textbound.SingleLine(textbound.RedactHome(c.name)))
+		results[i] = checkResult{Name: textbound.SingleLine(textbound.RedactHome(c.name)), Status: status}
 		if c.err != nil {
-			fmt.Fprintf(a.Out, ": %s", textbound.SingleLine(textbound.RedactHome(c.err.Error())))
+			results[i].Message = optional(textbound.SingleLine(textbound.RedactHome(c.err.Error())))
 		}
-		fmt.Fprintln(a.Out)
+	}
+	if a.json {
+		if err := a.emit(struct {
+			Backend string        `json:"backend"`
+			OK      bool          `json:"ok"`
+			Checks  []checkResult `json:"checks"`
+		}{f.backend, !failed, results}); err != nil {
+			return err
+		}
+	} else {
+		for _, r := range results {
+			mark := map[string]string{"ok": "ok  ", "warn": "warn", "fail": "FAIL"}[r.Status]
+			fmt.Fprintf(a.Out, "%s  %s", mark, r.Name)
+			if r.Message != nil {
+				fmt.Fprintf(a.Out, ": %s", *r.Message)
+			}
+			fmt.Fprintln(a.Out)
+		}
 	}
 	// An interrupt during the checks (the token lookup, the git probe, or
 	// the bounded server probe above) is not a failed check: report it as
@@ -230,7 +253,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		return err
 	}
 	if failed {
-		return exitCode(1)
+		return withKind(kindCheckFailed, errors.New("a doctor check failed"))
 	}
 	return nil
 }

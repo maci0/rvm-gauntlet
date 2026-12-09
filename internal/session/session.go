@@ -691,7 +691,7 @@ func (st Store) Load(id string) (*Session, error) {
 	// inherit the refusal (List names it like any corrupt file).
 	sf, err := openSessionFile(st.path(id))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("no session %s", id)
+		return nil, NotFoundError{"no session " + id}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("session %s is corrupt: %w", id, textbound.RedactFSErr(err))
@@ -826,7 +826,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		return nil, fmt.Errorf("no usable session in %s: %w (fix or delete the named file, see docs/recovery.md)", textbound.DisplayPath(st.Dir), listErr)
 	}
 	if len(all) == 0 {
-		return nil, errors.New("no sessions; start one with: sortie [gauntlet flags]")
+		return nil, NotFoundError{"no sessions; start one with: sortie up"}
 	}
 	if repoDir == "" {
 		if len(all) == 1 {
@@ -884,7 +884,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("no session for %s; give an ID (sortie ls)", textbound.DisplayPath(repoDir))
+	return nil, NotFoundError{"no session for " + textbound.DisplayPath(repoDir) + "; give an ID (sortie ls)"}
 }
 
 // repoOfDir reads dir's origin remote and returns owner/name when it is a
@@ -983,8 +983,22 @@ func validVersion(v string) bool {
 // Gauntlet reports whether the session runs gauntlet on a checkout of its repo: the default profile.
 func (s *Session) Gauntlet() bool { return s.Profile == "" }
 
+// ProfileName is the launch profile s runs, with the gauntlet default spelled out.
+func (s *Session) ProfileName() string {
+	if s.Gauntlet() {
+		return remote.ProfileGauntlet
+	}
+	return s.Profile
+}
+
 // Runs reports whether the session runs a profile in tmux on the machine: every profile but shell.
 func (s *Session) Runs() bool { return s.Profile != remote.ProfileShell }
 
 // ValidImage reports whether ref is a container image reference a session may record.
 func ValidImage(ref string) bool { return imagePattern.MatchString(ref) }
+
+// NotFoundError is a lookup that matched no session: an unknown ID, an empty store, or a repo
+// with none.
+type NotFoundError struct{ Msg string }
+
+func (e NotFoundError) Error() string { return e.Msg }
