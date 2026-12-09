@@ -849,7 +849,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		}
 	}
 	for _, s := range all {
-		if samePath(s.Dir, repoDir) {
+		if s.Dir != "" && samePath(s.Dir, repoDir) {
 			return s, nil
 		}
 	}
