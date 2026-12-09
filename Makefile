@@ -332,10 +332,9 @@ cross:
 # dist/: one binary per platform plus checksums.txt, named as update expects.
 # checksums.txt is "<hex>  <name>" lines (`update` parses by name) from sha256sum, or
 # shasum -a 256 on stock macOS/BSD, which lacks GNU coreutils.
-# Globs (checksum inputs, license-file candidates) are piped through LC_ALL=C sort on
-# the sort itself, since a command-line LC_ALL override reaches the recipe shell:
-# checksum order and the license file picked (first match) must not depend on locale
-# or filesystem order, matching make-sbom.py's sorted listdir.
+# The checksum glob is piped through LC_ALL=C sort on the sort itself, since a
+# command-line LC_ALL override reaches the recipe shell: checksum order must not
+# depend on locale. make-sbom.py writes the SBOM and THIRD-PARTY-LICENSES.txt.
 # release runs `race` itself, since `check` does not.
 release: check
 	$(MAKE) race
@@ -345,29 +344,7 @@ release: check
 	    -o dist/sortie_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/sortie || exit 1; \
 	done
 	cp LICENSE dist/LICENSE
-	{ echo "Third-party licenses for modules compiled into sortie."; \
-	  echo "Each module is under its own license below; this project is under"; \
-	  echo "the license in the accompanying asset LICENSE (GNU AGPL v3)."; echo; } > dist/THIRD-PARTY-LICENSES.txt; \
-	{ for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-	  GOOS=$${p%/*} GOARCH=$${p#*/} go list -deps -f '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}' ./cmd/sortie || exit 1; \
-	done; } > dist/.gomodules.txt || exit 1; \
-	LC_ALL=C sort -u dist/.gomodules.txt > dist/.gomodules.sorted.txt || exit 1; \
-	while IFS='|' read -r mod ver dir; do \
-	  [ "$$mod" = "github.com/maci0/sortie" ] && continue; \
-	  [ -n "$$mod" ] || continue; \
-	  echo "=== $$mod $$ver ==="; \
-	  found=; \
-	  for f in $$(printf '%s\n' "$$dir"/LICENSE* "$$dir"/LICENCE* "$$dir"/COPYING* | LC_ALL=C sort); do \
-	    [ -f "$$f" ] || continue; \
-	    case "$$f" in *license_test.go) continue;; esac; \
-	    cat "$$f" || exit 1; echo; found=1; break; \
-	  done; \
-	  [ -n "$$found" ] || { echo "make release: no license file in $$mod $$ver ($$dir)" >&2; exit 1; }; \
-	  echo; \
-	done < dist/.gomodules.sorted.txt >> dist/THIRD-PARTY-LICENSES.txt; ec=$$?; \
-	rm -f dist/.gomodules.txt dist/.gomodules.sorted.txt; \
-	[ $$ec -eq 0 ] || exit $$ec
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
-	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/sortie_$(VERSION).cdx.json $(VERSION)
+	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/sortie_$(VERSION).cdx.json dist/THIRD-PARTY-LICENSES.txt $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; fi

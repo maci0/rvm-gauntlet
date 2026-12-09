@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Emit a CycloneDX SBOM (JSON) for the modules compiled into sortie.
+"""Emit a CycloneDX SBOM (JSON) and THIRD-PARTY-LICENSES.txt for the modules compiled into sortie.
 
 Stdlib only: modules from `go list -deps` unioned over PLATFORMS (a
 host-only listing omits darwin-only modules and claims linux-only ones
 for every binary), SHA-256 hashes decoded from go.sum h1: entries (the
 inventory the build verified), license from each module's
-LICENSE/COPYING file. No network, no timestamp: identical go.mod/go.sum
-yield identical bytes.
-Usage: make-sbom.py <output.json> <version>
+LICENSE/LICENCE/COPYING file (license_file picks it for both outputs).
+No network, no timestamp: identical go.mod/go.sum yield identical bytes.
+Usage: make-sbom.py <output.json> <licenses.txt> <version>
 """
 
 import base64
@@ -51,24 +51,24 @@ def classify(text: str) -> "str | None":
     return None
 
 
-def module_license(mod_dir: str) -> "str | None":
-    try:
-        names = sorted(os.listdir(mod_dir))
-    except OSError:
-        return None
-    for name in names:
+LICENSES_HEADER = (
+    b"Third-party licenses for modules compiled into sortie.\n"
+    b"Each module is under its own license below; this project is under\n"
+    b"the license in the accompanying asset LICENSE (GNU AGPL v3).\n"
+    b"\n"
+)
+
+
+def license_file(mod_dir: str) -> "str | None":
+    """First regular file, by sorted name, named LICENSE*/LICENCE*/COPYING*
+    in any case, excluding *.go (LICENSE_test.go); NOTICE alone is none."""
+    for name in sorted(os.listdir(mod_dir)):
         low = name.lower()
-        # LICENSE_test.go etc. are not license files; NOTICE alone is not one either.
         if not low.startswith(("license", "licence", "copying")) or low.endswith(".go"):
             continue
         path = os.path.join(mod_dir, name)
-        if not os.path.isfile(path):
-            continue
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                return classify(fh.read())
-        except OSError:
-            return None
+        if os.path.isfile(path):
+            return path
     return None
 
 
@@ -130,14 +130,22 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print("usage: make-sbom.py <output.json> <version>", file=sys.stderr)
+    if len(sys.argv) != 4:
+        print("usage: make-sbom.py <output.json> <licenses.txt> <version>", file=sys.stderr)
         return 2
-    out_path, version = sys.argv[1], sys.argv[2]
+    out_path, licenses_path, version = sys.argv[1], sys.argv[2], sys.argv[3]
     hashes = go_sum_hashes()
     components = []
+    texts = [LICENSES_HEADER]
     for path, (ver, mod_dir) in sorted(compiled_modules().items()):
-        spdx = module_license(mod_dir)
+        lic_path = license_file(mod_dir)
+        if lic_path is None:
+            print("make-sbom: %s %s: no license file in %s" % (path, ver, mod_dir), file=sys.stderr)
+            return 1
+        with open(lic_path, "rb") as fh:
+            text = fh.read()
+        texts.append(b"=== %s %s ===\n%s\n\n" % (path.encode(), ver.encode(), text))
+        spdx = classify(text.decode("utf-8", errors="replace"))
         lic = ({"id": spdx} if spdx else {"name": "NOASSERTION"})
         comp = {
             "type": "library",
@@ -185,6 +193,8 @@ def main() -> int:
     with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(payload, fh, indent=2, sort_keys=True)
         fh.write("\n")
+    with open(licenses_path, "wb") as fh:
+        fh.write(b"".join(texts))
     return 0
 
 

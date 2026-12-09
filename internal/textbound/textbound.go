@@ -266,13 +266,13 @@ func dropLastGrapheme(b []byte) []byte {
 // connection (correct, just not reusable).
 const drainCapBytes = 1 << 20
 
-// ReadSnippet reads up to max bytes from r for display, then drains up to
+// readSnippet reads up to max bytes from r for display, then drains up to
 // drainCapBytes more for connection reuse. It returns the untrimmed display
 // bytes and the read error, else the drain error: a truncated body is why a
 // status error often carries no hint, so callers join the error to the
 // status, and a drain error means the body was incomplete even if its head
 // was not.
-func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
+func readSnippet(r io.Reader, max int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, max))
 	_, derr := io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
 	if err != nil {
@@ -298,7 +298,7 @@ const StatusSnippetMaxBytes = 512
 // next to the status. Shared by every status-error type
 // (github.statusError, ntfy.pollStatusError, backend's grok RPC).
 func StatusSnippet(r io.Reader) (string, error) {
-	msg, err := ReadSnippet(r, StatusSnippetMaxBytes)
+	msg, err := readSnippet(r, StatusSnippetMaxBytes)
 	return RedactHome(TruncateBytes(msg, StatusSnippetMaxBytes)), err
 }
 

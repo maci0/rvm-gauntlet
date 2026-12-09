@@ -39,3 +39,8 @@ First release under the sortie name. Releases up to 0.12.0 shipped as rvm-gauntl
 - `rm` of a script profile stops the profile and its `--image` container before wiping the workdir.
 - Grok: a non-sole launch strips a boot terminal an earlier session left in the environment, and `rm` archives a paused agent.
 - A session file removed by a concurrent `rm` made `ls` warn of corruption and `rm --all` refuse.
+- `ls` re-reads a session before recording its tool versions, so it no longer writes back a session a concurrent command changed or removed.
+- Two `update` runs on one install directory take turns (Linux, macOS), so neither replaces the binary or its `.prev` rollback copy under the other.
+- `--profile-file` and `--env-file` paths keep Unicode spaces and format characters at their ends; only ASCII whitespace is trimmed.
+- Trust lock files are named `<id>.resume.lock` and `grok-env-<hash>.lock`, not `*.lock.lock`.
+- A Resume, boot-terminal deploy or Grok environment restore holding a trust lock times out after 15s, before another process could treat the lock as stale (30s) and break it.
