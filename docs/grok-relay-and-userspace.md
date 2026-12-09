@@ -48,4 +48,4 @@ Worker-initiated median RTT from node and pod was 253.0 and 253.5 ms on worker C
 
 Four TCP streams raised median node throughput to **128.1 and 184.4 Mbps** from the host to workers C and D, and **441.1 and 488.6 Mbps** in the reverse direction. Each value is the median of three runs. The gain was for bulk transfer. Round-trip latency stayed governed by the long-haul path.
 
-In one direct UDP run per worker, direction, and offered rate, 50, 90, and 150 Mbps from the host arrived at about 47.5, 85.4–85.6, and 142.8 Mbps. In the reverse direction the receivers measured about 50, 90, and 150 Mbps. Those tests describe short runs at the chosen rates rather than a UDP capacity limit.
+In one direct UDP run per worker, direction, and offered rate, 50, 90, and 150 Mbps from the host arrived at about 47.5, 85.4–85.6, and 142.8 Mbps. In the reverse direction the receivers measured about 50, 90, and 150 Mbps. A repeat at 150 Mbps on worker C delivered 149.6 and 150.0 Mbps in the two directions. These runs do not establish a UDP capacity limit.
