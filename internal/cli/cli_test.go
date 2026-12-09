@@ -12,15 +12,15 @@ import (
 
 func TestParseRunFlags(t *testing.T) {
 	t.Setenv("RVM_BACKEND", "")
-	f, err := parseRunFlags([]string{"-j", "10", "--rvm-backend", "ssh", "--rvm-host=me@box", "--push", "--rvm-detach", "--rvm-keep"})
+	f, err := parseRunFlags([]string{"--backend", "ssh", "--host=me@box", "--detach", "--keep", "--", "-j", "10", "--push"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.backend != "ssh" || f.host != "me@box" || !f.detach || !f.keep || strings.Join(f.gauntlet, " ") != "-j 10 --push" {
 		t.Errorf("parsed %+v", f)
 	}
-	f, err = parseRunFlags([]string{"--rvm-detach", "--", "-r", "project", "--rvm-keep"})
-	if err != nil || !f.detach || f.keep || strings.Join(f.gauntlet, " ") != "-r project --rvm-keep" {
+	f, err = parseRunFlags([]string{"--detach", "--", "-r", "project", "--keep"})
+	if err != nil || !f.detach || f.keep || strings.Join(f.gauntlet, " ") != "-r project --keep" {
 		t.Errorf("after --: %+v, %v", f, err)
 	}
 	if f, _ := parseRunFlags(nil); f.backend != defaultBackend {
@@ -36,8 +36,8 @@ func TestParseRunFlags(t *testing.T) {
 	}
 	// An explicit empty value is a mistake, not "use the default".
 	for _, bad := range [][]string{
-		{"--rvm-bogus"}, {"--rvm-backend"}, {"--rvm-detach=yes"}, {"--rvm-host=box"}, // host needs ssh
-		{"--rvm-backend="}, {"--rvm-backend", " "}, {"--rvm-host="},
+		{"--bogus"}, {"--backend"}, {"--detach=yes"}, {"--host=box"}, // host needs ssh
+		{"--backend="}, {"--backend", " "}, {"--host="},
 	} {
 		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%q) succeeded", bad)
@@ -91,15 +91,15 @@ func TestExtraArgsRejected(t *testing.T) {
 
 func TestParseRunFlagsMessage(t *testing.T) {
 	t.Setenv("RVM_BACKEND", "")
-	f, err := parseRunFlags([]string{"--rvm-message", "install wine\nuse python 3.12", "-j", "4"})
+	f, err := parseRunFlags([]string{"--message", "install wine\nuse python 3.12", "--", "-j", "4"})
 	if err != nil || f.message != "install wine\nuse python 3.12" || strings.Join(f.gauntlet, " ") != "-j 4" {
 		t.Fatalf("parsed %+v, %v", f, err)
 	}
 	for _, bad := range [][]string{
-		{"--rvm-backend=ssh", "--rvm-host=box", "--rvm-message=hi"}, // no agent to read it
-		{"--rvm-message=\x1b[2Jclear"},
-		{"--rvm-message="},
-		{"--rvm-message=" + strings.Repeat("x", 4001)},
+		{"--backend=ssh", "--host=box", "--message=hi"}, // no agent to read it
+		{"--message=\x1b[2Jclear"},
+		{"--message="},
+		{"--message=" + strings.Repeat("x", 4001)},
 	} {
 		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%.40q) accepted", bad)

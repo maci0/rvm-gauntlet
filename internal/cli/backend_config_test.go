@@ -12,7 +12,7 @@ import (
 )
 
 // Backend names from env or flag are configuration, and casing is not meaning:
-// "SSH"/"Grok" must select the same backend (and pass the --rvm-host pairing
+// "SSH"/"Grok" must select the same backend (and pass the --host pairing
 // check) instead of failing as an unknown backend or "host is for ssh, not SSH".
 func TestBackendNameCaseInsensitive(t *testing.T) {
 	t.Setenv("RVM_BACKEND", " SSH ")
@@ -21,11 +21,11 @@ func TestBackendNameCaseInsensitive(t *testing.T) {
 		t.Errorf("env SSH: %+v, %v", f, err)
 	}
 	t.Setenv("RVM_BACKEND", "")
-	f, err = parseRunFlags([]string{"--rvm-backend=GROK"})
+	f, err = parseRunFlags([]string{"--backend=GROK"})
 	if err != nil || f.backend != "grok" {
 		t.Errorf("flag GROK: %+v, %v", f, err)
 	}
-	f, err = parseRunFlags([]string{"--rvm-backend=SSH", "--rvm-host=box"})
+	f, err = parseRunFlags([]string{"--backend=SSH", "--host=box"})
 	if err != nil || f.backend != "ssh" || f.host != "box" {
 		t.Errorf("SSH+host: %+v, %v", f, err)
 	}
@@ -70,7 +70,7 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 	t.Setenv("RVM_SSH_KEY", filepath.Join(home, "missing-key"))
 	t.Setenv("RVM_BACKEND", "")
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
-	f, err := parseRunFlags([]string{"--rvm-backend=ssh", "--rvm-host=box"})
+	f, err := parseRunFlags([]string{"--backend=ssh", "--host=box"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 
 	// Cloud backend: the key file is the only credential, so a missing private
 	// key fails even before the .pub is read.
-	f, err = parseRunFlags([]string{"--rvm-backend=grok"})
+	f, err = parseRunFlags([]string{"--backend=grok"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
 
 	t.Setenv("RVM_SSH_KEY", filepath.Join(home, "missing"))
-	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"}) // exitCode(1) expected; output is the assertion
+	_ = app.doctor(context.Background(), []string{"--backend=grok"}) // exitCode(1) expected; output is the assertion
 	if !strings.Contains(out.String(), "an ssh-agent is not enough") {
 		t.Errorf("doctor grok missing key line lacks cloud guidance:\n%s", out)
 	}
@@ -157,7 +157,7 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 	// No sibling .pub at all: derived public half passes, nothing FAILs on it.
 	t.Setenv("RVM_SSH_KEY", keyPath)
 	out.Reset()
-	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
+	_ = app.doctor(context.Background(), []string{"--backend=grok"})
 	if strings.Contains(out.String(), "FAIL  public key") || strings.Contains(out.String(), "FAIL  SSH key") {
 		t.Errorf("doctor grok valid private key (no .pub) reported FAIL:\n%s", out)
 	}
@@ -173,7 +173,7 @@ func TestDoctorCloudKeyChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	_ = app.doctor(context.Background(), []string{"--rvm-backend=grok"})
+	_ = app.doctor(context.Background(), []string{"--backend=grok"})
 	if !strings.Contains(out.String(), "warn  public key ~/id_ed25519.pub") || strings.Contains(out.String(), "FAIL  public key") {
 		t.Errorf("doctor grok mismatched .pub not a collapsed warn:\n%s", out)
 	}

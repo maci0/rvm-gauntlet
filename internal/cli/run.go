@@ -51,7 +51,7 @@ type launch struct {
 	gauntletSum, mSum string
 	gauntletTag, mTag string
 	profileScript     []byte // script profiles: the script launch.sh runs
-	envFile           []byte // script profiles: the validated --rvm-env-file, nil when none
+	envFile           []byte // script profiles: the validated --env-file, nil when none
 }
 
 func (a *App) run(ctx context.Context, args []string) error {
@@ -60,11 +60,11 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return err
 	}
 	if f.help {
-		a.help()
+		a.cmdHelp("up")
 		return nil
 	}
 	// Validate the backend name before the terminal check: a typo in
-	// RVM_BACKEND/--rvm-backend is a configuration error, and reporting
+	// RVM_BACKEND/--backend is a configuration error, and reporting
 	// "attaching needs a terminal" first would send the operator to fix
 	// their terminal instead of their backend. prepare() calls
 	// backend.New first thing, so validating here costs one map lookup.
@@ -75,7 +75,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 	}
 	// The launch is store-backed (start saves a session): the relative
 	// XDG_STATE_HOME gate lives here, after the usage checks above, so a
-	// --rvm-* usage error (exit 2) and --rvm-help win over it — exactly
+	// up usage error (exit 2) and --help win over it — exactly
 	// the order the FlagSet/store commands get from dispatch.
 	if a.storeFromEnv {
 		if err := session.StateDirErr(); err != nil {
@@ -84,9 +84,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 	}
 	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		if f.profile == remote.ProfileShell {
-			return errors.New("opening a shell needs a terminal; start with --rvm-detach and connect with rvm-gauntlet ssh ID")
+			return errors.New("opening a shell needs a terminal; start with --detach and connect with rvm-gauntlet ssh ID")
 		}
-		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
+		return fmt.Errorf("attaching needs a terminal; start detached with --detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
 	}
 	l, err := a.prepare(ctx, f)
 	if err != nil {

@@ -204,7 +204,7 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 }
 
 // TestCloudPromptInstallAndMessage: step 2 asks for the repo's dependencies and
-// the ready file; a --rvm-message lands in step 2, before the ready file and
+// the ready file; a --message lands in step 2, before the ready file and
 // the hold loop, so the agent acts on it before holding.
 func TestCloudPromptInstallAndMessage(t *testing.T) {
 	t.Parallel()

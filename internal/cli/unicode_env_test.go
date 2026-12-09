@@ -13,17 +13,17 @@ func TestBackendNameUnicodeSpacePadding(t *testing.T) {
 		t.Errorf("NBSP env backend: %+v, %v", f, err)
 	}
 	t.Setenv("RVM_BACKEND", "")
-	f, err = parseRunFlags([]string{"--rvm-backend=\ufeffGROK"})
+	f, err = parseRunFlags([]string{"--backend=\ufeffGROK"})
 	if err != nil || f.backend != "grok" {
 		t.Errorf("BOM flag backend: %+v, %v", f, err)
 	}
-	f, err = parseRunFlags([]string{"--rvm-backend=ssh", "--rvm-host=\u00a0box\u00a0"})
+	f, err = parseRunFlags([]string{"--backend=ssh", "--host=\u00a0box\u00a0"})
 	if err != nil || f.backend != "ssh" || f.host != "box" {
 		t.Errorf("NBSP host: %+v, %v", f, err)
 	}
 	// Unicode-space-only flag value is blank after trim: an error like
 	// the ASCII-blank case, not a silent backend/host.
-	if _, err := parseRunFlags([]string{"--rvm-backend=\u00a0"}); err == nil {
+	if _, err := parseRunFlags([]string{"--backend=\u00a0"}); err == nil {
 		t.Error("NBSP-only backend value accepted, want error")
 	}
 }

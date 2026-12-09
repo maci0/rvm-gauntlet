@@ -12,7 +12,7 @@ import (
 
 // Commands whose help must print to stdout and return nil, not an error.
 func TestSubcommandHelp(t *testing.T) {
-	for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "version", "wait", "rm", "update", "upgrade", "doctor"} {
+	for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "version", "wait", "rm", "update", "up", "doctor"} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), []string{cmd, "--help"}); err != nil {
 			t.Errorf("%s --help: %v", cmd, err)
@@ -28,11 +28,11 @@ func TestSubcommandHelp(t *testing.T) {
 		}
 	}
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	if err := app.dispatch(context.Background(), []string{"doctor", "--rvm-help"}); err != nil {
-		t.Errorf("doctor --rvm-help: %v", err)
+	if err := app.dispatch(context.Background(), []string{"doctor", "--help"}); err != nil {
+		t.Errorf("doctor --help: %v", err)
 	}
 	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet doctor") {
-		t.Errorf("doctor --rvm-help: want usage on stdout, got %q", app.Out.(*bytes.Buffer).String())
+		t.Errorf("doctor --help: want usage on stdout, got %q", app.Out.(*bytes.Buffer).String())
 	}
 	// Top-level single-dash spellings: -help helps, -version prints.
 	for _, args := range [][]string{{"-help"}, {"-version"}} {
@@ -66,10 +66,10 @@ func TestUsageErrors(t *testing.T) {
 		{"attach", "a", "b"},
 		{"doctor", "extra"},
 		{"doctor", "--bogus"},
-		{"--rvm-bogus"},
-		{"--rvm-backend"},
-		{"--rvm-detach=yes"},
-		{"--rvm-host=box"},
+		{"--bogus"},
+		{"--backend"},
+		{"--detach=yes"},
+		{"--host=box"},
 		{"help", "boguscmd"},
 	}
 	for _, args := range cases {
@@ -81,7 +81,7 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-// doctor -h/--help must not run checks; --rvm-help likewise.
+// doctor -h/--help must not run checks; --help likewise.
 func TestDoctorHelpNoChecks(t *testing.T) {
 	// Single-dash -help (Go flag spelling) helps on hand-parsed commands too.
 	for _, args := range [][]string{{"doctor", "-help"}, {"ls", "-help"}, {"attach", "-help"}, {"ssh", "-help"}, {"version", "-help"}} {
@@ -94,7 +94,7 @@ func TestDoctorHelpNoChecks(t *testing.T) {
 		}
 	}
 	// Help after --rvm-* flags on doctor; a -h after "--" stays an operand.
-	for _, args := range [][]string{{"doctor", "--rvm-backend=ssh", "-h"}, {"doctor", "--rvm-backend=ssh", "--help"}, {"doctor", "--rvm-backend=ssh", "-help"}} {
+	for _, args := range [][]string{{"doctor", "--backend=ssh", "-h"}, {"doctor", "--backend=ssh", "--help"}, {"doctor", "--backend=ssh", "-help"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), args); err != nil {
 			t.Errorf("%v: %v", args, err)
@@ -116,7 +116,7 @@ func TestDoctorHelpNoChecks(t *testing.T) {
 		t.Errorf("ssh echo -h: printed local help instead of running the remote command")
 	}
 
-	for _, args := range [][]string{{"doctor", "-h"}, {"doctor", "--help"}, {"doctor", "--rvm-help"}} {
+	for _, args := range [][]string{{"doctor", "-h"}, {"doctor", "--help"}, {"doctor", "--help"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), args); err != nil {
 			t.Errorf("%q: %v", args, err)
@@ -147,7 +147,7 @@ func TestFlagParseErrorPrintedOnce(t *testing.T) {
 
 // Every per-command help path prints the same header and a Usage line on stdout.
 func TestPerCommandHelpConsistent(t *testing.T) {
-	cmds := []string{"attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "doctor", "update", "upgrade", "version"}
+	cmds := []string{"attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "doctor", "update", "up", "version"}
 	for _, cmd := range cmds {
 		for _, args := range [][]string{{cmd, "--help"}, {cmd, "-h"}, {"help", cmd}} {
 			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -156,7 +156,7 @@ func TestPerCommandHelpConsistent(t *testing.T) {
 				continue
 			}
 			out := app.Out.(*bytes.Buffer).String()
-			if !strings.HasPrefix(out, "rvm-gauntlet: run gauntlet") || !strings.Contains(out, "Usage: rvm-gauntlet ") {
+			if !strings.HasPrefix(out, usageHeader) || !strings.Contains(out, "Usage: rvm-gauntlet ") {
 				t.Errorf("%v: help prefix wrong", args)
 			}
 			if app.Err.(*bytes.Buffer).Len() != 0 {
@@ -209,13 +209,14 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 func TestHelpColumnsAlign(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	app.help()
+	app.cmdHelp("up")
 	want := map[string]int{}
 	for line := range strings.SplitSeq(app.Out.(*bytes.Buffer).String(), "\n") {
 		var section string
 		switch {
 		case strings.HasPrefix(line, "  rvm-gauntlet "):
 			section = "usage"
-		case strings.HasPrefix(line, "  --rvm-"):
+		case strings.HasPrefix(line, "  --"), strings.HasPrefix(line, "  -h"):
 			section = "flags"
 		default:
 			continue
@@ -236,38 +237,25 @@ func TestHelpColumnsAlign(t *testing.T) {
 	}
 }
 
-// A subcommand spelled as a flag is a usage error, never a launch with it as a
-// gauntlet flag; gauntlet's own --list passes through.
-func TestDashedCommandIsUsageError(t *testing.T) {
-	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	err := app.dispatch(context.Background(), []string{"--rm", "20261207-132529"})
-	var ue usageError
-	if !errors.As(err, &ue) || !strings.Contains(err.Error(), "rvm-gauntlet rm") {
-		t.Fatalf("--rm ID: got %v, want a usage error naming rvm-gauntlet rm", err)
-	}
-	if _, ok := dashedCommand("--list"); ok {
-		t.Error("--list is a gauntlet flag and must reach gauntlet")
-	}
-}
-
-// A mistyped --rvm- flag is a usage error naming the right one: passed on, gauntlet
-// refused it only after the machine was up and its dependencies were installed.
-func TestRvmFlagTypoIsUsageError(t *testing.T) {
-	for _, args := range [][]string{
-		{"--revm-message=install foo", "-r", "doc"},
-		{"--rvm-mesage", "x"},
-		{"-rvm-detach"},
-	} {
-		_, err := parseRunFlags(args)
+// Nothing launches without up, and up forwards only what follows "--": a mistyped command or flag
+// fails before a machine starts instead of reaching the profile.
+func TestLaunchNeedsUpAndDashDash(t *testing.T) {
+	for _, args := range [][]string{{"--rm", "20261207-132529"}, {"-r", "doc"}, {"review"}, {"upgrade"}} {
+		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		var ue usageError
-		if !errors.As(err, &ue) || !strings.Contains(err.Error(), "did you mean --rvm-") {
-			t.Errorf("%v: got %v, want a usage error suggesting an --rvm- flag", args, err)
+		if err := app.dispatch(context.Background(), args); !errors.As(err, &ue) {
+			t.Errorf("dispatch %q: got %v, want a usage error", args, err)
 		}
 	}
-	for _, args := range [][]string{{"--reviews", "doc"}, {"-r", "doc", "--once"}, {"--push"}, {"--yolo", "--jobs", "4"}} {
-		if _, err := parseRunFlags(args); err != nil {
-			t.Errorf("%v: gauntlet flags must pass through, got %v", args, err)
+	for _, args := range [][]string{{"--revm-message=install foo"}, {"-r", "doc"}, {"--push"}, {"review", "--", "x"}} {
+		var ue usageError
+		if _, err := parseRunFlags(args); !errors.As(err, &ue) {
+			t.Errorf("up %q: got %v, want a usage error", args, err)
 		}
+	}
+	f, err := parseRunFlags([]string{"--detach", "--", "-r", "doc", "--keep"})
+	if err != nil || !f.detach || f.keep || strings.Join(f.gauntlet, " ") != "-r doc --keep" {
+		t.Errorf("--detach -- -r doc --keep: %+v, %v", f, err)
 	}
 }
 
@@ -279,15 +267,12 @@ func TestRvmFlagTypoIsUsageError(t *testing.T) {
 // (--he, --helpfoo) are not help anywhere.
 func TestHelpSpellingsUniform(t *testing.T) {
 	for _, tok := range []string{"-h", "--h", "-help", "--help", "-h=x", "--h=x", "-help=x", "--help=x"} {
-		for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "doctor", "version", "wait", "rm", "update", "upgrade"} {
+		for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "doctor", "version", "wait", "rm", "update", "up"} {
 			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 			if err := app.dispatch(context.Background(), []string{cmd, tok}); err != nil {
 				t.Errorf("%s %s: err = %v, want help (nil)", cmd, tok, err)
 			}
 			want := "Usage: rvm-gauntlet " + cmd
-			if cmd == "upgrade" {
-				want = "Usage: rvm-gauntlet update"
-			}
 			if !strings.Contains(app.Out.(*bytes.Buffer).String(), want) {
 				t.Errorf("%s %s: want usage on stdout, got %q (stderr %q)", cmd, tok, app.Out.(*bytes.Buffer).String(), app.Err.(*bytes.Buffer).String())
 			}
@@ -356,16 +341,16 @@ func TestHelpSpellingsUniform(t *testing.T) {
 	}
 }
 
-// doctor starts nothing, so a launch-only --rvm-message must be refused
-// like --rvm-detach/--rvm-keep, not accepted silently.
+// doctor starts nothing, so a launch-only --message must be refused
+// like --detach/--keep, not accepted silently.
 func TestDoctorRejectsRvmMessage(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	err := app.dispatch(context.Background(), []string{"doctor", "--rvm-message=install foo"})
+	err := app.dispatch(context.Background(), []string{"doctor", "--message=install foo"})
 	var ue usageError
-	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "--rvm-message") {
-		t.Errorf("doctor --rvm-message: err = %v, want usage error naming --rvm-message", err)
+	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "only --backend") {
+		t.Errorf("doctor --message: err = %v, want usage error naming the accepted flags", err)
 	}
 	if app.Out.(*bytes.Buffer).Len() != 0 {
-		t.Errorf("doctor --rvm-message: stdout not empty (checks ran)")
+		t.Errorf("doctor --message: stdout not empty (checks ran)")
 	}
 }

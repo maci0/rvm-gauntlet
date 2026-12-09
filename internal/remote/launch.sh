@@ -15,7 +15,7 @@ if [ "${1:-}" != run ]; then
   fi
   command -v tmux >/dev/null || { echo "missing on this machine: tmux" >&2; exit 1; }
   if [ -n "$IMAGE" ]; then
-    command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --rvm-image)" >&2; exit 1; }
+    command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --image)" >&2; exit 1; }
   fi
   if ! tmux new-session -d -s "rvm-$ID" -x 200 -y 50 "$D/launch.sh run" 2>/dev/null; then
     tmux has-session -t "=rvm-$ID" 2>/dev/null || exit 1

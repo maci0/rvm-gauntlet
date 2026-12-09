@@ -35,7 +35,7 @@ func TestScriptProfileSSH(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "env"), []byte("# join\nGREETING=hi there=x\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.run("--rvm-profile-file=join.sh", "--rvm-env-file=env", "--rvm-detach", "--rvm-backend=ssh", "--rvm-host=tester@"+f.s.Addr, "--", "a b", "c"); err != nil {
+	if err := f.run("up", "--profile-file=join.sh", "--env-file=env", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "--", "a b", "c"); err != nil {
 		t.Fatalf("launch: %v\n%s", err, f.err)
 	}
 	all, err := f.app.Store.List()
@@ -107,13 +107,13 @@ func TestProfileFlagErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--rvm-profile=nope"}, "unknown --rvm-profile"},
-		{[]string{"--rvm-profile=custom"}, "unknown --rvm-profile"},
-		{[]string{"--rvm-profile=k3s", "--rvm-profile-file=x"}, "exclusive"},
-		{[]string{"--rvm-profile=shell", "--", "x"}, "takes no arguments"},
-		{[]string{"--rvm-env-file=e"}, "for script profiles"},
-		{[]string{"--rvm-profile=shell", "--rvm-image=alpine"}, "for script profiles"},
-		{[]string{"--rvm-profile=k3s", "--rvm-image=-v/:/x"}, "container image"},
+		{[]string{"--profile=nope"}, "unknown --profile"},
+		{[]string{"--profile=custom"}, "unknown --profile"},
+		{[]string{"--profile=k3s", "--profile-file=x"}, "exclusive"},
+		{[]string{"--profile=shell", "--", "x"}, "takes no arguments"},
+		{[]string{"--env-file=e"}, "for script profiles"},
+		{[]string{"--profile=shell", "--image=alpine"}, "for script profiles"},
+		{[]string{"--profile=k3s", "--image=-v/:/x"}, "container image"},
 	} {
 		_, err := parseRunFlags(tc.args)
 		var uerr usageError
@@ -121,8 +121,8 @@ func TestProfileFlagErrors(t *testing.T) {
 			t.Errorf("parseRunFlags(%q) = %v, want usage error with %q", tc.args, err, tc.want)
 		}
 	}
-	f, err := parseRunFlags([]string{"--rvm-profile=gauntlet"})
+	f, err := parseRunFlags([]string{"--profile=gauntlet"})
 	if err != nil || f.profile != "" {
-		t.Errorf("--rvm-profile=gauntlet: %+v, %v", f, err)
+		t.Errorf("--profile=gauntlet: %+v, %v", f, err)
 	}
 }

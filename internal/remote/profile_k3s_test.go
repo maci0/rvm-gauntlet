@@ -29,17 +29,21 @@ var profileGuarded = []string{"sudo", "k3s", "nomad", "curl", "apt-get"}
 // profileTimeout bounds one script run, so a wedged script fails instead of hanging.
 const profileTimeout = 30 * time.Second
 
-// runProfile runs `bash <script> args...` from session dir $HOME/.rvm/sess1 with only env,
-// HOME and PATH set, so no variable of the test process leaks in. PATH is stub (a test's
-// own stubs), then guard stubs for profileGuarded that log and exit 99, then the host PATH;
-// any guard hit fails the test.
+// runProfile runs `bash <script> args...` (python3 for a .py script) from session dir
+// $HOME/.rvm/sess1 with only env, HOME and PATH set, so no variable of the test process
+// leaks in. PATH is stub (a test's own stubs), then guard stubs for profileGuarded that
+// log and exit 99, then the host PATH; any guard hit fails the test.
 func runProfile(t *testing.T, script, stub, home string, env, args []string) profileRun {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test needs a POSIX shell")
 	}
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash not on PATH")
+	interp := "bash"
+	if strings.HasSuffix(script, ".py") {
+		interp = "python3"
+	}
+	if _, err := exec.LookPath(interp); err != nil {
+		t.Skipf("%s not on PATH", interp)
 	}
 	abs, err := filepath.Abs(script)
 	if err != nil {
@@ -57,7 +61,7 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 	guardLog := filepath.Join(guard, "guard.log")
 	ctx, cancel := context.WithTimeout(context.Background(), profileTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", append([]string{abs}, args...)...)
+	cmd := exec.CommandContext(ctx, interp, append([]string{abs}, args...)...)
 	cmd.Dir = d
 	path := guard + string(os.PathListSeparator) + os.Getenv("PATH")
 	if stub != "" {

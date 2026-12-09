@@ -17,7 +17,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
-// maxProfileFileBytes caps a --rvm-profile-file or --rvm-env-file read: each is uploaded whole.
+// maxProfileFileBytes caps a --profile-file or --env-file read: each is uploaded whole.
 const maxProfileFileBytes = 1 << 20
 
 // envKeyPattern is a shell variable name: launch.sh exports each key, and docker --env-file reads it.
@@ -39,10 +39,10 @@ func (l *launch) readProfile() error {
 	case remote.ProfileCustom:
 		b, err := readLocalFile(f.profileFile)
 		if err != nil {
-			return fmt.Errorf("--rvm-profile-file: %w", err)
+			return fmt.Errorf("--profile-file: %w", err)
 		}
 		if !bytes.HasPrefix(b, []byte("#!")) {
-			return fmt.Errorf("--rvm-profile-file %s: no #! line; the machine runs it through its interpreter", textbound.DisplayPath(f.profileFile))
+			return fmt.Errorf("--profile-file %s: no #! line; the machine runs it through its interpreter", textbound.DisplayPath(f.profileFile))
 		}
 		l.profileScript = b
 	default:
@@ -57,10 +57,10 @@ func (l *launch) readProfile() error {
 	}
 	b, err := readLocalFile(f.envFile)
 	if err != nil {
-		return fmt.Errorf("--rvm-env-file: %w", err)
+		return fmt.Errorf("--env-file: %w", err)
 	}
 	if err := checkEnvFile(b); err != nil {
-		return fmt.Errorf("--rvm-env-file %s: %w", textbound.DisplayPath(f.envFile), err)
+		return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
 	}
 	l.envFile = b
 	return nil

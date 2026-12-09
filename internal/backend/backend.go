@@ -46,7 +46,7 @@ func (s Status) Valid() bool {
 // Env is what a backend may use while provisioning.
 type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
-	// Message is extra instructions for a cloud agent (--rvm-message), checked by ValidateMessage; may be empty.
+	// Message is extra instructions for a cloud agent (--message), checked by ValidateMessage; may be empty.
 	Message string
 	// BootTailcat lets grok start tailcat from the repo's cloud environment at VM boot (bootTailcat).
 	// It is a func so the caller pays its store scan only on the grok path, and only once: other
@@ -97,7 +97,7 @@ type Backend interface {
 	Release(ctx context.Context, s *session.Session) error
 }
 
-// Factory builds a backend from its --rvm-* options.
+// Factory builds a backend from its up options.
 type Factory func(opts map[string]string) (Backend, error)
 
 var registry = map[string]Factory{}

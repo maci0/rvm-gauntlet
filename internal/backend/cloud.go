@@ -32,7 +32,7 @@ const (
 	ReadyFile   = "~/.rvm-ready"
 	ReadyWait   = 45 * time.Minute
 	orphanAfter = 20 * time.Minute
-	// MaxMessage bounds --rvm-message: it travels in the provider CLI's argv and the agent's prompt.
+	// MaxMessage bounds --message: it travels in the provider CLI's argv and the agent's prompt.
 	MaxMessage = 4000
 )
 
@@ -101,7 +101,7 @@ func validPubkey(pubkey string) (string, error) {
 	return fields[0] + " " + fields[1], nil
 }
 
-// ValidateMessage checks a --rvm-message for the cloud prompt: valid UTF-8, at most MaxMessage bytes,
+// ValidateMessage checks a --message for the cloud prompt: valid UTF-8, at most MaxMessage bytes,
 // and no control characters but newline and tab. It is prose for the agent, never spliced into the
 // prompt's shell blocks.
 func ValidateMessage(msg string) error {
@@ -155,7 +155,7 @@ func ValidateMessage(msg string) error {
 // setsid makes its process group leader.
 //
 // Step 2 has the agent install what the repository needs to build and test,
-// then follow message (the user's --rvm-message, may be empty), then write
+// then follow message (the user's --message, may be empty), then write
 // ReadyFile. Step 1 already posted the address, so rvm-gauntlet connects and
 // sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, general bool) (string, error) {

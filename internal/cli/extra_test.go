@@ -15,41 +15,36 @@ import (
 
 func TestParseRunFlagsEdges(t *testing.T) {
 	t.Setenv("RVM_BACKEND", "")
-	f, err := parseRunFlags([]string{"--rvm-host", "me@box", "--rvm-backend=ssh"})
+	f, err := parseRunFlags([]string{"--host", "me@box", "--backend=ssh"})
 	if err != nil || f.host != "me@box" || f.backend != "ssh" {
 		t.Errorf("space-valued flags: %+v, %v", f, err)
 	}
-	f, err = parseRunFlags([]string{"--rvm-help"})
+	f, err = parseRunFlags([]string{"--help"})
 	if err != nil || !f.help {
-		t.Errorf("--rvm-help: %+v, %v", f, err)
+		t.Errorf("--help: %+v, %v", f, err)
 	}
-	// Empty/blank --rvm-backend= and --rvm-host= are usage errors (README: blank flag value is an
-	// error, not the default), as are missing values; --rvm-backend= is already pinned in
+	// Empty/blank --backend= and --host= are usage errors (README: blank flag value is an
+	// error, not the default), as are missing values; --backend= is already pinned in
 	// TestParseRunFlags, the rest belong here.
 	for _, bad := range [][]string{
-		{"--rvm-host"},     // missing value at end
-		{"--rvm-keep=x"},   // boolean with value
-		{"--rvm-backend="}, // blank value is an error (documented in README/CHANGELOG); only an empty env value counts as unset, never falls back to the default
-		{"--rvm-host="},    // blank value is an error, never falls back to the default
-		{"--rvm-host=box", "--rvm-backend=agy"},
+		{"--host"},     // missing value at end
+		{"--keep=x"},   // boolean with value
+		{"--backend="}, // blank value is an error (documented in README/CHANGELOG); only an empty env value counts as unset, never falls back to the default
+		{"--host="},    // blank value is an error, never falls back to the default
+		{"--host=box", "--backend=agy"},
 	} {
 		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%q) succeeded", bad)
 		}
 	}
-	// --rvm- after gauntlet flags still parsed (anywhere on the line)
-	f, err = parseRunFlags([]string{"-j", "2", "--rvm-detach", "--push"})
-	if err != nil || !f.detach || strings.Join(f.gauntlet, " ") != "-j 2 --push" {
-		t.Errorf("mid-line rvm flag: %+v, %v", f, err)
-	}
 }
 
 func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	if err := app.doctor(context.Background(), []string{"-j", "2"}); err == nil || !strings.Contains(err.Error(), "only --rvm-") {
+	if err := app.doctor(context.Background(), []string{"-j", "2"}); err == nil || !strings.Contains(err.Error(), "only --backend") {
 		t.Errorf("doctor with gauntlet flag = %v", err)
 	}
-	if err := app.doctor(context.Background(), []string{"--rvm-bogus"}); err == nil {
+	if err := app.doctor(context.Background(), []string{"--bogus"}); err == nil {
 		t.Error("doctor with unknown rvm flag succeeded")
 	}
 }
@@ -81,7 +76,7 @@ func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	out := &bytes.Buffer{}
 	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	err := app.doctor(context.Background(), []string{"--rvm-backend=nosuch"})
+	err := app.doctor(context.Background(), []string{"--backend=nosuch"})
 	var code exitCode
 	if !errors.As(err, &code) || code != 1 {
 		t.Errorf("doctor err = %v, want exitCode(1); out:\n%s", err, out.String())

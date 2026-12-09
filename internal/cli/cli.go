@@ -32,47 +32,35 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/vm"
 )
 
-// defaultBackend is used when neither --rvm-backend nor RVM_BACKEND names one.
+// defaultBackend is used when neither --backend nor RVM_BACKEND names one.
 const defaultBackend = "grok"
 
 // usageHeader is the first line of usage, repeated at the top of per-command help.
-const usageHeader = "rvm-gauntlet: run gauntlet for this git repo on a remote machine, attached like a local run\n"
+const usageHeader = "rvm-gauntlet: start a remote machine and run a launch profile on it over SSH\n"
 
-const usage = `rvm-gauntlet: run gauntlet for this git repo on a remote machine, attached like a local run
+const usage = `rvm-gauntlet: start a remote machine and run a launch profile on it over SSH
+
+EXAMPLES
+  rvm-gauntlet up -- review -r project       run gauntlet on this repo's branch, attached
+  rvm-gauntlet up --profile=shell            a disposable VM with a shell
+  rvm-gauntlet up --profile=k3s --env-file=k3s.env --detach
+                                             join a K3s cluster as a worker
 
 USAGE
-  rvm-gauntlet [rvm flags] [gauntlet flags...]   start a machine, run gauntlet there, attach
-  rvm-gauntlet attach [ID]                       reattach to the run (detach: Ctrl-b d)
-  rvm-gauntlet logs [ID]                         follow the gauntlet log
-  rvm-gauntlet ssh [ID] [COMMAND...]             shell, or one command, in the checkout
-  rvm-gauntlet status [ID]                       machine state and whether gauntlet still runs
-  rvm-gauntlet wait [--interval DUR] [ID]        block until gauntlet exits; exit with its status
-  rvm-gauntlet pull [ID]                         fetch the run's commits and uncommitted work (rvm-ID/wip)
-  rvm-gauntlet ls|list                           list sessions, machine state and installed versions
-  rvm-gauntlet rm [--force] [ID | --all]         stop the run, release the machine, delete its deploy key
-  rvm-gauntlet doctor [rvm flags]                check local prerequisites for a backend
-  rvm-gauntlet update|upgrade [--check]          replace this binary with the latest checksum-verified release
-  rvm-gauntlet version|--version|-version        print the version
-  rvm-gauntlet help [COMMAND]                    show help for the whole CLI or one command
-
-RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
-  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)
-  --rvm-host=[USER@]HOST[:PORT]
-                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts
-  --rvm-detach         start the run but do not attach
-  --rvm-profile=NAME   what runs on the machine: %s (default gauntlet); shell
-                       opens a shell, the rest run a script (args after -- go to it)
-  --rvm-profile-file=PATH
-                       run your own script (needs a #! line), like cloud-init user data
-  --rvm-env-file=PATH  NAME=VALUE lines exported to a script profile; uploaded over SSH
-                       (mode 600), so join tokens never reach the agent prompt or argv
-  --rvm-image=REF      run the script profile in this container image (docker on the machine,
-                       privileged, host network)
-  --rvm-keep           keep a cloud VM alive after the profile exits
-  --rvm-message=TEXT   extra instructions for a cloud agent, carried out after it installs the
-                       repository's dependencies and before gauntlet starts (no secrets: the
-                       provider CLI receives it as an argument)
-  --rvm-help           show this help
+  rvm-gauntlet up [flags] [-- ARGS...]       start a machine, run a profile, attach (see up --help)
+  rvm-gauntlet attach [ID]                   reattach to the run (detach: Ctrl-b d)
+  rvm-gauntlet logs [ID]                     follow the run log
+  rvm-gauntlet ssh [ID] [COMMAND...]         shell, or one command, on the machine
+  rvm-gauntlet status [ID]                   machine state and whether the profile still runs
+  rvm-gauntlet wait [--interval DUR] [ID]    block until the profile exits; exit with its status
+  rvm-gauntlet pull [ID]                     fetch a gauntlet run's commits and uncommitted work (rvm-ID/wip)
+  rvm-gauntlet ls|list                       list sessions, machine state and installed versions
+  rvm-gauntlet rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
+  rvm-gauntlet doctor [--backend=NAME] [--host=HOST]
+                                             check local prerequisites for a backend
+  rvm-gauntlet update [--check]              replace this binary with the latest checksum-verified release
+  rvm-gauntlet version|--version|-version    print the version
+  rvm-gauntlet help [COMMAND]                show help for the whole CLI or one command
 
 ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one.
 
@@ -102,28 +90,55 @@ EXIT STATUS
   2    a usage error: a bad flag or argument, before anything ran
   130  interrupted (Ctrl-C or SIGTERM)
   Any other code comes only from wait or ssh, mirroring the remote exit status.
+
+Docs and issues: https://github.com/maci0/rvm-gauntlet
+`
+
+// upUsage is up's help; its verbs are the backend names, the default backend and the profile names.
+const upUsage = `Usage: rvm-gauntlet up [flags] [-- ARGS...]
+
+Start a machine, run a launch profile on it, and attach. ARGS go to the profile: gauntlet's flags
+for the gauntlet profile, or a script profile's own arguments.
+
+  --backend=NAME       %s (default: $RVM_BACKEND, else %s)
+  --host=[USER@]HOST[:PORT]
+                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts
+  --profile=NAME       what runs on the machine: %s (default gauntlet);
+                       shell opens a shell, the rest run a script
+  --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
+  --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH
+                       (mode 600), so join tokens never reach the agent prompt or argv
+  --image=REF          run the script profile in this container image (docker on the machine,
+                       privileged, host network)
+  --detach             start the run but do not attach
+  --keep               keep a cloud VM alive after the profile exits
+  --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
+                       repository's dependencies and before the profile starts (no secrets: the
+                       provider receives it in the agent's prompt)
+  -h, --help           show this help
 `
 
 // cmdUsage holds per-command help for commands without their own flag.FlagSet:
 // one "Usage: ..." line plus a short note, printed by every help path
 // (CMD --help, CMD -h, help CMD) instead of the whole global text. wait, rm
 // and update keep their FlagSet usage (with global header) as the single
-// source, so the flag defaults cannot drift; doctor has no FlagSet of its
-// own, so its entry lists the --rvm-* flags it accepts.
+// source, so the flag defaults cannot drift; up and doctor parse their flags
+// by hand, so their entries list them.
 var cmdUsage = map[string]string{
+	"up":      upUsage,
 	"attach":  "Usage: rvm-gauntlet attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n",
-	"logs":    "Usage: rvm-gauntlet logs [ID]\n\nFollow the gauntlet log. ID defaults as for attach.\n",
-	"status":  "Usage: rvm-gauntlet status [ID]\n\nMachine state and whether gauntlet still runs. ID defaults as for attach.\n",
-	"pull":    "Usage: rvm-gauntlet pull [ID]\n\nFetch the run's commits and uncommitted work (rvm-ID/wip). ID defaults as for attach.\n",
-	"ssh":     "Usage: rvm-gauntlet ssh [ID] [COMMAND...]\n\nShell, or one command, in the checkout. The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
+	"logs":    "Usage: rvm-gauntlet logs [ID]\n\nFollow the run log. ID defaults as for attach.\n",
+	"status":  "Usage: rvm-gauntlet status [ID]\n\nMachine state and whether the profile still runs. ID defaults as for attach.\n",
+	"pull":    "Usage: rvm-gauntlet pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (rvm-ID/wip). ID defaults as for attach.\n",
+	"ssh":     "Usage: rvm-gauntlet ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
 	"ls":      "Usage: rvm-gauntlet ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the rvm-gauntlet that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
 	"list":    "Usage: rvm-gauntlet list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the rvm-gauntlet that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a for sessions from before 0.6.0).\n",
-	"doctor":  "Usage: rvm-gauntlet doctor [rvm flags]\n\n  --rvm-backend=NAME   %s (default: $RVM_BACKEND, else %s)\n  --rvm-host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --rvm-help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
+	"doctor":  "Usage: rvm-gauntlet doctor [flags]\n\n  --backend=NAME       %s (default: $RVM_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  -h, --help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
 	"version": "Usage: rvm-gauntlet version|--version|-version\n\nPrint the version.\n",
 }
 
 // cmdHelp prints per-command help: the global header plus cmdUsage[cmd].
-// doctor's entry carries the two usage format verbs (backend names, default).
+// up's and doctor's entries carry usage format verbs (backend names, default, profiles).
 func (a *App) cmdHelp(cmd string) {
 	text, ok := cmdUsage[cmd]
 	if !ok {
@@ -131,11 +146,14 @@ func (a *App) cmdHelp(cmd string) {
 		return
 	}
 	fmt.Fprint(a.Out, usageHeader)
-	if cmd == "doctor" {
+	switch cmd {
+	case "up":
+		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
+	case "doctor":
 		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend)
-		return
+	default:
+		fmt.Fprint(a.Out, text)
 	}
-	fmt.Fprint(a.Out, text)
 }
 
 // exitCode is an error that carries a process exit status and prints nothing.
@@ -375,7 +393,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.remove(ctx, rest)
 	case "doctor":
 		return a.doctor(ctx, rest)
-	case "update", "upgrade":
+	case "update":
 		return a.update(ctx, rest)
 	case "version", "--version", "-version":
 		if isHelpArg(rest) {
@@ -414,7 +432,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				return nil
 			}
 			switch rest[0] {
-			case "wait", "rm", "update", "upgrade":
+			case "wait", "rm", "update":
 				// Own a FlagSet: dispatch to the command's own --help so
 				// `help CMD` matches `CMD --help` exactly.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
@@ -430,43 +448,16 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		return a.dispatch(ctx, append([]string{"help"}, rest...))
+	case "up":
+		return a.run(ctx, rest)
+	case "":
+		a.help()
+		return nil
 	}
-	if isHelpToken(cmd) {
-		// --help=x here (bare spellings dispatched above): a value on a
-		// boolean spelling. Refuse instead of forwarding a mistyped help
-		// request to gauntlet as a launch flag.
-		return usageErrf("%s takes no value (see rvm-gauntlet --help)", strings.SplitN(cmd, "=", 2)[0])
+	if name, _, _ := strings.Cut(cmd, "="); isHelpToken(cmd) || name == "--version" || name == "-version" {
+		return usageErrf("%s takes no value (see rvm-gauntlet --help)", name) // the bare spellings are dispatched above
 	}
-	if isVersionToken(cmd) && cmd != "--version" && cmd != "-version" {
-		// --version=x (or -version=x): a value on a boolean spelling, like
-		// --rvm-detach=yes. Refuse here rather than forwarding it to
-		// gauntlet, where nothing runs until a machine is up.
-		return usageErrf("%s takes no value (see rvm-gauntlet version --help)", strings.SplitN(cmd, "=", 2)[0])
-	}
-	if sub, ok := dashedCommand(cmd); ok {
-		return usageErrf("%s is not a flag; did you mean rvm-gauntlet %s?", cmd, sub)
-	}
-	return a.run(ctx, args)
-}
-
-// dashedCommands are the subcommands gauntlet has no flag for (it has --list,
-// --version and --help), so a leading --rm or -status is a mistyped command
-// and must not launch a machine with it as a gauntlet flag.
-var dashedCommands = []string{"attach", "logs", "ssh", "status", "wait", "pull", "ls", "rm", "doctor", "update", "upgrade"}
-
-// isVersionToken reports whether arg names the version spelling
-// (--version/-version) with an optional "=value" attached.
-func isVersionToken(arg string) bool {
-	name, _, _ := strings.Cut(arg, "=")
-	return name == "--version" || name == "-version"
-}
-
-func dashedCommand(arg string) (string, bool) {
-	name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
-	if name == arg || !slices.Contains(dashedCommands, name) {
-		return "", false
-	}
-	return name, true
+	return usageErrf("unknown command (see rvm-gauntlet --help)")
 }
 
 // setUsage gives fs a Usage printing the command's usage line, its flag
@@ -605,7 +596,7 @@ func launchProfiles() []string {
 }
 
 func (a *App) help() {
-	fmt.Fprintf(a.Out, usage, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
+	fmt.Fprint(a.Out, usage)
 }
 
 // withSession resolves the one optional ID argument a command takes.
@@ -645,7 +636,7 @@ func first(args []string) string {
 	return args[0]
 }
 
-// runFlags are the --rvm-* flags; everything else is forwarded to gauntlet.
+// runFlags are up's flags; the arguments after "--" go to the profile.
 type runFlags struct {
 	backend, host      string
 	message            string // extra instructions for a cloud agent's prompt
@@ -657,13 +648,11 @@ type runFlags struct {
 	gauntlet           []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
 
-// parseRunFlags takes --rvm-NAME and --rvm-NAME=VALUE (or --rvm-NAME VALUE for valued flags) anywhere
-// on the line, up to a "--" after which everything is gauntlet's. An unknown --rvm- flag is an error,
-// never forwarded. The backend name (env or flag) is normalized like a hostname: trimmed, then
-// lower-cased — "SSH", "Grok", "AGY" are the same backends as "ssh", "grok", "agy", and rejecting
-// them after the host check read as "--rvm-host is for the ssh backend, not SSH". Normalizing here
-// (one place) also keeps the value recorded in the session file canonical, so session validation,
-// doctor, and backend.New all see the same spelling.
+// parseRunFlags takes --NAME and --NAME=VALUE (or --NAME VALUE for valued flags) in any order, and
+// -h/--help, up to a "--" after which everything goes to the profile. Any other argument before "--"
+// is a usage error, so a mistyped flag fails before a machine starts instead of reaching the profile.
+// The backend name (env or flag) is normalized like a hostname: trimmed, then case-folded, so "SSH"
+// and "ssh" are one backend and the session file records the canonical spelling.
 func parseRunFlags(args []string) (runFlags, error) {
 	f := runFlags{backend: foldBackendName(textbound.TrimEnvToken(os.Getenv("RVM_BACKEND")))}
 	if f.backend == "" {
@@ -671,17 +660,18 @@ func parseRunFlags(args []string) (runFlags, error) {
 	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" { // the rest goes to gauntlet as given; gauntlet itself rejects a "--"
+		if arg == "--" {
 			f.gauntlet = append(f.gauntlet, args[i+1:]...)
 			break
 		}
-		name, ok := strings.CutPrefix(arg, "--rvm-")
-		if !ok {
-			if near := nearRvmFlag(arg); near != "" {
-				return f, usageErrf("%s is not a flag; did you mean --%s?", strings.SplitN(arg, "=", 2)[0], near)
-			}
-			f.gauntlet = append(f.gauntlet, arg)
+		if isHelpToken(arg) {
+			f.help = true
 			continue
+		}
+		name, ok := strings.CutPrefix(arg, "--")
+		if !ok || name == "" {
+			// The argument is not echoed: it may be free-form text meant for the profile.
+			return f, usageErrf("unexpected argument; profile arguments go after -- (see rvm-gauntlet up --help)")
 		}
 		name, val, hasVal := strings.Cut(name, "=")
 		value := func() (string, error) {
@@ -690,7 +680,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				v = val
 			} else {
 				if i+1 >= len(args) {
-					return "", usageErrf("--rvm- flag needs a value")
+					return "", usageErrf("--%s needs a value", name)
 				}
 				i++
 				v = args[i]
@@ -700,7 +690,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			// A host never legitimately starts with a Unicode space.
 			v = textbound.TrimEnvToken(v)
 			if v == "" {
-				return "", usageErrf("--rvm- flag needs a value")
+				return "", usageErrf("--%s needs a value", name)
 			}
 			if name == "backend" {
 				v = foldBackendName(v)
@@ -709,7 +699,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		}
 		boolean := func(dst *bool) error {
 			if hasVal {
-				return usageErrf("--rvm- flag takes no value")
+				return usageErrf("--%s takes no value", name)
 			}
 			*dst = true
 			return nil
@@ -723,7 +713,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "message":
 			if f.message, err = value(); err == nil {
 				if verr := backend.ValidateMessage(f.message); verr != nil {
-					err = usageErrf("--rvm-message: %v", verr)
+					err = usageErrf("--message: %v", verr)
 				}
 			}
 		case "detach":
@@ -734,7 +724,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 				case f.profile == remote.ProfileGauntlet:
 					f.profile = ""
 				case f.profile == remote.ProfileCustom || !remote.KnownProfile(f.profile):
-					err = usageErrf("unknown --rvm-profile; use one of %s, or --rvm-profile-file", strings.Join(launchProfiles(), ", "))
+					err = usageErrf("unknown --profile; use one of %s, or --profile-file", strings.Join(launchProfiles(), ", "))
 				}
 			}
 		case "profile-file":
@@ -743,106 +733,40 @@ func parseRunFlags(args []string) (runFlags, error) {
 			f.envFile, err = value()
 		case "image":
 			if f.image, err = value(); err == nil && !session.ValidImage(f.image) {
-				err = usageErrf("--rvm-image: not a container image reference")
+				err = usageErrf("--image: not a container image reference")
 			}
 		case "keep":
 			err = boolean(&f.keep)
-		case "help":
-			err = boolean(&f.help)
 		default:
-			if near := nearRvmFlag("--rvm-" + name); near != "" {
-				err = usageErrf("unknown --rvm- flag; did you mean --%s?", near)
-			} else {
-				err = usageErrf("unknown --rvm- flag (see rvm-gauntlet --rvm-help)")
-			}
+			err = usageErrf("unknown flag (see rvm-gauntlet up --help)") // not echoed: the name may be free-form text
 		}
 		if err != nil {
 			return f, err
 		}
 	}
 	if f.help {
-		return f, nil // help wins over the host/backend cross-check below: nothing runs
+		return f, nil // help wins over the cross-checks below: nothing runs
 	}
 	if f.profileFile != "" {
 		if f.profile != "" {
-			return f, usageErrf("--rvm-profile and --rvm-profile-file are exclusive")
+			return f, usageErrf("--profile and --profile-file are exclusive")
 		}
 		f.profile = remote.ProfileCustom
 	}
 	script := f.profile != "" && f.profile != remote.ProfileShell
 	if f.profile == remote.ProfileShell && len(f.gauntlet) != 0 {
-		return f, usageErrf("--rvm-profile=shell takes no arguments")
+		return f, usageErrf("--profile=shell takes no arguments")
 	}
 	if !script && (f.envFile != "" || f.image != "") {
-		return f, usageErrf("--rvm-env-file and --rvm-image are for script profiles, not gauntlet or shell")
+		return f, usageErrf("--env-file and --image are for script profiles, not gauntlet or shell")
 	}
 	if f.host != "" && f.backend != "ssh" {
-		return f, usageErrf("--rvm-host is for the ssh backend only")
+		return f, usageErrf("--host is for the ssh backend only")
 	}
 	if f.message != "" && f.backend == "ssh" {
-		return f, usageErrf("--rvm-message is for cloud backends; the ssh backend has no agent to read it")
+		return f, usageErrf("--message is for cloud backends; the ssh backend has no agent to read it")
 	}
 	return f, nil
-}
-
-// rvmFlags are the --rvm- flag names, for catching a mistyped one before it reaches gauntlet,
-// which rejects it only after the machine is up and its dependencies are installed.
-var rvmFlags = []string{"rvm-backend", "rvm-host", "rvm-detach", "rvm-keep", "rvm-profile", "rvm-profile-file", "rvm-env-file", "rvm-image", "rvm-message", "rvm-help"}
-
-// rvmTypoDistance is how many single-character edits from an --rvm- flag name still read
-// as a typo of it. No gauntlet flag is within 3 edits of one (checked against gauntlet's
-// goldenFlagNames, 95 flags, 2026-12-08).
-const rvmTypoDistance = 2
-
-// nearRvmFlag returns the --rvm- flag arg is a typo of, "" when it is not one.
-func nearRvmFlag(arg string) string {
-	name := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
-	if name == strings.SplitN(arg, "=", 2)[0] {
-		return "" // not a flag
-	}
-	// Case-fold before measuring: "--RVM-BACKEND" is the same mistyped flag
-	// as "--rvm-bakend", but rune Levenshtein counted 8 case edits for it
-	// and forwarded it to gauntlet, which rejects it only after the
-	// machine is up (the failure this check exists to prevent). Folding
-	// keeps every gauntlet flag the case-sensitive distance already
-	// cleared: none folds within the threshold either.
-	name = foldBackendName(name)
-	for _, f := range rvmFlags {
-		if editDistance(name, f) <= rvmTypoDistance {
-			return f
-		}
-	}
-	return ""
-}
-
-// editDistance is the Levenshtein distance between a and b, by rune:
-// a mistyped flag's accented letter is one wrong character, not two
-// wrong bytes, so a two-accent near miss still reads as the typo it is.
-// Inputs are NFC-normalized first: an NFD accent is base+combining-mark
-// (2 runes), so "--rvm-m\u00ebss\u00e4ge" spelled NFD counted 4 edits
-// and lost its suggestion where the NFC spelling counted 2.
-func editDistance(a, b string) int {
-	ra, rb := []rune(norm.NFC.String(a)), []rune(norm.NFC.String(b))
-	prev := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	// One reused row instead of one allocation per input rune: cur[j] is
-	// fully overwritten for j>=1 and cur[0] per i, and prev/cur swap roles
-	// each row, so the result is identical to allocating per row.
-	cur := make([]int, len(rb)+1)
-	for i := 1; i <= len(ra); i++ {
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev, cur = cur, prev
-	}
-	return prev[len(rb)]
 }
 
 // foldBackendName canonicalizes a backend name (env or flag) for the closed

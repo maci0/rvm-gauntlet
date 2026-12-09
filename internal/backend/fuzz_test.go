@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// FuzzParseHost fuzzes parseHost, the --rvm-host=[user@]host[:port] parser.
+// FuzzParseHost fuzzes parseHost, the --host=[user@]host[:port] parser.
 // Its output is dialled over SSH (host) and used as a known_hosts identity,
 // so anything it accepts must be a safe net.JoinHostPort target: valid
 // UTF-8, no whitespace/control or leading '-', a port in 1..65535, and a

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Privacy: --rvm-host carries the SSH login (user@host). Its parse errors
+// Privacy: --host carries the SSH login (user@host). Its parse errors
 // reach shareable stderr, so the raw spec must never ride in them — the
 // only branch naming it was the non-ASCII IDNA round-trip rejection.
 func TestParseHostErrorOmitsSpec(t *testing.T) {

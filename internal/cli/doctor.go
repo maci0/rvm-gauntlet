@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/maci0/rvm-gauntlet/internal/backend"
 	"github.com/maci0/rvm-gauntlet/internal/github"
@@ -32,42 +33,28 @@ type check struct {
 
 // doctor reports whether a run with these flags could start, without starting anything.
 func (a *App) doctor(ctx context.Context, args []string) error {
-	// Help anywhere before "--" (e.g. after --rvm-backend=ssh) shows help,
+	// Help anywhere before "--" (e.g. after --backend=ssh) shows help,
 	// like the FlagSet commands; doctor takes no operands after which a
 	// -h could be data.
 	if anyHelpArg(args) {
 		a.cmdHelp("doctor")
 		return nil
 	}
+	// Only the flags that select a backend: the launch flags change a run, not its preconditions,
+	// so accepting them would claim a check that cannot reflect them. The error names no value:
+	// doctor output is meant to be pasted into bug reports.
+	for i := 0; i < len(args); i++ {
+		name, _, hasVal := strings.Cut(args[i], "=")
+		if name != "--backend" && name != "--host" {
+			return usageErrf("doctor takes only --backend and --host (see rvm-gauntlet doctor --help)")
+		}
+		if !hasVal {
+			i++
+		}
+	}
 	f, err := parseRunFlags(args)
 	if err != nil {
 		return err
-	}
-	if f.help {
-		a.cmdHelp("doctor")
-		return nil
-	}
-	if len(f.gauntlet) > 0 {
-		// Name the problem, not the values: gauntlet args are free-form and may
-		// carry personal data the operator pasted by mistake; doctor output is
-		// meant to be pasted into bug reports.
-		if near := nearRvmFlag(f.gauntlet[0]); near != "" {
-			return usageErrf("doctor takes only --rvm-* flags; did you mean --%s?", near)
-		}
-		return usageErrf("doctor takes only --rvm-* flags (see rvm-gauntlet doctor --help)")
-	}
-	// --rvm-detach/--rvm-keep/--rvm-message change a launch, not its
-	// preconditions: doctor starts nothing, so accepting them silently
-	// (parseRunFlags does) would claim a check that cannot reflect them.
-	// Reject like stray gauntlet args.
-	if f.detach || f.keep {
-		return usageErrf("doctor takes no --rvm-detach or --rvm-keep (it starts nothing)")
-	}
-	if f.profile != "" || f.envFile != "" || f.image != "" {
-		return usageErrf("doctor takes no --rvm-profile, --rvm-profile-file, --rvm-env-file or --rvm-image (it starts nothing)")
-	}
-	if f.message != "" {
-		return usageErrf("doctor takes no --rvm-message (it starts nothing)")
 	}
 	home, herr := textbound.HomeDir()
 	if herr != nil {

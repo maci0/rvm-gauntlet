@@ -66,6 +66,9 @@ func TestNomadProfileRejectsPlatform(t *testing.T) {
 // TestNomadProfileClientConfig drives the script past the install step with a seeded fake
 // nomad and checks the written HCL and the exec'd argv.
 func TestNomadProfileClientConfig(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("as root the profile runs a real mkdir under /var/lib")
+	}
 	stub := stubDir(t, map[string]string{
 		"uname": "echo 'Linux x86_64'\n",
 		// mkdir of the root data dir is recorded, not run: it is a /var/lib path.

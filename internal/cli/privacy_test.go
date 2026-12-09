@@ -58,7 +58,7 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	if strings.Contains(err.Error(), "Jane") || strings.Contains(err.Error(), "jane@example.com") {
 		t.Errorf("doctor error echoes gauntlet values: %v", err)
 	}
-	if !strings.Contains(err.Error(), "only --rvm-") {
+	if !strings.Contains(err.Error(), "only --backend") {
 		t.Errorf("doctor error lost its guidance: %v", err)
 	}
 }
