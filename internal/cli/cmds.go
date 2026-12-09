@@ -1027,6 +1027,9 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if !s.Runs() && b.Cloud() && s.Agent != "" && !force {
 		return errors.New("releasing this VM deletes its files; copy out what you need, then use rm --force")
 	}
+	if s.Runs() && s.Addr == "" && s.Agent != "" && !force {
+		return errors.New("no machine address was recorded, so its checkout cannot be checked; rm --force releases it anyway")
+	}
 	if s.Runs() && s.Addr == "" && force && s.Agent != "" {
 		// A cloud session whose agent launched but whose address never
 		// arrived: the VM may hold a checkout and log rm can never
@@ -1050,8 +1053,8 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		v, err := vm.Probe(pctx, connOf(s))
 		cancel()
 		switch {
-		case err != nil && !b.Cloud() && !force:
-			return fmt.Errorf("server unreachable, so its run and checkout cannot be removed (--force forgets the session anyway): %w", err)
+		case err != nil && !force:
+			return fmt.Errorf("machine unreachable, so its run and checkout cannot be checked (--force forgets the session anyway): %w", err)
 		case err != nil && force:
 			// --force forgets an unreachable session (ssh or cloud) whose
 			// checkout, log and unpushed work were never even inspected:
@@ -1068,8 +1071,6 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
 			}
 			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
-		case err != nil:
-			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log\n", s.ID)
 		default:
 			err := a.drain(ctx, v, s, b.Cloud(), force)
 			v.Close()

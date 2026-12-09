@@ -133,3 +133,31 @@ func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 		t.Errorf("evidence = %q, want an unreachable note", b)
 	}
 }
+
+// TestRemoveUnreachableCloudRefuses: plain rm must not release a cloud
+// VM whose checkout it could not inspect, whether the dial failed or no
+// address was ever recorded; --force is the only way to drop it unchecked.
+func TestRemoveUnreachableCloudRefuses(t *testing.T) {
+	for _, tc := range []struct{ name, agent, addr string }{
+		{"dial fails", "", "tc12345678901234567890"},
+		{"no address", "agent-1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.s.Backend = "grok"
+			f.s.Workdir = "/workspace"
+			f.s.Transport = "tailcat"
+			f.s.Agent = tc.agent
+			f.s.Addr = tc.addr
+			if err := f.app.Store.Save(f.s); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "--force") {
+				t.Errorf("plain rm = %v, want a refusal naming --force", err)
+			}
+			if !f.app.Store.Exists(f.s.ID) {
+				t.Error("refused rm forgot the session")
+			}
+		})
+	}
+}
