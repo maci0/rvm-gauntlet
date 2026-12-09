@@ -9,30 +9,18 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
-	"golang.org/x/text/unicode/norm"
-
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/retry"
 	"github.com/maci0/rvm-gauntlet/internal/session"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
 const (
-	// maxTrustedFoldersBytes caps trusted_folders.toml: grokToken already
-	// caps auth.json at 1 MiB for the same reason — a runaway/corrupt file
-	// here appends one section per workspace, unbounded, and trustGrokFolder
-	// runs on every launch. Past the cap the repair/append path fails
-	// instead of buffering the whole file.
-	maxTrustedFoldersBytes = 1 << 20
 	// grokWaitS is a ~58-minute sleep holding the VM between agent steps. Grok moves a foreground
 	// command to the background after ~54 min; cloudPrompt tells the agent to re-run the release
 	// check immediately when a sleep returns or times out, so the longer wait is safe.
@@ -40,12 +28,6 @@ const (
 	// cursorRPC is the Connect endpoint the grok CLI itself calls, authenticated with its own login.
 	cursorRPC  = "https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/"
 	rpcTimeout = 30 * time.Second
-	// grokLaunchTimeout bounds one `grok cloud send`; without it a hung CLI
-	// pins the launch (and, via ctx, every later step) forever.
-	grokLaunchTimeout = 2 * time.Minute
-	// maxGrokOutputBytes caps `grok cloud send` capture: it prints one JSON
-	// line, so anything larger is a runaway CLI, not data to keep.
-	maxGrokOutputBytes = 1 << 20
 )
 
 type grok struct{}
@@ -72,7 +54,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 				restore = r
 			}
 		}
-		return g.launchAt(ctx, s, prompt, env.now())
+		return g.launch(ctx, s, prompt)
 	})
 	// The VM has booted once the address is in, and a failed launch boots nothing more of ours.
 	restore()
@@ -98,404 +80,6 @@ func nameAgent(ctx context.Context, s *session.Session) error {
 	return rpc(ctx, "RenameBackgroundComposer", map[string]string{
 		"bcId": s.Agent, "newName": name,
 	}, nil)
-}
-
-// launchAt starts through the grok CLI (the public create API needs a
-// dashboard API key, and the CLI's create call also records the branch
-// state it starts from), with the trust instant injected so a simulated
-// run writes a reproducible trusted_folders.toml instead of the host
-// wall clock.
-func (grok) launchAt(ctx context.Context, s *session.Session, prompt string, now time.Time) error {
-	// Idempotent rerun: a launch retry after an ambiguous failure (the
-	// CLI created the agent but its reply was lost, or Provision is
-	// re-entered with s already recorded) must adopt the recorded agent,
-	// not spawn a second one. grok cloud send has no idempotency key and
-	// counts against the plan limit, so a duplicate leaks a running VM.
-	// Same guard shape as agy's tmux-name check and grok Release's
-	// status-first reconcile.
-	if s.Agent != "" {
-		return nil
-	}
-	if _, err := exec.LookPath("grok"); err != nil {
-		return fmt.Errorf("grok CLI not found: %w", err)
-	}
-	if err := trustGrokFolderAt(s.Dir, now); err != nil {
-		return err
-	}
-	lctx, cancel := context.WithTimeout(ctx, grokLaunchTimeout)
-	defer cancel()
-	c := execctx.Command(lctx, "grok", "cloud", "send", "-m", prompt, "--format", "json")
-	c.Dir = s.Dir
-	var out, errb bytes.Buffer
-	outW := textbound.NewBoundedWriter(&out, maxGrokOutputBytes)
-	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	c.Stdout, c.Stderr = outW, errW
-	runErr := c.Run()
-	if runErr == nil {
-		runErr = outW.Err()
-	}
-	var res struct {
-		BcID string `json:"bcId"`
-	}
-	// Parse the raw output, not Snippet: Snippet replaces CR/ESC with U+FFFD,
-	// which glues onto a CRLF- or ANSI-wrapped final JSON line and fails the
-	// parse (leaking the agent). LastLine strips the CR and ANSI sequences.
-	// Record any agent the CLI created before reporting failure, so rollback's Release can archive
-	// it instead of leaking a running cloud agent that counts against the plan limit.
-	if last := textbound.LastLine(out.String()); last != "" {
-		if uerr := json.Unmarshal([]byte(last), &res); uerr != nil && runErr == nil {
-			return fmt.Errorf("grok cloud send: parse last output line as JSON: %w (output: %s)", uerr, textbound.RedactHome(textbound.SingleLine(out.String())))
-		}
-		if res.BcID != "" {
-			s.Agent = res.BcID
-		}
-	}
-	if runErr != nil || res.BcID == "" {
-		// SingleLine (Snippet + newline collapse): this text lands in
-		// the error the operator reads, and cloud-CLI output can carry
-		// ANSI/CR/bidi spoofing. The plan-limit substring check below
-		// runs on the same value — Snippet only drops controls/format,
-		// so the ASCII needle survives.
-		msg := textbound.RedactHome(textbound.SingleLine(errb.String() + "\n" + out.String()))
-		if strings.Contains(msg, "reached the limit") {
-			return fmt.Errorf("grok refused the agent: plan limit of running cloud agents reached (10 on Premium); stop one with rvm-gauntlet rm")
-		}
-		if runErr != nil {
-			// BcID presence only decides whether rollback can archive
-			// the agent (recorded above); the failure text is the same.
-			return fmt.Errorf("grok cloud send failed: %w: %s", runErr, msg)
-		}
-		return fmt.Errorf("grok cloud send failed: no agent id in output: %s", msg)
-	}
-	return nil
-}
-
-// trustGrokFolder appends dir to grok's trusted folders; grok cloud send refuses untrusted folders.
-func trustGrokFolder(dir string) error { return trustGrokFolderAt(dir, rpcNowTime()) }
-
-// trustGrokFolderAt is trustGrokFolder with the decided_at instant injected, so a
-// simulated run writes a reproducible trust file instead of the host wall clock.
-func trustGrokFolderAt(dir string, now time.Time) error {
-	home, herr := textbound.HomeDir()
-	if herr != nil {
-		return fmt.Errorf("grok trusted folders: home directory: %w", herr)
-	}
-	path := filepath.Join(home, ".grok", "trusted_folders.toml")
-	disp := textbound.DisplayPath(path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
-	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
-	}
-	// Serialize the read-check-append: concurrent launches racing here
-	// both saw "absent" and appended duplicate sections (see trustlock.go).
-	lock, lerr := acquireTrustLock(path)
-	if lerr != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(lerr))
-	}
-	defer lock.release()
-	b, err := textbound.ReadCappedFile(path, maxTrustedFoldersBytes)
-	if errors.Is(err, textbound.ErrFileTooLarge) {
-		return fmt.Errorf("grok trusted folders %s exceeds %d bytes; trim trusted_folders.toml", disp, maxTrustedFoldersBytes)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
-	}
-	// Dedup on the NFC-normalized, cleaned key: the same directory can be
-	// reported NFD (macOS) by git and NFC by config, and byte equality
-	// would append a duplicate section per launch.
-	cleanDir := norm.NFC.String(filepath.Clean(dir))
-	// TOML %q cannot represent non-UTF-8 bytes: Go emits \xff, which is
-	// not a valid TOML escape, so grok would never match the folder.
-	if !utf8.ValidString(dir) {
-		return fmt.Errorf("grok trusted folder %s is not valid UTF-8; rename it to valid UTF-8", textbound.DisplayPath(dir))
-	}
-	// Repair a torn append first: a crash mid-append can leave this
-	// folder's header (or part of its two lines) at EOF. A header-alone
-	// section reads present to trustedFolderPresent, so checking that
-	// first would return success and strand the folder untrusted (and
-	// the TOML invalid) forever. Drop the partial section for this dir
-	// (up to the next header or EOF) and rewrite the file whole via a
-	// temp+rename, so the rerun converges on one complete entry below.
-	// A complete section is never dropped, so this is a no-op then.
-	if fixed, torn := dropTornTrustSection(b, cleanDir); torn {
-		// Under the trust lock: sweep repair temps stranded by a killed
-		// repair (the deferred Remove below never ran) — no live peer
-		// can own one while this lock is held.
-		textbound.PruneStaleTempsAt(filepath.Dir(path), ".trusted-*", textbound.StaleTempMaxAge, now)
-		tmp, terr := os.CreateTemp(filepath.Dir(path), ".trusted-*.tmp")
-		if terr != nil {
-			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(terr))
-		}
-		tmpPath := tmp.Name()
-		defer os.Remove(tmpPath)
-		if _, werr := tmp.Write(fixed); werr != nil {
-			cerr := tmp.Close()
-			return fmt.Errorf("grok trusted folders %s: %w", disp, errors.Join(textbound.RedactFSErr(werr), textbound.RedactFSErr(cerr)))
-		}
-		if serr := tmp.Sync(); serr != nil {
-			cerr := tmp.Close()
-			return fmt.Errorf("grok trusted folders %s: %w", disp, errors.Join(textbound.RedactFSErr(serr), textbound.RedactFSErr(cerr)))
-		}
-		if cerr := tmp.Close(); cerr != nil {
-			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(cerr))
-		}
-		if rerr := os.Rename(tmpPath, path); rerr != nil {
-			return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(rerr))
-		}
-		if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
-			return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
-		}
-		b = fixed
-	}
-	if trustedFolderPresent(b, cleanDir) {
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("grok trusted folders %s: %w", disp, textbound.RedactFSErr(err))
-	}
-	// decided_at is an epoch-seconds instant: UTC is inherent to Unix(), host zone and DST irrelevant.
-	if _, err := fmt.Fprintf(f, "\n[folders.%s]\ntrusted = true\ndecided_at = %d\n", tomlQuote(cleanDir), now.UTC().Unix()); err != nil {
-		cerr := f.Close()
-		return fmt.Errorf("grok trusted folders %s: write: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
-	}
-	// Flush before success is reported: otherwise a crash right after a
-	// "trusted" launch can lose the entry and the next launch re-trusts
-	// (or fails) inconsistently. Directory sync confirms the create landed.
-	if err := f.Sync(); err != nil {
-		cerr := f.Close()
-		return fmt.Errorf("grok trusted folders %s: sync: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("grok trusted folders %s: close: %w", disp, textbound.RedactFSErr(err))
-	}
-	if err := textbound.SyncDir(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("grok trusted folders %s: sync dir: %w", disp, textbound.RedactFSErr(err))
-	}
-	return nil
-}
-
-// tomlQuote renders s as a TOML basic string. Go's %q is close but not
-// TOML: it emits \xHH and \v for controls TOML has no such escape for
-// (a repo path with U+0001 or U+000B is legal on POSIX), and a TOML
-// parser then rejects the whole trusted_folders.toml. Controls with a
-// TOML escape (\t \n \f \r \" \\) keep it; everything else below U+0020
-// and U+007F becomes \u00XX, the form TOML requires.
-func tomlQuote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\r':
-			b.WriteString(`\r`)
-		default:
-			if r < 0x20 || r == 0x7f {
-				fmt.Fprintf(&b, `\u%04X`, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
-// dropTornTrustSection removes a trailing incomplete section for cleanDir:
-// a header line naming the folder whose following lines do not yet form a
-// complete entry (trusted = true and decided_at = <digits>) before the next
-// header or EOF — the shape a crash mid-append leaves. It reports the
-// rewritten bytes and whether anything was dropped. A complete section is
-// never dropped (trustedFolderPresent already returned true for it), and
-// sections for other folders are preserved verbatim.
-func dropTornTrustSection(b []byte, cleanDir string) ([]byte, bool) {
-	text := string(b)
-	lines := strings.SplitAfter(text, "\n")
-	start := -1
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		const prefix = "[folders.\""
-		if !strings.HasPrefix(trimmed, prefix) || !strings.HasSuffix(trimmed, "\"]") {
-			continue
-		}
-		quoted := trimmed[len("[folders.") : len(trimmed)-1]
-		if p, err := tomlUnquote(quoted); err == nil && norm.NFC.String(filepath.Clean(p)) == cleanDir {
-			start = i
-			break
-		}
-	}
-	if start < 0 {
-		return b, false
-	}
-	// Section body runs to the next header or EOF; complete means both
-	// required lines present with sane values.
-	end := len(lines)
-	complete := true
-	haveTrusted, haveDecided := false, false
-	for i := start + 1; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(trimmed, "[") {
-			end = i
-			break
-		}
-		switch {
-		case trimmed == "trusted = true":
-			haveTrusted = true
-		case strings.HasPrefix(trimmed, "decided_at = "):
-			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "decided_at = "))
-			if _, err := strconv.ParseInt(rest, 10, 64); err == nil {
-				haveDecided = true
-			}
-		}
-	}
-	complete = haveTrusted && haveDecided
-	if complete {
-		return b, false
-	}
-	// Keep everything after lines[start:end] verbatim: the section need not
-	// be trailing — a later append for another folder can sit behind a torn
-	// one. Also drop the blank separator line before the header, so the
-	// rewrite does not accumulate blanks.
-	keep := sumLineLens(lines[:start])
-	if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
-		keep -= len(lines[start-1])
-	}
-	out := append([]byte{}, b[:keep]...)
-	out = append(out, b[sumLineLens(lines[:start])+sumLineLens(lines[start:end]):]...)
-	return out, true
-}
-
-func sumLineLens(lines []string) int {
-	n := 0
-	for _, l := range lines {
-		n += len(l)
-	}
-	return n
-}
-
-// trustedFolderPresent reports whether b already trusts cleanDir, comparing
-// after NFC normalization so an NFD entry written by another tool matches
-// an NFC query (and vice versa).
-func trustedFolderPresent(b []byte, cleanDir string) bool {
-	want := "[folders." + tomlQuote(cleanDir) + "]"
-	if bytes.Contains(b, []byte(want)) {
-		return true
-	}
-	// NFC is identity on already-NFC text (norm.String returns input
-	// unchanged then), and the raw contains above already missed, so skip
-	// the second contains scan in that common case.
-	orig := string(b)
-	text := norm.NFC.String(orig)
-	if text != orig && strings.Contains(text, want) {
-		return true
-	}
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimSpace(line)
-		const prefix = "[folders.\""
-		if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, "\"]") {
-			continue
-		}
-		quoted := line[len("[folders.") : len(line)-1]
-		if p, err := tomlUnquote(quoted); err == nil && norm.NFC.String(filepath.Clean(p)) == cleanDir {
-			return true
-		}
-	}
-	return false
-}
-
-// tomlUnquote decodes a quoted TOML basic string (strconv.Quote output is
-// a subset: Go additionally accepts \xHH and \a \v, which an older file
-// written with %q may carry — accepting them here keeps dedup working on
-// those files; writing never emits them). TOML \uXXXX/\UXXXXXXXX escapes
-// need translation first: Go's %q scanner reads \u literally stopping at
-// the hex digits only by accident for some inputs ("/r/a<0x85>b" scanned
-// fine above, but a trailing \u escape before the closing quote is
-// truncated by Sscanf's %q verb rules), so expand them explicitly.
-func tomlUnquote(quoted string) (string, error) {
-	// Fast path: a plain Go double-quoted string with no \u escape.
-	if !strings.Contains(quoted, `\u`) && !strings.Contains(quoted, `\U`) {
-		return strconv.Unquote(quoted)
-	}
-	// Expand TOML \uXXXX / \UXXXXXXXX to the runes, then let strconv
-	// handle the remaining Go escapes. Escaped backslashes are copied
-	// through untouched so "\\u0041" stays literal backslash-u0041.
-	var b strings.Builder
-	b.Grow(len(quoted))
-	for i := 0; i < len(quoted); {
-		if quoted[i] == '\\' && i+1 < len(quoted) {
-			switch quoted[i+1] {
-			case '\\':
-				b.WriteString(`\\`)
-				i += 2
-				continue
-			case 'u', 'U':
-				// Runes that cannot sit raw inside a Go quoted literal
-				// (quote, backslash, newline) keep their escape form.
-				// Surrogate halves (U+D800–U+DFFF) are not scalar values:
-				// TOML forbids them, and WriteRune would emit U+FFFD,
-				// silently collapsing a lone \ud800 onto a real U+FFFD
-				// path and a valid pair "\ud83d\ude00" onto two U+FFFDs.
-				// Reject them (and out-of-range/overflow values below)
-				// so a corrupt escape fails the unquote instead.
-				emit := func(v uint64) {
-					switch rune(v) {
-					case '"':
-						b.WriteString(`\"`)
-					case '\\':
-						b.WriteString(`\\`)
-					case '\n':
-						b.WriteString(`\n`)
-					default:
-						b.WriteRune(rune(v))
-					}
-				}
-				validScalar := func(v uint64) bool {
-					return v <= 0x10ffff && (v < 0xd800 || v > 0xdfff)
-				}
-				if quoted[i+1] == 'u' && i+5 < len(quoted) {
-					v, perr := strconv.ParseUint(quoted[i+2:i+6], 16, 32)
-					if perr == nil && validScalar(v) {
-						emit(v)
-						i += 6
-						continue
-					}
-					if perr == nil {
-						// Parsed but not a scalar (surrogate): fail
-						// closed rather than emitting U+FFFD.
-						return "", strconv.ErrSyntax
-					}
-				}
-				if quoted[i+1] == 'U' && i+9 < len(quoted) {
-					if v, err := strconv.ParseUint(quoted[i+2:i+10], 16, 32); err == nil && validScalar(v) {
-						emit(v)
-						i += 10
-						continue
-					}
-					if v, err := strconv.ParseUint(quoted[i+2:i+10], 16, 32); err == nil && !validScalar(v) {
-						return "", strconv.ErrSyntax
-					}
-					// Overflow parses fail above (bitSize 32) and
-					// fall through to strconv.Unquote, which errors.
-				}
-			}
-		}
-		b.WriteByte(quoted[i])
-		i++
-	}
-	return strconv.Unquote(b.String())
 }
 
 func grokToken() (string, error) {
@@ -686,11 +270,21 @@ func rpcClient(blocked *atomic.Bool) *http.Client {
 
 // rpc invokes an undocumented but CLI-shipped Connect method with the CLI's own login.
 func rpc(ctx context.Context, method string, body, out any) error {
-	token, err := rpcToken()
+	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(body)
+	var decode func(io.Reader) error
+	if out != nil {
+		decode = func(r io.Reader) error {
+			return json.NewDecoder(r).Decode(out)
+		}
+	}
+	return rpcPayload(ctx, method, "application/json", bodyBytes, decode)
+}
+
+func rpcPayload(ctx context.Context, method, contentType string, payload []byte, decode func(io.Reader) error) error {
+	token, err := rpcToken()
 	if err != nil {
 		return err
 	}
@@ -710,7 +304,7 @@ func rpc(ctx context.Context, method string, body, out any) error {
 			return retry.Permanent(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Connect-Protocol-Version", "1")
 		resp, err := hc.Do(req)
 		if err != nil {
@@ -728,11 +322,11 @@ func rpc(ctx context.Context, method string, body, out any) error {
 			}
 			return retry.Permanent(err)
 		}
-		if out == nil {
+		if decode == nil {
 			textbound.DrainBody(resp.Body) // unread body would close, not pool, this connection
 			return nil
 		}
-		derr := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+		derr := decode(io.LimitReader(resp.Body, 4<<20))
 		textbound.DrainBody(resp.Body) // the capped decode stops early; drain the tail for reuse
 		return derr
 	})

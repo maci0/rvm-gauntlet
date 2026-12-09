@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
@@ -23,46 +21,6 @@ func writeHomeFile(t *testing.T, rel, body string) string {
 		t.Fatal(err)
 	}
 	return p
-}
-
-func TestTrustGrokFolderAppendsOnce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	path := writeHomeFile(t, ".grok/trusted_folders.toml", "")
-	dir := "/some/repo"
-	if err := trustGrokFolder(dir); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(path)
-	text := string(b)
-	if !strings.Contains(text, `[folders."/some/repo"]`) || !strings.Contains(text, "trusted = true") {
-		t.Errorf("trusted folders = %q", text)
-	}
-	if err := trustGrokFolder(dir); err != nil {
-		t.Fatal(err)
-	}
-	b2, _ := os.ReadFile(path)
-	if strings.Count(string(b2), dir) != 1 {
-		t.Errorf("second trust appended again: %q", b2)
-	}
-	// missing file: created by append
-	t.Setenv("HOME", t.TempDir())
-	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".grok"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := trustGrokFolder("/other"); err != nil {
-		t.Fatalf("trust with no file: %v", err)
-	}
-	// Injected instant: decided_at is exactly the supplied time, byte-for-byte replayable.
-	t.Setenv("HOME", t.TempDir())
-	when := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
-	if err := trustGrokFolderAt("/sim/repo", when); err != nil {
-		t.Fatal(err)
-	}
-	b3, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".grok/trusted_folders.toml"))
-	want := "decided_at = " + strconv.FormatInt(when.Unix(), 10)
-	if !strings.Contains(string(b3), want) {
-		t.Errorf("injected trust = %q, want %q", b3, want)
-	}
 }
 
 func TestTrustAgyWorkspace(t *testing.T) {

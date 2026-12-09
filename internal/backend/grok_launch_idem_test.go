@@ -3,6 +3,8 @@ package backend
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,17 +14,32 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
 
+func TestGrokStartPayload(t *testing.T) {
+	payload := grokStartPayload("maci0/rvm-gauntlet", "main", "rvm capture fixture",
+		"bc-0d11552a-4b88-4064-90b0-79a1ad72c10b",
+		"af2799e0-f450-4cdc-8e9f-0a00db9cbd14",
+		"62cfb454-989b-4f86-a8c7-3428fe2a2709")
+	// The digest pins a real client request captured with a synthetic login.
+	const want = "0e9cfa0d61104938782381ca58847f1607a5ff08a84a4e980d8d9b2d085a77b1"
+	if got := fmt.Sprintf("%x", sha256.Sum256(payload)); got != want {
+		t.Fatalf("start payload digest = %s, want %s", got, want)
+	}
+	if got := rpcAttempts(grokStartMethod); got != 1 {
+		t.Fatalf("start attempts = %d, want 1", got)
+	}
+}
+
 // TestGrokLaunchRerunAdoptsRecordedAgent: re-running grok's launch on a
 // session that already recorded an agent must not spawn a second cloud
-// agent. grok cloud send has no idempotency key and counts against the
+// agent. A second create would count against the
 // plan limit, so a duplicate leaks a running VM the session file cannot
 // name (s.Agent would hold only the newcomer).
 func TestGrokLaunchRerunAdoptsRecordedAgent(t *testing.T) {
 	s := &session.Session{ID: "20261207-150405", Backend: "grok", Agent: "agent-existing", Dir: t.TempDir()}
 	// No grok binary is needed: the recorded-agent guard returns before
-	// LookPath, so this succeeds even where the CLI is absent.
-	if err := (grok{}).launchAt(context.Background(), s, "prompt", time.Now()); err != nil {
-		t.Fatalf("launchAt with recorded agent: %v, want nil (adopt, no CLI call)", err)
+	// any provider request.
+	if err := (grok{}).launch(context.Background(), s, "prompt"); err != nil {
+		t.Fatalf("launch with recorded agent: %v, want nil (adopt, no CLI call)", err)
 	}
 	if s.Agent != "agent-existing" {
 		t.Fatalf("agent = %q, want unchanged agent-existing", s.Agent)

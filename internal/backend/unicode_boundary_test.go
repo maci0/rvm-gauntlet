@@ -66,19 +66,10 @@ func TestTrustAgyPreservesUnrelatedSettings(t *testing.T) {
 	}
 }
 
-// A repo dir with non-UTF-8 bytes (legal on POSIX) cannot be represented in
-// grok's TOML header or agy's JSON settings without corruption: Go's %q
-// emits \xff (not a valid TOML escape) and json.Marshal emits U+FFFD.
-// Both trust writers must refuse before writing, like session.Save does.
+// Invalid UTF-8 must not be silently replaced in the workspace settings.
 func TestTrustRejectsInvalidUTF8Dir(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if err := os.MkdirAll(os.Getenv("HOME")+"/.grok", 0o700); err != nil {
-		t.Fatal(err)
-	}
 	bad := string([]byte{0xff}) + "/repo"
-	if err := trustGrokFolder(bad); err == nil {
-		t.Error("trustGrokFolder accepted invalid-UTF8 dir")
-	}
 	agyPath := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[],\"other\":\"keep\"}")
 	if err := trustAgyWorkspace(bad); err == nil {
 		t.Error("trustAgyWorkspace accepted invalid-UTF8 dir")

@@ -90,7 +90,7 @@ func TestWithBootTerminal(t *testing.T) {
 
 // fakeGrok serves the environment RPCs from envJSON (ignoring writes when frozen, and like Grok any
 // write whose text it has held before) and puts a grok
-// on PATH for `cloud send`. Both log to the returned file in order: "set <json>" or "cloud send".
+// for agent creation. The log preserves the order of environment writes and starts.
 func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -113,6 +113,12 @@ func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 		defer mu.Unlock()
 		logf("rpc " + r.URL.Path)
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+grokStartMethod):
+			logf("start agent")
+			if got := r.Header.Get("Content-Type"); got != "application/proto" {
+				t.Errorf("start Content-Type = %q", got)
+			}
+			_, _ = w.Write(appendProtoBytes(nil, 1, appendProtoBytes(nil, 1, []byte("bc-test"))))
 		case strings.HasSuffix(r.URL.Path, "/SetPersonalEnvironmentJson"):
 			logf("set " + body["environmentJson"])
 			if !frozen && !seen[body["environmentJson"]] {
@@ -133,12 +139,6 @@ func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 	rpcHTTPClient = srv.Client()
 	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
 
-	bin := t.TempDir()
-	script := "#!/bin/sh\necho '--- cloud send' >> '" + log + "'\necho '{\"bcId\":\"bc-test\",\"status\":\"RUNNING\"}'\n"
-	if err := os.WriteFile(filepath.Join(bin, "grok"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
 	return log
 }
@@ -190,12 +190,12 @@ func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
 	}
 	var steps []string
 	for _, step := range allSteps {
-		if strings.HasPrefix(step, "set ") || step == "cloud send" {
+		if strings.HasPrefix(step, "set ") || step == "start agent" {
 			steps = append(steps, step)
 		}
 	}
-	if len(steps) != 3 || !strings.HasPrefix(steps[0], "set ") || steps[1] != "cloud send" || !strings.HasPrefix(steps[2], "set ") {
-		t.Fatalf("steps = %q, want set, cloud send, set", steps)
+	if len(steps) != 3 || !strings.HasPrefix(steps[0], "set ") || steps[1] != "start agent" || !strings.HasPrefix(steps[2], "set ") {
+		t.Fatalf("steps = %q, want set, start agent, set", steps)
 	}
 	var boot struct {
 		Install   string              `json:"install"`
@@ -245,7 +245,7 @@ func TestDeployGrokEnvVerifies(t *testing.T) {
 	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 	env, _ := provisionNoAddress(t, s, true)
 	b, _ := os.ReadFile(log)
-	if !strings.Contains(string(b), "cloud send") || !strings.Contains(env.Log.(*bytes.Buffer).String(), "tailcat will not start at boot") {
+	if !strings.Contains(string(b), "start agent") || !strings.Contains(env.Log.(*bytes.Buffer).String(), "tailcat will not start at boot") {
 		t.Errorf("launch after a failed environment write: log %q, warnings %q", b, env.Log.(*bytes.Buffer).String())
 	}
 }

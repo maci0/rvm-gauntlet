@@ -5,10 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,13 +13,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/session"
 )
 
-// TestRPCSleepAndTrustClockSeams pins two package-level seams in one
-// virtual run: rpcSleep (mirrored from cli.App.Sleep via SetRPCSleep)
-// steps the Connect retry backoff, and rpcNow (via rpcNowTime) stamps the
-// trust file's decided_at — both were previously time.Now/time.Sleep on
-// the no-Env paths (Status/Release/launch), so a seeded run could not
-// replay them byte-for-byte.
-func TestRPCSleepAndTrustClockSeams(t *testing.T) {
+func TestRPCSleepSeam(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) == 1 {
@@ -58,17 +48,4 @@ func TestRPCSleepAndTrustClockSeams(t *testing.T) {
 		t.Error("SetRPCSleep(nil) must clear rpcSleep (real timer)")
 	}
 
-	// trustGrokFolder (no clock arg) stamps decided_at from rpcNowTime:
-	// the same injected instant the RPC Retry-After parse uses.
-	t.Setenv("HOME", t.TempDir())
-	when := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
-	rpcNow = func() time.Time { return when }
-	if err := trustGrokFolder("/sim/repo"); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".grok", "trusted_folders.toml"))
-	want := "decided_at = " + strconv.FormatInt(when.Unix(), 10)
-	if !strings.Contains(string(b), want) {
-		t.Errorf("trust decided_at = %q, want %q (rpcNowTime, not host clock)", b, want)
-	}
 }

@@ -3,7 +3,6 @@ package backend
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -47,25 +46,8 @@ func TestParseHostUnicodeAndIDNA(t *testing.T) {
 }
 
 func TestTrustDedupNFCNFD(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".grok"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	nfc := "/r/caf\u00e9"
 	nfd := "/r/cafe\u0301"
-	if err := trustGrokFolder(nfc); err != nil {
-		t.Fatal(err)
-	}
-	if err := trustGrokFolder(nfd); err != nil {
-		t.Fatal(err)
-	}
-	if err := trustGrokFolder(nfc + "/"); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".grok", "trusted_folders.toml"))
-	if got := strings.Count(string(b), "[folders."); got != 1 {
-		t.Errorf("trusted folders headers = %d, want 1; file=%q", got, b)
-	}
 	// agy: NFD existing entry must match NFC query.
 	t.Setenv("HOME", t.TempDir())
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[\"/r/cafe\\u0301\"],\"other\":\"keep\"}")

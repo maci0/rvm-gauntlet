@@ -205,7 +205,6 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	switch f.backend {
 	case "grok":
 		checks = append(checks,
-			check{name: "grok on PATH", err: onPath("grok")},
 			check{name: "grok login", err: exists(filepath.Join(home, ".grok", "auth.json"))})
 	case "agy":
 		checks = append(checks,
