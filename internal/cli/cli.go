@@ -528,27 +528,45 @@ func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 	}
 }
 
-// printFlagDefaults is fs.PrintDefaults with long flags spelled --name, as
-// every usage line documents them; flag.PrintDefaults renders -name, which
-// reads as a different flag. One-letter names keep one dash.
+// flagDescCol is the column flag descriptions start in, in every command's help.
+const flagDescCol = 23
+
+// printFlagDefaults lists fs's flags in the layout of up's and doctor's help: --name=VALUE, the
+// description at flagDescCol, a one-letter flag whose usage is "short for --NAME" folded into
+// that flag's line, then -h, --help.
 func printFlagDefaults(fs *flag.FlagSet) {
-	var buf bytes.Buffer
-	orig := fs.Output()
-	fs.SetOutput(&buf)
-	fs.PrintDefaults()
-	fs.SetOutput(orig)
-	for _, line := range strings.SplitAfter(buf.String(), "\n") {
-		if rest, ok := strings.CutPrefix(line, "  -"); ok && !strings.HasPrefix(rest, "-") {
-			name := rest
-			if i := strings.IndexAny(rest, " \t"); i >= 0 {
-				name = rest[:i]
-			}
-			if len(name) > 1 {
-				line = "  --" + rest
-			}
+	out := fs.Output()
+	shorts := map[string]string{} // long name -> one-letter alias
+	fs.VisitAll(func(f *flag.Flag) {
+		if long, ok := strings.CutPrefix(f.Usage, "short for --"); ok && len(f.Name) == 1 {
+			shorts[long] = f.Name
 		}
-		fmt.Fprint(orig, line)
+	})
+	line := func(left, desc string) {
+		if left = "  " + left; len(left)+2 > flagDescCol {
+			fmt.Fprintln(out, left)
+			left = ""
+		}
+		fmt.Fprintf(out, "%-*s%s\n", flagDescCol, left, desc)
 	}
+	fs.VisitAll(func(f *flag.Flag) {
+		if long, ok := strings.CutPrefix(f.Usage, "short for --"); ok && shorts[long] == f.Name {
+			return
+		}
+		value, desc := flag.UnquoteUsage(f)
+		left := "--" + f.Name
+		if value != "" {
+			left += "=" + strings.ToUpper(value)
+		}
+		if s := shorts[f.Name]; s != "" {
+			left = "-" + s + ", " + left
+		}
+		if value != "" && f.DefValue != "" && f.DefValue != "0" {
+			desc += " (default " + f.DefValue + ")"
+		}
+		line(left, desc)
+	})
+	line("-h, --help", "show this help")
 }
 
 // isHelpArg reports whether the first argument asks for help. "-help" is

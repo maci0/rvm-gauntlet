@@ -186,7 +186,7 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"update", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	if out := app.Out.(*bytes.Buffer).String(); !strings.Contains(out, "\n  -c\t") || !strings.Contains(out, "\n  --check") {
+	if out := app.Out.(*bytes.Buffer).String(); !strings.Contains(out, "\n  -c, --check ") {
 		t.Errorf("update --help: want -c and --check, got:\n%s", out)
 	}
 	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -211,6 +211,11 @@ func TestHelpColumnsAlign(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	app.help()
 	app.cmdHelp("up")
+	for _, cmd := range []string{"wait", "rm", "update"} {
+		if err := app.dispatch(context.Background(), []string{cmd, "--help"}); err != nil {
+			t.Fatalf("%s --help: %v", cmd, err)
+		}
+	}
 	want := map[string]int{}
 	section := ""
 	check := func(col int, line string) {
@@ -225,7 +230,7 @@ func TestHelpColumnsAlign(t *testing.T) {
 		switch {
 		case strings.HasPrefix(line, "  sortie "):
 			section = "usage"
-		case strings.HasPrefix(line, "  --"), strings.HasPrefix(line, "  -h"):
+		case strings.HasPrefix(line, "  -"):
 			section = "flags"
 		case indent == 2 && line[2] >= 'A' && line[2] <= 'Z':
 			section = "env"
