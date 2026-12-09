@@ -45,8 +45,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	// doctor output is meant to be pasted into bug reports.
 	for i := 0; i < len(args); i++ {
 		name, _, hasVal := strings.Cut(args[i], "=")
-		if name != "--backend" && name != "--host" {
-			return usageErrf("doctor takes only --backend and --host (see sortie doctor --help)")
+		if name != "--backend" && name != "--host" && name != "--profile" {
+			return usageErrf("doctor takes only --backend, --host and --profile (see sortie doctor --help)")
 		}
 		if !hasVal {
 			i++
@@ -56,6 +56,10 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The same split prepare makes: only gauntlet needs the token, microagent
+	// config and git identity; gauntlet and every grok launch need a clean repo.
+	gauntlet := f.profile == ""
+	needRepo := gauntlet || f.backend == "grok"
 	home, herr := textbound.HomeDir()
 	if herr != nil {
 		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
@@ -116,16 +120,18 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	// A default microagent config with no home names no operator file:
 	// report the cause instead of probing the temp-dir anchor (which a
 	// planted file there would pass while a launch refuses).
-	microErr := microagentConfigErr()
-	if microErr == nil {
-		microErr = checkMicroagentConfig(microCfg)
-	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
-		{name: "microagent config " + textbound.DisplayPath(microCfg), err: microErr},
-		{name: cacheName, err: cacheErr},
 	}
+	if gauntlet {
+		microErr := microagentConfigErr()
+		if microErr == nil {
+			microErr = checkMicroagentConfig(microCfg)
+		}
+		checks = append(checks, check{name: "microagent config " + textbound.DisplayPath(microCfg), err: microErr})
+	}
+	checks = append(checks, check{name: cacheName, err: cacheErr})
 	// State dir mirrors the cache check: a relative XDG_STATE_HOME is
 	// ignored by DefaultStore, so report it FAIL here (doctor stays
 	// runnable; store-backed commands refuse at dispatch).
@@ -134,11 +140,16 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	} else {
 		checks = append(checks, check{name: "session state dir " + textbound.DisplayPath(a.Store.Dir)})
 	}
-	_, terr := github.TokenCtx(ctx)
-	checks = append(checks, check{name: "GitHub token", err: terr})
-	_, rerr := gitrepo.CheckCtx(ctx)
-	checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr, warn: true})
-	if rerr == nil {
+	if gauntlet {
+		_, terr := github.TokenCtx(ctx)
+		checks = append(checks, check{name: "GitHub token", err: terr})
+	}
+	var rerr error
+	if needRepo {
+		_, rerr = gitrepo.CheckCtx(ctx)
+		checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr})
+	}
+	if gauntlet && rerr == nil {
 		// One --get-regexp answers both rows (as prepare does) instead of
 		// two git processes; a failed call fails both rows with that error.
 		cfg, cerr := gitrepo.GitCtx(ctx, "config", "--get-regexp", "-z", `^user\.(name|email)$`)

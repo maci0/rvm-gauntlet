@@ -171,11 +171,12 @@ var schemaCommands = []schemaCommand{
 		Extensions:   map[string]any{"x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},
 	},
 	{
-		Name: "doctor", Description: "Check local prerequisites for a backend without starting anything.",
+		Name: "doctor", Description: "Check local prerequisites for a backend and profile without starting anything.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
 			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "ssh"}, Description: "backend to check"},
-			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"}},
+			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
+			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "launch profile to check for"}},
 		OutputFields: []schemaField{str("backend"), boolean("ok"), {Name: "checks", Type: "array", Items: &schemaItems{Type: "object",
 			Fields: []schemaField{str("name"), str("status"), optStr("message")}}}},
 		Errors: []string{kindUsage, kindCheckFailed, kindInterrupted, kindInternal},

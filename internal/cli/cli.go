@@ -57,8 +57,8 @@ USAGE
   sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
   sortie ls|list                       list sessions, machine state and installed versions
   sortie rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
-  sortie doctor [--backend=NAME] [--host=HOST]
-                                       check local prerequisites for a backend
+  sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+                                       check local prerequisites for a backend and profile
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie version|--version|-version    print the version
   sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
@@ -139,7 +139,7 @@ var cmdUsage = map[string]string{
 	"ssh":     "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
 	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
 	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
-	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  -h, --help           show this help\n\nCheck local prerequisites for a backend without starting anything.\n",
+	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
 	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",
 	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
@@ -157,7 +157,7 @@ func (a *App) cmdHelp(cmd string) {
 	case "up":
 		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
 	case "doctor":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend)
+		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
 	default:
 		fmt.Fprint(a.Out, text)
 	}

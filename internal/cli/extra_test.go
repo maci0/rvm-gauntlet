@@ -214,3 +214,38 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 		t.Errorf("cloud wipe = %q", cloud)
 	}
 }
+
+// doctor checks what up needs for the chosen profile: only gauntlet needs
+// the GitHub token, microagent config and git identity, and gauntlet fails
+// outside a clean repo just as up does.
+func TestDoctorFollowsProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Chdir(t.TempDir())
+	doctor := func(args ...string) string {
+		out := &bytes.Buffer{}
+		app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		_ = app.doctor(context.Background(), args)
+		return out.String()
+	}
+	out := doctor("--backend=agy", "--profile=shell")
+	for _, gauntletOnly := range []string{"GitHub token", "microagent config", "pushed GitHub repo"} {
+		if strings.Contains(out, gauntletOnly) {
+			t.Errorf("doctor --profile=shell checks %q, which only gauntlet needs:\n%s", gauntletOnly, out)
+		}
+	}
+	if out := doctor("--backend=agy"); !strings.Contains(out, "FAIL  current dir is a clean, pushed GitHub repo") {
+		t.Errorf("doctor for gauntlet outside a repo does not fail the repo check:\n%s", out)
+	}
+}

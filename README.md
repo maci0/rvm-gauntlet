@@ -37,8 +37,8 @@ sortie wait [--interval DUR] [ID]    block until the profile exits; exit with it
 sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
 sortie ls|list                       list sessions, machine state and installed versions
 sortie rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
-sortie doctor [--backend=NAME] [--host=HOST]
-                                     check local prerequisites for a backend
+sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+                                     check local prerequisites for a backend and profile
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
 sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
