@@ -135,10 +135,6 @@ jobs:
   # exception to full-SHA action pins (v2.1.0 = f7dd8c54c2067bafc12ca7a55595d5ee9b75204a).
   provenance:
     needs: release
-    # A called workflow job still honors timeout-minutes: without it a hung
-    # generator runs to the 6h default holding the release's concurrency
-    # group, blocking any rerun of this tag.
-    timeout-minutes: 20
     permissions:
       actions: read
       id-token: write
