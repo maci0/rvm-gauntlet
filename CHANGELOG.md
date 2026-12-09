@@ -24,3 +24,18 @@ First release under the sortie name. Releases up to 0.12.0 shipped as rvm-gauntl
 - `-o json` (before the command) prints one JSON document from `up --detach`, `status`, `wait`, `pull`, `ls`, `rm`, `doctor`, `update` and `version`, and reports failures as a JSON error envelope on stderr. `sortie schema [COMMAND]` prints the [clispec](https://clispec.dev) 0.3 capability document.
 - Launch profiles: `--profile` selects gauntlet (default), shell, k0s, nomad, or bench; `--profile-file` runs your own script; `--env-file` uploads `NAME=VALUE` lines to the profile; `--image` runs the profile inside `docker run --privileged --network host`.
 
+
+### Changed
+
+- `rm` refuses to release a cloud machine it cannot reach, or one with no recorded address, since it cannot check the run or the checkout for unpushed work; `rm --force` releases it anyway.
+- `pull` drops `refs/remotes/sortie-<id>/*` refs for branches deleted on the machine.
+- `doctor --profile=NAME` checks what `up` needs for that profile; the git, microagent, token and identity checks apply to gauntlet, and a missing repository is a failed check (was a warning).
+- A `build.zig.zon` with a malformed `minimum_zig_version` fails setup instead of skipping the Zig install.
+- `sortie-git-safe.sh` pins drivers from worktree-scoped config too, has no 64-pin limit, finds the subcommand after `--git-dir`, `-c` and similar options, and adds `--no-ext-diff` to `diff`, `log` and `show`.
+
+### Fixed
+
+- agy: `up` named the tmux session `=NAME`, so later commands could not find it.
+- `rm` of a script profile stops the profile and its `--image` container before wiping the workdir.
+- Grok: a non-sole launch strips a boot terminal an earlier session left in the environment, and `rm` archives a paused agent.
+- A session file removed by a concurrent `rm` made `ls` warn of corruption and `rm --all` refuse.
