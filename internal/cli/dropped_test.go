@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestRemoveForceRecordsDroppedWork pins the --force evidence contract:
-// dropping machine-only commits is allowed, but durable evidence of what
-// was destroyed must survive the session file, and the wipe must happen.
+// TestRemoveForceRecordsDroppedWork: --force may drop machine-only commits,
+// but durable evidence of what was destroyed outlives the session file, and
+// the wipe happens.
 func TestRemoveForceRecordsDroppedWork(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("rm", "--force", f.s.ID); err != nil {
@@ -31,7 +31,7 @@ func TestRemoveForceRecordsDroppedWork(t *testing.T) {
 	if !strings.Contains(f.err.String(), "dropping work") {
 		t.Errorf("rm --force was silent about dropped work: %q", f.err)
 	}
-	// A plain rm after pull drops nothing and must write no evidence file.
+	// A plain rm after pull drops nothing and writes no evidence file.
 	f2 := newFixture(t)
 	if err := f2.run("pull", f2.s.ID); err != nil {
 		t.Fatalf("pull: %v", err)

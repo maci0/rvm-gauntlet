@@ -11,13 +11,12 @@ import (
 // TestReleaseWorkflowPublishOrdering pins the failure-path ordering in
 // .github/workflows/release.yml's Publish step: the release must stay hidden
 // (a draft) from the first mutating call until the uploaded asset set has
-// been read back and verified. The old order edited title/notes before the
-// upload and, on an already-published rerun, clobbered live assets in place
-// (`gh release upload --clobber` deletes each asset before re-uploading it),
-// so a mid-upload failure left `update` reading new notes over a torn asset
-// set. It also pins the upload to the explicit asset list: the previous
-// directory glob matched the SBOM as well, uploading it twice, and would
-// have shipped any stray file in the directory.
+// been read back and verified. Editing title/notes before the upload, or
+// clobbering live assets on an already-published rerun (`gh release upload
+// --clobber` deletes each asset before re-uploading it), lets a mid-upload
+// failure leave `update` reading new notes over a torn asset set. It also
+// pins the upload to the explicit asset list: a directory glob matches the
+// SBOM too, uploading it twice, and ships any stray file in the directory.
 //
 // The workflow file is the artifact under test (CI wiring, not a Go API), so
 // this reads it relative to this source file. Assertions run on the Publish

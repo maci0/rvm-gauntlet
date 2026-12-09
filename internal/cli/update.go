@@ -33,17 +33,15 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if fs.NArg() > 0 {
 		return usageErrf("update takes no arguments")
 	}
-	// Windows ships no release binary (README: compile-only) and replaceFile
-	// refuses it too, but only after the API check and a full download of a
-	// windows asset that never exists. Refuse up front; --check stays
-	// available there since it only reads the latest tag.
+	// Windows has no release binary (README: compile-only); replaceFileAt
+	// refuses it too, but only after the API check and a download attempt.
+	// --check only reads the latest tag, so it stays available.
 	if runtime.GOOS == "windows" && !*checkOnly {
 		return fmt.Errorf("self-update is not supported on Windows; download the release manually")
 	}
-	// Optional: a public release downloads anonymously — but a token
-	// error (broken gh, unreadable credential store) must not read as
-	// "no token configured": the anonymous fallback is rate-limited, so
-	// warn with the cause before proceeding without it.
+	// The token is optional (public releases download anonymously), but a
+	// token error (broken gh, unreadable credential store) is not "no
+	// token": the anonymous fallback is rate-limited, so warn with the cause.
 	token, terr := github.TokenCtx(ctx)
 	if terr != nil && ctx.Err() == nil {
 		fmt.Fprintf(a.Err, "warning: GitHub token unavailable (%s); checking for a release anonymously\n", textbound.SingleLine(textbound.RedactHome(terr.Error())))
@@ -64,8 +62,8 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return nil
 	}
 	if *checkOnly {
-		// tag comes from the release API: collapse controls so a hostile
-		// tag cannot forge a second line or repaint the terminal.
+		// tag comes from the release API: SingleLine keeps a hostile tag
+		// from forging a line or repainting the terminal.
 		if a.json {
 			if err := a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag), UpdateAvailable: true}); err != nil {
 				return err
@@ -73,7 +71,6 @@ func (a *App) update(ctx context.Context, args []string) error {
 		} else {
 			fmt.Fprintf(a.Out, "sortie %s is available (running %s); run sortie update\n", textbound.SingleLine(tag), textbound.SingleLine(a.Version))
 		}
-		// An outcome code of its own (EXIT STATUS), so a script can tell it from a failed check.
 		return exitCode(exitUpdateAvailable)
 	}
 	self, err := os.Executable()
@@ -110,10 +107,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 	return nil
 }
 
-// sameFileBytes reports whether a and b hold identical bytes, comparing
-// SHA-256 hashes. Either error (missing, unreadable) reads as not-same:
-// the caller then takes the normal install path, which surfaces its own
-// error, while a hash match is the only proof a rerun already converged.
+// sameFileBytes reports whether a and b have equal SHA-256 hashes. Any
+// error (missing, unreadable) reads as not-same: the caller takes the
+// normal install path, which surfaces its own error.
 func sameFileBytes(a, b string) bool {
 	ha, err := github.FileSHA256(a)
 	if err != nil {
@@ -123,15 +119,13 @@ func sameFileBytes(a, b string) bool {
 	return err == nil && ha == hb
 }
 
-// refuseSymlinkDst refuses when dst or dst+".prev" is a symlink: the
-// update runs from a user-writable install dir, and a planted link there
-// must not steer the .prev hardlink (os.Link follows a symlinked dst to
-// its target inode, aliasing the victim as the rollback copy) or the
-// same-bytes probe. dst itself is already EvalSymlinks-resolved for the
-// running binary; a dst that became a link since (or a foreign dst in
-// tests/other callers) is refused rather than followed. A symlinked dir
-// component is the operator's own install layout and stays allowed;
-// only the final components are judged.
+// refuseSymlinkDst refuses when dst or dst+".prev" is a symlink: in a
+// user-writable install dir a planted link must not steer the .prev
+// hardlink (os.Link follows a symlinked dst to its target inode, aliasing
+// the victim as the rollback copy) or the same-bytes probe. update passes
+// an EvalSymlinks-resolved dst; one that became a link since (or another
+// caller's dst) is refused, not followed. Symlinked directory components
+// are the operator's install layout and stay allowed.
 func refuseSymlinkDst(dst string) error {
 	for _, p := range []string{dst, dst + ".prev"} {
 		li, err := os.Lstat(p)
@@ -145,18 +139,21 @@ func refuseSymlinkDst(dst string) error {
 }
 
 // replaceFileAt copies src next to dst and renames it over dst, so dst is never half-written.
-// The replaced binary is kept at dst+".prev" for local rollback (see below);
-// the returned bool reports whether that rollback copy exists, so the caller
-// never promises a .prev the link failed to create.
-// Windows cannot rename over a running executable (the file is locked) and
-// has no directory Sync, so the rename+fsync contract cannot hold there;
-// refuse before touching dst instead of failing mid-replace with a raw
-// locked-file error. update already assumes a POSIX host (see README).
-// A zero now falls back to the wall clock (PruneStaleTempsAt).
+// The replaced binary is kept at dst+".prev" for local rollback; the bool reports whether that
+// copy exists, so the caller never promises a missing .prev. Windows cannot rename over a running
+// (locked) executable and has no directory Sync, so it is refused before dst is touched; update
+// assumes a POSIX host (README). A zero now means the wall clock (PruneStaleTempsAt).
 func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
 		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")
 	}
+	// Serialize with any other update of this install dir: interleaved, the second would link dst
+	// after the first replaced it, so .prev would hold the new release instead of the old one.
+	unlock, err := lockInstallDir(filepath.Dir(dst))
+	if err != nil {
+		return false, fmt.Errorf("lock %s for update: %w", textbound.DisplayPath(filepath.Dir(dst)), textbound.RedactFSErr(err))
+	}
+	defer unlock()
 	if err := refuseSymlinkDst(dst); err != nil {
 		return false, err
 	}
@@ -165,9 +162,8 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 		return false, err
 	}
 	defer in.Close()
-	// Sweep update temps stranded by a killed update (the deferred
-	// Remove below never ran); each is a whole release binary beside
-	// the installed one.
+	// Sweep temps (each a whole release binary) left by a killed update
+	// whose deferred Remove never ran.
 	textbound.PruneStaleTempsAt(filepath.Dir(dst), ".sortie-update-*", textbound.StaleTempMaxAge, now)
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".sortie-update-*")
 	if err != nil {
@@ -182,10 +178,9 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 		cerr := tmp.Close()
 		return false, errors.Join(err, cerr)
 	}
-	// Flush before the rename, and fsync the directory after it: without
-	// both a power loss can roll the rename back to a truncated or absent
-	// binary ("text file busy"-free but unbootable). The temp copy is
-	// expendable; dst only changes once the new bytes are durable.
+	// Flush before the rename and fsync the directory after it, or a power
+	// loss can leave a truncated or absent binary. dst changes only once the
+	// new bytes are durable.
 	if err := tmp.Sync(); err != nil {
 		cerr := tmp.Close()
 		return false, errors.Join(err, cerr)
@@ -193,32 +188,25 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
-	// Keep the replaced binary as dst+".prev" (one generation, replaced
-	// each update): a bad release is then rolled back locally by renaming
-	// it back, with no re-download and no window where dst is absent or
-	// half-written. The hard link is made and the directory fsynced
-	// before the rename installs the new binary, so a crash cannot
-	// leave dst at the new release with .prev rolled back to absent or
-	// stale — the rollback copy must be durable before it is relied on.
-	// A link failure therefore fails closed (dst intact) rather than
-	// installing with no rollback copy; cross-device is impossible
-	// here (same dir). The stale .prev from an earlier update must not
-	// survive as a false promise, so remove it first — unless dst
-	// already holds exactly tmp's (src's) bytes: a rerun of the same
-	// update converged on the first run, and re-linking would overwrite
-	// .prev (the pre-update rollback copy) with the new binary itself.
-	// The verbatim temp is then discarded by the deferred Remove,
-	// leaving dst and .prev untouched.
+	// Keep the replaced binary as dst+".prev" (one generation): a bad
+	// release rolls back by renaming it back, with no re-download and no
+	// window where dst is absent or half-written. The hard link and a
+	// directory fsync come before the rename, so a crash cannot leave the
+	// new dst with .prev absent or stale. A link failure fails closed (dst
+	// intact); cross-device is impossible (same dir). A stale .prev from an
+	// earlier update is removed first, unless dst already holds src's bytes:
+	// a rerun of a converged update would overwrite .prev (the pre-update
+	// copy) with the new binary, so it returns with dst and .prev untouched
+	// and the deferred Remove discards the temp.
 	if sameFileBytes(dst, tmp.Name()) {
 		if _, err := os.Stat(dst + ".prev"); err == nil {
 			return true, nil
 		}
 		return false, nil
 	}
-	// A Remove failure other than "already gone" is not best-effort: the
-	// stale .prev would survive beside the new binary and later read as
-	// the rollback for this update (it holds an older generation), so
-	// fail before the rename, leaving dst intact.
+	// A Remove failure other than "already gone" fails before the rename
+	// (dst intact): the stale, older .prev would read as this update's
+	// rollback.
 	if err := os.Remove(dst + ".prev"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
@@ -237,12 +225,11 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	return true, nil
 }
 
-// olderThree reports whether tag is strictly older than vers for
-// three-component a.b.c versions, so a build ahead of the latest release
-// is never silently downgraded. An unparseable side (dev build, odd tag,
-// or a tag with other than three components) is never older: update then
-// falls back to its plain inequality check. The three-component rule is
-// cli's self-update contract; version.Parse itself is variable-length.
+// olderThree reports whether tag is strictly older than vers, both a.b.c,
+// so a build ahead of the latest release is never downgraded. A side that
+// is unparseable or not three components (dev build, odd tag) is never
+// older: update falls back to its inequality check. The three-component
+// rule is the self-update contract; version.Parse is variable-length.
 func olderThree(tag, vers string) bool {
 	pa, oka := version.Parse(tag)
 	pb, okb := version.Parse(vers)

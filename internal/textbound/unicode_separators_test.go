@@ -7,7 +7,7 @@ import (
 
 // U+2028/U+2029 are line/paragraph separators: interior ones forge a second
 // log line exactly like LF, so SingleLine/Snippet/TruncateBytes must not
-// keep them (TrimSpace only handled the ends). Invisible Mn/Lo fillers
+// keep them (TrimSpace handles only the ends). Invisible Mn/Lo fillers
 // (U+034F, U+115F, U+17B4) and variation selectors likewise vanish in
 // display and must not survive peer-text sanitizers.
 func TestSeparatorsAndInvisibleDropped(t *testing.T) {

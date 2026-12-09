@@ -11,10 +11,9 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// StatusErr must carry the cause that made the state Unknown: a token
-// failure, a provider 4xx, or an unrecognized status string. Folding it
-// into a bare Unknown hid a dead grok login behind "unknown" in ls and
-// a generic Release refusal with no actionable cause.
+// StatusErr carries the cause of Unknown (token failure, provider 4xx,
+// unrecognized status string); a bare Unknown hides a dead grok login
+// behind "unknown" in ls and a Release refusal with no actionable cause.
 func TestGrokStatusErrCarriesCause(t *testing.T) {
 	t.Run("token failure", func(t *testing.T) {
 		oldTok := rpcToken
@@ -24,7 +23,7 @@ func TestGrokStatusErrCarriesCause(t *testing.T) {
 		if st != Unknown || err == nil || !strings.Contains(err.Error(), "grok login") {
 			t.Fatalf("StatusErr = %v, %v; want Unknown with login cause", st, err)
 		}
-		// Resume must surface it, not report a silent (false, nil).
+		// Resume surfaces it, not a silent (false, nil).
 		if got, rerr := (grok{}).Resume(context.Background(), &session.Session{Agent: "bc-1"}); got || rerr == nil {
 			t.Fatalf("Resume = %v, %v; want false with cause", got, rerr)
 		}

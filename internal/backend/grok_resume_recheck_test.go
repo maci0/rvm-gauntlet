@@ -13,11 +13,10 @@ import (
 )
 
 // The status re-read under the resume lock must propagate its error like
-// the first check: an RPC failure there folded into (false, nil)
-// — a silent "not finished" — while Resume's contract is that an
-// unreadable status is a failure the caller warns on. First check says
-// Finished, the recheck fails with a permanent 400 (a 503 would burn
-// the read-only retry backoff).
+// the first check, not fold into (false, nil), a silent "not finished":
+// an unreadable status is a failure the caller warns on. First check says
+// Finished, the recheck fails with a permanent 400 (a 503 would burn the
+// read-only retry backoff).
 func TestGrokResumeRecheckErrorPropagates(t *testing.T) {
 	var statusCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -163,7 +163,7 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "rm", Description: "Stop the run, release the machine, and delete the session and its deploy key.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
-		Args: []schemaArg{idArg,
+		Args: []schemaArg{{Name: "ID", Type: "string", Description: "session ID, or a Grok agent ID (bc-...) no session tracks, which needs --force; defaults to the newest session for this repo, or the only session"},
 			{Name: "--all", Type: "boolean", Description: "remove every session"},
 			{Name: "--force", Type: "boolean", Description: "remove despite unpushed work, a VM-only cloud session, or no connection"}},
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
@@ -177,11 +177,12 @@ var schemaCommands = []schemaCommand{
 		Errors:       []string{kindUsage, kindInterrupted, kindInternal},
 	},
 	{
-		Name: "doctor", Description: "Check local prerequisites for a backend without starting anything.",
+		Name: "doctor", Description: "Check local prerequisites for a backend and profile without starting anything.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
 			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "ssh"}, Description: "backend to check"},
-			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"}},
+			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
+			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "launch profile to check for"}},
 		OutputFields: []schemaField{str("backend"), boolean("ok"), {Name: "checks", Type: "array", Items: &schemaItems{Type: "object",
 			Fields: []schemaField{str("name"), str("status"), optStr("message")}}}},
 		Errors: []string{kindUsage, kindCheckFailed, kindInterrupted, kindInternal},

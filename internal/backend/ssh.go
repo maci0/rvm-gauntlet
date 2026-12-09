@@ -40,25 +40,20 @@ func parseHost(spec string) (user, addr string, err error) {
 	if spec == "" {
 		return "", "", fmt.Errorf("the ssh backend needs --host=[user@]host[:port]")
 	}
-	// NFC the whole spec once, before splitting: the host is NFC-folded
-	// below (known_hosts/DNS compare the NFC/A-label form byte-for-byte),
-	// but the user was stored verbatim — an NFD-spelled login (e + U+0301
-	// from macOS input) persisted NFD while every other identity path
-	// here is NFC, and SSH compares user names byte-for-byte, so the
-	// dialed login differed from the account the NFC spelling names.
-	// Normalizing the spec up front folds both halves identically (no
-	// '@' or ':' decomposition exists, so the split points cannot move).
+	// NFC the whole spec before splitting, so the user is normalized like
+	// the host: SSH compares user names byte-for-byte, and an NFD login
+	// (e + U+0301 from macOS input) would dial a different account than
+	// the NFC spelling. No '@' or ':' decomposition exists, so the split
+	// points cannot move.
 	spec = norm.NFC.String(spec)
 	host := spec
 	if i := strings.LastIndex(spec, "@"); i >= 0 {
 		user = spec[:i]
 		host = spec[i+1:]
 		if user == "" || strings.Contains(user, "@") {
-			// A second '@' would land in the user: session validation rejects
-			// '@' in users, so accepting "a@b@box" here would strand the
-			// session (saved by SaveNew/Save, unloadable). Reject at parse time;
-			// a user that truly contains '@' cannot round-trip through
-			// "[user@]host" anyway.
+			// Session validation rejects '@' in users, so "a@b@box" would
+			// save (SaveNew/Save) an unloadable session; such a user cannot
+			// round-trip through "[user@]host" anyway.
 			return "", "", fmt.Errorf("--host: bad user name")
 		}
 	}
@@ -72,9 +67,8 @@ func parseHost(spec string) (user, addr string, err error) {
 	if err != nil || portNum < 1 || portNum > 65535 {
 		return "", "", fmt.Errorf("--host: bad port")
 	}
-	// Canonical decimal form: "022"/"+22" must not survive JoinHostPort,
-	// or the stored addr differs byte-for-byte from what session
-	// validation (canonicalSSHAddr) derives and known_hosts records.
+	// Canonical decimal ("022"/"+22" -> "22"), so the stored addr matches
+	// session validation (canonicalSSHAddr) and known_hosts byte-for-byte.
 	port = strconv.Itoa(portNum)
 	// Brackets in a non-bracketed host (e.g. "]0") would make the joined
 	// addr fail net.SplitHostPort, which session.validate requires.
@@ -92,35 +86,28 @@ func parseHost(spec string) (user, addr string, err error) {
 		// Bare IPv6 and box:22:extra land here; box:ssh is caught by the port check above.
 		return "", "", fmt.Errorf("--host: bad port")
 	}
-	// Hostnames are case-insensitive (RFC 1035 §2.3.3); known_hosts records the case the
-	// user first used, and x/crypto/knownhosts compares the dialled host byte-for-byte,
-	// so "EXAMPLE.com" would miss a key recorded for "example.com". Fold to lower case
-	// for the host only (never a user name, which is case-sensitive), after stripping
-	// trailing root dots (all of them, so re-parsing the result is stable).
-	// IP literals contain no letters to fold except IPv6 hex,
-	// which is also case-insensitive.
+	// Hostnames are case-insensitive (RFC 1035 §2.3.3), but x/crypto/knownhosts
+	// compares the dialled host byte-for-byte, so "EXAMPLE.com" would miss a key
+	// recorded for "example.com". Fold the host (never the case-sensitive user)
+	// below, after stripping all trailing root dots so re-parsing is stable.
 	host = strings.TrimRight(host, ".")
-	// Empty DNS labels (leading dot or "..") have no valid canonical form:
-	// session validation rejects them, so accepting here would persist a
-	// session that can never load back (see TestParseHostRoundTrip).
+	// Empty DNS labels (leading dot or "..") have no canonical form: session
+	// validation rejects them, so the session could never load back (see
+	// TestParseHostRoundTrip).
 	if host == "" || !utf8.ValidString(host) || strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
 		return "", "", fmt.Errorf("--host: bad host name")
 	}
-	// Normalize before validation/folding: macOS/IDNA inputs may arrive NFD,
-	// while known_hosts/DNS compare the NFC (A-label) form byte-for-byte.
-	// strings.ToLower alone mangles e.g. Turkish İ (U+0130) into "i̇"
-	// (i + combining dot), which is not a valid label; IDNA2008 mapping
-	// (idna.Lookup) handles case folding and punycode correctly, and for
-	// pure-ASCII hosts reduces to the previous lowercase behaviour.
+	// NFC before folding: macOS/IDNA inputs may arrive NFD, while
+	// known_hosts/DNS compare the NFC (A-label) form byte-for-byte. Non-ASCII
+	// hosts fold via IDNA2008 (idna.Lookup), not strings.ToLower, which
+	// mangles Turkish İ (U+0130) into "i̇" (i + combining dot), not a valid
+	// label. IP literals canonicalize via net.IP (IPv6 hex is case-insensitive).
 	host = norm.NFC.String(host)
-	// IDNA mapping is lossy for invisible runes hasHostControl misses and
-	// for case-foldable compatibility forms: two distinct U-labels can map
-	// to one A-label (K folds to k, a dropped joiner vanishes). The
-	// Cf/Mn checks above reject the known droppables before this point;
-	// this round-trip guards the rest — an input whose ToUnicode(A-label)
-	// differs from its NFC form was not itself a valid U-label, so storing
-	// the A-label would silently alias two spellings onto one known_hosts
-	// identity. Pure-ASCII hosts never reach IDNA.
+	// IDNA mapping is lossy for invisible runes hasHostControl misses and for
+	// case-foldable compatibility forms: two U-labels can map to one A-label
+	// (K folds to k, a dropped joiner vanishes). The round-trip refuses an
+	// input whose ToUnicode(A-label) differs from its NFC form (not a valid
+	// U-label), which would alias two spellings onto one known_hosts identity.
 	if ip := net.ParseIP(host); ip != nil {
 		host = ip.String()
 	} else if isASCIIHost(host) {
@@ -140,26 +127,19 @@ func parseHost(spec string) (user, addr string, err error) {
 }
 
 // hasHostControl reports whether r can never appear in a host or SSH user
-// name: C0/C1 controls and DEL, plus Unicode format characters (zero-width
-// space/joiners, bidi marks/overrides, BOM). IDNA silently strips some of
-// these (U+200B in a label) instead of rejecting, so two spellings would
-// collapse onto one A-label; reject them so identity stays explicit.
-//
-// Cf is not the whole invisible set: U+034F, U+17B4/U+17B5 and the
-// variation selectors are Mn, U+115F/U+1160 are Lo fillers, and U+2028/
-// U+2029 are Zl/Zp — all of which IDNA's mapping drops exactly like Cf
-// (verified: "bo<U+034F>x.example" and "bo<U+FE00>x.example" both mapped
-// to box.example). They are rejected here for the same reason Cf is. A
-// legitimate combining mark (NFD é = e+U+0301) is none of these and still
-// passes; U+180E/U+061C are Cf and already covered. The remaining
-// IDNA-droppable invisibles — Mongolian free variation selectors
-// (U+180B–U+180D, U+180F; verified: "bo<U+180B>cher.example" maps to
-// "bocher.example", so a user carrying one passed here unchecked while
-// the host spelling was refused by the A-label round-trip) and the
-// shorthand/musical Cf blocks — take the same refusal. Sharing this
-// set with textbound (which now drops the same runes from display
-// snippets, and refuses them in session fields via HasControl) keeps
-// one definition of "invisible" across the layers.
+// name: C0/C1 controls and DEL, Unicode format characters (Cf: zero-width
+// space/joiners, bidi marks/overrides, BOM, U+180E, U+061C), and the other
+// invisibles IDNA's mapping silently drops like Cf: Mn U+034F, U+17B4/
+// U+17B5 and the variation selectors, Lo fillers U+115F/U+1160, Zl/Zp
+// U+2028/U+2029, Mongolian free variation selectors (U+180B to U+180D,
+// U+180F), and the shorthand/musical format blocks. Dropped runes would
+// collapse two spellings onto one A-label (verified: "bo<U+034F>x.example"
+// and "bo<U+FE00>x.example" map to box.example, "bo<U+180B>cher.example"
+// to bocher.example), so they are refused to keep identity explicit; the
+// check also covers user names, which skip the A-label round-trip. A
+// legitimate combining mark (NFD é = e+U+0301) still passes. textbound
+// shares this set (dropped from display snippets, refused in session
+// fields via HasControl): one definition of "invisible" across layers.
 func hasHostControl(r rune) bool {
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 		return true
@@ -205,8 +185,7 @@ func (sshServer) Status(ctx context.Context, s *session.Session) Status {
 }
 
 // StatusErr is Status with the probe cause, so ls/status name why a
-// server reads unknown (refused, timeout, handshake) instead of a bare
-// "unknown" indistinguishable from the server never having been asked.
+// server reads unknown (refused, timeout, handshake).
 func (sshServer) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()

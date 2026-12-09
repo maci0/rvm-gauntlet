@@ -12,8 +12,8 @@ import (
 )
 
 // TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog: a rerun whose machine
-// log is now empty (session dir partly wiped, or run.log truncated)
-// must not erase the only surviving saved log, and plain rm must refuse.
+// log is now empty (session dir partly wiped, or run.log truncated) must
+// not erase the only saved log, and plain rm refuses.
 func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("pull", f.s.ID); err != nil {
@@ -22,7 +22,7 @@ func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	if err := f.run("rm", f.s.ID); err != nil {
 		t.Fatalf("first rm: %v", err)
 	}
-	// Session dir present again but its log empty, session file survived.
+	// Session dir present but its log empty; session file survived.
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,8 @@ func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 }
 
 // TestRemoveForceUnreachableRecordsEvidence: rm --force on an unreachable
-// ssh server forgets the session without any machine-side check; durable
-// evidence of that unverified destruction must survive the session file.
+// ssh server forgets the session unchecked; durable evidence of that
+// destruction outlives the session file.
 func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	oldDial := vm.DialRetry
@@ -79,8 +79,8 @@ func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 }
 
 // TestRemoveForceUncheckedRecordsEvidence: when the unpushed-work check
-// itself fails (checkout not a repo), rm --force still wipes but records
-// durable evidence instead of nothing.
+// fails (checkout not a repo), rm --force wipes and records durable
+// evidence.
 func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")
@@ -106,9 +106,8 @@ func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 }
 
 // TestRemoveForceUnreachableCloudRecordsEvidence: rm --force on an
-// unreachable cloud session archives the agent without ever inspecting
-// the checkout; durable evidence of that unverified drop must survive
-// the session file, exactly as for an unreachable ssh server.
+// unreachable cloud session archives the agent without inspecting the
+// checkout; durable evidence outlives the session file, as for ssh.
 func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 	f := newFixture(t)
 	f.s.Backend = "grok"
@@ -154,5 +153,33 @@ func TestRemoveKeepsSessionWhenMachineLogCannotBeRead(t *testing.T) {
 	}
 	if _, err := os.Stat(logPath); err != nil {
 		t.Fatalf("rm wiped remote data after log transfer failed: %v", err)
+	}
+}
+
+// TestRemoveUnreachableCloudRefuses: plain rm does not release a cloud VM
+// whose checkout it could not inspect (dial failed or no address
+// recorded); only --force drops it unchecked.
+func TestRemoveUnreachableCloudRefuses(t *testing.T) {
+	for _, tc := range []struct{ name, agent, addr string }{
+		{"dial fails", "", "tc12345678901234567890"},
+		{"no address", "agent-1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.s.Backend = "grok"
+			f.s.Workdir = "/workspace"
+			f.s.Transport = "tailcat"
+			f.s.Agent = tc.agent
+			f.s.Addr = tc.addr
+			if err := f.app.Store.Save(f.s); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "--force") {
+				t.Errorf("plain rm = %v, want a refusal naming --force", err)
+			}
+			if !f.app.Store.Exists(f.s.ID) {
+				t.Error("refused rm forgot the session")
+			}
+		})
 	}
 }

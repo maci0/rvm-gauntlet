@@ -6,43 +6,36 @@ import (
 	"time"
 )
 
-// StaleTempMaxAge bounds how old a stranded pattern temp may be before
-// a sweep removes it. It must exceed the longest operation that holds
-// such a temp; pull (whose bundle temp streams for up to pullTimeout)
-// passes its own larger age. Every other publisher is a sub-second
-// write+rename, so an hour leaves a hung publisher's temp long past
-// any plausible repair window while still bounding growth to at most
-// one stranded temp per hour of crashes.
+// StaleTempMaxAge is the age past which a sweep removes a stranded pattern
+// temp. It must exceed the longest operation holding such a temp; pull
+// (bundle temp streams for up to pullTimeout) passes its own larger age.
+// Every other publisher is a sub-second write+rename, so an hour outlasts
+// any plausible repair window while bounding growth to one stranded temp
+// per hour of crashes.
 const StaleTempMaxAge = time.Hour
 
-// PruneStaleTemps removes plain regular files directly inside dir
-// whose names match pattern (a filepath.Match pattern for the temp
-// names one package creates via os.CreateTemp) and whose mtime is
-// older than maxAge. It is the sweep for the kill case a deferred
-// os.Remove cannot cover: SIGKILL, power loss, or a panic past the
-// defer strands the temp, and every stranded pull bundle (up to
-// 2 GiB) or salvaged log (up to 256 MiB) then accumulates in a
-// directory nothing revisits.
+// PruneStaleTemps removes regular files directly inside dir whose names
+// match pattern (a filepath.Match pattern for one package's os.CreateTemp
+// names) and whose mtime is older than maxAge. It covers what a deferred
+// os.Remove cannot: SIGKILL, power loss, or a panic past the defer strands
+// the temp, and stranded pull bundles (up to 2 GiB) or salvaged logs (up to
+// 256 MiB) accumulate in a directory nothing revisits.
 //
-// Safety shape, because the pattern names live in shared directories
-// (.git, the state store, $HOME/.grok): only regular files directly
-// in dir are unlinked (never directories or symlinks), and only past
-// maxAge — a live publisher's temp is far younger than any caller's
-// bound. A concurrent publisher older than maxAge (a genuinely hung
-// operation) loses its temp: the publish then fails loudly where a
-// stale file would have been silently kept, the right trade for a
-// bounded directory. Best-effort: a missing dir or a failed remove
-// (a racing sweep, permissions) is not an error; the next sweep
-// retries. Callers invoke it beside temp creation, before creating
-// their own temp, so a sweep can never remove the caller's live file.
+// The directories are shared (.git, the state store, $HOME/.grok), so only
+// regular files directly in dir are unlinked (never directories or
+// symlinks), and only past maxAge; a live publisher's temp is far younger.
+// A hung publisher older than maxAge loses its temp and its publish fails
+// loudly, the accepted trade for a bounded directory. Best-effort: a missing
+// dir or failed remove (racing sweep, permissions) is ignored; the next
+// sweep retries. Callers sweep before creating their own temp, so a sweep
+// never removes the caller's live file.
 func PruneStaleTemps(dir, pattern string, maxAge time.Duration) {
 	PruneStaleTempsAt(dir, pattern, maxAge, time.Now())
 }
 
-// PruneStaleTempsAt is PruneStaleTemps with the sweep instant injected:
-// callers holding a simulator clock (cli.App.Now) pass it so the
-// staleness decision replays byte-for-byte instead of reading the host
-// clock. A zero now falls back to the wall clock.
+// PruneStaleTempsAt is PruneStaleTemps at instant now, so callers with a
+// simulator clock (cli.App.Now) replay the staleness decision exactly. A
+// zero now means the wall clock.
 func PruneStaleTempsAt(dir, pattern string, maxAge time.Duration, now time.Time) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -58,8 +51,7 @@ func PruneStaleTempsAt(dir, pattern string, maxAge time.Duration, now time.Time)
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		// DirEntry.Info follows symlinks; Lstat judges the entry
-		// itself, and only a plain regular file is ever unlinked.
+		// Lstat judges the entry itself, not a symlink target.
 		fi, err := os.Lstat(path)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue

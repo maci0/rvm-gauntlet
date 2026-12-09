@@ -9,9 +9,9 @@ import (
 func TestReadSnippetDrainsBody(t *testing.T) {
 	t.Parallel()
 	body := strings.NewReader(strings.Repeat("x", 100000))
-	got, err := ReadSnippet(body, 512)
+	got, err := readSnippet(body, 512)
 	if err != nil {
-		t.Fatalf("ReadSnippet err = %v, want nil for a clean drain", err)
+		t.Fatalf("readSnippet err = %v, want nil for a clean drain", err)
 	}
 	if len(got) != 512 {
 		t.Errorf("snippet = %d bytes, want 512", len(got))
@@ -41,9 +41,9 @@ func (r *failingReader) Read(p []byte) (int, error) {
 func TestReadSnippetSurfacesReadError(t *testing.T) {
 	t.Parallel()
 	want := errors.New("connection reset")
-	got, err := ReadSnippet(&failingReader{data: []byte("partial"), err: want}, 512)
+	got, err := readSnippet(&failingReader{data: []byte("partial"), err: want}, 512)
 	if !errors.Is(err, want) {
-		t.Fatalf("ReadSnippet err = %v, want the reader's %v", err, want)
+		t.Fatalf("readSnippet err = %v, want the reader's %v", err, want)
 	}
 	if string(got) != "partial" {
 		t.Errorf("snippet = %q, want the bytes read before the failure", got)

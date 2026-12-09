@@ -1,24 +1,17 @@
 #!/usr/bin/env python3
 """Shellcheck every `run:` block in .github/workflows/*.yml and *.yaml.
 
-Run scripts in workflows are shell code with no other lint coverage:
-internal/remote/*.sh are shellchecked by make check, workflow run blocks
-were not, so a masked return value or an A && B || C trap there merged
-unseen (release.yml's publish guard was exactly that shape). This checker
-extracts each run block without a YAML dependency (stdlib only, like the
-other scripts/* gates) and feeds it to shellcheck with the same flags
-make check applies to internal/remote/*.sh. The flag list is asserted
-against the Makefile's shellcheck line in _run_tests so the two cannot
-drift (green-local, red-CI or vice versa) silently.
+Workflow run blocks have no other lint coverage, so a masked return value
+or an A && B || C trap there would merge unseen. This extracts each block
+without a YAML dependency (stdlib only, like the other scripts/* gates)
+and runs shellcheck with the flags make check applies to
+internal/remote/*.sh; _run_tests asserts the list against the Makefile's
+shellcheck line so the two cannot drift.
 
-Extraction is deliberately narrow: workflow files use literal block
-scalars (`run: |`, optionally `|-`/`|+` and a trailing comment) for
-multi-line scripts and plain scalars for one-liners. Folded scalars,
-explicit indentation indicators, quoted scalars, and plain multiline are
-not used in this repo; an unrecognized run form fails loudly here instead
-of being skipped, so a future workflow style cannot silently drop
-coverage. (A `run: | # comment` once fell into the plain arm and its body
-was silently dropped — shellcheck saw only the comment.)
+Extraction is deliberately narrow: literal block scalars (`run: |`,
+optionally `|-`/`|+` and a trailing comment) and plain one-line scalars.
+Any other run form (folded, explicit indentation indicator, quoted, plain
+multiline) fails loudly instead of silently dropping coverage.
 
 Usage: check_workflow_shell.py [workflow.yml ...]  (default .github/workflows/*.yml + *.yaml)
 Exit: 0 = every run block clean, 1 = shellcheck finding or extraction gap.
@@ -57,12 +50,10 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
             continue
         rest = stripped[len("run:"):].strip()
         lineno = i + 1
-        # Literal-block header: `|`, `|-`, or `|+`, each optionally followed
-        # by a `#` comment; the chomping indicator does not change the lines
-        # shellcheck must see. Anything else starting with `|`/`>` (folded
-        # `>`, explicit indent `|2`) is a form this extractor must not
-        # guess at — the plain arm below would shellcheck the header text
-        # and silently drop the body.
+        # Literal-block header: `|`, `|-` or `|+`, optionally followed by a
+        # `#` comment (chomping does not change what shellcheck sees). Any
+        # other `|`/`>` form (folded `>`, explicit indent `|2`) is refused:
+        # the plain arm would check the header and drop the body.
         head = rest.split("#", 1)[0].strip() if rest.startswith(("|", ">")) else rest
         if rest[:1] in ("|", ">") and head not in ("|", "|-", "|+"):
             raise ValueError(f"line {lineno}: unsupported run: block style {rest!r}")
@@ -96,12 +87,10 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
             # the script; fail loudly instead of linting the wrong text.
             raise ValueError(f"line {lineno}: unsupported run: quoted scalar {rest!r}")
         else:
-            # Plain one-line run: value (may carry a trailing comment shell
-            # would ignore; shellcheck sees the same text either way). A
-            # following line indented past the `run:` key is a multiline
-            # plain scalar whose folded tail would execute unchecked.
-            # `indent` above is already the `run:` key column (measured
-            # after the optional `- ` was stripped).
+            # Plain one-line value (a trailing comment is shell's too). A
+            # following line indented past the `run:` key column (`indent`,
+            # measured after any `- `) is a multiline plain scalar whose
+            # folded tail would execute unchecked.
             key_indent = indent
             j = i + 1
             while j < len(lines) and lines[j].strip() == "":
@@ -146,18 +135,16 @@ def check_file(path: str) -> int:
             os.unlink(tmp)
         if r.returncode != 0:
             failures += 1
-            # Remap temp lines to workflow lines: script line 1 is the
-            # shebang we added, script line k sits at run-line + k.
+            # Reported at the workflow's run: line; shellcheck's own line numbers
+            # count the temp script, whose line 1 is the added shebang.
             for out in (r.stdout + r.stderr).splitlines():
                 print(f"{path}:{lineno}: {out}", file=sys.stderr)
     return 1 if failures else 0
 
 
 def _assert_flags_match_makefile() -> None:
-    # Makefile gate line is source of truth; run identical enable list.
-    # An unreadable Makefile must fail the drift check, never pass it:
-    # returning here silently dropped the flag-drift assertion whenever
-    # the script ran outside the checkout root.
+    # The Makefile gate line is the source of truth. An unreadable
+    # Makefile (e.g. run outside the checkout root) fails the check.
     with open("Makefile", encoding="utf-8") as fh:
         text = fh.read()
     want = None
@@ -234,16 +221,14 @@ def _run_tests() -> None:
         (6, "set -eu\necho hi\n"),
         (9, "indented more\n"),
     ], blocks
-    # Block headers with a trailing comment or chomping indicator still
-    # extract their body (see extract_run_blocks).
+    # Headers with a trailing comment or chomping indicator keep their body.
     for header in ("| # comment", "|-", "|+ # c"):
         hdr = (
             "jobs:\n  j:\n    steps:\n"
             f"      - run: {header}\n          echo hi\n"
         )
         assert extract_run_blocks(hdr) == [(4, "echo hi\n")], header
-    # Forms this extractor does not model fail loudly, never silently
-    # shellcheck the header text and drop the body.
+    # Unmodeled forms fail loudly.
     for bad in (
         "      - run: >\n          echo hi\n",
         "      - run: |2\n          echo hi\n",
@@ -268,9 +253,8 @@ def _run_tests() -> None:
     ]
     untimed = "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    runs-on: x\n"
     assert _job_timeout_errors(untimed) == ["job b has no timeout-minutes (6h default)"]
-    # A trailing comment on the job-id line must not hide the job from
-    # the scan, and a nested `timeout-minutes:` (e.g. under `strategy:`)
-    # must not false-pass a job that has no job-level timeout.
+    # A trailing comment on the job-id line must not hide the job, and a
+    # nested `timeout-minutes:` (e.g. under `strategy:`) must not pass it.
     assert _job_timeout_errors(
         "jobs:\n  a: # main build\n    runs-on: x\n"
         "  b:\n    timeout-minutes: 5\n"

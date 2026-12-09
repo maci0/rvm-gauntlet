@@ -11,13 +11,12 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// FuzzTrustAgyWorkspace fuzzes trustAgyWorkspace, the read-modify-rewrite of
-// agy's ~/.gemini/antigravity-cli/settings.json. The file is user/tool
-// config crossing a persistence boundary: unrelated values must survive
-// byte-exact (RawMessage splice), a non-list trustedWorkspaces must be
-// refused (never silently dropped), invalid UTF-8 refused, and a dir
-// already trusted (under Clean+NFC) must never be appended twice. A panic
-// on crafted settings wedges every agy launch.
+// FuzzTrustAgyWorkspace fuzzes trustAgyWorkspace, the read-modify-rewrite
+// of agy's ~/.gemini/antigravity-cli/settings.json (user/tool config):
+// unrelated values survive byte-exact (RawMessage splice), a non-list
+// trustedWorkspaces or invalid UTF-8 is refused (never silently dropped),
+// and a dir already trusted (under Clean+NFC) is never appended twice. A
+// panic on crafted settings wedges every agy launch.
 func FuzzTrustAgyWorkspace(f *testing.F) {
 	for _, s := range []string{
 		`{}`,
@@ -52,8 +51,8 @@ func FuzzTrustAgyWorkspace(f *testing.F) {
 			t.Fatalf("settings vanished after trustAgyWorkspace(%q): %v", dir, rerr)
 		}
 		if err != nil {
-			// Refusal must be all-or-nothing: the file is rewritten only
-			// via temp+rename after every check passes.
+			// Refusal is all-or-nothing: the file is rewritten (temp+rename)
+			// only after every check passes.
 			if !bytes.Equal(after, before) {
 				t.Fatalf("trustAgyWorkspace(%q) refused (%v) but rewrote settings:\nbefore %q\nafter  %q", dir, err, before, after)
 			}
@@ -90,9 +89,8 @@ func FuzzTrustAgyWorkspace(f *testing.F) {
 				t.Fatalf("trustAgyWorkspace(%q) changed unrelated key %q:\nbefore %s\nafter  %s\nfile:\n%s", dir, k, v, nv, after)
 			}
 		}
-		// The trusted list: valid JSON, contains Clean+NFC(dir) exactly
-		// once (counting Clean+NFC-equal entries), existing string
-		// entries preserved.
+		// Trusted list: valid JSON, Clean+NFC(dir) exactly once (counting
+		// Clean+NFC-equal entries), existing string entries preserved.
 		raw, ok := got["trustedWorkspaces"]
 		if !ok {
 			t.Fatalf("trustAgyWorkspace(%q) dropped trustedWorkspaces:\n%s", dir, after)
@@ -118,8 +116,8 @@ func FuzzTrustAgyWorkspace(f *testing.F) {
 		if count != 1 {
 			t.Fatalf("trustAgyWorkspace(%q): cleanDir %q appears %d times, want 1:\n%s", dir, cleanDir, count, after)
 		}
-		// Rerun is a no-op (byte-identical): dedup holds across the
-		// persistence boundary, not just in the first rewrite.
+		// Rerun is byte-identical: dedup holds across the persistence
+		// boundary, not just in the first rewrite.
 		if err := trustAgyWorkspace(dir); err != nil {
 			t.Fatalf("rerun trustAgyWorkspace(%q): %v", dir, err)
 		}

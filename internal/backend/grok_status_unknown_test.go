@@ -27,8 +27,8 @@ func TestGrokStatusUnknownProviderStatus(t *testing.T) {
 		{"COMPOSER_STATUS_ARCHIVED", Stopped},
 		{"COMPOSER_STATUS_SUCCEEDED", Stopped},
 		{"COMPOSER_STATUS_FINISHED", Finished},
-		// PAUSED: turn over, Release archives it — Unknown would block
-		// Release forever. QUEUED: live but unstarted, provisional Running
+		// PAUSED: turn over, Release archives it (Unknown would block
+		// Release forever). QUEUED: live but unstarted; provisional Running
 		// keeps Release/archival reachable on the same terms.
 		{"COMPOSER_STATUS_PAUSED", Stopped},
 		{"COMPOSER_STATUS_QUEUED", Running},
@@ -52,9 +52,15 @@ func TestGrokStatusUnknownProviderStatus(t *testing.T) {
 	}
 }
 
-// A finished agent's VM is still up until Grok recycles it, so rm must
+// A finished or paused agent's VM is still up until Grok recycles it, so rm must
 // archive it rather than treat it as already released.
 func TestGrokReleaseArchivesFinishedAgent(t *testing.T) {
+	for _, status := range []string{"BACKGROUND_COMPOSER_STATUS_FINISHED", "BACKGROUND_COMPOSER_STATUS_PAUSED"} {
+		t.Run(status, func(t *testing.T) { testGrokReleaseArchives(t, status) })
+	}
+}
+
+func testGrokReleaseArchives(t *testing.T, status string) {
 	var archived atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "ArchiveBackgroundComposer") {
@@ -62,7 +68,7 @@ func TestGrokReleaseArchivesFinishedAgent(t *testing.T) {
 			fmt.Fprint(w, `{}`)
 			return
 		}
-		fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
+		fmt.Fprintf(w, `{"composer":{"composer":{"status":%q}}}`, status)
 	}))
 	defer srv.Close()
 	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
@@ -74,7 +80,7 @@ func TestGrokReleaseArchivesFinishedAgent(t *testing.T) {
 		t.Fatalf("Release = %v", err)
 	}
 	if !archived.Load() {
-		t.Error("Release did not archive a finished agent")
+		t.Errorf("Release did not archive a %s agent", status)
 	}
 }
 

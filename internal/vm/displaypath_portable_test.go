@@ -13,7 +13,7 @@ import (
 // a trailing separator on $HOME, a sibling dir sharing the home prefix, and
 // a relative path must all render without leaking the username, and a path
 // under home must collapse via the platform separator (not a hardcoded "/"
-// prefix, which never matched on Windows-style separators).
+// prefix, which never matches Windows-style separators).
 func TestDisplayPathPortable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("windows separators differ; logic is exercised via filepath.Rel on POSIX CI")

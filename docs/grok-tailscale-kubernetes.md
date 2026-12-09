@@ -1,10 +1,10 @@
 # k0s over Tailscale on Grok VMs
 
-The k0s controller runs in local Docker with two preemptible Grok workers. Standard bridge and host-local CNI plugins attach pods to each worker. Kernel Tailscale carries the pod CIDRs between workers and makes them reachable from the local host.
+The k0s controller runs in local Docker with two preemptible Grok workers. Standard bridge and host-local CNI plugins attach pods on each worker; kernel Tailscale carries the pod CIDRs between workers and to the local host.
 
 Grok documents userspace Tailscale for managed agents. The tested k0s workers on Ubuntu 24.04 with kernel 6.18.67 also ran kernel-mode Tailscale with a 1280-byte MTU, and routed pod CIDRs through that interface. Here kernel mode refers to the kernel TUN interface and host routing. The `tailscaled` process still handles WireGuard encryption. This depends on the guest exposing `/dev/net/tun` and granting `CAP_NET_ADMIN` to the process that starts `tailscaled` with a kernel TUN. After a VM image change, check `ip tuntap show`, confirm the peer pod CIDRs appear in `ip route show table 52`, and run a cross-node pod request. [Grok VPN setup](https://docs.grok.com/build/agents-window/cloud-agent/vpn#tailscale)
 
-See [Grok CNI performance](grok-cni-performance.md) for paired node and pod benchmarks and regional relay trials.
+Paired node and pod benchmarks and regional relay trials: [Grok CNI performance](grok-cni-performance.md).
 
 ## Architecture
 
@@ -67,17 +67,17 @@ The curl target is a lab test pod. Read current pod IPs with `kubectl get pods -
 2. Set k0s `network.provider: custom`, `network.podCIDR: 10.244.0.0/16`, and `api.externalAddress` to the controller tailnet IP. The lab uses API port 26443 and Konnectivity agent port 28132. Set each worker's node IP to its unique tailnet IP. Scope access to the k0s endpoints and worker traffic.
 3. Install the standard `bridge`, `host-local`, `loopback`, and `portmap` CNI binaries in `/opt/cni/bin`. k0s reads `/etc/cni/net.d`. Install `jq` before rerunning setup on an existing worker so the script can reuse its CNI config. Get the assigned `spec.podCIDR` from the Node and run [the CNI setup script](../scripts/grok-tailscale-cni.sh) as root on that worker with `k0s POD_CIDR TAILSCALE_BINARY SOCKET`. On the controller, run `scripts/grok-approve-pod-route.sh HEADSCALE_CONTAINER KUBECONFIG NODE`. It matches the node's tailnet name and IP and approves only its assigned CIDR. The worker script handles both nft and legacy iptables when the guest's Docker firewall sets legacy forwarding to DROP.
 
-The [Headscale TCP forward](../scripts/grok-headscale-forward.sh) checks the loopback health endpoint and restarts Tailcat after three failures. It sets Tailcat's `TS_DEBUG_ALWAYS_USE_DERP=true` for these control connections so they cannot depend on the tailnet they bootstrapped. Pod traffic uses normal kernel Tailscale path selection. For a permanent control endpoint, serve Headscale over HTTPS through a transport that supports its protocol upgrade.
+The [Headscale TCP forward](../scripts/grok-headscale-forward.sh) checks the loopback health endpoint and restarts Tailcat after three failures. It sets Tailcat's `TS_DEBUG_ALWAYS_USE_DERP=true` so these control connections cannot depend on the tailnet they bootstrapped; pod traffic uses normal kernel Tailscale path selection. For a permanent control endpoint, serve Headscale over HTTPS through a transport that supports its protocol upgrade.
 
 If `kubectl exec` reports `No agent available` after the routes recover, restart `daemonset/konnectivity-agent` in `kube-system` and wait for its pods to reconnect.
 
-The setup uses IPv4 pod routing. Kubernetes NetworkPolicy enforcement and automatic VM replacement are outside this lab. The local Tailcat, Tailscale, and keepalive services are transient systemd units. Persist them and the Docker control plane before relying on control-host reboot recovery.
+Pod routing is IPv4. Kubernetes NetworkPolicy enforcement and automatic VM replacement are outside this lab. The local Tailcat, Tailscale, and keepalive services are transient systemd units: persist them and the Docker control plane before relying on recovery after a control-host reboot.
 
 ## Keep Grok sessions active
 
 Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the Grok session IDs. It runs `sortie status` every 10 minutes by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval or `SORTIE_KEEPALIVE_BIN` to use the launcher that owns an existing session.
 
-For a finished VM-only session, `status` can send a follow-up. It skips the call while the agent is running. Keep the Grok credential on the control host so recovery can continue when the guest is paused. In one idle probe, outbound heartbeats stopped about 15 minutes after the turn ended and resumed on the same boot after a follow-up. Grok does not publish an idle timeout. [Grok runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security#what-data-is-stored-where-and-for-how-long)
+`status` can send a follow-up to a finished VM-only session and skips it while the agent is running. Keep the Grok credential on the control host so recovery can continue while the guest is paused. In one idle probe, outbound heartbeats stopped about 15 minutes after the turn ended and resumed on the same boot after a follow-up. Grok publishes no idle timeout. [Grok runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security#what-data-is-stored-where-and-for-how-long)
 
 Check `journalctl --user -u sortie-grok-keepalive` and Kubernetes Node readiness separately. On permanent VM loss, remove the stale Kubernetes Node and Headscale route, then enroll a replacement with a fresh node identity and approve its pod CIDR.
 
@@ -85,8 +85,8 @@ Check `journalctl --user -u sortie-grok-keepalive` and Kubernetes Node readiness
 
 Keep the preemptible worker taint and schedule stateless pods that tolerate it. For batch work, a VM can pull jobs over HTTPS and upload results. Keep persistent storage on durable workers.
 
-Kubernetes defaults to 300 seconds before evicting pods from an unreachable node. Set a shorter toleration for replaceable workloads as needed. A PodDisruptionBudget cannot prevent involuntary VM loss. Apply the out-of-service taint only after confirming the worker is shut down. [Taints and tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) · [Disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [Node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/)
+Kubernetes evicts pods from an unreachable node after 300 seconds by default; set a shorter toleration for replaceable workloads as needed. A PodDisruptionBudget cannot prevent involuntary VM loss. Apply the out-of-service taint only after confirming the worker is shut down. [Taints and tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) · [Disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [Node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/)
 
 ## Tailscale options
 
-Kernel Tailscale carries the pod routes. Userspace Tailscale gives individual services proxy access to a private API or queue. Tailcat forwards the Headscale TCP port and the Tailscale Kubernetes operator can expose the API or Services. The bridge CNI attaches pods to the routed network. [Userspace Tailscale](https://tailscale.com/kb/1112/userspace-networking) · [Tailcat](https://github.com/tailscale/tailcat) · [Kubernetes operator](https://tailscale.com/docs/kubernetes-operator)
+Kernel Tailscale carries the pod routes; the bridge CNI attaches pods to the routed network. Userspace Tailscale gives individual services proxy access to a private API or queue. Tailcat forwards the Headscale TCP port; the Tailscale Kubernetes operator can expose the API or Services. [Userspace Tailscale](https://tailscale.com/kb/1112/userspace-networking) · [Tailcat](https://github.com/tailscale/tailcat) · [Kubernetes operator](https://tailscale.com/docs/kubernetes-operator)

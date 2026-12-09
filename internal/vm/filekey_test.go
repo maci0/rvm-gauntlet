@@ -19,7 +19,7 @@ func TestFileKeyPubAndErr(t *testing.T) {
 		t.Errorf("FileKeyPubAndErr(missing) = %v, want cloud-VM guidance", err)
 	}
 	// Passphrase-protected key: ParsePrivateKey refuses it, and an agent holding it
-	// does not help a cloud VM (authFor offers the file only) — still a failure here.
+	// does not help a cloud VM (authFor offers the file only), so still a failure here.
 	_, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

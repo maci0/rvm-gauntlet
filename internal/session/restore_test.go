@@ -9,7 +9,7 @@ import (
 
 // TestRestoreCopiedStore is the automated sample-restore docs/recovery.md
 // claims: a byte-for-byte copy of the state dir (what a home backup
-// provides) loads in a store at a different path — session files carry no
+// provides) loads in a store at a different path: session files carry no
 // store-dir path, locks, or machine-local absolute state beyond the
 // recorded repo dir. Logs/ rides along as plain files beside the JSON.
 func TestRestoreCopiedStore(t *testing.T) {
@@ -81,8 +81,8 @@ func TestRestoreCopiedStore(t *testing.T) {
 		t.Errorf("restored dropped evidence = %q, %v", got, err)
 	}
 	// A mode-widening restore (cp/tar without -p) is refused by Load's
-	// ownership guard until re-tightened — the runbook step in
-	// docs/recovery.md. Pin both halves: widened refuses, chmod loads.
+	// ownership guard until re-tightened (the runbook step in
+	// docs/recovery.md). Pin both halves: widened refuses, chmod loads.
 	if err := os.Chmod(filepath.Join(dstDir, a.ID+".json"), 0o644); err != nil {
 		t.Fatal(err)
 	}

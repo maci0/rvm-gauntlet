@@ -12,7 +12,7 @@ func TestKeyPathPreservesUnicodeSpacePrefix(t *testing.T) {
 	if got := KeyPath(); got != "\u00a0/my key" {
 		t.Errorf("KeyPath NBSP = %q, want preserved", got)
 	}
-	// ASCII padding still trimmed (existing behaviour, config_test.go).
+	// ASCII padding still trimmed (config_test.go).
 	t.Setenv("SORTIE_SSH_KEY", "  /keys/id  ")
 	if got := KeyPath(); got != "/keys/id" {
 		t.Errorf("KeyPath ASCII padded = %q", got)

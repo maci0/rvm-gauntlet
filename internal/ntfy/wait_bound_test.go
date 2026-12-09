@@ -11,10 +11,10 @@ import (
 
 // A Sleep seam that returns nil past the deadline (virtual time stepping
 // past `timeout`) must not spin polls forever: the virtual budget bounds
-// the wait even when the injected sleep reports success. The fake here
-// returns instantly (one PollEvery step per poll), so only the virtual
-// budget can stop the loop — the old real context deadline would spin
-// until the host clock fired, then keep polling in real time.
+// the wait even when the injected sleep reports success. The fake returns
+// instantly (one PollEvery step per poll), so only the virtual budget can
+// stop the loop; a real context deadline would spin until the host clock
+// fired, then keep polling in real time.
 func TestWaitAddressVirtualSleepPastTimeoutReturns(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

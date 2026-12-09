@@ -8,12 +8,12 @@ import (
 	"github.com/maci0/sortie/internal/ntfy"
 )
 
-// TestAppSleepReachesNtfy pins the wiring: App.Sleep (the `wait` poll seam)
-// must reach the ntfy client provisionCloud polls with, or a simulated
-// launch burns real 5s poll intervals while App.Sleep advances virtual
-// time. ntfy.Default().WithSleep(a.Sleep) is the site in start(); here we
-// pin that the chained client carries the exact func and that WaitAddress
-// waits through it (virtual_sleep_test.go pins the client side).
+// TestAppSleepReachesNtfy: App.Sleep (the `wait` poll seam) must reach the
+// ntfy client provisionCloud polls with, else a simulated launch burns real
+// 5s poll intervals while App.Sleep advances virtual time. start() wires it
+// via ntfy.Default().WithSleep(a.Sleep); this pins that the chained client
+// carries the injected func (internal/ntfy/virtual_sleep_test.go pins that
+// the client sleeps through it).
 func TestAppSleepReachesNtfy(t *testing.T) {
 	t.Parallel()
 	called := false
@@ -22,15 +22,9 @@ func TestAppSleepReachesNtfy(t *testing.T) {
 	if c.Sleep == nil {
 		t.Fatal("WithSleep left Sleep nil")
 	}
-	// Poll an unreachable base: WaitAddress sleeps via c.sleep, which must
-	// dispatch to the injected func (returns nil instantly) — prove by
-	// cancelling ctx after first poll via alive func instead; simplest:
-	// call a zero-duration wait through the client sleep path by timing a
-	// cancelled ctx: injected func ignores ctx and returns nil, so
-	// WaitAddress would loop... instead directly verify dispatch: sleep
-	// with d<=0 still goes through c.Sleep when set (Client.sleep checks
-	// Sleep first). Use WaitAddress with alive returning error on first
-	// poll — sleep never runs. So exercise the func value itself:
+	// Call the chained func directly: through WaitAddress the injected
+	// nil-returning sleep would loop forever, and an alive check failing
+	// on the first poll never reaches sleep.
 	if err := c.Sleep(context.Background(), time.Hour); err != nil || !called {
 		t.Errorf("chained Sleep dispatch: err=%v called=%v, want nil/true", err, called)
 	}

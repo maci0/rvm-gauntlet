@@ -9,17 +9,15 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// The CLI side of agent resume (status/wait/attach): only grok's backend
-// implements Resume, so canResume must be true exactly there, and
-// resumeAgent must fail soft (false, warning only) for every other
-// backend, an unknown backend, and a grok session with no agent recorded
-// — never block or misreport the caller's own work. The resumed=true
-// RPC itself is backend's TestGrokResumeOnlyFinished; from this package
-// the endpoint/token are unreachable, so a grok agent with an empty
-// HOME (no grok login) pins the reachable failure path: StatusErr
-// surfaces the token error, Resume reports it, and resumeAgent warns
-// with the cause instead of folding it into silence — a dead-login
-// resume loop the operator never sees is how a VM recycles mid-run.
+// CLI side of agent resume (status/wait/attach): only grok implements
+// Resume, so canResume is true exactly there, and resumeAgent fails soft
+// (false, warning only) for every other backend, an unknown backend, and a
+// grok session with no agent, never blocking or misreporting the caller's
+// work. The resumed=true RPC is backend's TestGrokResumeOnlyFinished; here
+// the endpoint/token are unreachable, so a grok agent with an empty HOME
+// (no grok login) pins the failure path: StatusErr surfaces the token
+// error, Resume reports it, and resumeAgent warns with the cause, since a
+// silent dead-login resume loop lets a VM recycle mid-run.
 func TestCanResumeAndResumeAgentWiring(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home) // no ~/.grok/auth.json: grok RPC fails at the token
@@ -61,7 +59,7 @@ func TestCanResumeAndResumeAgentWiring(t *testing.T) {
 	}
 
 	// Grok with an agent but no login: nothing is followed up or claimed,
-	// but the token failure warns with its cause instead of silence.
+	// but the token failure warns with its cause.
 	for _, raw := range []bool{false, true} {
 		errb := &bytes.Buffer{}
 		app := &App{Out: &bytes.Buffer{}, Err: errb}

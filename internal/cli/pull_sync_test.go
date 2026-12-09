@@ -7,13 +7,12 @@ import (
 	"testing"
 )
 
-// TestSyncFetchedRefs pins the pull durability half docs/recovery.md
-// claims: after a fetch, syncFetchedRefs finds and syncs the pack and ref
-// files git just wrote (a missing pack dir or ref namespace is a skip, not
-// an error), so a power loss cannot roll an acked pull back while rm has
-// already wiped the machine copy. The fsync itself is unobservable without
-// a crash; what this pins is the walk: an empty .git yields no error (the
-// missing-path skip) and a populated one yields none either.
+// TestSyncFetchedRefs pins the pull durability docs/recovery.md claims:
+// after a fetch, syncFetchedRefs syncs the pack and ref files git wrote (a
+// missing pack dir or ref namespace is skipped, not an error), so a power
+// loss cannot roll back an acked pull after rm wiped the machine copy.
+// fsync is unobservable without a crash, so this pins the walk: no error
+// on an empty .git (the missing-path skip) or a populated one.
 func TestSyncFetchedRefs(t *testing.T) {
 	empty := t.TempDir()
 	if err := syncFetchedRefs(empty, "refs/remotes/sortie-1"); err != nil {
@@ -37,13 +36,12 @@ func TestSyncFetchedRefs(t *testing.T) {
 	}
 }
 
-// TestSyncFetchedRefsLooseAndAncestors pins the walk the durability
-// comment claims: loose objects under objects/??/ and every ancestor
-// ref dir between gitDir and the fetched namespace are included, so a
-// first pull (creating refs/remotes/sortie-ID/) cannot ack a namespace
-// whose parent entry was never synced. A loose object file and the
-// intermediate dirs are planted; syncFetchedRefs must succeed over
-// them (fsync itself is unobservable without a crash).
+// TestSyncFetchedRefsLooseAndAncestors: the walk includes loose objects
+// under objects/??/ and every ref dir between gitDir and the fetched
+// namespace, so a first pull (creating refs/remotes/sortie-ID/) cannot ack
+// a namespace whose parent entry was never synced. syncFetchedRefs must
+// succeed over a planted loose object and intermediate dirs (fsync is
+// unobservable without a crash).
 func TestSyncFetchedRefsLooseAndAncestors(t *testing.T) {
 	gitDir := t.TempDir()
 	looseDir := filepath.Join(gitDir, "objects", "ab")

@@ -8,17 +8,15 @@ import (
 	"testing"
 )
 
-// FuzzSameJSON fuzzes sameJSON, the equality gate deployGrokEnvFrom uses to
-// skip a redundant environment write: a false equal skips a needed write,
-// a false unequal rewrites every launch, and a hang on a crafted exponent
-// wedges the launch. Inputs are arbitrary text from the on-disk/remote
-// grok env document, so trailing garbage, duplicate keys, huge exponents
-// and deep nesting are all in scope. Oracle: an independent decoder
-// (exactly one document per side, big.Rat numbers) — except that big.Rat
-// refuses exponents past its limits, where the only honest oracle is
-// reflexivity plus "identical spelling ⇒ equal" (normalizeJSONNumber is
-// linear in the spelling, so absurd exponents must neither hang nor
-// self-unequal).
+// FuzzSameJSON fuzzes sameJSON, deployGrokEnvFrom's gate for skipping a
+// redundant environment write: a false equal skips a needed write, a false
+// unequal rewrites every launch, a hang on a crafted exponent wedges the
+// launch. Inputs are arbitrary text from the on-disk/remote grok env
+// document (trailing garbage, duplicate keys, huge exponents, deep
+// nesting). Oracle: an independent decoder (exactly one document per side,
+// big.Rat numbers); past big.Rat's exponent limits, only reflexivity plus
+// "identical spelling ⇒ equal" (normalizeJSONNumber is linear in the
+// spelling, so absurd exponents must neither hang nor self-unequal).
 func FuzzSameJSON(f *testing.F) {
 	for _, s := range [][2]string{
 		{`{}`, `{}`},
@@ -43,10 +41,9 @@ func FuzzSameJSON(f *testing.F) {
 			return
 		}
 		got := sameJSON(a, b)
-		// Reflexivity on every input that is one strict document:
-		// identical bytes must compare equal, however absurd the
-		// exponents (the big.Rat ceiling: past ~1e7 the old code
-		// returned false for a document compared with itself).
+		// Reflexivity on every single strict document: identical bytes
+		// compare equal however absurd the exponents (a big.Rat compare
+		// returns false for a document and itself past ~1e7).
 		if _, ok := oracleValue(a); ok && !sameJSON(a, a) {
 			t.Fatalf("sameJSON(%q, %q): identical strict documents unequal", a, a)
 		}
@@ -80,10 +77,10 @@ func oracleValue(s string) (any, bool) {
 	return v, true
 }
 
-// oracleEqual compares with big.Rat numbers. decided is false when a
-// number's exponent exceeds what big.Rat will materialize (|exp| > 1e6):
-// such pairs are covered only by reflexivity/disequality of a changed
-// mantissa, which normalizeJSONNumber decides exactly.
+// oracleEqual compares with big.Rat numbers. decided is false when an
+// exponent exceeds what big.Rat materializes (|exp| > 1e6): such pairs are
+// covered only by reflexivity and changed-mantissa disequality, which
+// normalizeJSONNumber decides exactly.
 func oracleEqual(a, b any) (eq, decided bool) {
 	switch av := a.(type) {
 	case map[string]any:

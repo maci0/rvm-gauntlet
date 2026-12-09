@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// The nonce marks a deploy write's text as new; a wall-clock-derived
-// mark repeats after a backward clock step (or a replayed fixed
-// App.Now), and Grok drops a write whose text matches an earlier
-// version. Every call must return fresh whitespace-only text.
+// The nonce marks a deploy write's text as new: Grok drops a write
+// whose text matches an earlier version, and a wall-clock mark repeats
+// after a backward clock step (or a replayed fixed App.Now). Every call
+// must return fresh whitespace-only text.
 func TestGrokEnvMarkAlwaysNew(t *testing.T) {
 	seen := map[string]bool{}
 	for range 200 {

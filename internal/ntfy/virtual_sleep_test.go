@@ -12,8 +12,8 @@ import (
 
 // TestWaitAddressVirtualSleep proves poll waits go through Client.Sleep: a 1h
 // PollEvery with a recording fake completes instantly and records the wait.
-// The timeout exceeds the virtual wait (2h > 1h): a wait past the timeout
-// stops before the next poll, so this shapes the budget accordingly.
+// The 2h timeout exceeds the 1h wait because a wait past the timeout stops
+// before the next poll.
 func TestWaitAddressVirtualSleep(t *testing.T) {
 	t.Parallel()
 	var polls atomic.Int32

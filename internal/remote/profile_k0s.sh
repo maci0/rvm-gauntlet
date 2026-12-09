@@ -34,9 +34,9 @@ if [ -n "${NODE_NAME:-}" ] && ! [[ $NODE_NAME =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?
 fi
 
 K0S_VERSION=v1.37.3+k0s.0
-# SHA-256 of k0s-v1.37.3+k0s.0-amd64, from the release's sha256sums.txt
-# (https://github.com/k0sproject/k0s/releases/download/v1.37.3%2Bk0s.0/sha256sums.txt),
-# equal to GitHub's asset digest for the same file.
+# SHA-256 of k0s-v1.37.3+k0s.0-amd64 from the release's sha256sums.txt
+# (https://github.com/k0sproject/k0s/releases/download/v1.37.3%2Bk0s.0/sha256sums.txt);
+# matches GitHub's asset digest.
 K0S_SHA256=1104c14987757196b9b7966714aa10bed9a6608cdb5b7f8313d5a9ae709c6840
 K0S_URL=https://github.com/k0sproject/k0s/releases/download/v1.37.3%2Bk0s.0/k0s-v1.37.3+k0s.0-amd64
 K0S_DATA_DIR=/var/lib/k0s-sortie
@@ -87,7 +87,7 @@ if [ "${#kubelet_args[@]}" -gt 0 ]; then args+=("--kubelet-extra-args=${kubelet_
 if [ -n "${NODE_LABELS:-}" ]; then args+=("--labels=$NODE_LABELS"); fi
 if [ -n "${NODE_TAINTS:-}" ]; then args+=("--taints=$NODE_TAINTS"); fi
 
-# as_root, with exec: a shell function cannot be exec'd, so the root test is inline.
+# Inline root test: exec cannot run a shell function.
 if [ "$uid" -eq 0 ]; then
   exec flock "${args[@]}" "$@"
 fi

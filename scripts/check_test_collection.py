@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 """Fail when a declared Go test/fuzz/benchmark/example is not collected.
 
-`go test ./...` collects every Test/Fuzz/Benchmark/Example a file declares,
-but a file behind a build tag no gate builds (or naming a suffix no gate
-uses) declares tests that run nowhere: nothing in the run lists them, so
-the binary passes with them absent. This guard enumerates declarations by
-source parse and requires each one either to run in the collected-test
-listing of a build the gate runs (host and the cross GOOS set), or to be
-named in ALLOWLIST below with a reason. A helper-only _test.go file (an
-empty `package x` residue, or helpers like killPID) declares none and is
-not flagged here; an empty file is still dead weight other checks own.
+A file behind a build tag or filename suffix no gate builds declares tests
+that run nowhere, and the run passes with them absent. This guard parses
+declarations from source and requires each to be collected by a gated
+build (host and the cross GOOS set) or named in ALLOWLIST with a reason.
+A helper-only _test.go file declares none and is not flagged here.
 
 Run: python3 scripts/check_test_collection.py  (or under make check).
 """
@@ -22,32 +18,27 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Declared but deliberately uncollected, one entry per package-qualified
-# test name (`<import-path-with-dashes>.<Name>`; see `_collected`). Empty:
-# `internal/version` gained tests when this guard landed, so no package
-# needs an exception. Add an entry only with a reason a reviewer can
-# re-derive from the tree (e.g. a test that needs a platform no gate runs).
+# Declared but deliberately uncollected, keyed by `_qualified` name. Add an
+# entry only with a reason a reviewer can re-derive from the tree (e.g. a
+# test that needs a platform no gate runs).
 ALLOWLIST: dict[str, str] = {}
 
 
 def _qualified(pkg: str, name: str) -> str:
-    # Qualified key: every non-identifier byte of the package path becomes
-    # a dot, so `github.com/maci0/sortie/internal/cli.TestX` (go list,
-    # dashes kept) and the nm symbol form agree after the same
-    # normalization in `_collected`. Keying by bare name let one package's
-    # collected test (FuzzReleaseTag exists in both internal/github and
-    # internal/cli) mask another package's uncollected declaration.
+    # Every non-identifier byte of the package path becomes a dot, so the
+    # go list form and the nm symbol form agree after the same
+    # normalization in `_collected`. Never key by bare name: one package's
+    # collected test (FuzzReleaseTag is in internal/github and internal/cli)
+    # would mask another's uncollected declaration.
     return re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "." + name
 
 _DECL = re.compile(
     r"^func\s+(Test[A-Za-z0-9_]*|Fuzz[A-Za-z0-9_]*|Benchmark[A-Za-z0-9_]*|Example[A-Za-z0-9_]*)\s*\(",
     re.MULTILINE,
 )
-# A declaration on a *_test.go is collected only if its build constraints
-# admit a configuration a gate builds. Parse //go:build tags crudely but
-# fully: a file is in scope for a GOOS if every tag expression on it
-# evaluates true for that GOOS, where unknown tags (custom build tags,
-# `tools`) read false unless the gate builds them (no gate builds `tools`).
+# A *_test.go file is in scope for a GOOS if every build constraint on it
+# evaluates true for that GOOS; unknown tags (custom, `tools`) read false,
+# since no gate builds them.
 GOOSES = ("linux", "darwin", "windows")
 
 
@@ -58,8 +49,8 @@ def _tag_value(tag: str, goos: str) -> bool:
         return goos != "windows"
     if tag in ("linux", "darwin", "windows"):
         return False
-    # GOARCH / release / custom tags: unknown here. `!tag` handles the
-    # negated custom-tag case; a bare unknown tag must not admit the file.
+    # GOARCH / release / custom tags: a bare unknown tag must not admit the
+    # file (`!tag` then admits it).
     return False
 
 
@@ -110,8 +101,8 @@ def _eval_expr(expr: str, goos: str) -> bool:
 
 
 def _admitted(constraints: list[str], goos: str) -> bool:
-    # Multiple //go:build lines are ANDed; an old-style // +build line is
-    # OR of its comma-free space-separated tag groups. Support both.
+    # Multiple //go:build lines are ANDed; an old-style // +build line ORs
+    # its space-separated groups, each ANDing its comma-separated tags.
     exprs: list[str] = []
     for line in constraints:
         m = re.match(r"^//go:build\s+(.+)$", line)
@@ -131,8 +122,7 @@ def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
         text = fh.read()
     head = text.split("\n\n", 1)[0]
     constraints = [ln.strip() for ln in head.splitlines() if ln.strip().startswith("//")]
-    # Filename suffixes also gate collection: _unix_test.go / _windows_test.go
-    # are the same as //go:build unix/windows, and _test.go itself is required.
+    # Filename suffixes gate too: _<goos>_test.go equals //go:build <goos>.
     stem = os.path.basename(path)
     for suffix in ("_windows", "_linux", "_darwin", "_unix"):
         if stem.endswith(suffix + "_test.go"):
@@ -141,9 +131,8 @@ def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
 
 
 def _pkg_import_paths() -> dict[str, str]:
-    # Map each directory (relative to ROOT) to its import path via one
-    # `go list` on the whole module; the directory is the only stable key
-    # for a declared test, the import path matches the nm symbols.
+    # Map each directory (relative to ROOT), the only stable key for a
+    # declared test, to its import path, which matches the nm symbols.
     pkgs = subprocess.run(
         ["go", "list", "-f", "{{.ImportPath}}|{{.Dir}}", "./..."],
         capture_output=True, text=True, cwd=ROOT, timeout=300,
@@ -157,21 +146,17 @@ def _pkg_import_paths() -> dict[str, str]:
             continue
         pkg, d = line.split("|", 1)
         # realpath both sides: `go list` reports the symlink-resolved Dir
-        # (/workspace/...) while os.walk(ROOT) walks the logical path
-        # (/agent/repos/...), so a plain relpath keys every package wrong.
+        # while os.walk(ROOT) walks the logical path.
         out[os.path.relpath(os.path.realpath(d.strip()), root_real)] = pkg.strip()
     return out
 
 
 def _needed_gooses(pkg_by_dir: dict[str, str]) -> dict[str, set[str]]:
-    # Which GOOSes each package actually needs compiled: the union of
-    # GOOSes admitting some declared test in that package. Compiling a
-    # package for a GOOS no declared test admits can only re-collect
-    # names another GOOS already collected (admission is per-file, and
-    # a file admitted for GOOS X is collected in X's binary), plus
-    # non-test-file symbols `_collected` filters out. Pruning those
-    # legs is pure saving: same `collected` set, fewer compiles.
-    # Packages with no declared tests map to empty (no compile needed).
+    # Per package, the GOOSes admitting some declared test in it. Any other
+    # GOOS would only re-collect names already collected (a file admitted
+    # for GOOS X is collected in X's binary), so pruning it keeps the same
+    # `collected` set with fewer compiles. Packages without declared tests
+    # are absent (no compile).
     needed: dict[str, set[str]] = {}
     for base, dirs, files in os.walk(ROOT):
         if ".git" in dirs:
@@ -210,9 +195,8 @@ def _declared() -> dict[str, list[str]]:
             rel = os.path.relpath(path, ROOT)
             pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), os.path.realpath(ROOT)))
             if pkg is None:
-                # A test file in a directory no `go list ./...` reaches
-                # (nested module, excluded dir) is collected nowhere; key
-                # it by its path so no bare name can mask it.
+                # A directory `go list ./...` misses (nested module,
+                # excluded dir) is collected nowhere; key by path.
                 for n in names:
                     out.setdefault(_qualified(rel, n), []).append(f"{rel} (no package in the main module admits it)")
                 continue
@@ -227,23 +211,17 @@ def _declared() -> dict[str, list[str]]:
 
 
 def _collected() -> set[str]:
-    # `go test -list` compiles AND EXECUTES the test binary, so a
-    # cross-GOOS leg (windows binary on a linux host) lists nothing but
-    # still exits 0 for the package lines that do run. Compile each
-    # test binary with `go test -c` for the target and read its collected
-    # names with `go tool nm`: the testing mains embed the test names as
-    # string symbols under the package path. That is the collected set
-    # the binary would run; a name absent there runs nowhere.
+    # `go test -list` executes the binary, so a cross-GOOS leg lists
+    # nothing yet exits 0. Instead compile with `go test -c` for the target
+    # and read the test names the testing main embeds as symbols under the
+    # package path (`go tool nm`): a name absent there runs nowhere.
     import tempfile
 
     collected: set[str] = set()
-    # Compile with the same build tags the gate builds with: `make check`
-    # exports GOFLAGS=-mod=readonly -tags=<TAILCAT_TAGS> (Makefile), so the
-    # ambient GOFLAGS must flow through. Dropping it would parse the
-    # untagged tailcat superset the shipped binary omits (ts_omit_* in
-    # TAILCAT_TAGS) — a different compiled set from every gated `go test`,
-    # where a build-tagged file could parse one way here and build
-    # another (or nowhere) in the gate.
+    # Keep the ambient GOFLAGS: `make check` exports
+    # GOFLAGS=-mod=readonly -tags=<TAILCAT_TAGS> (Makefile), and without
+    # the ts_omit_* tags this would compile a different set than every
+    # gated `go test`.
     env = dict(os.environ)
     env["CGO_ENABLED"] = "0"
     pkgs = subprocess.run(
@@ -254,13 +232,10 @@ def _collected() -> set[str]:
         raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
     pkglist = [ln.strip() for ln in pkgs.stdout.splitlines() if ln.strip()]
     needed = _needed_gooses(_pkg_import_paths())
-    # Only compile (pkg, GOOS) pairs some declared test admits: other
-    # pairs re-collect the same names. Parallel across pairs (each is
-    # an independent `go test -c` + `go tool nm`; the Go build cache
-    # is safe for concurrency) — serially this was the gate's longest
-    # step (~37s for 36 compiles). On failure of a linux leg, bail
-    # (host build must work); on other legs, print the skip and count
-    # it so a silently-missing collected set never reads as success.
+    # Compile only (pkg, GOOS) pairs some declared test admits, in
+    # parallel (the Go build cache is concurrency-safe; serially ~37s for
+    # 36 compiles). A failed linux leg aborts (the host build must work);
+    # other failed legs are printed as skips, never read as success.
     jobs = [(pkg, goos) for pkg in pkglist for goos in sorted(needed.get(pkg, set()))]
     skipped: list[str] = []
 
@@ -285,16 +260,10 @@ def _collected() -> set[str]:
             found: set[str] = set()
             for line in nm.stdout.splitlines():
                 sym = line.rsplit(None, 1)[-1] if line.split() else ""
-                # Testing mains register names as `pkg.TestX` symbols
-                # (and `...TestX.func1` closures); keep the base name
-                # under this package's qualified key, never bare: the
-                # same name in another package must not mask it.
-                # Normalize the whole symbol the same way `_declared`
-                # normalizes the import path: nm keeps `-` in package
-                # paths (`sortie/internal/cli.TestX`), but a
-                # prefix built from the qualified key never matches it
-                # raw, and `_qualified(pkg, "")` adds a trailing dot
-                # that shifts the name by one segment.
+                # Symbols are `pkg.TestX` (and `...TestX.func1`
+                # closures); keep the base name under this package's
+                # qualified key, never bare. Normalize the whole symbol
+                # like `_qualified`, since nm keeps `-` in package paths.
                 norm = re.sub(r"[^A-Za-z0-9_]", ".", sym)
                 prefix = re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "."
                 if norm.startswith(prefix):

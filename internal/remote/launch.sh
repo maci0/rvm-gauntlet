@@ -29,10 +29,10 @@ if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; 
   exit 0
 fi
 cd "$D" || exit 1
-# The env file is KEY=VALUE lines, the format docker run --env-file reads: no quoting, # comments.
-# The launcher validated every key; values are taken verbatim and never put on argv, where secrets
-# would be visible. Exported in the subshell only; the command is fixed in the positional
-# parameters first, which no key can name, so a key such as D or ARGS cannot change what runs.
+# The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
+# validated every key; values are taken verbatim and never put on argv, where secrets would show.
+# Exported in the subshell only, after the command is fixed in the positional parameters (which no
+# key can name), so a key such as D or ARGS cannot change what runs.
 env_args=()
 [ -r "$D/env" ] && env_args=(--env-file "$D/env")
 if [ -n "$IMAGE" ]; then
@@ -44,6 +44,7 @@ if [ -n "$IMAGE" ]; then
 else
   (
     set -- "$D/profile" "${ARGS[@]}"
+    echo "$BASHPID" > "$D/profile.pid" # exec keeps the PID; rm signals it (see stopRunCmd)
     if [ -r "$D/env" ]; then
       while IFS= read -r line || [ -n "$line" ]; do
         case $line in "" | "#"*) continue ;; *) ;; esac

@@ -3,18 +3,18 @@ package vm
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestUploadSyncsBeforeAck is the durability contract docs/recovery.md
-// claims for the remote install: UploadCtx fsyncs the staged file (and its
-// dir) and the destination dir after the rename, so a power loss or VM
-// crash right after a successful upload cannot roll the just-installed
-// deploy key, microagent config, or binary back to absent/short. A
-// filesystem without a sync command (never on supported hosts) fails the
-// upload loudly instead of acking.
+// TestUploadSyncsBeforeAck pins the remote install's durability: UploadCtx
+// fsyncs the staged file (and its dir) and the destination dir after the
+// rename, so a power loss or VM crash right after a successful upload cannot
+// roll the just-installed deploy key, microagent config, or binary back to
+// absent/short. A filesystem without a sync command (never on supported hosts)
+// fails the upload loudly instead of acking.
 func TestUploadSyncsBeforeAck(t *testing.T) {
 	srv, s := setup(t)
 	v, err := Dial(context.Background(), s)
@@ -54,5 +54,35 @@ func TestUploadFailsWithoutSync(t *testing.T) {
 	cmd := uploadCmd("~/a/b/f", "~/a/b/f.sortie-upload-x", 0o600)
 	if !strings.Contains(cmd, "sync") && !strings.Contains(cmd, "dd ") {
 		t.Errorf("upload command does not sync before ack: %s", cmd)
+	}
+}
+
+// TestUploadStepFailureDoesNotPublish runs uploadCmd's shell with a chmod
+// that fails: the staged file must not reach the destination and the
+// command must fail, not fall through to the cp fallback and ack.
+func TestUploadStepFailureDoesNotPublish(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range []string{"sh", "cat", "mkdir", "dirname", "mv", "cp", "sync"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("%s not installed", tool)
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "chmod"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dst, tmp := filepath.Join(dir, "f"), filepath.Join(dir, "f.sortie-upload-x")
+	c := exec.Command(filepath.Join(bin, "sh"), "-c", uploadCmd(dst, tmp, 0o600))
+	c.Env = []string{"PATH=" + bin}
+	c.Stdin = strings.NewReader("payload")
+	if out, err := c.CombinedOutput(); err == nil {
+		t.Errorf("upload with failing chmod exited 0: %s", out)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Error("upload with failing chmod published the destination")
 	}
 }

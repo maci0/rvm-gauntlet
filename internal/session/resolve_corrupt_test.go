@@ -9,8 +9,8 @@ import (
 
 // TestResolveAllCorruptIsNotEmptyStore: when every session file is
 // corrupt, Resolve must name the corrupt files (List's error), not
-// collapse to "no sessions" — that lie sends the operator to start a
-// new run while a live machine and deploy key sit behind the file.
+// collapse to "no sessions", which sends the operator to start a new
+// run while a live machine and deploy key sit behind the file.
 func TestResolveAllCorruptIsNotEmptyStore(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(st.Dir, "1207-150000.json"), []byte("not json\n"), 0o600); err != nil {

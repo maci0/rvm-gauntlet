@@ -8,14 +8,13 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// FuzzParseRunFlags fuzzes parseRunFlags, up's hand-rolled flag parser. Everything
-// accepted here is either recorded in the session file / handed to parseHost, or forwarded
-// verbatim to the profile after "--", so the split itself is the boundary: every token before
-// "--" must be consumed or rejected (never forwarded), tokens after "--" must pass through untouched
-// and in order, valued flags must take exactly the next token (or =value),
-// boolean flags must take none, and a host is only valid with the ssh backend.
-// Backend/host values are token-trimmed then lower-cased: re-parsing the
-// canonical spelling must reproduce the same result.
+// FuzzParseRunFlags fuzzes parseRunFlags, up's hand-rolled flag parser. Accepted input is
+// recorded in the session file, handed to parseHost, or forwarded verbatim to the profile
+// after "--", so every token before "--" is consumed or rejected (never forwarded), tokens
+// after it pass through untouched and in order, valued flags take exactly the next token (or
+// =value), boolean flags take none, and a host is valid only with the ssh backend.
+// Backend/host values are token-trimmed then lowercased; re-parsing the canonical spelling
+// reproduces the same result.
 func FuzzParseRunFlags(f *testing.F) {
 	for _, args := range []string{
 		"",
@@ -75,7 +74,7 @@ func FuzzParseRunFlags(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// Only what follows a "--" reaches the profile: the forwarded args are the input's tail,
+		// Only what follows a "--" reaches the profile: the forwarded args are the input's tail
 		// right after a "--" token.
 		if n := len(got.gauntlet); n > 0 && (n >= len(args) || args[len(args)-n-1] != "--" || !slices.Equal(got.gauntlet, args[len(args)-n:])) {
 			t.Fatalf("parseRunFlags(%q) forwarded %q, not the tail after --", orig, got.gauntlet)
@@ -92,7 +91,7 @@ func FuzzParseRunFlags(f *testing.F) {
 		if got.host != "" && got.host != textbound.TrimEnvToken(got.host) {
 			t.Fatalf("parseRunFlags(%q) host %q not token-trimmed", orig, got.host)
 		}
-		// Canonical re-spelling must re-parse to the same fields.
+		// Canonical re-spelling re-parses to the same fields.
 		var canon []string
 		if got.backend != defaultBackend {
 			canon = append(canon, "--backend="+got.backend)

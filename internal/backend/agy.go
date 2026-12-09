@@ -24,35 +24,29 @@ import (
 )
 
 const (
-	// maxAgySettingsBytes caps agy settings.json reads in
-	// trustAgyWorkspace: the file is read on every launch, so unbounded
-	// would buffer a runaway/corrupt file whole each time.
+	// maxAgySettingsBytes caps settings.json reads in trustAgyWorkspace,
+	// which runs every launch: a runaway/corrupt file is not buffered whole.
 	maxAgySettingsBytes = 1 << 20
-	// maxTrustedWorkspaces bounds the trustedWorkspaces list
-	// trustAgyWorkspace grows by one entry per session dir and never
-	// shrinks (Release leaves entries; the dirs are rm'd but the trust
-	// stays). Past the cap a new trust fails loudly instead of the
-	// settings file growing without bound across launches.
+	// maxTrustedWorkspaces caps trustedWorkspaces, which trustAgyWorkspace
+	// grows by one entry per session dir and Release never shrinks. Past it
+	// a new trust fails loudly instead of the file growing without bound.
 	maxTrustedWorkspaces = 1024
-	// maxAgyLogBytes caps the tail of an agy log Status reads: the CLI log
-	// grows for the agent's whole life (a long session's TUI traffic) and
-	// Status only searches it for two refusal markers, so reading it whole
-	// on every ls/status poll buffers the whole file each time. The tail
-	// window keeps the markers (written at refusal, near the end the log
-	// is read after) while bounding the read; a marker scrolled past the
-	// window reports as the (harmless) plain running state.
+	// maxAgyLogBytes caps the agy log tail Status reads on every ls/status
+	// poll: the log grows for the agent's whole life, and the two refusal
+	// markers Status searches for are written near its end. A marker
+	// scrolled past the window reports as plain Running (harmless).
 	maxAgyLogBytes = 1 << 20
 	// tmuxTimeout bounds one local tmux call; without it a hung tmux blocks status/ls forever.
 	tmuxTimeout = 10 * time.Second
 	// agyWaitS is a 9-minute sleep, the longest single wait measured to work on Antigravity.
 	agyWaitS = 540
 	agyModel = "gemini-4-neon-low"
-	// maxTmuxOutputBytes caps one tmux call's stdout (capture-pane -S -200
-	// is the largest; this leaves generous headroom over 200 lines).
+	// maxTmuxOutputBytes caps one tmux call's stdout, with headroom over
+	// the largest output (capture-pane -S -200).
 	maxTmuxOutputBytes = 1 << 20
-	// tmuxWaitDelay bounds Run's wait for the output pipes after the tmux
-	// client exits or ctx cancels: a helper inheriting the pipes must not
-	// hold the call (status/ls) past tmuxTimeout. Same bound as execctx.
+	// tmuxWaitDelay bounds Run's pipe wait after the tmux client exits or
+	// ctx cancels, so a helper inheriting the pipes cannot hold status/ls
+	// past tmuxTimeout. Same bound as execctx.
 	tmuxWaitDelay = 5 * time.Second
 )
 
@@ -78,11 +72,10 @@ func (a agy) Provision(ctx context.Context, s *session.Session, env Env) error {
 
 func tmuxName(s *session.Session) string { return "sortie-" + s.ID }
 
-// userCacheDir mirrors cli.cacheDir's platform fallback without its
-// XDG handling (agyLog already handled XDG above): os.UserCacheDir on
-// the normal path, and on the blank-XDG path the same HomeDir-based
-// defaults cacheDir uses (~/Library/Caches on darwin, $LocalAppData
-// on windows when absolute, else ~/.cache).
+// userCacheDir mirrors cli.cacheDir's platform fallback minus its XDG
+// handling (sortieCacheDir does that): os.UserCacheDir, else cacheDir's
+// HomeDir-based defaults (~/Library/Caches on darwin, absolute
+// $LocalAppData on windows, else ~/.cache).
 func userCacheDir() (string, error) {
 	if v, err := os.UserCacheDir(); err == nil && v != "" {
 		return v, nil
@@ -102,13 +95,12 @@ func userCacheDir() (string, error) {
 	return filepath.Join(home, ".cache"), nil
 }
 
-// agyLog is the CLI log of a session's agy, where refusals show reliably: the TUI redraws over its
-// error lines, so the pane does not. The cache root mirrors cli.cacheDir's
-// XDG_CACHE_HOME rule (path env: ASCII-trimmed, blank counts as unset) and
-// its refusals: a relative XDG_CACHE_HOME or a missing home errors here
-// instead of silently routing the log to the temp dir while every other
-// cache file lands in the real cache dir (status would then read the
-// wrong file and report Unknown for a refused agent).
+// agyLog is the CLI log of a session's agy, where refusals show reliably
+// (the TUI redraws over its error lines in the pane). The cache root
+// mirrors cli.cacheDir's XDG_CACHE_HOME rule (ASCII-trimmed, blank is
+// unset) and its refusals: a relative XDG_CACHE_HOME or missing home
+// errors instead of routing the log to the temp dir, where status would
+// read the wrong file and report Unknown for a refused agent.
 func agyLog(s *session.Session) (string, error) {
 	d, err := sortieCacheDir()
 	if err != nil {
@@ -126,9 +118,8 @@ func sortieCacheDir() (string, error) {
 		}
 		return v, nil
 	}
-	// Blank counts as unset: use the platform cache dir (like
-	// cli.cacheDir), not a hardcoded ~/.cache -- on macOS/Windows
-	// that would split this log from every other cache file.
+	// Platform cache dir like cli.cacheDir, not a hardcoded ~/.cache: on
+	// macOS/Windows that would split this log from every other cache file.
 	return userCacheDir()
 }
 
@@ -151,15 +142,14 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 		return err
 	}
 	s.Agent = tmuxName(s)
-	// Bounded like every other tmux call: a hung tmux server must not pin launch forever.
+	// Bounded like every tmux call: a hung tmux server must not pin launch.
 	lctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
-	// argv form: tmux runs the command without a shell, so the prompt needs no quoting
-	// execctx.Command, not the raw equivalent: on timeout the group kill
-	// reaps the tmux client with any helper it spawned, and WaitDelay
-	// bounds Run's pipe wait past the deadline (tmuxWaitDelay, set here
-	// because it can differ from execctx's bound).
-	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
+	// argv form: tmux runs the command without a shell, so the prompt needs
+	// no quoting. execctx.Command: on timeout the group kill reaps the tmux
+	// client with any helper it spawned; WaitDelay (tmuxWaitDelay, which can
+	// differ from execctx's) bounds Run's pipe wait past the deadline.
+	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
 		"--log-file", logPath, "-i", prompt)
 	c.WaitDelay = tmuxWaitDelay
@@ -168,16 +158,10 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	c.Stdout, c.Stderr = outW, outW
 	if err := c.Run(); err != nil {
 		// A rerun (ambiguous launch failure, double-launch) finds its own
-		// session already live: tmux refuses the duplicate name. That
-		// session carries this run's prompt, so convergence is success —
-		// failing would leak the first agent against the plan limit with
-		// the session file naming a launch that "failed". Verify over
-		// has-session rather than trusting the error text. A cold tmux
-		// server can also fail the first has-session while new-session
-		// creates the session racily (server still starting), so the
-		// adopt check retries briefly on a fresh context — the launch
-		// ctx may already be spent, and re-running has-session on it
-		// would miss the live session and report a spurious failure.
+		// session live and tmux refuses the duplicate name. That session
+		// carries this run's prompt, so convergence is success: failing
+		// would leak the first agent against the plan limit. Verified via
+		// has-session (adoptLaunchedSession), not the error text.
 		if adoptLaunchedSession(ctx, s) {
 			return nil
 		}
@@ -185,9 +169,8 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 			err = errors.Join(err, oerr)
 		}
 		if out.Len() > 0 {
-			// Snippet+RedactHome like every shareable error: raw tmux
-			// output can carry controls and the -c workspace path
-			// ($HOME-prefixed s.Dir) into pasted bug reports.
+			// Snippet+RedactHome: raw tmux output can carry controls and
+			// the $HOME-prefixed -c path into pasted bug reports.
 			return fmt.Errorf("tmux: %w: %s", err, textbound.RedactHome(textbound.Snippet(out.String())))
 		}
 		return fmt.Errorf("tmux: %w", err)
@@ -198,13 +181,11 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	return nil
 }
 
-// adoptLaunchedSession reports whether tmux already holds this launch's
-// session after new-session failed. It retries has-session briefly on
-// fresh timeout contexts: a first launch against a cold tmux server can
-// fail new-session (server starting) yet have created the session racily,
-// and the launch ctx deadline may already be spent — reusing it would
-// miss the live session. Bounded (3 tries, tmuxTimeout each via tmux());
-// a proven absence (exit 1) stops early instead of burning all tries.
+// adoptLaunchedSession reports whether tmux holds this launch's session
+// after new-session failed. It retries has-session on fresh timeout
+// contexts: against a cold tmux server new-session can fail yet create
+// the session racily, and the launch ctx may already be spent. At most 3
+// tries (tmuxTimeout each via tmux()); proven absence (exit 1) stops early.
 func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
 	for range 3 {
 		actx, cancel := context.WithTimeout(ctx, tmuxTimeout)
@@ -228,8 +209,8 @@ func trustAgyWorkspace(dir string) error {
 	}
 	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	disp := textbound.DisplayPath(path) // shareable errors: never the raw $HOME path
-	// Serialize the read-modify-write (see trustlock.go): concurrent
-	// launches otherwise lose each other's entry, last rename wins.
+	// Serialize the read-modify-write (trustlock.go): concurrent launches
+	// otherwise lose each other's entry.
 	lock, lerr := acquireTrustLock(path)
 	if lerr != nil {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(lerr))
@@ -242,12 +223,10 @@ func trustAgyWorkspace(dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: %w", disp, textbound.RedactFSErr(err))
 	}
-	// encoding/json replaces invalid UTF-8 bytes in strings with U+FFFD,
-	// so re-marshalling an existing settings file would silently corrupt
-	// unrelated values (and numbers via float64) that this launch does not
-	// own. Keep the file's raw values as json.RawMessage and splice only
-	// the trusted-workspace entry; a file that is not valid UTF-8 is
-	// refused rather than rewritten lossily.
+	// Re-marshalling decoded values would corrupt ones this launch does not
+	// own (encoding/json turns invalid UTF-8 into U+FFFD, numbers go via
+	// float64). Keep raw json.RawMessage values and splice only the trusted
+	// entry; refuse non-UTF-8 files rather than rewrite them lossily.
 	if !utf8.Valid(b) {
 		return fmt.Errorf("agy settings %s: not valid UTF-8", disp)
 	}
@@ -260,15 +239,9 @@ func trustAgyWorkspace(dir string) error {
 	if settings == nil { // file holds JSON `null`: assignment below would panic
 		settings = map[string]json.RawMessage{}
 	}
-	// A non-list trustedWorkspaces is corrupt user config, not an empty
-	// list: appending via a nil list would silently discard every trust.
-	// Unmarshalling the raw value validates its shape without disturbing
-	// other raw values. One parse serves both checks below: elems keeps
-	// each item's raw
-	// bytes for the splice, and decoding each still-string element of the
-	// same raw value is the validated shape (non-list is still refused);
-	// parsing the value twice (once []any, once []RawMessage) doubled this
-	// cost on every cold-process launch for no extra safety.
+	// A non-list trustedWorkspaces is corrupt config, refused: appending to
+	// a nil list would discard every trust. One parse into []RawMessage
+	// validates the shape and keeps each item's raw bytes for the splice.
 	var elems []json.RawMessage
 	if raw, present := settings["trustedWorkspaces"]; present && !bytes.Equal(raw, []byte("null")) {
 		if err := json.Unmarshal(raw, &elems); err != nil {
@@ -290,12 +263,10 @@ func trustAgyWorkspace(dir string) error {
 	if len(elems) >= maxTrustedWorkspaces {
 		return fmt.Errorf("agy settings %s: trustedWorkspaces at cap %d; remove stale entries", disp, maxTrustedWorkspaces)
 	}
-	// Store the canonical form dedup compares on, not the raw caller string:
-	// an NFD or trailing-slash entry need not byte-match the path agy opens.
-	// Rebuild only this value: its existing items keep their raw bytes
-	// (json.RawMessage elements round-trip verbatim), and cleanDir is
-	// marshalled fresh. Other settings keys keep their exact raw bytes,
-	// so big integers and float spellings survive untouched.
+	// Store the canonical form dedup compares on: an NFD or trailing-slash
+	// entry need not byte-match the path agy opens. Existing items and
+	// other keys keep their raw bytes (big integers, float spellings
+	// survive); only cleanDir is marshalled fresh.
 	enc, err := json.Marshal(cleanDir)
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
@@ -305,16 +276,14 @@ func trustAgyWorkspace(dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
-	// Compact per-item raw values, whitespace-normalized at the array level
-	// only; item bytes themselves are verbatim.
+	// Whitespace is normalized at the array level only; item bytes stay verbatim.
 	settings["trustedWorkspaces"] = joined
 	out, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
-	// Unique temp: a fixed suffix collides when two launches run concurrently (double-launch).
-	// Under the trust lock, sweep temps stranded by a killed launch
-	// (the deferred Remove below never ran); no live peer owns one now.
+	// Unique temp: a fixed suffix collides on double-launch. Under the trust
+	// lock no live peer owns a temp, so sweep ones a killed launch stranded.
 	textbound.PruneStaleTemps(filepath.Dir(path), ".settings-*", textbound.StaleTempMaxAge)
 	f, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
 	if err != nil {
@@ -330,8 +299,8 @@ func trustAgyWorkspace(dir string) error {
 		cerr := f.Close()
 		return fmt.Errorf("agy settings %s: chmod: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
 	}
-	// Flush before the rename (plus the directory entry after) so a power
-	// loss cannot roll the rename back to a truncated settings file.
+	// Sync before the rename (and the dir after) so power loss cannot leave
+	// a truncated settings file.
 	if err := f.Sync(); err != nil {
 		cerr := f.Close()
 		return fmt.Errorf("agy settings %s: sync: %w", disp, errors.Join(textbound.RedactFSErr(err), textbound.RedactFSErr(cerr)))
@@ -348,13 +317,13 @@ func trustAgyWorkspace(dir string) error {
 	return nil
 }
 
-// tmux runs the local tmux CLI, which has no other interface. ctx bounds the call; it also gets
-// tmuxTimeout, so even a context with no deadline cannot hang status or ls on a stuck tmux.
+// tmux runs the local tmux CLI, which has no other interface. ctx bounds
+// the call, plus tmuxTimeout, so a deadline-free ctx cannot hang status or
+// ls on a stuck tmux.
 func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
-	// capture-pane is the only verbose output here (bounded by -S -200);
-	// cap the rest at the same snippet bound so a runaway tmux cannot OOM.
+	// Capped so a runaway tmux cannot OOM.
 	var out bytes.Buffer
 	c := execctx.Command(ctx, "tmux", args...)
 	c.WaitDelay = tmuxWaitDelay
@@ -372,10 +341,9 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 // tmuxAbsent reports whether err is tmux's own "no such session" answer:
-// has-session exits 1 for that, and only that. Any other failure (tmux
-// missing, server down, timeout) is not absence — treating it as Stopped
-// (Status) or as already-released (Release) would silently claim a live
-// cloud agent is gone and leak it.
+// has-session exits 1 for that only. Any other failure (tmux missing,
+// server down, timeout) is not absence: treating it as Stopped (Status)
+// or released (Release) would claim a live cloud agent is gone and leak it.
 func tmuxAbsent(err error) bool {
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) {
@@ -410,10 +378,8 @@ func (agy) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	return Running, nil
 }
 
-// agyLogTail reads at most the last maxAgyLogBytes of s's agy log. A log
-// shorter than the window reads whole; a longer one seeks to the window
-// (clamped to a regular file the stat describes) so Status never buffers
-// the whole CLI log. The fd closes on every path.
+// agyLogTail reads at most the last maxAgyLogBytes of s's agy log; seeking
+// to the window requires a regular file.
 func agyLogTail(s *session.Session) ([]byte, error) {
 	logPath, err := agyLog(s)
 	if err != nil {
@@ -439,15 +405,14 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, maxAgyLogBytes))
 }
 
-// Release closes the local CLI. That does not end the remote turn: the agent ends it when it sees the
-// release file, which rm writes, or by itself when nobody connected (orphanAfter).
+// Release closes the local CLI. That does not end the remote turn: the
+// agent ends it on seeing the release file rm writes, or by itself when
+// nobody connected (orphanAfter).
 //
-// The agy log is removed only after the tmux session is gone: it is the
-// evidence Status classifies an agent as Refused/Failed from, so deleting
-// it first would turn a failed release (broken tmux) into Status=Unknown
-// with the refusal record gone, while the caller keeps the session for a
-// retry that can no longer tell why the agent never started. A stale log
-// left by a failed release is harmless: Status checks has-session first.
+// The agy log is removed only after the tmux session is gone: Status
+// classifies Refused/Failed from it, so deleting it first would leave a
+// failed release (broken tmux) as Unknown with the refusal record gone. A
+// stale log from a failed release is harmless: Status checks has-session first.
 func (agy) Release(ctx context.Context, s *session.Session) error {
 	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if !tmuxAbsent(err) {

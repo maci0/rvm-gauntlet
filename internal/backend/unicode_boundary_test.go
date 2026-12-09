@@ -7,10 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// Agy trust must store the same canonical (NFC, cleaned) form it dedups on:
-// storing the raw caller string leaves an NFD/trailing-slash entry that a
-// later NFC lookup cleans differently and that the agy CLI may not match
-// byte-for-byte against the filesystem path it opens.
+// Agy trust stores the canonical (NFC, cleaned) form it dedups on: a raw
+// NFD/trailing-slash entry cleans differently on a later NFC lookup, and
+// the agy CLI may not match it byte-for-byte against the path it opens.
 func TestTrustAgyStoresCanonicalForm(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	path := writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{\"trustedWorkspaces\":[]}")
@@ -33,17 +32,17 @@ func TestTrustAgyStoresCanonicalForm(t *testing.T) {
 	if !strings.Contains(string(after), "/r/caf") {
 		t.Errorf("canonical path missing: %s", after)
 	}
-	// Stored entry must be cleaned (no trailing slash) and NFC: the raw
-	// NFD bytes cafe<combining acute> must not appear.
+	// Stored entry is cleaned (no trailing slash) and NFC: no raw NFD
+	// cafe<combining acute>.
 	if strings.Contains(string(after), "café/") {
 		t.Errorf("stored raw NFD+slash entry: %s", after)
 	}
 }
 
 // Rewriting agy's settings must not lossily re-encode values it does not
-// own: invalid UTF-8 anywhere in the file is refused (json would replace
-// it with U+FFFD), and numbers keep their exact spelling (a float64 round
-// trip corrupts 9007199254740993 to ...992 and 1.50 to 1.5).
+// own: invalid UTF-8 anywhere is refused (json would substitute U+FFFD),
+// and numbers keep their spelling (float64 turns 9007199254740993 into
+// ...992 and 1.50 into 1.5).
 func TestTrustAgyPreservesUnrelatedSettings(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := append([]byte(`{"trustedWorkspaces":[],"x":"`), 0xff)

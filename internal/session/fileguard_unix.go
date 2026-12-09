@@ -11,12 +11,12 @@ import (
 // openSessionFile opens path without following a final symlink and
 // refuses a non-regular, other-owned, or group/world-accessible file.
 // Session files hold gauntlet args (possibly secrets) and steer dial,
-// workdir and deploy-key deletion; save() writes 0600 into a 0700 dir,
-// so anything wider or foreign is not this principal's record — a
-// second local user planting a shape-valid file (well-formed addr,
-// user, workdir, deploy-key id) must not be acted on by ls/attach/rm.
-// unix only: O_NOFOLLOW + uid are the chokepoint. The open handle is
-// also what Load stats, so a swap after the check cannot widen it.
+// workdir and deploy-key deletion; save() writes 0600 into a 0700 dir, so
+// anything wider or foreign is not this principal's record: ls/attach/rm
+// must not act on a shape-valid file (well-formed addr, user, workdir,
+// deploy-key id) planted by another local user. O_NOFOLLOW + uid are the
+// chokepoint (unix only). Load stats the open handle, so a swap after the
+// check cannot widen it.
 func openSessionFile(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {

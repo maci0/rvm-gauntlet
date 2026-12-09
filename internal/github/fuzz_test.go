@@ -9,8 +9,8 @@ import (
 
 // FuzzSafeDownloadURL fuzzes the download-URL allowlist. URLs come from a
 // GitHub API response (release assets) and from redirect hops; a hostile
-// or compromised response must not bounce the client — which attaches no
-// token but writes an executable — to non-HTTPS or off-allowlist hosts.
+// or compromised response must not bounce the client (which attaches no
+// token but writes an executable) to non-HTTPS or off-allowlist hosts.
 // Anything accepted must re-parse to https on an allowlisted hostname.
 func FuzzSafeDownloadURL(f *testing.F) {
 	for _, s := range []string{

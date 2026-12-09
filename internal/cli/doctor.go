@@ -17,12 +17,13 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// maxPubKeyBytes caps the sibling .pub read in doctor: a public key is one
-// short line, so anything past this is not a key doctor should buffer
-// whole. The read error is ignored by the caller (a missing/unreadable
-// sibling only loses the mismatch warning), so an oversized sibling reads
-// as absent rather than failing doctor.
+// maxPubKeyBytes caps doctor's sibling .pub read: a public key is one short
+// line. The caller ignores the read error (losing only the mismatch
+// warning), so an oversized sibling reads as absent, not a doctor failure.
 const maxPubKeyBytes = 16 << 10
+
+// grokSortieAgents lists the live Grok agents sortie launched; tests swap it for a fixed list.
+var grokSortieAgents = backend.GrokSortieAgents
 
 // check is one doctor line: a failed check makes doctor exit 1, a warning does not.
 type check struct {
@@ -31,22 +32,58 @@ type check struct {
 	warn bool
 }
 
+// grokAgentChecks names each live Grok agent sortie launched that no session tracks: it can hold a
+// VM, and only rm --force AGENT archives it.
+func (a *App) grokAgentChecks(ctx context.Context) []check {
+	const name = "Grok agents sortie launched"
+	agents, err := grokSortieAgents(ctx)
+	if err != nil {
+		return []check{{name: name, err: err, warn: true}}
+	}
+	sessions, err := a.Store.List()
+	if err != nil {
+		return []check{{name: name, err: err, warn: true}}
+	}
+	tracked := map[string]bool{}
+	for _, s := range sessions {
+		if s.Backend == "grok" && s.Agent != "" {
+			tracked[s.Agent] = true
+		}
+	}
+	var untracked []check
+	for _, ag := range agents {
+		if tracked[ag.ID] {
+			continue
+		}
+		state := string(ag.Status)
+		if ag.Paused {
+			state = "paused"
+		}
+		untracked = append(untracked, check{
+			name: fmt.Sprintf("Grok agent %s (%s) %q", ag.ID, state, ag.Name),
+			err:  fmt.Errorf("no session tracks it; sortie rm --force %s archives it", ag.ID), warn: true})
+	}
+	if len(untracked) == 0 {
+		return []check{{name: name + ": every live one has a session"}}
+	}
+	return untracked
+}
+
 // doctor reports whether a run with these flags could start, without starting anything.
 func (a *App) doctor(ctx context.Context, args []string) error {
-	// Help anywhere before "--" (e.g. after --backend=ssh) shows help,
-	// like the FlagSet commands; doctor takes no operands after which a
-	// -h could be data.
+	// Help anywhere before "--" (anyHelpArg): doctor has no operands that a
+	// -h could belong to.
 	if anyHelpArg(args) {
 		a.cmdHelp("doctor")
 		return nil
 	}
-	// Only the flags that select a backend: the launch flags change a run, not its preconditions,
-	// so accepting them would claim a check that cannot reflect them. The error names no value:
-	// doctor output is meant to be pasted into bug reports.
+	// Only the flags that select a backend: launch flags change a run, not its preconditions, so
+	// accepting them would claim a check that cannot reflect them. The error names no value:
+	// doctor output gets pasted into bug reports.
 	for i := 0; i < len(args); i++ {
 		name, _, hasVal := strings.Cut(args[i], "=")
-		if name != "--backend" && name != "--host" {
-			return usageErrf("doctor takes only --backend and --host (see sortie doctor --help)")
+		if name != "--backend" && name != "--host" && name != "--profile" {
+			return usageErrf("doctor takes only --backend, --host and --profile (see sortie doctor --help)")
 		}
 		if !hasVal {
 			i++
@@ -56,6 +93,10 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// prepare's split: only gauntlet needs the token, microagent config and
+	// git identity; gauntlet and every grok launch need a clean repo.
+	gauntlet := f.profile == ""
+	needRepo := gauntlet || f.backend == "grok"
 	home, herr := textbound.HomeDir()
 	if herr != nil {
 		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
@@ -68,14 +109,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	// Built first so the SSH-key check can match the backend: a cloud VM accepts only
-	// the key file (FileKeyPubAndErr), an ssh server also takes ssh-agent keys (HasUsableKey).
-	// prepare enforces the same split, so the SSH-key check fails exactly when a launch would.
+	// Built first so the SSH-key check matches the backend, as prepare does (it fails exactly
+	// when a launch would): a cloud VM accepts only the key file (FileKeyPubAndErr), an ssh server
+	// also ssh-agent keys (HasUsableKey).
 	b, berr := backend.New(f.backend, f.options())
-	// Cloud needs the file key only: skip HasUsableKey's agent dial + file
-	// read, which its result would discard anyway. One signer load
-	// serves both the SSH-key check and the derived-public-key check
-	// below (two separate loads would re-read and re-parse the key each).
+	// Cloud skips HasUsableKey's agent dial; one signer load serves both
+	// the SSH-key and derived-public-key checks.
 	var keyErr error
 	var derivedPub string
 	var derivedErr error
@@ -87,60 +126,63 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		keyErr = vm.HasUsableKey()
 	}
 	// cacheDir is a launch/update precondition (a relative XDG_CACHE_HOME
-	// is an error there): report it here too, so doctor passes only when a
-	// launch could actually start. The resolved path is named on success
-	// so the operator can see where downloads will land.
+	// fails there), so doctor checks it too; success names where downloads
+	// land.
 	cache, cacheErr := cacheDir()
 	cacheName := "release cache dir"
 	if cacheErr == nil {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
 	keyPath, microCfg := vm.KeyPath(), microagentConfig()
-	// A relative SORTIE_SSH_KEY resolves against the cwd, so doctor (and a
-	// launch) must name that instead of probing whatever the cwd holds:
-	// fold it into both key checks so neither reads a cwd-relative key.
+	// A relative SORTIE_SSH_KEY resolves against the cwd: report that in
+	// both key checks (as a launch does) instead of reading a cwd key.
 	if kerr := vm.KeyPathErr(); kerr != nil {
 		keyErr = kerr
 		derivedErr = kerr
 		derivedPub = ""
 	}
-	// A relative SSH_AUTH_SOCK is dialed cwd-relative by auth(), the
-	// same silent cwd dependence KeyPathErr refuses for SORTIE_SSH_KEY:
-	// fold it into the key line for the ssh backend (cloud backends
-	// ignore the agent socket entirely).
+	// auth() dials a relative SSH_AUTH_SOCK cwd-relative, the dependence
+	// KeyPathErr refuses for SORTIE_SSH_KEY: report it on the key line for
+	// ssh (cloud backends ignore the agent socket).
 	if !cloud {
 		if serr := vm.AgentSockErr(); serr != nil && keyErr == nil {
 			keyErr = serr
 		}
 	}
-	// A default microagent config with no home names no operator file:
-	// report the cause instead of probing the temp-dir anchor (which a
-	// planted file there would pass while a launch refuses).
-	microErr := microagentConfigErr()
-	if microErr == nil {
-		microErr = checkMicroagentConfig(microCfg)
-	}
 	checks := []check{
 		{name: "git on PATH", err: onPath("git")},
 		{name: "SSH key " + textbound.DisplayPath(keyPath), err: keyErr},
-		{name: "microagent config " + textbound.DisplayPath(microCfg), err: microErr},
-		{name: cacheName, err: cacheErr},
 	}
-	// State dir mirrors the cache check: a relative XDG_STATE_HOME is
-	// ignored by DefaultStore, so report it FAIL here (doctor stays
-	// runnable; store-backed commands refuse at dispatch).
+	if gauntlet {
+		// A default microagent config with no home names no operator file:
+		// report the cause instead of probing the temp-dir anchor (a planted
+		// file there would pass while a launch refuses).
+		microErr := microagentConfigErr()
+		if microErr == nil {
+			microErr = checkMicroagentConfig(microCfg)
+		}
+		checks = append(checks, check{name: "microagent config " + textbound.DisplayPath(microCfg), err: microErr})
+	}
+	checks = append(checks, check{name: cacheName, err: cacheErr})
+	// DefaultStore ignores a relative XDG_STATE_HOME, so FAIL it here
+	// (store-backed commands refuse it at dispatch; doctor runs).
 	if serr := session.StateDirErr(); serr != nil {
 		checks = append(checks, check{name: "session state dir", err: serr})
 	} else {
 		checks = append(checks, check{name: "session state dir " + textbound.DisplayPath(a.Store.Dir)})
 	}
-	_, terr := github.TokenCtx(ctx)
-	checks = append(checks, check{name: "GitHub token", err: terr})
-	_, rerr := gitrepo.CheckCtx(ctx)
-	checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr, warn: true})
-	if rerr == nil {
-		// One --get-regexp answers both rows (as prepare does) instead of
-		// two git processes; a failed call fails both rows with that error.
+	if gauntlet {
+		_, terr := github.TokenCtx(ctx)
+		checks = append(checks, check{name: "GitHub token", err: terr})
+	}
+	var rerr error
+	if needRepo {
+		_, rerr = gitrepo.CheckCtx(ctx)
+		checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr})
+	}
+	if gauntlet && rerr == nil {
+		// One git call answers both rows (as in prepare); its failure fails
+		// both.
 		cfg, cerr := gitrepo.GitCtx(ctx, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
 		name, email := "", ""
 		if cerr == nil {
@@ -164,23 +206,20 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 
 	checks = append(checks, check{name: "backend", err: berr})
 	if berr == nil && b.Cloud() {
-		// Derive the public half from the private key, exactly as prepare
-		// does: a missing/stale/mismatched sibling .pub is then a doctor
-		// FAIL at the source (before the SSH-key check above consumes the
-		// same error), never a VM that can never be dialled. Naming the
-		// derived line's check after the private key matches what prepare
-		// validates.
+		// Derive the public half from the private key, as prepare does, so a
+		// bad key FAILs here rather than yielding an undialable VM; the check
+		// is named after the private key prepare validates.
 		var pubErr error
 		var derived string
 		if derivedErr != nil {
 			pubErr = derivedErr
 		} else if derived, pubErr = backend.ValidatePubKey(derivedPub, keyPath); pubErr != nil {
-			// derived stays "" on failure; the sibling check below is skipped.
+			// derived stays ""; the sibling check below is skipped.
 		}
 		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: pubErr})
-		// A sibling .pub that exists but disagrees is worth a warning line:
-		// prepare ignores it now, but other tools (ssh-agent, installers)
-		// still read it, and a stale one misleads hand checks. Warn, never fail.
+		// A mismatched sibling .pub warns, never fails: prepare ignores it,
+		// but other tools (ssh-agent, installers) read it and a stale one
+		// misleads hand checks.
 		if pubErr == nil {
 			if b2, rerr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); rerr == nil {
 				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
@@ -191,8 +230,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	switch f.backend {
 	case "grok":
-		checks = append(checks,
-			check{name: "grok login", err: exists(filepath.Join(home, ".grok", "auth.json"))})
+		login := exists(filepath.Join(home, ".grok", "auth.json"))
+		checks = append(checks, check{name: "grok login", err: login})
+		if login == nil {
+			checks = append(checks, a.grokAgentChecks(ctx)...)
+		}
 	case "agy":
 		checks = append(checks,
 			check{name: "agy on PATH", err: onPath("agy")},
@@ -219,9 +261,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		case c.err != nil:
 			status, failed = "fail", true
 		}
-		// One shareable line: c.err may wrap os errors carrying the raw
-		// key/config paths, and terminal escapes must not survive into the
-		// pasted output either.
+		// One shareable line: c.err may carry raw key/config paths, and
+		// terminal escapes must not reach pasted output.
 		results[i] = checkResult{Name: textbound.SingleLine(textbound.RedactHome(c.name)), Status: status}
 		if c.err != nil {
 			results[i].Message = optional(textbound.SingleLine(textbound.RedactHome(c.err.Error())))
@@ -245,10 +286,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			fmt.Fprintln(a.Out)
 		}
 	}
-	// An interrupt during the checks (the token lookup, the git probe, or
-	// the bounded server probe above) is not a failed check: report it as
-	// interrupted (Main maps it to 130), like every other command, instead
-	// of folding the cancelled probe into a FAIL line and exiting 1.
+	// An interrupt during a probe (token, git, server) is not a failed
+	// check: return it so Main reports interrupted (130), not exit 1.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -258,18 +297,16 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	return nil
 }
 
-// sha256Tool accepts either GNU sha256sum (Linux, coreutils) or BSD shasum -a 256
-// (where coreutils is absent): the remote probe uses the capability, not the
-// command name. The remote must still be Linux x86_64 (setup.sh refuses other
-// hosts: gauntlet/microagent are linux_amd64), so a passing probe here does not
-// make a macOS/arm64 ssh server runnable — it only means the hash tool exists.
+// sha256Tool accepts GNU sha256sum (coreutils) or BSD shasum -a 256: the remote
+// probe checks the capability, not the command name. Passing does not make a
+// macOS/arm64 server runnable: setup.sh refuses hosts other than Linux x86_64
+// (gauntlet/microagent are linux_amd64).
 const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/null) || printf 'sha256sum/shasum '`
 
 // probeServer connects to an ssh backend's server and checks the tools the remote scripts need
 // (bash, git, tmux, curl and a SHA-256 tool; jq/xz are checked only when a Zig project needs them).
-// Bounded by probeTimeout like every sibling probe (runState, ls, rm): without
-// it a server that accepts TCP but never completes the SSH handshake (or a
-// remote command that never returns) hangs doctor forever.
+// Bounded by probeTimeout like runState, ls and rm, so a server that stalls the SSH handshake (or a
+// remote command that never returns) cannot hang doctor.
 func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
@@ -278,7 +315,7 @@ func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
 		return check{name: "server", err: err}
 	}
 	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl and a SHA-256 tool (sha256sum or shasum)"}
-	v, err := vm.Probe(ctx, connOf(s)) // one attempt: doctor reports reachability, it does not wait out a retry backoff
+	v, err := vm.Probe(ctx, connOf(s)) // one attempt: doctor reports reachability, no retry backoff
 	if err != nil {
 		c.err = err
 		return c

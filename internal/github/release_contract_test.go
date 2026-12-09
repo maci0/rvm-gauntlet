@@ -11,8 +11,8 @@ import (
 
 // A release document without tag_name (renamed field, proxy rewrite) must
 // fail with a contract error, not derive asset names from "" and a cache
-// path under releases/<repo>// — and an unrelated asset on an untrusted
-// host must not fail a fetch that never follows it.
+// path under releases/<repo>//. An unrelated asset on an untrusted host
+// must not fail a fetch that never follows it.
 func TestFetchLatestMissingTagAndUnrelatedAsset(t *testing.T) {
 	tag := "v1.0.0"
 	binName := Gauntlet.Binary(tag)
@@ -52,8 +52,8 @@ func TestFetchLatestMissingTagAndUnrelatedAsset(t *testing.T) {
 	if _, _, _, err := c2.FetchLatest(context.Background(), Gauntlet, t.TempDir()); err == nil || !strings.Contains(err.Error(), "tag_name") {
 		t.Errorf("FetchLatest without tag_name err = %v, want tag_name", err)
 	}
-	if _, err := c2.latestRelease(context.Background(), "maci0/zos"); err == nil || !strings.Contains(err.Error(), "tag_name") {
-		t.Errorf("latestRelease without tag_name err = %v, want tag_name", err)
+	if _, err := c2.LatestRelease(context.Background(), "maci0/zos"); err == nil || !strings.Contains(err.Error(), "tag_name") {
+		t.Errorf("LatestRelease without tag_name err = %v, want tag_name", err)
 	}
 }
 

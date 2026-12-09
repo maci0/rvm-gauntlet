@@ -9,17 +9,15 @@ import (
 	"unicode/utf8"
 )
 
-// FuzzWithBootTerminal fuzzes withBootTerminal, the splice persisting a
-// boot terminal into the repo's personal Grok environment.json. That
-// document comes back from the Grok RPC (untrusted peer JSON) and every
-// key off "terminals"/"start" is the user's own config: the splice must
-// preserve every other key's JSON value, drop each pre-existing boot
-// terminal (whatever its shape), keep non-boot terminals in order, add
-// exactly the requested boot terminal (or none, for removal), and
-// refuse a non-object document or a non-list-of-objects terminals
-// rather than discarding them. A panic wedges every grok launch, and a
-// silently dropped user key/terminal destroys config the launch does
-// not own.
+// FuzzWithBootTerminal fuzzes withBootTerminal, which splices a boot
+// terminal into the repo's personal Grok environment.json (untrusted peer
+// JSON from the Grok RPC; every key besides "terminals"/"start" is user
+// config). The splice must preserve every other key's JSON value, drop each
+// existing boot terminal (any shape), keep non-boot terminals in order, add
+// exactly the requested boot terminal (or none, for removal), and refuse,
+// not discard, a non-object document or non-list-of-objects terminals. A
+// panic wedges every grok launch; a dropped user key/terminal destroys
+// config the launch does not own.
 func FuzzWithBootTerminal(f *testing.F) {
 	for _, s := range []string{
 		``,
@@ -51,30 +49,26 @@ func FuzzWithBootTerminal(f *testing.F) {
 		if len(envJSON) > 4096 || len(command) > 512 {
 			return
 		}
-		// envJSON is untrusted peer bytes: invalid UTF-8 must refuse
-		// (encoding/json would silently replace it with U+FFFD), never
-		// succeed with mangled values. command is sortie's own base64
-		// block in production, always valid UTF-8; gate the splice
-		// assertions on that precondition and only demand no-panic
-		// otherwise (json.Marshal lossily replaces bad bytes).
+		// Invalid UTF-8 in envJSON (untrusted) must refuse, never succeed
+		// with values encoding/json replaced by U+FFFD. command is sortie's
+		// base64 block in production (always valid UTF-8); with an invalid
+		// one, only no-panic is demanded (json.Marshal replaces bad bytes).
 		if !utf8.Valid(envJSON) || !utf8.ValidString(command) {
 			_, _ = withBootTerminal(string(envJSON), command)
 			return
 		}
-		// The splice only parses envJSON; malformed input must refuse
-		// with an empty result, never panic or emit a half-write.
+		// Malformed envJSON must refuse with an empty result, never panic
+		// or emit a half-write.
 		out, err := withBootTerminal(string(envJSON), command)
-		// Independently classify the input the way the splice must:
-		// blank or a JSON object; terminals, when present and not
-		// null, a list of objects.
+		// Independent classification: blank or a JSON object; terminals,
+		// when present and not null, a list of objects.
 		var obj map[string]json.RawMessage
 		bad := false
 		if strings.TrimSpace(string(envJSON)) != "" {
 			if uerr := json.Unmarshal(envJSON, &obj); uerr != nil || obj == nil && !bytes.Equal(bytes.TrimSpace(envJSON), []byte("null")) {
-				// `null` unmarshals to a nil map without error (the
-				// splice treats it as empty); anything else that is
-				// not an object must refuse. A JSON array/string/
-				// number also errors into a map target.
+				// `null` unmarshals to a nil map without error (the splice
+				// treats it as empty); any other non-object (array, string,
+				// number) errors into a map target and must refuse.
 				if uerr != nil {
 					bad = true
 				} else if !bytes.Equal(bytes.TrimSpace(envJSON), []byte("null")) {
@@ -124,9 +118,9 @@ func FuzzWithBootTerminal(f *testing.F) {
 				t.Fatalf("withBootTerminal(%q, %q) changed key %q: want %s got %s (%v)", envJSON, command, k, v, nv, uerr)
 			}
 		}
-		// start: a user's own start survives; the added boot terminal
-		// gains one only when the input had none; removal drops only
-		// the boot marker's own start.
+		// start: a user's start survives; the added boot terminal gains
+		// one only when the input had none; removal drops only the boot
+		// marker's start.
 		rawStart, hadStart := obj["start"]
 		gotStart, hasStart := got["start"]
 		switch {
@@ -144,9 +138,9 @@ func FuzzWithBootTerminal(f *testing.F) {
 				t.Fatalf("withBootTerminal(%q, %q): start changed: had %s present=%v, got %s present=%v", envJSON, command, rawStart, hadStart, gotStart, hasStart)
 			}
 		}
-		// terminals: non-boot inputs survive in order (same JSON
-		// values); boot inputs are all gone; command != "" appends
-		// exactly one {name,command} boot terminal last.
+		// terminals: non-boot inputs survive in order (same JSON values);
+		// all boot inputs are gone; command != "" appends exactly one
+		// {name,command} boot terminal last.
 		var kept []map[string]json.RawMessage
 		for _, term := range terms {
 			var name string
@@ -183,9 +177,9 @@ func FuzzWithBootTerminal(f *testing.F) {
 				t.Fatalf("withBootTerminal(%q, %q): appended terminal has extra keys %v", envJSON, command, last)
 			}
 		}
-		// Splicing the output again converges: same command is a
-		// fixed point (no duplicate boot terminal accrues), and
-		// removal is idempotent, across the persistence boundary.
+		// Re-splicing converges across the persistence boundary: the same
+		// command is a fixed point (no duplicate boot terminal), removal
+		// is idempotent.
 		again, aerr := withBootTerminal(out, command)
 		if aerr != nil {
 			t.Fatalf("withBootTerminal rerun on own output (%q, %q): %v", out, command, aerr)
@@ -194,8 +188,8 @@ func FuzzWithBootTerminal(f *testing.F) {
 		if json.Unmarshal([]byte(out), &a) != nil || json.Unmarshal([]byte(again), &b) != nil || !reflect.DeepEqual(a, b) {
 			t.Fatalf("withBootTerminal(%q, %q) not a fixed point:\nfirst  %s\nsecond %s", out, command, out, again)
 		}
-		// A reset (removal) after an add restores the kept terminals
-		// and other keys: the boot round-trip is lossless.
+		// Removal after an add restores the kept terminals and other
+		// keys: the boot round-trip is lossless.
 		if command != "" {
 			reset, rerr := withBootTerminal(out, "")
 			if rerr != nil {

@@ -10,9 +10,9 @@ import (
 // GitHub API paths (/repos/<repo>/keys) and into remote shell commands, so
 // anything accepted must already satisfy session.validate's repo shape:
 // exactly owner/name, each [A-Za-z0-9._-], no "."/".." component, no
-// control/whitespace. session cannot be imported here (it does not import
-// gitrepo, but the oracle is restated so this harness keeps no cycle risk
-// and stays a pure function of the regex contract).
+// control/whitespace. The oracle is restated instead of importing session,
+// so this harness has no cycle risk and stays a pure function of the regex
+// contract.
 func FuzzParseGitHubRemote(f *testing.F) {
 	for _, s := range []string{
 		"git@github.com:maci0/zos.git",

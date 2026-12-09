@@ -10,8 +10,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A session created in the future (clock stepped back after the run started) must not
-// display a huge negative age.
+// A session created in the future (clock stepped back after the run started) must not show a
+// huge negative age.
 func TestSessionAgeClampsFuture(t *testing.T) {
 	t.Parallel()
 	if got := sessionAgeAt(time.Now(), time.Now().Add(time.Hour)); got != 0 {
@@ -26,13 +26,13 @@ func TestSessionAgeClampsFuture(t *testing.T) {
 	if got := sessionAgeAt((&App{}).now(), time.Time{}); got != 0 {
 		t.Errorf("sessionAgeAt(zero) = %s, want 0 (unknown instant, not a fabricated ~292y age)", got)
 	}
-	// A genuinely old instant still shows a large age, not clamped to zero.
+	// An old instant still shows a large age, not clamped to zero.
 	old := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if got := sessionAgeAt(time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC), old); got < 25*365*24*time.Hour {
 		t.Errorf("sessionAgeAt(old) = %s, want >25y", got)
 	}
-	// Zero Created must also render as 0 age in ls, not the saturated
-	// ~292-year duration (a legacy file would display as ancient).
+	// Zero Created renders as 0 age in ls, not the saturated ~292-year
+	// duration (a legacy file would show as ancient).
 	zeroApp := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
 	zeroStore := session.Store{Dir: t.TempDir()}
 	if err := zeroStore.Save(&session.Session{ID: "1207-150000", Backend: "ssh", Created: time.Time{}}); err != nil {

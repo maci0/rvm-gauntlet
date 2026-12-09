@@ -6,11 +6,10 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestParseHostRoundTrip: every host parseHost accepts must produce a session
-// the store accepts and backendFor can re-parse. A spec accepted at launch
-// but rejected by session validation would be persisted by SaveNew/Save only
-// to fail Load later, stranding the session. "@" in the user part (a@b@box)
-// is rejected by both parseHost and session validation, so it never
+// TestParseHostRoundTrip: every host parseHost accepts must yield a session
+// the store accepts and backendFor re-parses; a spec session validation
+// rejects would be saved by SaveNew/Save, then fail Load, stranding the
+// session. "@" in the user part (a@b@box) is rejected by both, so it never
 // reaches the store.
 func TestParseHostRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -29,7 +28,7 @@ func TestParseHostRoundTrip(t *testing.T) {
 		if _, err := st.Load(s.ID); err != nil {
 			t.Errorf("session.Load rejects parseHost(%q) output user=%q addr=%q: %v", spec, user, addr, err)
 		}
-		// Re-parse joined form the way backendFor (internal/cli) does.
+		// Re-parse the joined form as backendFor (internal/cli) does.
 		host := addr
 		if user != "" {
 			host = user + "@" + host

@@ -3,17 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Nightly race suite on the default branch catches data races the per-push
-  # gate cannot see without slowing every run ~3x; no path filter.
-  # GitHub schedule cron is UTC (no TZ field exists), so 04:23 UTC is the
-  # same instant year-round — no DST gap/double-fire; stated here so a
-  # future "local 04:23" edit does not silently move it by an hour twice a year.
+  # Nightly race and vuln jobs on the default branch (race would slow every
+  # push ~3x); no path filter. Cron is UTC (no TZ field): 04:23 UTC, no DST shift.
   schedule:
     - cron: "23 4 * * *"
 permissions:
   contents: read
-# A newer push to the same PR supersedes the run still going: cancel it instead of
-# spending runner minutes finishing a tree nobody will merge. A push to main always runs to completion.
+# A newer push to a PR cancels its running run; a push to main always runs to completion.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.head_ref || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,11 +27,9 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      # `make race` sets CGO_ENABLED=1 and -count=1 itself (the Makefile pins
-      # CGO_ENABLED=0 for hermetic release builds, so the race target overrides
-      # it there); running the same target keeps local and nightly identical.
-      # Via `make race` so GOFLAGS carries the tailcat ts_omit_* tags exactly
-      # as the shipped binary is built; -race needs CGO, which that target sets.
+      # `make race` sets CGO_ENABLED=1 (needed by -race; the Makefile pins 0)
+      # and -count=1, and GOFLAGS carries the shipped ts_omit_* tags; the same
+      # target keeps local and nightly identical.
       - name: Race tests
         run: make race
       - if: always()
@@ -48,10 +42,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   vuln:
-    # Nightly reachable-vulnerability scan (pinned govulncheck, via
-    # `make vuln`): dependabot proposes bumps weekly but nothing proved a
-    # CVE unreachable in the compiled set. Needs network for the vuln DB,
-    # so nightly like `race`, not the per-push hermetic gate.
+    # Nightly reachable-vulnerability scan (pinned govulncheck via `make vuln`);
+    # dependabot bumps alone do not show whether a CVE is reachable. Needs
+    # network for the vuln DB, so not in the per-push hermetic gate.
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -80,30 +73,27 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # Explicit, so the module cache does not silently vanish if a future action version flips its default.
+          # Explicit, so a changed action default cannot drop the module cache.
           cache: true
           cache-dependency-path: go.sum
       - name: Install shellcheck (macos)
         if: runner.os == 'macOS'
         run: command -v shellcheck >/dev/null || brew install shellcheck
-      # ubuntu-24.04 ships shellcheck; install it guarded so a future image without it
-      # still runs `make check` instead of failing on the Makefile's PATH guard.
-      # Pinned to the noble (24.04) candidate so a floating install cannot
-      # silently change the gate's shellcheck version; bump deliberately.
+      # ubuntu-24.04 ships shellcheck; the guarded install covers a future image
+      # without it. Pinned to the noble candidate so the gate's version only
+      # changes deliberately.
       - name: Install shellcheck (linux)
         if: runner.os == 'Linux'
         run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck=0.9.0-1; }
       - run: make check
-      # Per-OS name: a fixed name from both matrix legs collides, and the
-      # macOS leg's skips/times were previously kept nowhere.
+      # Per-OS name: both matrix legs upload, and a fixed name collides.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-output-${{ matrix.os }}-${{ github.sha }}
           path: .scratch/test-output.txt
-          # The `make test` step above writes this file before any test runs, so a
-          # missing file means the gate broke before testing, not "no output":
-          # fail loudly instead of warn-ing past a silently unrun suite.
+          # `make test` writes this file before any test runs, so a missing
+          # file means the gate broke before testing, not "no output".
           if-no-files-found: error
           retention-days: 7
   cross:
@@ -117,13 +107,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # Explicit, so the module cache does not silently vanish if a future action version flips its default.
+          # Explicit, so a changed action default cannot drop the module cache.
           cache: true
           cache-dependency-path: go.sum
-      # Releases ship darwin/amd64+arm64 and linux/arm64 binaries (see Makefile
-      # `release`) but this job otherwise only builds for the ubuntu host, so
-      # a darwin-only compile break (e.g. a syscall symbol that exists on
-      # linux but not darwin) would first surface at release time. Vet and
-      # build every shipped target; tests stay on linux.
+      # Without this, a darwin-only compile break (e.g. a linux-only syscall
+      # symbol) would first surface at release time. Tests stay on linux.
       - name: Cross-compile every release target
         run: make cross

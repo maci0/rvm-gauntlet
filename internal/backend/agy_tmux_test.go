@@ -82,3 +82,46 @@ func TestTmuxAbsentIsNotOtherErrors(t *testing.T) {
 		t.Error("tmuxAbsent(string error) = true; want typed ExitError only")
 	}
 }
+
+// launch, Status and Release must agree on the tmux session name. Driven
+// against a real tmux server on a private socket: a stub accepts any name.
+func TestAgyLaunchedSessionIsFound(t *testing.T) {
+	tmuxBin, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not installed")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(tmuxBin, filepath.Join(bin, "tmux")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("HOME", t.TempDir())
+	writeHomeFile(t, ".gemini/antigravity-cli/settings.json", "{}")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	sock, err := os.MkdirTemp("", "tmx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUX_TMPDIR", sock)
+	t.Cleanup(func() {
+		_ = exec.Command("tmux", "kill-server").Run()
+		_ = os.RemoveAll(sock)
+	})
+	s := &session.Session{ID: "1207-150000", Dir: t.TempDir()}
+	ctx := context.Background()
+	if err := (agy{}).launch(ctx, s, "prompt"); err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	if st, err := (agy{}).StatusErr(ctx, s); st == Stopped {
+		t.Fatalf("Status right after launch = stopped (%v); the session name launch used is not the one Status looks up", err)
+	}
+	if err := (agy{}).Release(ctx, s); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if out, err := exec.Command("tmux", "list-sessions", "-F", "#{session_name}").CombinedOutput(); err == nil {
+		t.Errorf("Release left tmux sessions: %s", out)
+	}
+}

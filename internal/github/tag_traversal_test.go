@@ -11,7 +11,7 @@ import (
 
 // A hostile release document must not steer the cache path: tag_name feeds
 // filepath.Join(cacheDir, "releases", repo, tag, bin), so "../../evil"
-// escaped the release dir and wrote a 0755 binary outside it.
+// would escape the release dir and write a 0755 binary outside it.
 func TestFetchLatestRejectsTraversalTag(t *testing.T) {
 	for _, tag := range []string{"../../evil", "/abs", "..", ".hidden", "-flag", "v1/../../x", "v1\r\nx", "v1 x"} {
 		binName := Gauntlet.Binary(tag)

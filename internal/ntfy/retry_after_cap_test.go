@@ -13,9 +13,9 @@ import (
 // maxDuration, or a far-future HTTP-date) must not park WaitAddress past
 // its own timeout: the server hint stretches one wait to at most the wait
 // budget, so the loop times out at `timeout` instead of sleeping the hint
-// (real mode: blind until the ctx deadline; virtual mode: a budget blown
-// in one step). The fake sleep records the requested wait; returning nil
-// immediately keeps the test off the real clock.
+// (real mode: blind until the ctx deadline; virtual mode: budget blown in
+// one step). The fake sleep records the wait and returns nil at once,
+// keeping the test off the real clock.
 func TestWaitAddressCapsRetryAfterAtTimeout(t *testing.T) {
 	t.Parallel()
 	for _, hint := range []string{"9223372036854775807", "3600"} {

@@ -15,8 +15,8 @@ import (
 // TestClientVirtualSleepPinsRetryWaits proves WithSleep reaches every
 // retry.Do in the client (api, download, downloadTo): a 429 then 200 with
 // a 1h policy base completes instantly on the recording fake, and the
-// recorded wait is exactly the policy Base — a host-clock regression
-// would burn the hour (ctx bounds it) instead of recording it.
+// recorded wait is exactly the policy Base; a host-clock sleep would burn
+// the hour (ctx bounds it) instead of recording it.
 func TestClientVirtualSleepPinsRetryWaits(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,9 +35,9 @@ func TestClientVirtualSleepPinsRetryWaits(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	start := time.Now()
-	rel, err := c.latestRelease(ctx, "o/r")
+	rel, err := c.LatestRelease(ctx, "o/r")
 	if err != nil || rel.Tag != "v1" {
-		t.Fatalf("latestRelease = %q, %v; want v1 after one 429 (virtual sleep)", rel.Tag, err)
+		t.Fatalf("LatestRelease = %q, %v; want v1 after one 429 (virtual sleep)", rel.Tag, err)
 	}
 	if hits.Load() != 2 {
 		t.Errorf("hits = %d, want 2", hits.Load())

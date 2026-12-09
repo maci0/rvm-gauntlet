@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // TestMissingDirs pins the first-save chain snapshot: levels that do not
@@ -13,25 +15,25 @@ import (
 func TestMissingDirs(t *testing.T) {
 	t.Parallel()
 	existing := t.TempDir()
-	if got := missingDirs(existing); len(got) != 0 {
-		t.Errorf("missingDirs(existing) = %v, want none", got)
+	if got := textbound.MissingDirs(existing); len(got) != 0 {
+		t.Errorf("textbound.MissingDirs(existing) = %v, want none", got)
 	}
 	dir := filepath.Join(existing, "nested", "sortie")
-	got := missingDirs(dir)
+	got := textbound.MissingDirs(dir)
 	want := []string{dir, filepath.Join(existing, "nested")}
 	if len(got) != len(want) {
-		t.Fatalf("missingDirs(%s) = %v, want %v", dir, got, want)
+		t.Fatalf("textbound.MissingDirs(%s) = %v, want %v", dir, got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Errorf("missingDirs[%d] = %q, want %q", i, got[i], want[i])
+			t.Errorf("MissingDirs[%d] = %q, want %q", i, got[i], want[i])
 		}
 	}
 }
 
 // TestSaveCreatesNestedStore: the first save into a store dir whose
 // parents do not exist yet must still land a loadable session with the
-// tightened modes — the path the ancestor fsyncs in save() protect.
+// tightened modes: the path the ancestor fsyncs in save() protect.
 func TestSaveCreatesNestedStore(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: filepath.Join(t.TempDir(), "state", "sortie")}
@@ -58,34 +60,34 @@ func TestSaveCreatesNestedStore(t *testing.T) {
 	if err := st.Save(s); err != nil {
 		t.Fatalf("second Save: %v", err)
 	}
-	if got := missingDirs(st.Dir); len(got) != 0 {
-		t.Errorf("missingDirs after create = %v, want none", got)
+	if got := textbound.MissingDirs(st.Dir); len(got) != 0 {
+		t.Errorf("MissingDirs after create = %v, want none", got)
 	}
 }
 
 // TestMissingDirsChainShape pins the first-save chain: the store dir
 // itself is in the list, so save() syncs it in its parent. Skipping
-// it left the store dir's own entry unsynced, and a power loss rolled
-// an acked first session back to "no store dir at all" while the
-// launch had already provisioned a machine and a deploy key.
+// it leaves the store dir's own entry unsynced, so a power loss can roll
+// an acked first session back to "no store dir at all" after the
+// launch provisioned a machine and a deploy key.
 func TestMissingDirsChainShape(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "state", "sortie")
-	got := missingDirs(dir)
+	got := textbound.MissingDirs(dir)
 	want := []string{dir, filepath.Join(parent, "state")}
 	if len(got) != len(want) {
-		t.Fatalf("missingDirs(%s) = %v, want %v", dir, got, want)
+		t.Fatalf("textbound.MissingDirs(%s) = %v, want %v", dir, got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Errorf("missingDirs[%d] = %q, want %q", i, got[i], want[i])
+			t.Errorf("MissingDirs[%d] = %q, want %q", i, got[i], want[i])
 		}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got := missingDirs(dir); len(got) != 0 {
-		t.Errorf("missingDirs(existing chain) = %v, want none", got)
+	if got := textbound.MissingDirs(dir); len(got) != 0 {
+		t.Errorf("textbound.MissingDirs(existing chain) = %v, want none", got)
 	}
 }

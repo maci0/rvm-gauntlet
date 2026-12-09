@@ -7,24 +7,20 @@ import (
 	"time"
 )
 
-// Without filesystem identity the stale-break must still not read
-// elapsed time off the lock file's mtime: a forward wall-clock step (NTP
-// correction, manual `date` change, holder on a skewed clock) ages a
-// live lock's mtime by hours and the old fallback removed it under its
-// holder. This pins the key shape the fallback keys on: a lock file
-// whose stat carries no (dev,ino) identity observed with an mtime hours
-// in the past must be treated like any other unchanged file — the
-// window starts at observe time. The acquire-loop branch itself needs a
-// filesystem with no identity to reach end-to-end; it shares the
-// firstSeen window with the identity path, and the mtime-age read it
-// replaced is gone from acquireTrustLock.
+// Without filesystem identity the stale-break must still not read elapsed
+// time off the lock's mtime: a forward wall-clock step (NTP correction,
+// manual `date` change, holder on a skewed clock) ages a live lock's mtime
+// by hours, and an mtime-age check removes it under its holder. A no-(dev,
+// ino) key with an mtime hours old is treated like any unchanged file: the
+// window starts at observe time. This pins the key shape that branch keys
+// on; reaching the acquire-loop branch end-to-end needs a filesystem with
+// no identity, and it shares the firstSeen window with the identity path.
 func TestTrustLockNoIdentityKeyShape(t *testing.T) {
 	aged := fileKey{mtime: time.Now().Add(-24 * time.Hour), size: 0}
 	if aged.hasIdentity() {
 		t.Fatal("zero dev+ino key reports identity; the no-identity stale branch would be unreachable")
 	}
-	// An aged mtime compared against a monotonic now reads as stale by
-	// the old arithmetic — exactly why the fallback must not do it.
+	// mtime-age arithmetic would read this fixture as stale.
 	if d := time.Now().Sub(aged.mtime); d <= staleAfter {
 		t.Fatalf("fixture mtime age %v must exceed staleAfter %v", d, staleAfter)
 	}

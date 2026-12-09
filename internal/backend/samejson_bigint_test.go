@@ -2,12 +2,11 @@ package backend
 
 import "testing"
 
-// sameJSON compares decoded values: float64 decoding equates distinct
-// integers past 2^53 (9007199254740993 and ...92 both become
-// 9007199254740992), so a grok-env write differing only in such a number
-// read back as unchanged and deployGrokEnvFrom skipped the write. Numbers
-// must compare exactly (UseNumber), while reformatting (1e2 vs 100,
-// key order, escapes) still matches.
+// sameJSON must compare numbers exactly (UseNumber): float64 equates
+// distinct integers past 2^53 (9007199254740993 and ...92 both become
+// 9007199254740992), so deployGrokEnvFrom would skip a write differing only
+// in such a number. Reformatting (1e2 vs 100, key order, escapes) still
+// matches.
 func TestSameJSONBigIntExact(t *testing.T) {
 	if sameJSON(`{"n":9007199254740993}`, `{"n":9007199254740992}`) {
 		t.Error("sameJSON equated distinct big integers via float64")
@@ -22,8 +21,7 @@ func TestSameJSONBigIntExact(t *testing.T) {
 		t.Error("sameJSON rejected escape-reformatted strings")
 	}
 	// Exactly one document per side: trailing garbage or a second
-	// document is not the same value (the decode used to stop at the
-	// first value and ignore the tail).
+	// document is not the same value.
 	if sameJSON(`{} garbage`, `{}`) {
 		t.Error("sameJSON equated a document with trailing garbage")
 	}

@@ -15,24 +15,17 @@ import (
 	"unicode/utf8"
 )
 
-// TruncateBytes returns b as a string capped at maxBytes bytes without
-// splitting a UTF-8 sequence: a raw byte cut (io.LimitReader(...,512) then
-// string(msg)) leaves a trailing U+FFFD / mojibake whenever a multi-byte
-// rune straddles the limit, which is the common case for non-ASCII error
-// bodies. The cut is extended to no rune boundary to trim: drop the
-// incomplete tail instead. Also validates: invalid bytes become U+FFFD
-// only where they already were invalid, never manufactured by the cut.
-// Control characters are stripped first: an untrusted error body is later
-// printed to the operator terminal and into logs, so ESC/CSI/OSC sequences
-// (clear screen, hyperlinks, title spoofing, OSC 52 clipboard writes) and
-// embedded CR/LF log-line breaks must not survive into that output. The
-// result is trimmed of surrounding space. Interior invalid bytes become
-// U+FFFD (one per invalid byte) before the cut, so the result is always
-// valid UTF-8: the same lossy-visible rule DisplayPath applies to shareable
-// paths, and the error strings built from this text are pasted into bug
-// reports. Without it a peer body of raw 0xFF bytes reached the terminal
-// verbatim (mojibake), and whether it was replaced depended on whether any
-// control happened to be present to trigger the remapping path.
+// TruncateBytes returns b as a string capped at maxBytes bytes, trimmed of
+// surrounding space. The cut never splits a UTF-8 sequence: a raw byte cut
+// leaves a trailing U+FFFD whenever a multi-byte rune straddles the limit
+// (common in non-ASCII error bodies), so the incomplete tail is dropped.
+// Controls are stripped first (stripControls): untrusted error bodies reach
+// the operator terminal and logs, so ESC/CSI/OSC sequences (clear screen,
+// hyperlinks, title spoofing, OSC 52 clipboard writes) and CR/LF log-line
+// breaks must not survive. Invalid bytes become U+FFFD (one per byte) before
+// the cut, never manufactured by it, so the result is always valid UTF-8,
+// whether or not a control is present (DisplayPath's rule; these errors land
+// in bug reports).
 func TruncateBytes(b []byte, maxBytes int) string {
 	if maxBytes < 0 {
 		maxBytes = 0
@@ -44,29 +37,24 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // Snippet returns s as a display string with C0/C1 controls (except tab/newline),
 // CR, and bidi/format runes replaced by U+FFFD, for text that reaches the
 // operator's terminal/log from an untrusted peer (remote stderr, provider CLI
-// output). Use instead of TrimSpace on such bytes: TrimSpace trims ends only
-// and leaves interior ESC/OSC intact. The bidi/format set matches
-// stripControls/dropRune (TruncateBytes): a "gnop" wrapped in U+202E must not
-// reach the terminal through this path either. Callers that parse the result
-// (grok launch) must parse the raw output instead — a U+FFFD for CR would
-// glue onto the last JSON line and fail the parse. Invalid UTF-8 bytes are
-// replaced with U+FFFD as well (one per invalid byte): without it the fast
-// path returned raw peer bytes verbatim whenever no control was present,
-// while the remapping path (strings.Map) silently converted them — same
-// input class, two different encodings depending on an unrelated byte.
+// output). Use instead of TrimSpace, which leaves interior ESC/OSC intact.
+// The bidi/format set matches dropRune (TruncateBytes), so a "gnop" wrapped
+// in U+202E is caught here too. Callers that parse (grok launch) must parse
+// the raw output: a U+FFFD for CR would glue onto the last JSON line and
+// fail the parse. Invalid UTF-8 bytes also become U+FFFD (one per byte),
+// whether or not a control is present.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
 // HasControl reports whether s carries a C0/C1 control or an invisible
 // format rune (isFormat minus variation selectors: a legit emoji branch/user
-// token can carry U+FE0F). One home for the rule session field validation,
-// gitrepo's branch gate and vm's TERM check all apply to operator-chosen
-// values that reach remote shell commands, paths, or a pty request: a
-// crafted value smuggling bidi/zero-width/format runes past display and log
-// review into those sinks must be refused identically everywhere, or the
-// copies drift (vm's TERM check once lacked the format half entirely).
-// U+2028/U+2029, U+034F, U+115F/U+1160, U+17B4/U+17B5 and the annotation
-// controls are included (isFormat); callers that also refuse whitespace
-// check unicode.IsSpace separately.
+// token can carry U+FE0F). It is the single rule for session field
+// validation, gitrepo's branch gate and vm's TERM check, which gate
+// operator-chosen values reaching remote shell commands, paths, or a pty
+// request: a value smuggling bidi/zero-width/format runes past display and
+// log review must be refused identically everywhere. U+2028/U+2029, U+034F,
+// U+115F/U+1160, U+17B4/U+17B5 and the annotation controls are included
+// (isFormat); callers that also refuse whitespace check unicode.IsSpace
+// separately.
 func HasControl(s string) bool {
 	for _, r := range s {
 		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !(r >= 0xfe00 && r <= 0xfe0f) && !(r >= 0xe0100 && r <= 0xe01ef) {
@@ -76,8 +64,8 @@ func HasControl(s string) bool {
 	return false
 }
 
-// IsHex reports whether s is nonempty and all hex digits: the one hex test
-// session.Base (7..64 digits) and cmds' SHA filter (exactly 40) share.
+// IsHex reports whether s is nonempty and all hex digits (shared by
+// session.Base, 7..64 digits, and cmds' SHA filter, exactly 40).
 func IsHex(s string) bool {
 	if s == "" {
 		return false
@@ -90,26 +78,20 @@ func IsHex(s string) bool {
 	return true
 }
 
-// stripControlsString is the string counterpart of stripControls ([]byte,
-// below): it replaces C0/C1 controls except tab/newline, CR, bidi/format
-// runes, and invalid UTF-8 bytes with U+FFFD rather than dropping them,
-// because Snippet callers split/parse the result by line. Go has no
-// overloading, hence the name.
+// stripControlsString is the string counterpart of stripControls: it
+// replaces (not drops) C0/C1 controls except tab/newline, CR, bidi/format
+// runes, and invalid UTF-8 bytes with U+FFFD, because Snippet callers
+// split/parse the result by line.
 func stripControlsString(s string) string {
 	if strings.IndexFunc(s, isControl) < 0 && utf8.ValidString(s) {
 		return s
 	}
-	// Invalid bytes become U+FFFD here, one per invalid byte:
-	// Snippet("\xffok") must not pass invalid UTF-8 through verbatim while
-	// Snippet("ok\xff\x1b[31m") is valid — same sink, one encoding.
 	var b strings.Builder
 	b.Grow(len(s))
 	for len(s) > 0 {
 		r, size := utf8.DecodeRuneInString(s)
 		if r == utf8.RuneError && size == 1 {
-			// Invalid byte (or a genuine U+FFFD, which decodes as
-			// size 3, so it is not rewritten here): replace with
-			// U+FFFD, matching Map's behaviour on the old path.
+			// Invalid byte (a genuine U+FFFD decodes as size 3).
 			b.WriteRune(utf8.RuneError)
 			s = s[1:]
 			continue
@@ -129,59 +111,51 @@ func isControl(r rune) bool {
 }
 
 // SingleLine returns s with control/bidi/format runes replaced by U+FFFD and
-// newlines collapsed to spaces, through Snippet. Errors and shareable
-// messages include interior operator-chosen text (env paths, CLI banners,
-// remote subjects) and may be wrapped with %w and printed far from the
-// sink, so the boundary that renders them must not leave a raw embedded
-// newline free to forge a second log line, nor terminal escapes free to
-// repaint the terminal. Snippet alone keeps newlines (callers that split
-// by line need them); this one is only for single-line display.
+// newlines collapsed to spaces, through Snippet, for single-line display.
+// Errors and shareable messages embed operator-chosen text (env paths, CLI
+// banners, remote subjects) and may be wrapped with %w and printed far from
+// the sink, so an embedded newline must not forge a second log line nor an
+// escape repaint the terminal. Snippet keeps newlines for callers that
+// split by line.
 func SingleLine(s string) string {
-	// Snippet trimmed only the ends before newlines were collapsed, so a
-	// newline at an edge became a stray leading/trailing space.
+	// Trim again so an edge newline does not become a stray space.
 	return strings.TrimSpace(strings.NewReplacer("\n", " ").Replace(Snippet(s)))
 }
 
-// TrimEnvToken trims surrounding Unicode whitespace and invisible
-// format runes from a non-path env/flag token: backend names, GH
-// tokens, TERM.
-// Path envs keep the ASCII-only trim (a leading NBSP is a real path
-// character there); a token has no such legitimate space, and an
-// NBSP-padded backend name or BOM-prefixed token silently failed as
-// unknown while the ASCII-padded spelling worked.
+// TrimEnvToken trims surrounding Unicode whitespace and invisible format
+// runes from a non-path env/flag token (backend names, GH tokens, TERM), so
+// an NBSP-padded or BOM-prefixed token does not fail as unknown. Path envs
+// keep the ASCII-only trim: a leading NBSP is a real path character.
 func TrimEnvToken(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || isFormat(r) })
 }
 
-// isFormat reports runes that can spoof displayed text without being visible:
-// the same set dropRune drops, shared so Snippet and TruncateBytes cannot
-// diverge. ZWJ (U+200D) inside emoji sequences is dropped here too, as it
-// already is by TruncateBytes: display snippets are error text, not identifiers.
+// isFormat reports runes that can spoof displayed text without being
+// visible; dropRune and isControl share it so Snippet and TruncateBytes
+// cannot diverge. ZWJ (U+200D) inside emoji is included: snippets are error
+// text, not identifiers.
 //
-// Beyond Cf (bidi/zero-width/BOM), the set covers the invisible runes the
-// older ranges missed and that IDNA/terminal renderers silently drop or
-// treat as breaks: U+034F (combining grapheme joiner, Mn), U+115F/U+1160
-// (Hangul fillers, Lo but blank), U+17B4/U+17B5 (Khmer inherent aq/aa, Mn),
-// U+180E (Mongolian vowel separator, Cf — already in unicode.Cf, listed
-// for parity with session.hasControl), U+2065 (unassigned, reserved in the
-// U+2060 block), variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF
-// (Mn; invisible apart from emoji presentation, which error snippets do
-// not preserve), and the line/paragraph separators U+2028/U+2029 (Zl/Zp):
-// interior ones forge a second visual/log line exactly like LF, so
-// SingleLine must replace them rather than TrimSpace only at the ends.
+// Beyond Cf (bidi/zero-width/BOM), it covers invisible runes IDNA/terminal
+// renderers silently drop or treat as breaks: U+034F (combining grapheme
+// joiner, Mn), U+115F/U+1160 (Hangul fillers, Lo but blank), U+17B4/U+17B5
+// (Khmer inherent aq/aa, Mn), U+180E (Mongolian vowel separator, Cf),
+// U+2065 (unassigned, reserved in the U+2060 block), variation selectors
+// U+FE00..U+FE0F and U+E0100..U+E01EF (Mn; invisible apart from emoji
+// presentation, which error snippets do not preserve), and U+2028/U+2029
+// (Zl/Zp): interior ones forge a second visual/log line like LF, so
+// SingleLine must replace them, not only TrimSpace the ends.
 //
-// Remaining Cf ranges the older set missed are included whole: Arabic
-// number/head marks (U+0600–U+0605, U+06DD, U+070F, U+0890–U+0891,
-// U+08E2), shorthand/musical format (U+1BCA0–U+1BCA3, U+1D173–U+1D182),
-// and the tag characters (U+E0001, U+E0020–U+E007F) — all invisible in
-// identifiers and error text, and all dropped by IDNA mapping (so a host
-// or user carrying one aliases onto the spelling without it). Mongolian
-// free variation selectors (U+180B–U+180D, U+180F, Mn) are included for
+// Also included whole: Cf Arabic number/head marks (U+0600..U+0605, U+06DD,
+// U+070F, U+0890..U+0891, U+08E2), shorthand/musical format
+// (U+1BCA0..U+1BCA3, U+1D173..U+1D182), and tag characters (U+E0001,
+// U+E0020..U+E007F): invisible in identifiers and error text, and dropped by
+// IDNA mapping, so a host or user carrying one aliases onto the spelling
+// without it. Mongolian free variation selectors (U+180B..U+180D, U+180F,
+// Mn) are included for
 // the same reason: IDNA drops them ("bo\u180bcher" maps to
-// "bocher.example"), so two spellings collapse onto one A-label. Callers
-// that keep variation selectors for emoji (HasControl's exception) only
-// exempt FE00–FE0F/E0100–E01EF, so the Mongolian selectors are refused
-// there too — no legit emoji sequence uses them.
+// "bocher.example"), collapsing two spellings onto one A-label. HasControl
+// exempts only FE00..FE0F/E0100..E01EF for emoji, so it refuses the
+// Mongolian selectors; no legit emoji sequence uses them.
 func isFormat(r rune) bool {
 	return r == 0xad || r == 0x061c || r == 0x034f || r == 0x115f || r == 0x1160 ||
 		r == 0x17b4 || r == 0x17b5 || r == 0x180e ||
@@ -201,13 +175,12 @@ func isFormat(r rune) bool {
 // isGraphemeTailRune reports runes that only extend the preceding base:
 // combining marks (Mn/Me/Mc), Hangul Jamo vowel/trailing consonants, and
 // emoji skin-tone modifiers. ZWJ/variation selectors never reach here
-// (stripControls dropped them), so a cut ZWJ sequence is already split by
-// design and this only avoids stranding a base half-rune. Known ceiling:
-// a cut landing after an Indic virama (linker) keeps the dangling
-// base+virama half-conjunct (UAX #29 GB9c would drop it); fixing that
-// needs the Indic_Conjunct_Break=Linker table, which neither the stdlib
-// unicode tables nor x/text expose, so it waits for an authoritative
-// table source rather than a hand-copied one.
+// (stripControls dropped them), so ZWJ sequences are already split; this
+// only avoids stranding a base without its tail. Known limit: a cut after an
+// Indic virama keeps the dangling base+virama half-conjunct (UAX #29 GB9c
+// would drop it); fixing it needs the Indic_Conjunct_Break=Linker table,
+// which neither the stdlib nor x/text exposes, and waits for an
+// authoritative source rather than a hand-copied table.
 func isGraphemeTailRune(r rune) bool {
 	// Hangul vowel/trailing jamo, emoji skin-tone modifiers.
 	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) ||
@@ -228,16 +201,12 @@ func truncateBytes(b []byte, maxBytes int) string {
 		}
 		cut = cut[:len(cut)-1]
 	}
-	// A rune-boundary cut can still land inside a grapheme cluster, and
-	// the following rune alone decides whether the kept tail is whole:
-	// 511*"a" + "e" (+U+0301 in the full input) at max 512 kept a bare
-	// "e" — a different letter — while the same prefix with NO following
-	// mark is a complete "e" and must stay. So walk the FULL input from
-	// the cut: if the rune after the cut extends the last kept cluster
-	// (combining mark, Hangul vowel/trailing jamo, skin-tone modifier, or
-	// the second half of a flag pair), drop that whole last cluster.
-	// Interior invalid bytes (RuneError,1 in the full input) extend
-	// nothing and keep the prefix as-is.
+	// A rune-boundary cut can still split a grapheme cluster, and only the
+	// rune after the cut in the full input tells: 511*"a" + "e" + U+0301 at
+	// max 512 must not keep a bare "e" (a different letter), while without
+	// the mark the "e" is complete and stays. If that rune extends the last
+	// kept cluster (extendsGrapheme), drop the whole cluster. An invalid
+	// byte there extends nothing.
 	if len(cut) == 0 {
 		return ""
 	}
@@ -274,10 +243,10 @@ func extendsGrapheme(prefix []byte, next rune) bool {
 	return n%2 == 1
 }
 
-// dropLastGrapheme removes the final cluster from b: the last base rune
-// plus any grapheme-tail runes that extend it (and, for a flag, the pair
-// mate — dropLastGrapheme only reaches a regional run when extendsGrapheme
-// saw an odd count, i.e. a lone half, which is itself the cluster).
+// dropLastGrapheme removes the final cluster from b: trailing grapheme-tail
+// runes plus their base. For a flag it drops one regional indicator: it is
+// reached only after extendsGrapheme saw an odd run, whose lone trailing
+// half is the cluster.
 func dropLastGrapheme(b []byte) []byte {
 	for len(b) > 0 {
 		r, size := utf8.DecodeLastRune(b)
@@ -292,20 +261,18 @@ func dropLastGrapheme(b []byte) []byte {
 	return b
 }
 
-// drainCapBytes bounds how much of an HTTP error body is read-and-discarded
-// after the snippet is taken, so the keep-alive connection can be reused
-// instead of closed. Bodies larger than this are closed unread (the
-// transport closes the connection; correct, just not reusable).
+// drainCapBytes bounds how much of an HTTP body is read and discarded so
+// the keep-alive connection can be reused. Past it the transport closes the
+// connection (correct, just not reusable).
 const drainCapBytes = 1 << 20
 
-// ReadSnippet reads up to max bytes from r for display, then drains up
-// to drainCapBytes more so r's connection can be reused. Returns the
-// display bytes (untrimmed; callers truncate/trim as before) and the
-// first read/drain error, if any: a truncated body is why a status
-// error often carries no hint, so it joins the status rather than
-// vanishing. A drain error alone (the snippet already landed)
-// joins too — the body was incomplete even though its head was not.
-func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
+// readSnippet reads up to max bytes from r for display, then drains up to
+// drainCapBytes more for connection reuse. It returns the untrimmed display
+// bytes and the read error, else the drain error: a truncated body is why a
+// status error often carries no hint, so callers join the error to the
+// status, and a drain error means the body was incomplete even if its head
+// was not.
+func readSnippet(r io.Reader, max int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, max))
 	_, derr := io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
 	if err != nil {
@@ -315,28 +282,23 @@ func ReadSnippet(r io.Reader, max int64) ([]byte, error) {
 }
 
 // DrainBody reads r to EOF (bounded by drainCapBytes) so its connection
-// returns to the pool instead of being closed unread by a bare Close.
-// Callers that decode a capped prefix (a JSON LimitReader) or bail early
-// (an oversized poll, a conflict) leave the tail unread, and Close alone
-// discards that connection: the next retry pays a fresh TCP+TLS handshake.
-// Past the cap the connection closes unread — correct, just not reusable.
+// returns to the pool. Callers that decode a capped prefix (a JSON
+// LimitReader) or bail early (an oversized poll, a conflict) leave a tail,
+// and a bare Close then discards the connection, so the next retry pays a
+// fresh TCP+TLS handshake.
 func DrainBody(r io.Reader) {
 	_, _ = io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
 }
 
-// StatusSnippetMaxBytes bounds an HTTP status error's display body:
-// StatusSnippet takes these bytes and truncates to the same count (a
-// no-op guard against a bound change), so every status error carries
-// at most this much body text.
+// StatusSnippetMaxBytes bounds an HTTP status error's display body text.
 const StatusSnippetMaxBytes = 512
 
-// StatusSnippet reads r's display snippet for an HTTP status error:
-// the StatusSnippetMaxBytes head, home-redacted, plus the read error
-// to join next to the status. One definition for every status-error
-// type (github.statusError, ntfy.pollStatusError, backend's grok RPC),
-// whose 512 literals previously had to move together by hand.
+// StatusSnippet reads r's display snippet for an HTTP status error: the
+// StatusSnippetMaxBytes head, home-redacted, plus the read error to join
+// next to the status. Shared by every status-error type
+// (github.statusError, ntfy.pollStatusError, backend's grok RPC).
 func StatusSnippet(r io.Reader) (string, error) {
-	msg, err := ReadSnippet(r, StatusSnippetMaxBytes)
+	msg, err := readSnippet(r, StatusSnippetMaxBytes)
 	return RedactHome(TruncateBytes(msg, StatusSnippetMaxBytes)), err
 }
 
@@ -350,7 +312,7 @@ var ErrFileTooLarge = errors.New("file exceeds read cap")
 
 // ReadCappedFile reads at most limit+1 bytes of path, so a file larger
 // than limit reports ErrFileTooLarge (with the limit+1 bytes) instead of
-// buffering whole. The fd closes on every path.
+// buffering whole.
 func ReadCappedFile(path string, limit int) ([]byte, error) {
 	if limit < 0 {
 		return nil, fmt.Errorf("ReadCappedFile: negative limit %d", limit)
@@ -370,13 +332,11 @@ func ReadCappedFile(path string, limit int) ([]byte, error) {
 	return b, nil
 }
 
-// OnceWriter forwards writes to w and remembers the first write
-// error. Callers whose output must reach the operator (a streamed
-// remote run) check Err after the run: an ssh copy may surface the
-// failure as a short write on its own path, or a writer that swallows
-// errors would otherwise read as a clean run with silently truncated
-// output. Safe for concurrent use: ssh copies stdout and stderr from
-// separate goroutines.
+// OnceWriter forwards writes to w and remembers the first write error or
+// short write. Callers whose output must reach the operator (a streamed
+// remote run) check Err after the run, else a failed write reads as a clean
+// run with truncated output. Safe for concurrent use: ssh copies stdout and
+// stderr from separate goroutines.
 type OnceWriter struct {
 	mu  sync.Mutex
 	w   io.Writer
@@ -394,8 +354,7 @@ func (w *OnceWriter) Err() error {
 }
 
 func (w *OnceWriter) Write(p []byte) (int, error) {
-	// The inner write is under the lock too: the wrapped writer (a terminal, a bytes.Buffer) need not
-	// be safe for concurrent use.
+	// The wrapped writer (a terminal, a bytes.Buffer) need not be safe for concurrent use.
 	w.mu.Lock()
 	n, err := w.w.Write(p)
 	if w.err == nil {
@@ -414,11 +373,10 @@ func (w *OnceWriter) Write(p []byte) (int, error) {
 const ErrorSnippetBytes = 64 << 10
 
 // Writer adapts an io.Writer with a hard byte cap shared across calls.
-// Write and Err are safe for concurrent use: exec.Cmd only serializes a
-// single Writer shared by Stdout and Stderr, while x/crypto/ssh copies
-// stdout and stderr from separate goroutines onto the same writer —
-// without the mutex the cap check, the inner (usually bytes.Buffer)
-// write, and the error state race and corrupt the capture.
+// Write and Err are safe for concurrent use: exec.Cmd serializes a Writer
+// shared by Stdout and Stderr, but x/crypto/ssh copies both from separate
+// goroutines, and the cap check, inner write (usually a bytes.Buffer) and
+// error state would race.
 type Writer struct {
 	mu  sync.Mutex
 	w   io.Writer
@@ -428,8 +386,8 @@ type Writer struct {
 
 // Err returns the first error Write hit (ErrOverflow or the inner
 // writer's), or nil. Callers whose success depends on the captured bytes
-// must check it: os/exec may report a pipe-close exit instead of the
-// copy error, which would silently pass truncated output off as success.
+// must check it: os/exec may report a pipe-close exit instead of the copy
+// error, passing truncated output as success.
 func (w *Writer) Err() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -476,12 +434,10 @@ func (w *Writer) Write(p []byte) (int, error) {
 }
 
 // stripControls drops C0/C1 controls except tab, and bidi/format runes that
-// can spoof displayed text. Interior invalid UTF-8 bytes become U+FFFD (one
-// per byte, matching Snippet's remapping path and DisplayPath): kept raw,
-// they reached the terminal verbatim and could also combine across a
-// dropped rune into a valid control/format rune (e.g. C2, a dropped \x18,
-// then 85 forming U+0085) — replacing them on sight removes that synthesis
-// hazard too.
+// can spoof displayed text. Invalid UTF-8 bytes become U+FFFD (one per
+// byte, as in Snippet and DisplayPath) on sight: kept raw, they would reach
+// the terminal and could combine across a dropped rune into a valid control
+// (C2, a dropped \x18, then 85 forms U+0085).
 func stripControls(b []byte) []byte {
 	has := false
 	for _, c := range b {

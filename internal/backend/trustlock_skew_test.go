@@ -7,17 +7,15 @@ import (
 	"time"
 )
 
-// A future-dated lock mtime (clock step forward, holder on a skewed
-// clock, or a restored file) must not make a live lock look stale:
-// the old mtime-age stale-break removed it at once and a second
-// holder entered alongside. Staleness now needs staleAfter of
-// monotonic observation, so the waiter must time out with the live
-// holder's file untouched (this test shrinks the acquire deadline below
-// staleAfter; production keeps it above, see TestTrustLockRecoversCrashedHolder).
+// A future-dated lock mtime (clock step forward, holder on a skewed clock,
+// restored file) must not make a live lock look stale and let a second
+// holder in: staleness needs staleAfter of monotonic observation, so the
+// waiter times out with the live holder's file untouched (the deadline here
+// is below staleAfter; production keeps it above, see
+// TestTrustLockRecoversCrashedHolder).
 func TestTrustLockFutureMtimeDoesNotStaleBreakLiveLock(t *testing.T) {
-	// Shrink the production acquire timeout: the waiter must still time
-	// out (staleAfter is 30s, far above this), but the test must not burn
-	// the full timeout of wall clock on every `make test`.
+	// Short acquire timeout (staleAfter is 30s, far above it) so the test
+	// does not wait the production timeout on every `make test`.
 	old := lockTimeout
 	lockTimeout = 200 * time.Millisecond
 	defer func() { lockTimeout = old }()
@@ -27,7 +25,7 @@ func TestTrustLockFutureMtimeDoesNotStaleBreakLiveLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer holder.release()
-	// Age it far past staleAfter in wall-clock terms.
+	// Wall-clock age far past staleAfter.
 	past := time.Now().Add(-24 * time.Hour)
 	if err := os.Chtimes(holder.path, past, past); err != nil {
 		t.Fatal(err)

@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// Invisible Cf/Mn runes older sets missed must not survive display
+// Invisible Cf/Mn runes must not survive display
 // sanitizers or pass HasControl: Arabic number/head marks, shorthand/
 // musical format, tag characters, and Mongolian free variation
 // selectors are all dropped by IDNA mapping (two spellings collapse
-// onto one A-label) and invisible in identifiers, so HasControl —
-// the one session/branch/TERM gate — must refuse them and
+// onto one A-label) and invisible in identifiers, so HasControl
+// (the one session/branch/TERM gate) must refuse them and
 // Snippet/TruncateBytes must not pass them to the terminal.
 func TestInvisibleFormatRunesRefusedAndDropped(t *testing.T) {
 	t.Parallel()

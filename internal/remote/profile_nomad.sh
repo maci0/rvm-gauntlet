@@ -71,7 +71,7 @@ if [ ! -x "$dir/nomad" ]; then
   fi
   mkdir -p "$HOME/.sortie/nomad"
   # Per-process temp beside the destination; mv -T refuses a non-empty target, so the
-  # first racing rerun to rename wins and the others drop their copy.
+  # first racing rerun wins and the others drop their copy.
   tmp=$(mktemp -d "$HOME/.sortie/nomad/.install-XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$tmp/nomad.zip" "$NOMAD_ZIP_URL"

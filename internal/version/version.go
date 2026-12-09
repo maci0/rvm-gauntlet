@@ -1,7 +1,6 @@
-// Package version parses and orders release versions (a.b.c with an
-// optional leading v) for the only two consumers that need it: cli's
-// self-update check and github's release-cache pruning. One parser, so a
-// wrapped or rejected tag means the same thing in both layers.
+// Package version parses and orders release versions (a.b.c, optional
+// leading v) for cli's self-update check and github's release-cache pruning,
+// so a wrapped or rejected tag means the same in both.
 package version
 
 import (
@@ -10,9 +9,9 @@ import (
 )
 
 // Parse parses tag as dot-separated decimal components with an optional
-// leading v. ok is false for anything else (empty component, suffix,
-// overflow past int64). Components are int64 so Parse serves both cli's
-// fixed three-component versions and github's variable-length cache tags.
+// leading v; ok is false otherwise (empty component, suffix, int64
+// overflow). It serves cli's three-component versions and github's
+// variable-length cache tags.
 func Parse(tag string) ([]int64, bool) {
 	s := strings.TrimPrefix(tag, "v")
 	if s == "" {
@@ -39,9 +38,9 @@ func Parse(tag string) ([]int64, bool) {
 	return out, true
 }
 
-// Compare orders pre-parsed tags: parseable before unparseable, missing
-// components count as zero, so a shorter tag sorts below its extension.
-// Taking parsed tags lets a sort parse each tag once.
+// Compare orders pre-parsed tags: an unparseable tag sorts below a parseable one,
+// and missing components count as zero (1.2 equals 1.2.0).
+// Parsed input lets a sort parse each tag once.
 func Compare(pa []int64, oka bool, pb []int64, okb bool) int {
 	if oka && okb {
 		for i := range max(len(pa), len(pb)) {

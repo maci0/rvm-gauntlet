@@ -9,12 +9,11 @@ import (
 )
 
 // TestSetupCloneRaceConverges: two setup.sh runs racing before either has
-// a checkout must not fail the loser with "destination already exists" —
-// a plain clone into $WORKDIR made the racing retry error out (and the
-// launch rollback then wiped the winner's checkout). Cloning into a
-// per-process temp and renaming into place converges: both runs exit 0
-// and one whole checkout remains. The git stub performs a real clone
-// (local path) with a delay so the race window is wide.
+// a checkout must both exit 0 leaving one whole checkout. A plain clone
+// into $WORKDIR fails the loser with "destination already exists", and
+// launch rollback then wipes the winner's checkout; cloning into a
+// per-process temp and renaming into place converges. The git stub does a
+// real clone (local path) with a delay to widen the race window.
 func TestSetupCloneRaceConverges(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git needed for the clone race")

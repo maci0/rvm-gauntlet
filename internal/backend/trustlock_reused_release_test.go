@@ -22,10 +22,9 @@ func TestTrustLockReleaseKeepsSuccessorWithReusedInode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("successor acquire: %v", err)
 	}
-	// When the filesystem recycles a's inode for b's file, identity alone
-	// matches; only the versioned key tells them apart. (Best-effort on
-	// filesystems that do not recycle here — the assertion below must hold
-	// either way.)
+	// If the filesystem recycles a's inode for b's file, only the versioned
+	// key tells them apart. (Not every filesystem recycles here; the
+	// assertion holds either way.)
 	a.release()
 	if _, err := os.Stat(b.path); err != nil {
 		t.Fatalf("successor lock removed by predecessor release on reused inode: %v", err)

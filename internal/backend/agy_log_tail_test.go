@@ -10,8 +10,8 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// A long agy's log must not buffer whole on every Status poll: the tail
-// window keeps the refusal markers while bounding the read.
+// A long agy log must not be read whole on every Status poll: the tail
+// window bounds the read and keeps the refusal markers.
 func TestAgyLogTailBoundsRead(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)

@@ -6,9 +6,9 @@ import (
 	"unicode/utf8"
 )
 
-// A byte cut inside a grapheme cluster stranded the base half: 511*"a" +
-// "e"+U+0301 (NFD é) at max 512 kept a bare "e", displaying a different
-// letter than the input. The incomplete cluster is dropped whole.
+// A byte cut inside a grapheme cluster drops the incomplete cluster
+// whole: 511*"a" + "e"+U+0301 (NFD é) at max 512 must not keep a bare
+// "e", displaying a different letter than the input.
 func TestTruncateBytesDropsSplitGrapheme(t *testing.T) {
 	t.Parallel()
 	got := TruncateBytes([]byte(strings.Repeat("a", 511)+"e\u0301"+"b"), 512)
@@ -37,10 +37,9 @@ func TestTruncateBytesDropsSplitGrapheme(t *testing.T) {
 	}
 }
 
-// Snippet on invalid UTF-8 passed bytes through verbatim when no control
-// rune was present ("\xffok" stayed invalid) while an ESC-bearing variant
-// was mapped to valid text: same sink, encoding depended on input. Invalid
-// bytes now become U+FFFD on every path.
+// Snippet turns invalid bytes into U+FFFD on every path: "\xffok" (no
+// control rune, fast path) must not stay invalid while an ESC-bearing
+// variant is mapped to valid text.
 func TestSnippetInvalidUTF8BecomesReplacement(t *testing.T) {
 	t.Parallel()
 	for _, in := range []string{"\xffok\x80", "ok\xff"} {

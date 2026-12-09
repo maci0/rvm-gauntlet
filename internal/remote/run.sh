@@ -4,26 +4,21 @@
 # shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
 export PATH="$D/bin:$PATH" MICROAGENT_CONFIG="$D/microagent.toml"
-# One-shot guard: run.sh is normally launched once by setup.sh in tmux, but a
-# replay (direct invocation, tmux died and the launcher retries setup.sh)
-# must not run gauntlet twice — duplicate commits, pushes and review passes.
-# The marker is claimed atomically (noclobber create) before gauntlet starts
-# and exit-code is recorded as before; a second execution, live or finished,
-# is a no-op. A stale marker from a killed run blocks only a manual relaunch,
-# never an automatic one: nothing re-runs run.sh on its own after a kill.
-# The claim is synced before gauntlet starts: without it a VM crash/power
-# loss can roll the marker back while gauntlet's commits/pushes survive, so
-# a relaunch (setup.sh retry after the crash) re-runs the whole gauntlet —
-# duplicate commits, pushes and review passes. A sync failure must not
-# skip the run (the run's work is the point), so it is loud but proceeds:
-# the unsynced claim still guards a plain replay, only not a crash replay.
+# One-shot guard: a replay (direct invocation, or setup.sh retried after tmux
+# died) must not run gauntlet twice (duplicate commits, pushes and review
+# passes). The marker is claimed atomically (noclobber) before gauntlet
+# starts; a second execution, live or finished, is a no-op. A stale marker
+# from a killed run blocks only a manual relaunch: nothing re-runs run.sh
+# after a kill. The claim is synced so a VM crash cannot roll it back while
+# gauntlet's pushes survive. A sync failure is loud but proceeds: the
+# unsynced claim still guards a plain replay, only not a crash replay.
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
 fi
 sync || echo "sortie: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
 cd "$WORKDIR" || exit 1
-# gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which overrides the checkout's
-# core.sshCommand (setup.sh's deploy-key command for host alias sortie-github), so every push failed.
+# gauntlet sets GIT_SSH_COMMAND=ssh unless already set, which would override the checkout's
+# core.sshCommand (setup.sh's deploy-key command for alias sortie-github) and fail every push.
 if ssh_cmd=$(git config core.sshCommand); then
   export GIT_SSH_COMMAND="$ssh_cmd"
 fi
@@ -44,13 +39,10 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
   done
   if [ -e "$READY" ]; then
     echo "sortie: the agent reports:"
-    # head -c counts bytes: a multi-byte rune straddling byte 4000
-    # (3999 ASCII + a 4-byte emoji) would print a lone lead byte.
-    # iconv -c drops the split tail (and any other invalid byte) so
-    # the summary stays valid UTF-8. Its exit status is 1 on exactly
-    # that incomplete tail, so it cannot gate the fallback: probe
-    # for iconv first, and only fall back to the raw head when it is
-    # absent (a VM without iconv shows the split byte, as before).
+    # head -c counts bytes and can split a rune at byte 4000; iconv -c
+    # drops the split tail (and any invalid byte). iconv exits 1 on that
+    # tail, so probe for it instead of using its status; without iconv
+    # the raw head shows the split byte.
     if command -v iconv >/dev/null 2>&1; then
       summary=$(head -c 4000 "$READY" | iconv -f UTF-8 -t UTF-8 -c 2>/dev/null || true)
     else
@@ -78,20 +70,13 @@ for a in "${ARGS[@]}"; do
 done
 gauntlet "${ARGS[@]}" "${extra[@]}" "${log[@]}"
 code=$?
-# The exit-code file is how `wait` learns the result: a failed write must be
-# loud here (and the run counts as not-exited), never a silent missing file
-# that `wait` reports as "gone" with no run state at all.
-# Record via temp + rename, synced on both sides of it: a plain >
-# truncation torn by a kill mid-write leaves an empty/partial exit-code —
-# which setup.sh's guard reads as "finished" and wait misparses — while
-# the rename publishes the whole record or none, so a rerun (blocked by
-# the guard anyway) can never observe a half-written status. The syncs
-# close the crash window the rename alone leaves: without them a VM
-# crash can roll exit-code back to absent while gauntlet's pushes
-# survive, and `wait` plus a setup retry then disagree about a finished
-# run (re-running it). The release touch is synced for the same reason:
-# an unsynced release file can vanish on crash while the run that
-# created it is already gone.
+# exit-code is how `wait` learns the result: a failed write is loud (the run
+# counts as not-exited), never a silent missing file `wait` reports as "gone".
+# Temp + rename publishes it whole or not at all (a torn > write would read
+# as "finished" to setup.sh's guard and misparse in wait). The syncs keep a
+# VM crash from rolling exit-code back while gauntlet's pushes survive,
+# which would make a setup retry re-run it. The release touch is synced so
+# it cannot vanish on crash after the run that created it is gone.
 if ! { printf '%s\n' "$code" > "$D/.exit-code.tmp.$$" && sync && mv -f "$D/.exit-code.tmp.$$" "$D/exit-code" && sync; }; then
   rm -f "$D/.exit-code.tmp.$$"
   echo "sortie: failed to record exit code $code in $D/exit-code" >&2
@@ -101,13 +86,10 @@ if [ -n "$CLOUD" ] && [ -z "$KEEP" ]; then
   touch "$RELEASE" && sync
   echo "VM released: the agent ends its turn at its next check and the provider recycles the VM after that."
 fi
-# Keep the pane open on the shell that ran us. $0 is this script's path
-# (the shebang runs the interpreter with the script as its argument), so
-# exec'ing $0 would just re-run this script into its one-shot guard and
-# close the pane over the message above. $BASH is the running bash's own
-# absolute path, set by bash itself; prefer $SHELL (the login shell the
-# user expects) when it names an executable, else $BASH. A bare exec would
-# re-resolve on the (possibly $D/bin-prepended, musl-minimal) PATH.
+# Keep the pane open in a shell: $SHELL (the user's login shell) when
+# executable, else $BASH (the running bash's absolute path). Not $0: that is
+# this script, which would hit its one-shot guard and close the pane. Not a
+# bare name: it would re-resolve on the $D/bin-prepended, musl-minimal PATH.
 if [ -n "${SHELL:-}" ] && [ -x "${SHELL}" ]; then
   exec "${SHELL}" || { echo "sortie: failed to exec shell ${SHELL}" >&2; exit 1; }
 fi

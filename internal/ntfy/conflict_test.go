@@ -18,7 +18,7 @@ func TestWaitAddressConflicting(t *testing.T) {
 	}))
 	defer srv.Close()
 	// One-minute timeout proves the refusal is prompt: a conflicting poll must
-	// not retry until the timeout (the regression this guards took the full timeout).
+	// not retry until the timeout.
 	c := &Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}
 	start := time.Now()
 	_, err := c.WaitAddress(context.Background(), "topic", time.Minute, func() error { return nil })

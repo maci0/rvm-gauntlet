@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestSharedDefaultHTTPClient pins the pooling fix: New and the zero-value
+// TestSharedDefaultHTTPClient pins pooling: New and the zero-value
 // fallback must share one *http.Client so one Transport pools connections
 // across calls instead of a fresh Transport per request.
 func TestSharedDefaultHTTPClient(t *testing.T) {

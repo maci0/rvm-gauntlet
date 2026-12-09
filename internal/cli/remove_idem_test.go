@@ -7,14 +7,13 @@ import (
 	"testing"
 )
 
-// TestRemoveRerunAfterWipe proves rm converges when a previous rm already
-// wiped the machine and saved the log, then died before forgetting the
-// session (crash or Ctrl-C in the last steps). Re-running rm must succeed:
-// the gone session dir is already the wiped state, and the saved log — now
-// the only copy — must not be truncated by a first empty save.
+// TestRemoveRerunAfterWipe: a previous rm wiped the machine and saved the
+// log, then died before forgetting the session (crash or Ctrl-C). A rerun
+// succeeds (the gone session dir is the wiped state) without truncating the
+// saved log, now the only copy, with an empty save.
 func TestRemoveRerunAfterWipe(t *testing.T) {
 	f := newFixture(t)
-	// First rm: drains log, checks work, wipes. Machine work is pulled so rm proceeds.
+	// First rm drains the log, checks work, wipes; the pull lets it proceed.
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -38,7 +37,7 @@ func TestRemoveRerunAfterWipe(t *testing.T) {
 	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), "review log") {
 		t.Errorf("rerun truncated the only saved log: %q", b)
 	}
-	// Third rm: no session anywhere; must not resurrect or destroy the log.
+	// Third rm: no session anywhere; the log is neither resurrected nor destroyed.
 	_ = f.run("rm", f.s.ID)
 	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), "review log") {
 		t.Errorf("third rm damaged the saved log: %q", b)

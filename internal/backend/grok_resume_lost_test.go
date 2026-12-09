@@ -13,19 +13,17 @@ import (
 )
 
 // TestGrokResumeLostResponseAdoptsOnce: the follow-up POST lands
-// server-side but its reply is dropped (ambiguous failure). Resume must
-// reconcile by re-reading status: finding the agent left Finished, it
-// adopts the landed follow-up (resumed=true, one send) instead of
-// returning the RPC error — the next poll re-reading Finished could
-// otherwise send a second identical follow-up. A genuine send failure
-// (status still Finished) must still error and allow a retry send.
+// server-side but its reply is dropped. Resume re-reads status and, the
+// agent having left Finished, adopts the landed follow-up (resumed=true,
+// one send) instead of returning the RPC error, after which a poll could
+// send a duplicate. A genuine send failure (status still Finished) still
+// errors and allows a retry send.
 func TestGrokResumeLostResponseAdoptsOnce(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	var followups atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
-			// First send lands server-side, then the reply is dropped:
-			// 503 after recording the follow-up.
+			// First send: record the follow-up, then 503.
 			if followups.Add(1) == 1 {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				fmt.Fprint(w, `{"error":"lost"}`)

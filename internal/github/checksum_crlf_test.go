@@ -7,8 +7,8 @@ import (
 
 // TestChecksumForCRLF pins that a checksums.txt saved with CRLF endings (a
 // Windows checkout, an editor on another platform) still verifies:
-// bufio.Scanner's ScanLines strips the trailing CR, and this must keep
-// holding — a regression to Split on "\n" would fail every download there.
+// bufio.Scanner's ScanLines strips the trailing CR; splitting on "\n"
+// would fail every download there.
 func TestChecksumForCRLF(t *testing.T) {
 	t.Parallel()
 	sum := strings.Repeat("ab", 32)

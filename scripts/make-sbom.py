@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Emit a CycloneDX SBOM (JSON) for the modules compiled into sortie.
+"""Emit a CycloneDX SBOM (JSON) and THIRD-PARTY-LICENSES.txt for the modules compiled into sortie.
 
-Stdlib only: module list from `go list -deps` unioned over every release
-target (PLATFORMS below: a host-only listing omits darwin-only modules
-and claims linux-only ones for every shipped binary), SHA-256 hashes
-decoded from the h1: entries in go.sum (so the inventory is exactly
-what the build verified), license per module from its LICENSE/COPYING
-file. No network, no timestamp field: identical go.mod/go.sum yield
-identical bytes.
-Usage: make-sbom.py <output.json> <version>
+Stdlib only: modules from `go list -deps` unioned over PLATFORMS (a
+host-only listing omits darwin-only modules and claims linux-only ones
+for every binary), SHA-256 hashes decoded from go.sum h1: entries (the
+inventory the build verified), license from each module's
+LICENSE/LICENCE/COPYING file (license_file picks it for both outputs).
+No network, no timestamp: identical go.mod/go.sum yield identical bytes.
+Usage: make-sbom.py <output.json> <licenses.txt> <version>
 """
 
 import base64
@@ -21,8 +20,7 @@ import uuid
 
 MAIN = "github.com/maci0/sortie"
 
-# Release targets (`make release`): the SBOM covers every shipped binary,
-# so the module set is the union over all of them, not the build host's.
+# Release targets (`make release`); the SBOM covers every shipped binary.
 PLATFORMS = (
     ("linux", "amd64"),
     ("linux", "arm64"),
@@ -53,32 +51,30 @@ def classify(text: str) -> "str | None":
     return None
 
 
-def module_license(mod_dir: str) -> "str | None":
-    try:
-        names = sorted(os.listdir(mod_dir))
-    except OSError:
-        return None
-    for name in names:
+LICENSES_HEADER = (
+    b"Third-party licenses for modules compiled into sortie.\n"
+    b"Each module is under its own license below; this project is under\n"
+    b"the license in the accompanying asset LICENSE (GNU AGPL v3).\n"
+    b"\n"
+)
+
+
+def license_file(mod_dir: str) -> "str | None":
+    """First regular file, by sorted name, named LICENSE*/LICENCE*/COPYING*
+    in any case, excluding *.go (LICENSE_test.go); NOTICE alone is none."""
+    for name in sorted(os.listdir(mod_dir)):
         low = name.lower()
-        # LICENSE_test.go etc. are not license files; NOTICE alone is not one either.
         if not low.startswith(("license", "licence", "copying")) or low.endswith(".go"):
             continue
         path = os.path.join(mod_dir, name)
-        if not os.path.isfile(path):
-            continue
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                return classify(fh.read())
-        except OSError:
-            return None
+        if os.path.isfile(path):
+            return path
     return None
 
 
 def go_sum_hashes() -> "dict[tuple[str, str], str]":
     hashes = {}
-    # go.sum is the verified inventory the SBOM claims to reflect; a missing
-    # or unreadable go.sum must fail the release, not silently emit an SBOM
-    # with no hashes.
+    # A missing or unreadable go.sum fails the release, never a hashless SBOM.
     with open("go.sum", encoding="utf-8") as fh:
         for line in fh:
             parts = line.split()
@@ -97,18 +93,14 @@ def go_sum_hashes() -> "dict[tuple[str, str], str]":
 
 
 def compiled_modules() -> "dict[str, tuple[str, str]]":
-    # Union over PLATFORMS with GOOS/GOARCH pinned per invocation: the
-    # ambient (or Makefile-exported host) target must not narrow the
-    # inventory to one OS, and `go list` for a foreign target still
-    # resolves Module.Dir from the shared module cache.
-    # GOFLAGS is rebuilt, not inherited: ambient tags/flags (e.g. a plain
-    # `go test` without ts_omit_*) would claim modules the shipped binary
-    # omits (tailscale.com/client/web + web-client-prebuilt JS assets) or
-    # drop modules it ships. The Makefile exports the shipped -tags set,
-    # so preserve any -tags= value it (or the caller) supplied verbatim
-    # and pin -mod=readonly; no ambient tag set means no tags, matching a
-    # plain `go list`. GOWORK/GOENV likewise pinned off so a stray
-    # workspace or `go env -w` cannot add/replace modules.
+    # GOOS/GOARCH pinned per PLATFORMS entry so the ambient target cannot
+    # narrow the inventory; a foreign target still resolves Module.Dir from
+    # the shared module cache. GOFLAGS is rebuilt, not inherited, so ambient
+    # flags cannot claim modules the binary omits (tailscale.com/client/web,
+    # web-client-prebuilt) or drop ones it ships: keep only a supplied
+    # -tags= (the Makefile exports the shipped set; none means no tags) and
+    # pin -mod=readonly. GOWORK/GOENV off so a stray workspace or
+    # `go env -w` cannot add/replace modules.
     tags = ""
     m = re.search(r"(?:^|\s)-tags=([^\s]+)", os.environ.get("GOFLAGS", ""))
     if m:
@@ -138,14 +130,22 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print("usage: make-sbom.py <output.json> <version>", file=sys.stderr)
+    if len(sys.argv) != 4:
+        print("usage: make-sbom.py <output.json> <licenses.txt> <version>", file=sys.stderr)
         return 2
-    out_path, version = sys.argv[1], sys.argv[2]
+    out_path, licenses_path, version = sys.argv[1], sys.argv[2], sys.argv[3]
     hashes = go_sum_hashes()
     components = []
+    texts = [LICENSES_HEADER]
     for path, (ver, mod_dir) in sorted(compiled_modules().items()):
-        spdx = module_license(mod_dir)
+        lic_path = license_file(mod_dir)
+        if lic_path is None:
+            print("make-sbom: %s %s: no license file in %s" % (path, ver, mod_dir), file=sys.stderr)
+            return 1
+        with open(lic_path, "rb") as fh:
+            text = fh.read()
+        texts.append(b"=== %s %s ===\n%s\n\n" % (path.encode(), ver.encode(), text))
+        spdx = classify(text.decode("utf-8", errors="replace"))
         lic = ({"id": spdx} if spdx else {"name": "NOASSERTION"})
         comp = {
             "type": "library",
@@ -158,9 +158,8 @@ def main() -> int:
         digest = hashes.get((path, ver))
         if digest:
             comp["hashes"] = [{"alg": "SHA-256", "content": digest}]
-        # Fail the release rather than ship an inventory a scanner cannot
-        # use: every compiled module must carry a classified license and
-        # the go.sum-verified hash (missing go.sum already fails above).
+        # Every compiled module needs a classified license and a go.sum
+        # hash, else the release fails rather than ship an unusable inventory.
         if spdx is None or digest is None:
             print(
                 "make-sbom: %s %s: %s"
@@ -194,6 +193,8 @@ def main() -> int:
     with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(payload, fh, indent=2, sort_keys=True)
         fh.write("\n")
+    with open(licenses_path, "wb") as fh:
+        fh.write(b"".join(texts))
     return 0
 
 

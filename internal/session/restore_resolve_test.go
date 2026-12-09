@@ -12,8 +12,8 @@ import (
 // promises: a state dir restored from a home backup onto a new machine
 // records the old absolute repo path, which no longer exists. Resolve by
 // path then misses, so the restored session must still be reachable from
-// the (re-cloned) repo at its new path — matched by GitHub repo identity,
-// newest first — while a different repo's session is never picked.
+// the (re-cloned) repo at its new path (matched by GitHub repo identity,
+// newest first), while a different repo's session is never picked.
 // A live (existing) Dir that differs blocks the fallback: that is a real
 // different repo, not a restore.
 func TestResolveRestoredMovedRepo(t *testing.T) {

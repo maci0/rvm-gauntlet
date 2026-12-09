@@ -16,7 +16,7 @@ import (
 // an HTTP-date Retry-After parses against Client.now (wired from
 // cli.App.Now), not the host clock. Injected is real-now+2h and the hint
 // is injected+1s: a host-clock parse would wait ~2h, the injected parse
-// ~1s. The 15s ctx bounds the regression failure instead of hanging.
+// ~1s. The 15s ctx bounds a failing run instead of hanging.
 func TestAPIHonorsRetryAfterDateViaInjectedClock(t *testing.T) {
 	var hits atomic.Int32
 	injected := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
@@ -37,9 +37,9 @@ func TestAPIHonorsRetryAfterDateViaInjectedClock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	start := time.Now()
-	rel, err := c.latestRelease(ctx, "o/r")
+	rel, err := c.LatestRelease(ctx, "o/r")
 	if err != nil || rel.Tag != "v1" {
-		t.Fatalf("latestRelease = %q, %v; want v1 after one date-form 429 (injected clock)", rel.Tag, err)
+		t.Fatalf("LatestRelease = %q, %v; want v1 after one date-form 429 (injected clock)", rel.Tag, err)
 	}
 	if hits.Load() != 2 {
 		t.Errorf("hits = %d, want 2", hits.Load())

@@ -47,7 +47,7 @@ func TestGitCtxIgnoresEqNamedFilterDriver(t *testing.T) {
 	git("config", "filter.a=b.clean", script)
 	git("config", "filter.a=b.smudge", script)
 
-	overrides, envPins := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+	overrides, envPins, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	if strings.Contains(strings.Join(overrides, " "), "filter.a=b") {
 		t.Fatalf("-c overrides carry the =-named driver (git would split at the first =): %v", overrides)
 	}

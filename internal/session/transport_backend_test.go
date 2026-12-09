@@ -11,7 +11,7 @@ import (
 // Backend and Transport are one pairing (Provision always sets both): a
 // file contradicting it must not load, or vm dials/authenticates by
 // Transport while cli/backendFor keys by Transport and doctor/prepare by
-// Cloud() — two sources of truth for one machine kind. Empty Transport
+// Cloud(): two sources of truth for one machine kind. Empty Transport
 // stays loadable only with no Addr (legacy minimal files).
 func TestTransportMustMatchBackend(t *testing.T) {
 	st := Store{Dir: t.TempDir()}

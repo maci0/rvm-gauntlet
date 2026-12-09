@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// TestTrustAgyWorkspaceCap pins the trustedWorkspaces bound: the list
-// grows one entry per session dir and Release never removes entries,
-// so past maxTrustedWorkspaces a new trust must fail loudly instead
-// of the settings file growing without bound.
+// TestTrustAgyWorkspaceCap: trustedWorkspaces grows one entry per session
+// dir and Release never removes entries, so past maxTrustedWorkspaces a new
+// trust fails loudly rather than grow the settings file without bound.
 func TestTrustAgyWorkspaceCap(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -24,7 +23,7 @@ func TestTrustAgyWorkspaceCap(t *testing.T) {
 	if err := trustAgyWorkspace("/new"); err == nil {
 		t.Error("trustAgyWorkspace past cap succeeded")
 	}
-	// Already-trusted dir still short-circuits at cap (no growth).
+	// An already-trusted dir still short-circuits at cap (no growth).
 	if err := trustAgyWorkspace("/stale-0"); err != nil {
 		t.Errorf("trustAgyWorkspace for existing entry at cap: %v", err)
 	}

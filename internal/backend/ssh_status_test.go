@@ -10,9 +10,8 @@ import (
 )
 
 // sshServer.Status is the `ls`/`status` reachability probe for plain-SSH
-// sessions: Running when the server answers, Unknown when it does not.
-// It was at 0% coverage — a regression returning a constant would pass
-// every other test, since the CLI fixtures probe through their own path.
+// sessions: Running when the server answers, else Unknown. Only this test
+// catches a constant return: the CLI fixtures probe through their own path.
 func TestSSHServerStatusProbe(t *testing.T) {
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
@@ -20,7 +19,7 @@ func TestSSHServerStatusProbe(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	srv := sshtest.Start(t, client, server)
 	s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
-	// Probe is single-attempt, so unreachable cases fail fast regardless of vm.DialRetry.
+	// Single-attempt probe: unreachable cases fail fast regardless of vm.DialRetry.
 	if got := (sshServer{}).Status(context.Background(), s); got != Running {
 		t.Errorf("Status(reachable) = %v, want Running", got)
 	}

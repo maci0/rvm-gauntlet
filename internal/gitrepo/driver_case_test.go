@@ -31,7 +31,7 @@ func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 	git("init", "-q")
 	git("config", "filter.EvilDrv.clean", "evil-cmd")
 	git("config", "diff.MyDiff.textconv", "evil-cmd")
-	overrides, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+	overrides, _, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	joined := strings.Join(overrides, " ")
 	if !strings.Contains(joined, "filter.EvilDrv.clean=cat") {
 		t.Errorf("overrides = %v, want exact-case filter.EvilDrv.clean=cat", overrides)
@@ -44,7 +44,7 @@ func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 	}
 	// Functional: status through GitCtx must not execute the mixed-case driver.
 	// Commit first with no driver configured, then plant the driver config
-	// (as a crafted clone would) — planting before `add` would run it in
+	// (as a crafted clone would); planting before `add` would run it in
 	// the test's own setup git calls.
 	sentinel := filepath.Join(dir, "pwned")
 	script := filepath.Join(dir, "evil.sh")

@@ -1,12 +1,11 @@
 # Changelog
 
-All notable changes to sortie are documented here. This project
-follows [Semantic Versioning](https://semver.org/); while it is still
-0.x, breaking changes may land in minor releases, and any change that
-breaks a released interface is called out under a "Breaking" heading
-below. Releases are tagged `vX.Y.Z`, and the tag, the embedded version
-string, and the section here are kept in sync: `.github/workflows/release.yml`
-fails rather than publishing a tag with no section here.
+Notable changes to sortie, which follows [Semantic Versioning](https://semver.org/):
+while 0.x, minor releases may break interfaces, and any change that
+breaks a released interface is listed under "Breaking". Releases are
+tagged `vX.Y.Z`; the tag, embedded version string and section here
+match, and `.github/workflows/release.yml` refuses to publish a tag
+with no section here.
 
 ## 0.13.0
 
@@ -22,4 +21,27 @@ First release under the sortie name. Releases through 0.12.0 used the previous n
 ### Added
 
 - `-o json` (before the command) prints one JSON document from `up --detach`, `status`, `wait`, `pull`, `ls`, `rm`, `doctor`, `update` and `version`, and reports failures as a JSON error envelope on stderr. `sortie schema [COMMAND]` prints the [clispec](https://clispec.dev) 0.3 capability document.
-- Launch profiles: `--profile` selects gauntlet (default), shell, k0s, nomad, or bench; `--profile-file` runs your own script; `--env-file` uploads `NAME=VALUE` lines to the profile; `--image` runs the profile inside `docker run --privileged --network host`.
+- Launch profiles: `--profile` selects gauntlet (default), shell, k0s, nomad, bench, or geekbench; `--profile-file` runs your own script; `--env-file` uploads `NAME=VALUE` lines to the profile; `--image` runs the profile inside `docker run --privileged --network host`.
+- A Grok launch that fails before its address arrives quotes the agent's last chat message in the error (one line, controls stripped, 300 bytes at most), so a refusal or a failed step shows without opening Grok.
+- `doctor --backend=grok` warns about each live Grok agent sortie launched that no session tracks (running, finished, failed or paused, not archived), such as one whose session file was lost; `rm --force AGENT` archives one by its `bc-...` ID. The account's other Grok agents and rvm-gauntlet's are not listed.
+- `prune` forgets archived or cancelled Grok sessions and deletes their deploy keys, keeping saved logs; it never contacts the machine.
+
+### Changed
+
+- `rm` refuses to release a cloud machine it cannot reach, or one with no recorded address, since it cannot check the run or the checkout for unpushed work; `rm --force` releases it anyway.
+- `pull` drops `refs/remotes/sortie-<id>/*` refs for branches deleted on the machine.
+- `doctor --profile=NAME` checks what `up` needs for that profile; the git, microagent, token and identity checks apply to gauntlet, and a missing repository is a failed check (was a warning).
+- A `build.zig.zon` with a malformed `minimum_zig_version` fails setup instead of skipping the Zig install.
+- `sortie-git-safe.sh` pins drivers from worktree-scoped config too, has no 64-pin limit, finds the subcommand after `--git-dir`, `-c` and similar options, and adds `--no-ext-diff` to `diff`, `log` and `show`.
+
+### Fixed
+
+- agy: `up` named the tmux session `=NAME`, so later commands could not find it.
+- `rm` of a script profile stops the profile and its `--image` container before wiping the workdir.
+- Grok: a non-sole launch strips a boot terminal an earlier session left in the environment, and `rm` archives a paused agent.
+- A session file removed by a concurrent `rm` made `ls` warn of corruption and `rm --all` refuse.
+- `ls` re-reads a session before recording its tool versions, so it no longer writes back a session a concurrent command changed or removed.
+- Two `update` runs on one install directory take turns (Linux, macOS), so neither replaces the binary or its `.prev` rollback copy under the other.
+- `--profile-file` and `--env-file` paths keep Unicode spaces and format characters at their ends; only ASCII whitespace is trimmed.
+- Trust lock files are named `<id>.resume.lock` and `grok-env-<hash>.lock`, not `*.lock.lock`.
+- A Resume, boot-terminal deploy or Grok environment restore holding a trust lock times out after 15s, before another process could treat the lock as stale (30s) and break it.

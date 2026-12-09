@@ -289,16 +289,14 @@ func TestLatestReleaseAndAddDeployKey(t *testing.T) {
 	mux.HandleFunc("/repos/maci0/zos/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"tag_name": "v2.0.0"})
 	})
-	// AddDeployKey lists keys first (GET), then creates (POST): serve both on one path.
-	// Encoding the created key as a map would also satisfy the "id" decode, but answering
-	// the list with that object fails its []deployKey decode before the POST is reached.
+	// AddDeployKey lists keys first (GET, FindDeployKey) to adopt a key a lost POST
+	// response already created, then creates (POST): serve both on one path. The list
+	// must be an array, like the real API: a map would satisfy the POST's "id" decode
+	// but fail the list's []deployKey decode before the POST is reached.
 	mux.HandleFunc("/repos/maci0/zos/keys", func(w http.ResponseWriter, r *http.Request) {
-		// AddDeployKey lists first (GET, idempotent reconcile), then POSTs to create.
 		switch r.Method {
 		case http.MethodGet:
-			// AddDeployKey lists first (FindDeployKey) to adopt a key a lost
-			// POST response already created; empty list means create it.
-			// It expects an array, like the real API.
+			// Empty list: AddDeployKey must create the key.
 			if sawBody != nil {
 				t.Errorf("list after create")
 			}
@@ -313,9 +311,9 @@ func TestLatestReleaseAndAddDeployKey(t *testing.T) {
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
 	c := tlsTestClient(srv, "t")
-	rel, err := c.latestRelease(context.Background(), "maci0/zos")
+	rel, err := c.LatestRelease(context.Background(), "maci0/zos")
 	if err != nil || rel.Tag != "v2.0.0" {
-		t.Errorf("latestRelease = %q, %v", rel.Tag, err)
+		t.Errorf("LatestRelease = %q, %v", rel.Tag, err)
 	}
 	id, err := c.AddDeployKey(context.Background(), "maci0/zos", "sortie x", "ssh-ed25519 AAAA")
 	if err != nil || id != 99 {

@@ -130,3 +130,24 @@ func TestPollBadStatusAndBadURL(t *testing.T) {
 		t.Error("poll with malformed base URL succeeded")
 	}
 }
+
+// A poll body past maxPollBytes fails as soon as the cap is read, not after
+// the whole body: here the server then stalls, so reading on would hang.
+func TestPollStopsReadingAtCap(t *testing.T) {
+	t.Parallel()
+	line := strings.Repeat("x", 64<<10-1) + "\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for n := 0; n <= maxPollBytes; n += len(line) {
+			fmt.Fprint(w, line)
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL + "/", HTTP: srv.Client()}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := c.poll(ctx, "topic"); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Errorf("poll = %v, want the size cap error before the stalled rest", err)
+	}
+}

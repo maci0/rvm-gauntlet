@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// A config value containing "\nlocal\tfilter.x.clean=evil" forged a fake
-// local driver line in the plain tab/line listing, so driverOverrides
-// neutralized filter.x even though no such local driver exists. The -z
+// A config value containing "\nlocal\tfilter.x.clean=evil" would forge a
+// fake local driver line in a plain tab/line listing, making
+// driverOverrides neutralize a nonexistent local filter.x. The -z
 // framing keeps the value inside its own entry: no override for x, and
 // the real local driver on the next key still gets its override.
 func TestDriverOverridesNoForgedLocalLine(t *testing.T) {
@@ -24,7 +24,7 @@ func TestDriverOverridesNoForgedLocalLine(t *testing.T) {
 	git("init", "-q")
 	git("config", "filter.forge.clean", "echo a\nlocal\tfilter.x.clean=pwn")
 	git("config", "filter.real.clean", "evil-cmd")
-	overrides, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
+	overrides, _, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	joined := strings.Join(overrides, " ")
 	if strings.Contains(joined, "filter.x.clean") {
 		t.Fatalf("driverOverrides forged filter.x from a value: %v", overrides)

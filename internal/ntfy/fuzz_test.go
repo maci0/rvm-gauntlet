@@ -16,7 +16,7 @@ import (
 // bytes, and poll's answer gates which VM gets the SSH keys: an accepted
 // address must be exactly a tailcat= token (tc + >=20 [A-Za-z0-9_-]), the
 // first distinct report wins, a second different one is ErrConflict, and
-// malformed/oversized input must degrade to "no address" or an error --
+// malformed/oversized input must degrade to "no address" or an error,
 // never to a guessed address, a panic, or an unbounded read.
 func FuzzPoll(f *testing.F) {
 	for _, body := range []string{

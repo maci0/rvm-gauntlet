@@ -8,11 +8,10 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// validStoredVersion restates session's validVersion gate (unexported
-// there): <=64 bytes, [A-Za-z0-9.+-_] only. refreshVersions persists
-// releaseTag's result through Store.Save, so this is the pair boundary:
-// a tag releaseTag accepts but this oracle rejects must fail Save, and
-// one the oracle accepts must save cleanly.
+// validStoredVersion restates session's unexported validVersion gate:
+// <=64 bytes, [A-Za-z0-9.+-_] only. refreshVersions persists releaseTag's
+// result through Store.Save, so a tag releaseTag accepts but this oracle
+// rejects must fail Save, and one it accepts must save cleanly.
 func validStoredVersion(v string) bool {
 	if len(v) > 64 {
 		return false
@@ -26,13 +25,13 @@ func validStoredVersion(v string) bool {
 	return true
 }
 
-// FuzzReleaseTag fuzzes releaseTag over remote `--version` output: two
-// lines ("gauntlet <v>", "microagent <v>") from a machine the operator
-// may not control, whose result refreshVersions saves into the session
-// file. Accepted output must be exactly two lines with line n reading
-// "<name> <token>", the tag is "v"+token-minus-one-leading-v, and the
-// tag must survive (or fail closed at) the Store.Save version gate —
-// never reach the file in a form ls later prints unsanitized.
+// FuzzReleaseTag fuzzes releaseTag over remote `--version` output (two
+// lines, "gauntlet <v>" and "microagent <v>", from a machine the operator
+// may not control) that refreshVersions saves into the session file.
+// Accepted output is exactly two lines, line n reading "<name> <token>";
+// the tag is "v"+token-minus-one-leading-v and must pass (or fail closed
+// at) the Store.Save version gate, never reaching the file in a form ls
+// prints unsanitized.
 func FuzzReleaseTag(f *testing.F) {
 	for _, s := range []string{
 		"gauntlet 1.55.0\nmicroagent 2.0.1",
@@ -62,8 +61,8 @@ func FuzzReleaseTag(f *testing.F) {
 			name string
 		}{{0, "gauntlet"}, {1, "microagent"}} {
 			tag, ok := releaseTag(out, tc.n, tc.name)
-			// Independent oracle: exactly two lines, exactly two
-			// fields on line n, first field the expected name.
+			// Independent oracle: two lines, two fields on line n,
+			// first field the expected name.
 			var wantTag string
 			wantOK := len(lines) == 2
 			if wantOK {
@@ -81,8 +80,7 @@ func FuzzReleaseTag(f *testing.F) {
 			if !ok {
 				continue
 			}
-			// Pair assertion across the persistence boundary: Save
-			// is the real gate, the oracle only predicts it.
+			// Save is the real gate; the oracle only predicts it.
 			store := session.Store{Dir: t.TempDir()}
 			s := &session.Session{ID: "20261207-150405", Backend: "ssh"}
 			if tc.name == "gauntlet" {

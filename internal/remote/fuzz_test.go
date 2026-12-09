@@ -19,7 +19,7 @@ import (
 // runs the output under bash with a fixed probe, and requires every
 // variable and argument to come back byte-identical (after Path's
 // documented ~ expansion). Any breakout changes a value, the value count,
-// or the output — all asserted. Quote is POSIX single-quoting, valid in
+// or the output, all asserted. Quote is POSIX single-quoting, valid in
 // both bash and zsh; bash is the in-tree oracle (see TestRunScript).
 func FuzzRenderVarsQuoting(f *testing.F) {
 	add := func(id, dir, repo, branch, workdir, gn, ge, release, a1, a2 string, have, keep, cloud bool) {

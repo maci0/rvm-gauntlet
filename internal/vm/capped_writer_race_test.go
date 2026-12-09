@@ -20,8 +20,8 @@ func TestOutputConcurrentStreamsSharedBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer v.Close()
-	// Flood both streams past the 32MiB combined cap check would be slow;
-	// use many concurrent runs to maximise overlap of the two copy goroutines.
+	// Flooding both streams past the 32MiB combined cap would be slow; many
+	// concurrent runs maximise overlap of the two copy goroutines instead.
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {

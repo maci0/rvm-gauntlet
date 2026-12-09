@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,13 +24,12 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	if err != nil || !f.help {
 		t.Errorf("--help: %+v, %v", f, err)
 	}
-	// Empty/blank --backend= and --host= are usage errors (README: blank flag value is an
-	// error, not the default), as are missing values; --backend= is already pinned in
-	// TestParseRunFlags, the rest belong here.
+	// Empty/blank --backend= and --host= are usage errors (README: a blank flag value is an
+	// error, not the default), as are missing values; TestParseRunFlags also pins --backend=.
 	for _, bad := range [][]string{
 		{"--host"},     // missing value at end
 		{"--keep=x"},   // boolean with value
-		{"--backend="}, // blank value is an error (documented in README/CHANGELOG); only an empty env value counts as unset, never falls back to the default
+		{"--backend="}, // blank value is an error (README/CHANGELOG), never the default; only an empty env value is unset
 		{"--host="},    // blank value is an error, never falls back to the default
 		{"--host=box", "--backend=agy"},
 	} {
@@ -51,9 +52,9 @@ func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	// Stub gh like newFixture: doctor resolves a token via the gh CLI,
-	// and the real gh can burn the 30s tokenTimeout probing the host
-	// keyring under a temp HOME.
+	// Stub gh like newFixture: doctor resolves a token via gh, and the
+	// real gh can burn the 30s tokenTimeout probing the host keyring
+	// under a temp HOME.
 	ghStub := filepath.Join(home, "bin")
 	if err := os.MkdirAll(ghStub, 0o755); err != nil {
 		t.Fatal(err)
@@ -183,8 +184,7 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 		t.Errorf("microagentConfig default = %q", got)
 	}
 	// Path env: ASCII trim only (like SORTIE_SSH_KEY). A leading NBSP is a
-	// real path character, not padding: trimming it would silently
-	// point at the different file past it.
+	// path character: trimming it would silently point at another file.
 	t.Setenv("MICROAGENT_CONFIG", "\u00a0/somewhere/custom.toml")
 	if got := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
 		t.Errorf("microagentConfig NBSP-led = %q, want the NBSP kept", got)
@@ -204,13 +204,93 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	local := wipeCmd(s, false)
 	// qSessionDir renders the session dir remote.Quoted ("$HOME"/'.sortie/1207-150000'), never a
-	// bare ~/.sortie/... (an unquoted ~ would not expand mid-word in every shell), and the
-	// cloud suffix is raw ~/.sortie-release appended after it.
+	// bare ~/.sortie/... (not every shell expands ~ mid-word); the cloud suffix is a raw
+	// ~/.sortie-release appended after it.
 	if strings.Contains(local, ".sortie-release") || !strings.Contains(local, `"$HOME"/'.sortie/1207-150000'`) {
 		t.Errorf("local wipe = %q", local)
 	}
 	cloud := wipeCmd(s, true)
 	if !strings.Contains(cloud, "touch ~/.sortie-release && sync") {
 		t.Errorf("cloud wipe = %q", cloud)
+	}
+}
+
+// doctor checks what up needs for the chosen profile: only gauntlet needs
+// the GitHub token, microagent config and git identity, and it fails
+// outside a clean repo as up does.
+func TestDoctorFollowsProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Chdir(t.TempDir())
+	doctor := func(args ...string) string {
+		out := &bytes.Buffer{}
+		app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+		_ = app.doctor(context.Background(), args)
+		return out.String()
+	}
+	out := doctor("--backend=agy", "--profile=shell")
+	for _, gauntletOnly := range []string{"GitHub token", "microagent config", "pushed GitHub repo"} {
+		if strings.Contains(out, gauntletOnly) {
+			t.Errorf("doctor --profile=shell checks %q, which only gauntlet needs:\n%s", gauntletOnly, out)
+		}
+	}
+	if out := doctor("--backend=agy"); !strings.Contains(out, "FAIL  current dir is a clean, pushed GitHub repo") {
+		t.Errorf("doctor for gauntlet outside a repo does not fail the repo check:\n%s", out)
+	}
+}
+
+// rm's wipe stops the profile itself, not only its tmux session: a Nomad
+// agent takes tmux's SIGHUP as "reload config" and keeps running, and a
+// container started with --image outlives its docker client.
+func TestWipeCmdStopsProfileAndContainer(t *testing.T) {
+	home := t.TempDir()
+	s := &session.Session{ID: "1207-150000", Image: "ghcr.io/o/img:1"}
+	d := filepath.Join(home, ".sortie", s.ID)
+	bin := filepath.Join(home, "bin")
+	for _, p := range []string{d, bin} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	docker := "#!/bin/sh\necho \"$*\" >> \"$HOME/docker-args\"\n[ \"$1\" = ps ] && echo c1\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	profile := exec.Command("sleep", "30")
+	if err := profile.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- profile.Wait() }()
+	t.Cleanup(func() { _ = profile.Process.Kill() })
+	if err := os.WriteFile(filepath.Join(d, "profile.pid"), []byte(strconv.Itoa(profile.Process.Pid)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wipe := exec.Command("sh", "-c", wipeCmd(s, false))
+	wipe.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin", "TMUX_TMPDIR=" + home}
+	if out, err := wipe.CombinedOutput(); err != nil {
+		t.Fatalf("wipe: %v\n%s", err, out)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("wipe left the profile process running")
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "docker-args")); !strings.Contains(string(b), "\nstop c1\n") {
+		t.Errorf("docker calls = %q, want the sortie-%s container stopped", b, s.ID)
+	}
+	if _, err := os.Stat(d); err == nil {
+		t.Error("wipe left the session directory")
 	}
 }

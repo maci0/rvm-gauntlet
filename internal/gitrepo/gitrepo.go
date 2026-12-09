@@ -15,44 +15,36 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// gitTimeout bounds one local git call; without it a hung or prompting git
-// (credential ask, lock wait) hangs the caller forever.
+// gitTimeout bounds one local git call, so a hung or prompting git
+// (credential ask, lock wait) cannot block the caller forever.
 const gitTimeout = time.Minute
 
-// maxGitOutputBytes caps one git call's captured stdout+stderr (shared
-// budget). Git output here is paths, SHAs and status lines; a runaway git
-// must not grow this process without limit while it waits out the timeout.
+// maxGitOutputBytes caps one git call's captured stdout (stderr has its own
+// textbound.ErrorSnippetBytes cap). Output here is paths, SHAs and status
+// lines; a runaway git must not grow this process without limit until the
+// timeout.
 const maxGitOutputBytes = 32 << 20
 
-// safeGitConfig overrides repo-local config keys that name a command git
-// would execute while merely reading the repo (status, rev-parse, log):
-// core.fsmonitor runs on status in a cloned repo, core.pager/credential
-// helpers and core.sshCommand and hooks run on fetch/log paths. Command-line
-// -c wins over local config and over GIT_CONFIG_* env, so pinning them
-// here keeps a crafted .git/config from executing code when the operator
-// only inspects a checkout. protocol.allow=user keeps local transports
-// (fetch from a path) while blocking ext:: transport command execution.
-// diff.external and core.attributesFile=<os.DevNull> cover the attribute-driven
-// external diff; per-driver filter/textconv/merge commands named in config
-// (filter.<name>.clean etc.) are NOT covered by a static prefix: git 2.43
-// ignores a wildcard "-c filter.*.clean=" (only a concrete driver name
-// wins), and a crafted repo executes filter.<name>.clean on status/add and
-// diff.<name>.textconv on diff. GitCtx enumerates those driver names from
-// the target repo's config (driverOverrides) and appends a concrete
-// override per name. SafeConfigArgs returns a copy of the static prefix
-// for callers that run git directly (cli.localObjectsCtx needs a
-// stdin pipe GitCtx cannot thread; session needs a plain config read
-// with a small output cap); those callers only run cat-file --batch-check
-// or config --get, which execute no drivers, so the static prefix
-// suffices there. A copy, so no caller can mutate the shared pin.
+// SafeConfigArgs returns a copy (callers cannot mutate the shared pin) of
+// safeGitConfig for callers that run git directly: cli.localObjectsCtx
+// needs a stdin pipe GitCtx cannot thread; session needs a plain config
+// read with a small output cap. They run only cat-file --batch-check or
+// config --get, which execute no drivers, so the static prefix suffices.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
-// safeGitConfig pins command-bearing keys off. The hooksPath/attributesFile
-// values name the platform null device (os.DevNull: /dev/null on Linux/macOS,
-// NUL on Windows): a hardcoded /dev/null is a relative path on Windows, where
-// git would look for a hooks dir literally named dev/null under the repo —
-// harmless today only because no such dir exists there, and a crafted repo
-// could plant one. Var, not a literal list, so the values are built once.
+// safeGitConfig pins off repo-local keys naming a command git would run
+// while only reading the repo: core.fsmonitor (status in a cloned repo),
+// core.pager, credential helpers, core.sshCommand and hooks (fetch/log
+// paths). -c beats local config and GIT_CONFIG_* env, so a crafted
+// .git/config cannot run code when the operator only inspects a checkout.
+// protocol.allow=user keeps local path transports but blocks ext:: command
+// execution. diff.external and core.attributesFile cover attribute-driven
+// external diff. Per-driver commands (filter.<name>.clean on status/add,
+// diff.<name>.textconv on diff) need a concrete name, since git 2.43
+// ignores a wildcard "-c filter.*.clean=": GitCtx appends driverOverrides.
+// hooksPath/attributesFile use os.DevNull (NUL on Windows): a literal
+// /dev/null is relative on Windows, where a crafted repo could plant a
+// dev/null hooks dir.
 var safeGitConfig = []string{
 	"-c", "core.fsmonitor=false",
 	"-c", "core.pager=cat",
@@ -65,43 +57,33 @@ var safeGitConfig = []string{
 }
 
 // driverOverrides returns overrides neutralizing every filter, diff
-// textconv/command and merge driver command configured for the repo args
-// would touch: filtering runs on status/add, textconv on diff, an external
-// merge driver only if a caller ever merges. Most pins ride -c argv;
-// a driver name containing "=" (filter.a=b.clean, addressable via
-// attributes as filter=a=b) cannot: git splits a -c argument at its first
-// "=", so "-c filter.a=b.clean=cat" sets filter.a, not the a=b driver.
-// Those pins ride the GIT_CONFIG_COUNT env tier instead, whose values
-// are not split at "=", mirroring scripts/sortie-git-safe.sh. envPins are
-// ready GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= entries plus the COUNT.
-// Names are parsed from the repo's own config with the static safe prefix
-// (config --list executes nothing) so any driver name, including spaces
-// git would reject as an override key, stays inert: a name containing
-// characters outside a bare token is skipped — git cannot address such a
-// driver by name either.
-// Fail-open to "no overrides" when the listing fails: the caller's git
-// then reports the same fault (e.g. not a repo) instead of a sanitized
-// success the audit path would have to guess at.
-func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string) {
+// textconv/command and merge driver command configured in the repo args
+// touch (filters run on status/add, textconv on diff, merge drivers only
+// on merge). Names come from the repo's config --list under the static
+// prefix (which executes nothing); a name that is not a bare token is
+// skipped, as git cannot address it by name either. A name containing "="
+// (filter.a=b.clean, attribute filter=a=b) cannot ride -c, which git splits
+// at the first "=" ("-c filter.a=b.clean=cat" sets filter.a), so it goes
+// to envPins: GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= entries plus
+// GIT_CONFIG_COUNT, whose values are not split (as scripts/sortie-git-safe.sh).
+// A failed listing is an error: git without the pins would run the repo's
+// drivers (a config padded past the listing's output cap still parses for git).
+func driverOverrides(ctx context.Context, args []string) (overrides []string, envPins []string, err error) {
 	cfgArgs := append(append([]string{}, safeGitConfig...), configListArgs(args)...)
-	// Scope-tagged listing: only local-scope drivers (this repo's config,
-	// including files it includes) are neutralized, so a global/system LFS
-	// filter (filter.lfs.*) keeps working on machines that installed it.
-	// -z frames entries as scope\0key\nvalue\0: the plain tab/line format
-	// lets a value containing "\nlocal\tfilter.x.clean=..." forge a fake
-	// local driver line (spurious neutralization of an innocent driver),
+	// Only local and worktree scope (and their includes) are neutralized,
+	// so a global/system filter such as filter.lfs.* keeps working. -z
+	// frames entries as scope\0key\nvalue\0: the plain format lets a value
+	// containing "\nlocal\tfilter.x.clean=..." forge a local driver line,
 	// and truncates a key at its first "=" (a subsection may contain "=").
 	scopedArgs := append(append([]string{}, cfgArgs...), "--show-scope", "-z")
 	out, err := runGit(ctx, scopedArgs)
 	if err != nil {
-		return nil, nil
+		return nil, nil, fmt.Errorf("list repo config drivers: %w", err)
 	}
 	seen := map[string]bool{}
 	add := func(family, name, suffix, val string) {
-		// Override key keeps the listing's exact subsection spelling
-		// (case-sensitive in git); family/suffix are already the
-		// listing's lowercased forms from git, lowercased again only
-		// to dedup a listing that repeats them in another case.
+		// The key keeps the subsection's exact (case-sensitive) spelling;
+		// family/suffix are lowercased only to dedup.
 		key := strings.ToLower(family) + "." + name + "." + suffix
 		if seen[key] {
 			return
@@ -116,42 +98,28 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		}
 		overrides = append(overrides, "-c", key+"="+val)
 	}
-	// -z reader over the same split: fields alternate scope, key\nvalue.
-	// A valueless key field has no "\n" (value absent); an empty value
-	// keeps the separator. Index-stepping like asciiEqualFold's callers,
-	// a malformed tail (odd trailing scope with no key field) ends the
-	// walk instead of inventing an entry.
+	// Fields alternate scope, key\nvalue; a valueless key has no "\n" (an
+	// empty value keeps it). A trailing scope with no key field ends the walk.
 	fields := strings.Split(out, "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		scope, keyField := fields[i], fields[i+1]
-		if scope != "local" {
+		if scope != "local" && scope != "worktree" {
 			continue
 		}
-		// Key is everything before the first newline; the value (which
-		// may itself contain newlines, tabs and "=") is never parsed.
+		// The key ends at the first newline; the value is never parsed.
 		key, _, ok := strings.Cut(keyField, "\n")
 		if !ok {
-			// Valueless key: the whole field is the key. It still
-			// names a driver the repo configured, so neutralize it
-			// like any other local entry.
+			// Valueless key: still a configured driver, so neutralize it.
 			key = keyField
 		}
-		// Git lowercases section and variable names but NOT the
-		// subsection (driver name): `filter.EvilDrv.clean` and
-		// `filter.evildrv.clean` are different drivers, and a `-c`
-		// override for the lowercased name does not neutralize the
-		// mixed-case one (verified against git config). Lowercasing the
-		// whole key would miss every mixed-case driver name. Fold only family/suffix (ASCII
-		// letters, via EqualFold on the family) and keep the name's
-		// exact spelling in the override key; family/suffix folding is
-		// ASCII-only so Turkish İ in a name/family never matches.
-		// The subsection (driver name) may itself contain dots: git lists
-		// filter.a.b.clean for driver "a.b", and attributes select it as
-		// `filter=a.b`. Requiring exactly 3 parts skipped every dotted
-		// driver, leaving its command live. Everything between the first
-		// and last dot is the name (each component must be a bare token);
-		// `-c filter.a.b.clean=cat` is the concrete override git honors; a
-		// name containing "=" goes to the env tier instead (see add).
+		// Git lowercases section and variable but not the subsection
+		// (driver name): a -c override for filter.evildrv.clean does not
+		// neutralize filter.EvilDrv.clean (verified against git config).
+		// So keep the name's spelling and fold only family/suffix,
+		// ASCII-only (Turkish İ never matches). The name is everything
+		// between the first and last dot, so dotted drivers are covered
+		// (filter.a.b.clean is driver "a.b", attribute filter=a.b); each
+		// component must be a bare token.
 		parts := strings.Split(key, ".")
 		if len(parts) < 3 {
 			continue
@@ -167,26 +135,25 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 			continue
 		}
 		family, name, suffix := parts[0], strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
-		// Suffix arrives already-lowercased by `git config --list` for
-		// the variable part; ToLower here only fires on crafted
-		// listings and cannot invent a match for a non-ASCII suffix.
-		isFamily := func(want string) bool { return asciiEqualFold(family, want) }
+		// `git config --list` already lowercases the suffix; ToLower only
+		// affects crafted listings and cannot invent a non-ASCII match.
+		isFamily := func(want string) bool { return textbound.ASCIIFoldEq(family, want) }
 		switch {
-		case isFamily("filter"):
+		case isFamily("FILTER"):
 			switch suffix {
 			case "clean", "smudge":
 				add(family, name, suffix, "cat")
 			case "process":
 				add(family, name, suffix, "")
 			}
-		case isFamily("diff"):
+		case isFamily("DIFF"):
 			switch suffix {
 			case "textconv":
 				add(family, name, suffix, "cat")
 			case "command":
 				add(family, name, suffix, "")
 			}
-		case isFamily("merge"):
+		case isFamily("MERGE"):
 			if suffix == "driver" {
 				add(family, name, suffix, "")
 			}
@@ -195,39 +162,13 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 	if len(envPins) > 0 {
 		envPins = append(envPins, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(envPins)/2))
 	}
-	return overrides, envPins
+	return overrides, envPins, nil
 }
 
-// asciiEqualFold reports ASCII-only case-insensitive equality: family
-// names (filter/diff/merge) and env names are protocol tokens, so
-// strings.EqualFold's Unicode folding (ß≈ss, İ≈i̇) must not invent a
-// match git's own ASCII folding would not make.
-func asciiEqualFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if 'A' <= ca && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if 'A' <= cb && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
-}
-
-// validDriverName reports whether name can ride in a driver override
-// key ("-c family.name.suffix=" or the env tier): a bare token without
-// separators, whitespace or a leading dash. "=" is allowed: a -c key
-// cannot carry it (git splits at the first "="), so driverOverrides
-// routes such names to the env tier, whose values are not split. The
-// subsection keeps its exact case (git does not fold it), so no
-// lower-casing happens here.
+// validDriverName reports whether name is a bare token usable in a driver
+// override key: no whitespace, controls, ;#"\[] or leading dash. "=" is
+// allowed (driverOverrides routes it to the env tier). Case is kept: git
+// does not fold subsections.
 func validDriverName(name string) bool {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return false
@@ -240,16 +181,24 @@ func validDriverName(name string) bool {
 	return true
 }
 
-// configListArgs picks the repo for the driver listing: the -C directory an
-// explicit caller named, else the working directory (git itself resolves
-// the repo, including GIT_DIR). A leading -C <dir> pair already in args wins.
+// configListArgs targets the driver listing at the -C dirs before the
+// subcommand, in order (git applies each relative to the last), else the
+// working directory (git resolves the repo, including GIT_DIR). A -C after
+// the subcommand belongs to it (diff -C is copy detection).
 func configListArgs(args []string) []string {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "-C" {
-			return []string{"-C", args[i+1], "config", "--list"}
+	var out []string
+	for i := 0; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
+		switch args[i] {
+		case "-C":
+			if i+1 < len(args) {
+				out = append(out, "-C", args[i+1])
+			}
+			i++
+		case "-c":
+			i++
 		}
 	}
-	return []string{"config", "--list"}
+	return append(out, "config", "--list")
 }
 
 // runGit runs git with argv (already safe-prefixed) and returns stdout capped
@@ -272,39 +221,35 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 	return out.String(), nil
 }
 
-// GitCtx runs the git CLI; there is no git API to call instead without vendoring a git implementation.
-// Only the trailing newline git appends is removed (LF, or CRLF from a
-// Windows-line-ending git): a repo path or branch may legally start or
+// GitCtx runs the git CLI (no git API exists without vendoring one),
+// bounded by ctx and gitTimeout. It strips only the trailing LF or CRLF:
+// a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
-// GitCtx is bounded by ctx (and gitTimeout when ctx has no deadline sooner).
 func GitCtx(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	var out, errb bytes.Buffer
-	// stdout gets the full budget (every caller here parses it); stderr
-	// keeps only a display snippet, capped separately so a verbose git
-	// cannot spend the budget twice.
+	// stdout gets the full budget (callers parse it); stderr only a
+	// display snippet, capped separately.
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
-	// Subcommands that never invoke filter/textconv/merge drivers (they
-	// read refs, object ids or config only) skip the config listing:
-	// driverOverrides spawns a whole extra `git config --list` process per
-	// GitCtx call, and a launch's CheckCtx alone makes ~7 GitCtx calls.
-	// Every other subcommand (status, diff, add, log -p, ...) pays the
-	// listing exactly as before.
+	// Driver-free subcommands skip driverOverrides' extra `git config
+	// --list` process (a launch's CheckCtx makes ~7 GitCtx calls).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
 	if !driverFreeSubcommand(sub) {
-		overrides, envPins = driverOverrides(ctx, args)
+		var err error
+		if overrides, envPins, err = driverOverrides(ctx, args); err != nil {
+			return "", fmt.Errorf("git %s: %w", textbound.SingleLine(sub), err)
+		}
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
 	c.Env = append(textbound.SanitizedGitEnv(), envPins...)
-	// Never echo argv: callers pass "-C <repo>" and refspecs, and the repo
-	// path names the user (same rule as ls/doctor: no free-form values in
-	// shareable errors). The git subcommand alone keeps the error readable;
-	// the stderr snippet has $HOME collapsed for the same reason.
+	// Never echo argv ("-C <repo>", refspecs): the repo path names the
+	// user (as in ls/doctor, no free-form values in shareable errors). Show
+	// only the subcommand; the stderr snippet has $HOME redacted.
 	label := textbound.SingleLine(sub)
 	if err := c.Run(); err != nil {
 		if oerr := outW.Err(); oerr != nil {
@@ -335,15 +280,12 @@ func gitSubcommand(args []string) string {
 	return ""
 }
 
-// driverFreeSubcommand reports whether sub runs no filter, textconv or
-// merge driver named by repo config, so enumerating driver overrides for
-// it buys nothing: rev-parse/rev-list resolve refs and object ids,
+// driverFreeSubcommand reports whether sub runs no repo-configured filter,
+// textconv or merge driver (rev-parse/rev-list resolve refs and ids,
 // config reads settings, remote/for-each-ref list refs, cat-file reads
-// objects by hash. Kept narrow on purpose: only the subcommands this
-// package and its callers actually run on driver-free paths.
-// status/diff/add/log/checkout and anything unknown default to the
-// listing (fail-safe: pay a subprocess, never skip a neutralization
-// that mattered).
+// objects by hash), so it needs no driverOverrides. Narrow on purpose:
+// only subcommands callers run on driver-free paths. Anything else
+// (status, diff, add, log, checkout, unknown) pays the listing.
 func driverFreeSubcommand(sub string) bool {
 	switch sub {
 	case "rev-parse", "rev-list", "config", "remote", "for-each-ref", "cat-file":
@@ -363,10 +305,9 @@ func ParseGitHubRemote(url string) (string, bool) {
 	if m == nil {
 		return "", false
 	}
-	// session.validate rejects "." / ".." components (path traversal in
-	// later path/URL interpolation); refuse them here so Check never
-	// hands out a repo that cannot persist. The regex alone accepts
-	// "maci0/..git" as name "." (the .git suffix strips to ".").
+	// Refuse "." / ".." components, as session.validate does (traversal in
+	// later path/URL interpolation), so Check never yields a repo that
+	// cannot persist. The regex alone accepts "maci0/..git" as name ".".
 	owner, name, _ := strings.Cut(m[1], "/")
 	if owner == "." || owner == ".." || name == "." || name == ".." {
 		return "", false
@@ -383,9 +324,8 @@ func ValidBranch(name string) bool {
 		return false
 	}
 	// textbound.HasControl refuses C1 controls and invisible format runes
-	// (variation selectors stay accepted — a legit emoji branch carries
-	// U+FE0F): Check is the early, named gate, and a branch it accepts must
-	// be able to Save.
+	// (variation selectors pass: emoji branches carry U+FE0F), so a branch
+	// Check accepts can Save.
 	if textbound.HasControl(name) {
 		return false
 	}
@@ -404,10 +344,9 @@ type Info struct {
 	Repo   string // owner/name on GitHub
 }
 
-// CheckCtx enforces what a remote run needs: a clean tree, because the VM clones the remote
-// branch and local uncommitted work would not be there, a non-detached branch with no unpushed
-// commits (same reason) and a GitHub origin.
-// CheckCtx is bounded by ctx.
+// CheckCtx, bounded by ctx, enforces what a remote run needs: a clean tree and a non-detached
+// branch with no unpushed commits (the VM clones the remote branch, so local-only work would be
+// missing), and a GitHub origin.
 func CheckCtx(ctx context.Context) (Info, error) {
 	var r Info
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -417,7 +356,9 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top
-	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain")
+	// Submodule work trees are not scanned: their own config drivers are not
+	// in the listing driverOverrides pins. A moved submodule commit still shows.
+	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain", "--ignore-submodules=dirty")
 	if err != nil {
 		return r, err
 	}
@@ -430,10 +371,9 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if r.Branch == "HEAD" {
 		return r, errors.New("detached HEAD: check out a branch first")
 	}
-	// A branch is later an argv word on the machine (clone --branch, checkout).
-	// A leading '-' would be read as a git option there (including
-	// --upload-pack= command execution via fetch/clone), so refuse before
-	// any session or remote command is built from it.
+	// The branch becomes an argv word on the machine (clone --branch,
+	// checkout), where a leading '-' parses as a git option (--upload-pack=
+	// runs commands): refuse before any session or remote command uses it.
 	if !ValidBranch(r.Branch) {
 		return r, fmt.Errorf("bad branch name %q", r.Branch)
 	}

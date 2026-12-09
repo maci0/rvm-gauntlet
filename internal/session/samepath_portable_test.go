@@ -14,7 +14,7 @@ import (
 // TestResolveThroughSymlink pins that Resolve matches a session whose stored
 // Dir is the real directory when git reports the toplevel through a symlinked
 // prefix (/tmp -> /private/tmp on macOS, a linked ~/Projects on either
-// claimed platform). Byte/NFC equality alone missed it.
+// claimed platform). Byte/NFC equality alone misses it.
 func TestResolveThroughSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink test needs POSIX symlinks")
@@ -83,8 +83,8 @@ func TestSamePathCaseFoldOnlyOnCaseInsensitiveFS(t *testing.T) {
 
 // TestSamePathGonePathsNeverCaseFold pins that two gone paths differing
 // only by case are never equated on a case-sensitive filesystem, even when
-// their lowercase form exists as a third directory: the removed fold branch
-// probed ToLower(na) and matched PROJ/Proj gone pairs whenever proj existed.
+// their lowercase form exists as a third directory (a ToLower(na) probe
+// would match gone PROJ/Proj whenever proj exists).
 func TestSamePathGonePathsNeverCaseFold(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("case semantics differ on Windows; claimed platforms are Linux/macOS")

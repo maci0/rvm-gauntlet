@@ -14,10 +14,9 @@ import (
 	"testing"
 )
 
-// A server that stores the JSON value but returns it reformatted
-// (compact, unescaped) read back must still verify: deployOneGrokEnv
-// compares values (sameJSON), not the written text, or every launch
-// whose environment holds non-ASCII text would report the write lost.
+// A read-back reformatted by the server (compact, unescaped) must still
+// verify: deployOneGrokEnv compares values (sameJSON), not text, else
+// every launch whose environment holds non-ASCII reports the write lost.
 func TestDeployOneGrokEnvReformattedReadback(t *testing.T) {
 	var mu sync.Mutex
 	stored := ""

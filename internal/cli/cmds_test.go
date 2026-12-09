@@ -17,7 +17,7 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// fixture is a session on an in-process SSH server whose checkout has one commit the local repo and
+// fixture: a session on an in-process SSH server whose checkout has one commit the local repo and
 // origin lack, and a finished run with exit status 3.
 type fixture struct {
 	app      *App
@@ -41,14 +41,13 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	client, server, work := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
-	// No GitHub token, no gh fallback: an ambient GH_TOKEN (a maintainer
+	// No GitHub token, no gh fallback: an ambient GH_TOKEN (maintainer
 	// shell, CI secrets) would make rm's deploy-key sweep call
-	// api.github.com for real, and the gh subprocess fallback costs its
-	// 30s timeout when gh hangs (observed flakily under go test: a real
-	// gh probes the host keyring under a temp HOME). Pin a failing gh
-	// stub first on PATH so TokenCtx fails fast in every environment
-	// (no gh, slow gh, logged-in gh). Fixture sessions carry no
-	// DeployKeyID, so rm must not need a token's client at all.
+	// api.github.com for real, and a hanging gh costs its 30s timeout (a
+	// real gh probes the host keyring under a temp HOME, flaky under go
+	// test). A failing gh stub first on PATH makes TokenCtx fail fast with
+	// no gh, slow gh, or logged-in gh. Fixture sessions carry no
+	// DeployKeyID, so rm needs no token client.
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("SORTIE_SSH_KEY", "")
@@ -170,8 +169,8 @@ func TestPullNothingNew(t *testing.T) {
 	}
 }
 
-// TestRemoveFailsClosedWhenCheckFails: when the unpushed-work check itself errors (here the remote
-// checkout is a file, not a repo), rm must refuse and leave the machine untouched, not wipe it.
+// TestRemoveFailsClosedWhenCheckFails: when the unpushed-work check errors (here the remote
+// checkout is a file, not a repo), rm refuses and leaves the machine untouched.
 func TestRemoveFailsClosedWhenCheckFails(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")
@@ -208,7 +207,7 @@ func TestRemoveForce(t *testing.T) {
 
 func TestRemoveUnreachableServer(t *testing.T) {
 	f := newFixture(t)
-	// Production dial retries for ~30s overall; fail fast via vm.DialRetry.
+	// Production dial retries ~30s; vm.DialRetry fails fast.
 	oldDial := vm.DialRetry
 	vm.DialRetry = retry.Policy{Attempts: 1, Base: time.Millisecond, Max: time.Millisecond}
 	defer func() { vm.DialRetry = oldDial }()
@@ -216,8 +215,8 @@ func TestRemoveUnreachableServer(t *testing.T) {
 	if err := f.app.Store.Save(f.s); err != nil {
 		t.Fatal(err)
 	}
-	// rm probes with a 1-minute-timeout Dial, whose 5 retries take ~30s of backoff; a cancelled
-	// context cuts that short and still proves the refusal keeps the session
+	// rm probes with a 1-minute-timeout Dial (5 retries, ~30s backoff); a short context cuts
+	// that and still proves the refusal keeps the session.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := f.app.dispatch(ctx, []string{"rm", f.s.ID}); err == nil || !f.app.Store.Exists(f.s.ID) {
@@ -254,9 +253,9 @@ func TestPullUncommittedWork(t *testing.T) {
 	}
 }
 
-// ls shows the versions installed on a running machine, not only the ones it
-// launched with, and records them so the session keeps them once the machine stops.
-// Output that is not two version lines leaves the recorded versions alone.
+// ls shows the versions installed on a running machine, not only the launch versions,
+// and records them so the session keeps them once the machine stops. Output that is
+// not two version lines leaves the recorded versions alone.
 func TestListReadsInstalledVersions(t *testing.T) {
 	f := newFixture(t)
 	f.s.GauntletVersion, f.s.MicroagentVersion = "v1.54.1", "v0.34.1"
@@ -278,8 +277,8 @@ func TestListReadsInstalledVersions(t *testing.T) {
 	if err := f.run("ls"); err != nil {
 		t.Fatal(err)
 	}
-	// The version refresh must ride the status probe's connection: one
-	// dial per running ssh row, not probe + Dial.
+	// The version refresh rides the status probe's connection: one dial
+	// per running ssh row, not probe + Dial.
 	{
 		client, server := t.TempDir(), t.TempDir()
 		t.Setenv("HOME", client)

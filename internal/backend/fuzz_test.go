@@ -9,13 +9,12 @@ import (
 )
 
 // FuzzParseHost fuzzes parseHost, the --host=[user@]host[:port] parser.
-// Its output is dialled over SSH (host) and used as a known_hosts identity,
-// so anything it accepts must be a safe net.JoinHostPort target: valid
-// UTF-8, no whitespace/control or leading '-', a port in 1..65535, and a
-// Lower (ASCII) / IDNA A-label (non-ASCII) host that still parses as an
-// IP or hostname. It must never produce a spec that itself flags (empty
-// or '-'-led user, whitespace) or one that plain SplitHostPort re-parsing
-// disagrees with — dialing SplitHostPort(addr) must round-trip.
+// Its output is dialled over SSH and used as a known_hosts identity, so an
+// accepted value must be a safe net.JoinHostPort target: valid UTF-8, no
+// whitespace/control or leading '-', port in 1..65535, and a lowercased
+// (ASCII) or IDNA A-label (non-ASCII) host that parses as an IP or
+// hostname. It must never yield a spec it would itself flag (empty or
+// '-'-led user, whitespace) or one SplitHostPort re-parses differently.
 func FuzzParseHost(f *testing.F) {
 	for _, s := range []string{
 		"box",
@@ -63,7 +62,7 @@ func FuzzParseHost(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// Accepted output must be well-formed and safe downstream.
+		// Accepted output is well-formed and safe downstream.
 		if !utf8.ValidString(user) || !utf8.ValidString(addr) {
 			t.Fatalf("parseHost(%q) accepted invalid UTF-8: user %q addr %q", spec, user, addr)
 		}
@@ -81,11 +80,10 @@ func FuzzParseHost(f *testing.F) {
 		if host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " /\t\r\n\v\f") {
 			t.Fatalf("parseHost(%q) accepted unsafe host %q", spec, host)
 		}
-		// Host must round-trip: re-joining the split parts reproduces addr,
-		// and re-parsing the spec rebuilt as [user@]addr must accept with
-		// identical user/host/port — otherwise SSH config/known_hosts see a
-		// different identity than parseHost validated. (addr alone omits
-		// user by design; user is stored separately in the session.)
+		// Round-trip: re-joining the split parts reproduces addr, and the
+		// spec rebuilt as [user@]addr re-parses to identical user/host/port,
+		// else SSH config/known_hosts see a different identity than
+		// parseHost validated. (addr omits user; the session stores it.)
 		if rejoined := net.JoinHostPort(host, port); rejoined != addr {
 			t.Fatalf("parseHost(%q) addr %q does not round-trip via JoinHostPort (%q)", spec, addr, rejoined)
 		}
@@ -100,8 +98,8 @@ func FuzzParseHost(f *testing.F) {
 		if user2 != user || addr2 != addr {
 			t.Fatalf("parseHost round-trip mismatch: first (%q,%q) second (%q,%q) from %q", user, addr, user2, addr2, spec)
 		}
-		// Non-ASCII input must yield a pure-ASCII (A-label or IP) host, never
-		// raw/un-normalized or ToLower-mangled Unicode in the dialled addr.
+		// Non-ASCII input yields a pure-ASCII (A-label or IP) host, never raw
+		// or ToLower-mangled Unicode in the dialled addr.
 		if !isASCIIHost(spec) && !isASCIIHost(host) {
 			t.Fatalf("parseHost(%q) non-ASCII input produced non-ASCII host %q", spec, host)
 		}

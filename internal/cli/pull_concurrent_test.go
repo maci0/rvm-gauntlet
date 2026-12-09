@@ -9,23 +9,19 @@ import (
 	"testing"
 )
 
-// TestConcurrentPull: two pulls of the same session racing (double-click,
-// retried script) must both succeed and leave the same wip state. Before the
-// unique scratch index, both shared ~/.sortie/ID/wip-index: one's rm/cp/add
-// interleaved with the other's, corrupting the tree or failing spuriously.
-// Each pull gets its own App (own Out/Err), as two processes would: App is
-// single-goroutine by design (one Main), so sharing its buffers here would
-// race the test harness, not the product path under test.
+// TestConcurrentPull: two racing pulls of one session (double-click, retried
+// script) both succeed and leave the same wip state; a shared
+// ~/.sortie/ID/wip-index would interleave their rm/cp/add, corrupting the
+// tree or failing spuriously.
 func TestConcurrentPull(t *testing.T) {
 	f := newFixture(t)
 	repo := filepath.Join(f.remoteD, "repo")
 	if err := os.WriteFile(filepath.Join(repo, "new.md"), []byte("fixed docs\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Each pull gets its own App writers: bytes.Buffer is not goroutine-safe,
-	// and sharing f.app's buffers across the two pulls races under -race
-	// even though the pull logic itself (unique bundle temp) is concurrent.
-	// This mirrors two CLI processes, each with its own stdout/stderr.
+	// Each pull gets its own App writers, as two CLI processes would: App is
+	// single-goroutine (one Main), and sharing f.app's bytes.Buffers would
+	// race the harness under -race, not the pull logic.
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range errs {

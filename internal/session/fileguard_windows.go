@@ -7,12 +7,11 @@ import (
 	"os"
 )
 
-// openSessionFile is the Windows counterpart of the unix guard: refuse
-// a symlink (Lstat) and a non-regular file. Windows ACLs have no
-// portable uid/perm equivalent in the stdlib, so ownership and mode
-// widening cannot be checked here; the 0700/0600 POSIX modes save()
-// writes are not ACLs on Windows. The symlink refusal still closes
-// the planted-link path on this platform.
+// openSessionFile is the Windows counterpart of the unix guard: refuse a
+// symlink (Lstat) and a non-regular file. The stdlib has no portable
+// uid/perm view of Windows ACLs, and save()'s 0700/0600 modes are not ACLs
+// there, so ownership and mode are unchecked; the symlink refusal still
+// closes the planted-link path.
 func openSessionFile(path string) (*os.File, error) {
 	li, err := os.Lstat(path)
 	if err != nil {

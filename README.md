@@ -32,10 +32,11 @@ sortie status [ID]                   machine state and whether the profile still
 sortie wait [--interval DUR] [ID]    block until the profile exits; exit with its status
 sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
 sortie ls|list                       list sessions, machine state and installed versions
-sortie rm [--force] [ID | --all]     stop the run, release the machine, delete its deploy key
-sortie prune                        forget archived or cancelled Grok sessions
-sortie doctor [--backend=NAME] [--host=HOST]
-                                     check local prerequisites for a backend
+sortie rm [--force] [ID | AGENT | --all]
+                                     stop the run, release the machine, delete its deploy key
+sortie prune                         forget stopped Grok sessions and delete their deploy keys
+sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+                                     check local prerequisites for a backend and profile
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
 sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
@@ -62,7 +63,7 @@ An ID defaults to the newest session for the current repo, or the only session o
 
 ### Scripting
 
-Put `-o json` before the command and data commands print one JSON document; a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+With `-o json` before the command, data commands print one JSON document; a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
 
 ```sh
 sortie -o json up --profile=shell --detach   # prints {"id":…,"backend":…,"profile":…}
@@ -98,7 +99,7 @@ Script profiles download a pinned, SHA-256-checked binary and run in tmux, loggi
 | `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
 | `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum | host-dependent |
 
-On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early. `status`, `wait`, and `attach` ask Grok to resume it while a run is active. A detached `shell` or worker session has nothing polling it, so keep it awake from a host you control:
+On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and `attach` ask Grok to resume it while a run is active. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
 
 ```sh
 scripts/grok-keepalive.sh "$id"   # 10 minutes between checks by default

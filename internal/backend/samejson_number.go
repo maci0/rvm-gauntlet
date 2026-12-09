@@ -6,16 +6,14 @@ import (
 )
 
 // normalizeJSONNumber renders a JSON number (already validated by
-// encoding/json) in canonical decimal form — sign, digit string with
-// leading/trailing zeros stripped, decimal exponent adjusted — so equal
-// values compare byte-equal ("1e2" == "100" == "100.0", "-0" == "0") at
-// cost linear in the spelling, never in the exponent. Any zero collapses
-// to "0". Digits are never converted to a value, so overflow is
-// impossible; the exponent saturates at 1<<62, which keeps equality
-// exact for every spelling except two distinct values whose exponents
-// both exceed the clamp and differ only past it — documents here are
-// capped at 4 MiB, and grok env values never approach that; see the
-// fuzz oracle ceiling note.
+// encoding/json) in canonical form (sign, digits without leading/trailing
+// zeros, adjusted decimal exponent), so equal values compare byte-equal
+// ("1e2" == "100" == "100.0", "-0" == "0"; any zero is "0") at cost linear
+// in the spelling, never the exponent. Digits never become a value, so no
+// overflow; the exponent saturates at 1<<62, so equality is exact except
+// for two values whose exponents both exceed the clamp and differ only past
+// it (documents are capped at 4 MiB; grok env values never approach that;
+// see the fuzz oracle ceiling note).
 func normalizeJSONNumber(s string) (string, bool) {
 	neg := false
 	if strings.HasPrefix(s, "-") {
