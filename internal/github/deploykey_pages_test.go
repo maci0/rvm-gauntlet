@@ -32,14 +32,14 @@ func TestFindDeployKeyStopsPaging(t *testing.T) {
 			keys[i] = deployKey{ID: int64((page-1)*deployKeyPageSize + i + 1), Title: "other", Key: "ssh-ed25519 AAAAother"}
 		}
 		if page == 1 {
-			keys[len(keys)-1] = deployKey{ID: 999, Title: "rvm-gauntlet x", Key: "ssh-ed25519 AAAAtest"}
+			keys[len(keys)-1] = deployKey{ID: 999, Title: "sortie x", Key: "ssh-ed25519 AAAAtest"}
 		}
 		_ = json.NewEncoder(w).Encode(keys)
 	})
 	c := testClient(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	id, err := c.FindDeployKey(ctx, "o/r", "rvm-gauntlet x", "ssh-ed25519 AAAAtest")
+	id, err := c.FindDeployKey(ctx, "o/r", "sortie x", "ssh-ed25519 AAAAtest")
 	if err != nil || id != 999 {
 		t.Fatalf("FindDeployKey = %d, %v; want 999, nil", id, err)
 	}

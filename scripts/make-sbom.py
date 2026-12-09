@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit a CycloneDX SBOM (JSON) for the modules compiled into rvm-gauntlet.
+"""Emit a CycloneDX SBOM (JSON) for the modules compiled into sortie.
 
 Stdlib only: module list from `go list -deps` unioned over every release
 target (PLATFORMS below: a host-only listing omits darwin-only modules
@@ -19,7 +19,7 @@ import subprocess
 import sys
 import uuid
 
-MAIN = "github.com/maci0/rvm-gauntlet"
+MAIN = "github.com/maci0/sortie"
 
 # Release targets (`make release`): the SBOM covers every shipped binary,
 # so the module set is the union over all of them, not the build host's.
@@ -126,7 +126,7 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
         out = subprocess.run(
             ["go", "list", "-deps", "-f",
              "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
-             "./cmd/rvm-gauntlet"],
+             "./cmd/sortie"],
             capture_output=True, text=True, encoding="utf-8", check=True, env=env,
         ).stdout
         for line in out.splitlines():

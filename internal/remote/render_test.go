@@ -15,9 +15,9 @@ func TestRenderRoundTripThroughBash(t *testing.T) {
 		t.Fatal(err)
 	}
 	vars := Vars{
-		ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "fea'ture", Workdir: "~/work dir",
+		ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "fea'ture", Workdir: "~/work dir",
 		GitName: "O'Brien $(touch pwned)", GitEmail: "o@example.com",
-		HaveKey: true, Keep: false, Cloud: true, Release: "~/.rvm-release",
+		HaveKey: true, Keep: false, Cloud: true, Release: "~/.sortie-release",
 		Args: []string{"a'b", "$(touch pwned2)", "--x=y z", ""},
 	}
 	rendered := vars.Render()
@@ -32,8 +32,8 @@ func TestRenderRoundTripThroughBash(t *testing.T) {
 		t.Fatalf("bash render: %v\n%s", err, out)
 	}
 	want := strings.Join([]string{
-		"id1", home + "/.rvm/id1", "o/r", "fea'ture", home + "/work dir",
-		"O'Brien $(touch pwned)", "o@example.com", "1", "", "1", home + "/.rvm-release",
+		"id1", home + "/.sortie/id1", "o/r", "fea'ture", home + "/work dir",
+		"O'Brien $(touch pwned)", "o@example.com", "1", "", "1", home + "/.sortie-release",
 		"4", "a'b", "$(touch pwned2)", "--x=y z", "",
 	}, "\n") + "\n"
 	if string(out) != want {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 type bogusStatusBackend struct{ st Status }

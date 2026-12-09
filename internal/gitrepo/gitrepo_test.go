@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func TestParseGitHubRemoteInternal(t *testing.T) {

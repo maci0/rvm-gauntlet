@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # nomad launch profile: runs a HashiCorp Nomad client that joins existing servers.
-# Run as `bash profile_nomad.sh [ARGS...]` with cwd = the session dir ~/.rvm/<id>; ARGS are
+# Run as `bash profile_nomad.sh [ARGS...]` with cwd = the session dir ~/.sortie/<id>; ARGS are
 # appended to `nomad agent`. Runs as the login user with passwordless `sudo -n`, or as root;
 # the client itself runs as root, which most task drivers need.
 #
@@ -62,17 +62,17 @@ uid=$(id -u)
 as_root() { if [ "$uid" -eq 0 ]; then "$@"; else sudo -n "$@"; fi; }
 
 D=$PWD
-dir=$HOME/.rvm/nomad/$NOMAD_VERSION
+dir=$HOME/.sortie/nomad/$NOMAD_VERSION
 if [ ! -x "$dir/nomad" ]; then
   if ! command -v unzip >/dev/null; then
     echo "nomad profile: unzip is missing; installing it with apt-get"
     as_root apt-get -qq update
     as_root apt-get -qq install -y unzip
   fi
-  mkdir -p "$HOME/.rvm/nomad"
+  mkdir -p "$HOME/.sortie/nomad"
   # Per-process temp beside the destination; mv -T refuses a non-empty target, so the
   # first racing rerun to rename wins and the others drop their copy.
-  tmp=$(mktemp -d "$HOME/.rvm/nomad/.install-XXXXXX")
+  tmp=$(mktemp -d "$HOME/.sortie/nomad/.install-XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$tmp/nomad.zip" "$NOMAD_ZIP_URL"
   echo "$NOMAD_SHA256  $tmp/nomad.zip" | sha256sum -c -
@@ -85,7 +85,7 @@ if [ ! -x "$dir/nomad" ]; then
 fi
 
 # The agent always runs as root, so its state lives outside $HOME.
-data_dir=/var/lib/rvm-nomad/${D##*/}
+data_dir=/var/lib/sortie-nomad/${D##*/}
 {
   echo "data_dir = \"$data_dir\""
   [ -z "${NOMAD_DATACENTER:-}" ] || echo "datacenter = \"$NOMAD_DATACENTER\""

@@ -14,7 +14,7 @@ import (
 func TestLaunchImage(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id1")
+	d := filepath.Join(home, ".sortie", "id1")
 	bin := filepath.Join(home, "bin")
 	for _, p := range []string{d, bin} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
@@ -22,7 +22,7 @@ func TestLaunchImage(t *testing.T) {
 		}
 	}
 	docker := "#!/bin/sh\n[ \"$1\" = info ] && exit 0\nprintf '%s\\n' \"$@\" > \"$HOME/docker-args\"\nexit 5\n"
-	vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Image: "ghcr.io/o/img:1", Args: []string{"a b", "$(touch pwned)"}}
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Image: "ghcr.io/o/img:1", Args: []string{"a b", "$(touch pwned)"}}
 	for name, body := range map[string]string{
 		"launch.sh": string(Launch()), "vars": string(vars.Render()), "profile": "#!/bin/sh\nexit 0\n", "env": "K=v\n",
 	} {
@@ -42,7 +42,7 @@ func TestLaunchImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{"run", "--rm", "--name", "rvm-id1", "--privileged", "--network", "host",
+	want := strings.Join([]string{"run", "--rm", "--name", "sortie-id1", "--privileged", "--network", "host",
 		"-v", d + ":" + d, "-w", d, "--env-file", d + "/env", "ghcr.io/o/img:1", d + "/profile", "a b", "$(touch pwned)"}, "\n") + "\n"
 	if string(args) != want {
 		t.Errorf("docker args:\n%s\nwant:\n%s", args, want)

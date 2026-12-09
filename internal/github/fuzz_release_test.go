@@ -1,7 +1,7 @@
 package github
 
 import (
-	"github.com/maci0/rvm-gauntlet/internal/version"
+	"github.com/maci0/sortie/internal/version"
 	"path/filepath"
 	"strconv"
 	"strings"

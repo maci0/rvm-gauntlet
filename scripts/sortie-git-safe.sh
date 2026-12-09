@@ -1,5 +1,5 @@
 #!/bin/sh
-# rvm-git-safe: run git with rvm-gauntlet's hardened -c prefix so a crafted
+# sortie-git-safe: run git with sortie's hardened -c prefix so a crafted
 # .git/config in an untrusted checkout cannot execute code while you merely
 # inspect it (core.fsmonitor off, pager cat, hooks /dev/null, sshCommand
 # batch-mode ssh, credential helper cleared, protocol.allow=user,
@@ -8,9 +8,9 @@
 # smudge/textconv to cat, process/external-command/merge drivers emptied) --
 # the same policy internal/gitrepo applies to the tool's own git calls.
 # This wrapper covers your own interactive git in the checkout.
-# Usage: rvm-git-safe <git args...>
+# Usage: sortie-git-safe <git args...>
 set -eu
-real_git=$(command -v git) || { echo "rvm-git-safe: git not found on PATH" >&2; exit 127; }
+real_git=$(command -v git) || { echo "sortie-git-safe: git not found on PATH" >&2; exit 127; }
 
 # Platform null device + temp root: a hardcoded /dev/null is a relative
 # path on Windows (git would hunt a hooks dir literally named dev/null
@@ -75,7 +75,7 @@ i=0
 # mktemp (0600, O_EXCL): the pins file is sourced by the loop below, so a
 # predictable /tmp name is a symlink pre-plant that would truncate a
 # victim file and feed attacker lines into the exec'd git's env config.
-pins_file=$(mktemp "$tmp_root/rvm-git-safe.XXXXXX") || exit 99
+pins_file=$(mktemp "$tmp_root/sortie-git-safe.XXXXXX") || exit 99
 trap 'rm -f "$pins_file"' EXIT HUP INT TERM
 printf '%s\n' "$listing" | while IFS= read -r line; do
   case $line in

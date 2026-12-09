@@ -81,10 +81,10 @@ func TestReleaseWorkflowPublishOrdering(t *testing.T) {
 		t.Errorf("release upload line still globs: %s", strings.TrimSpace(upLine))
 	}
 	for _, want := range []string{
-		"rvm-gauntlet_${v}_linux_amd64", "rvm-gauntlet_${v}_linux_arm64",
-		"rvm-gauntlet_${v}_darwin_amd64", "rvm-gauntlet_${v}_darwin_arm64",
+		"sortie_${v}_linux_amd64", "sortie_${v}_linux_arm64",
+		"sortie_${v}_darwin_amd64", "sortie_${v}_darwin_arm64",
 		"dist/checksums.txt", "dist/LICENSE", "dist/THIRD-PARTY-LICENSES.txt",
-		"rvm-gauntlet_${v}.cdx.json",
+		"sortie_${v}.cdx.json",
 	} {
 		if !strings.Contains(y, want) {
 			t.Errorf("explicit asset list misses %q", want)

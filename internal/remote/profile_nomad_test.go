@@ -88,7 +88,7 @@ func TestNomadProfileClientConfig(t *testing.T) {
 	if want := "ARGV agent -config=" + config + " -log-level=debug\n"; !strings.HasSuffix(r.stdout, want) {
 		t.Errorf("stdout %q, want suffix %q", r.stdout, want)
 	}
-	want := `data_dir = "/var/lib/rvm-nomad/sess1"
+	want := `data_dir = "/var/lib/sortie-nomad/sess1"
 datacenter = "lab"
 name = "w1"
 client {
@@ -107,7 +107,7 @@ advertise {
 	if b, err := os.ReadFile(config); err != nil || string(b) != want {
 		t.Errorf("config %q (err %v), want %q", b, err, want)
 	}
-	if b, err := os.ReadFile(filepath.Join(home, "mkdir")); err != nil || string(b) != "mkdir -p /var/lib/rvm-nomad/sess1\n" {
+	if b, err := os.ReadFile(filepath.Join(home, "mkdir")); err != nil || string(b) != "mkdir -p /var/lib/sortie-nomad/sess1\n" {
 		t.Errorf("data dir mkdir %q: %v", b, err)
 	}
 }

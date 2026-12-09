@@ -21,7 +21,7 @@ func TestLoadLegacySessionFile(t *testing.T) {
 		"  \"base\": \"0123456789abcdef0123456789abcdef01234567\",\n" +
 		"  \"repo\": \"o/r\",\n" +
 		"  \"dir\": \"/repos/r\",\n" +
-		"  \"workdir\": \"~/.rvm/1207-155553/r\",\n" +
+		"  \"workdir\": \"~/.sortie/1207-155553/r\",\n" +
 		"  \"args\": [\n" +
 		"    \"--once\"\n" +
 		"  ],\n" +

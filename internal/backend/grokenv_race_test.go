@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // fakeGrokEnvServer is a stateful stand-in for the personal-environment
@@ -78,11 +78,11 @@ func TestBootTailcatRestoreKeepsPeerTerminal(t *testing.T) {
 	sess := func(id, topic string) *session.Session {
 		return &session.Session{ID: id, Backend: "grok", Repo: "o/r", Dir: t.TempDir(), Topic: topic}
 	}
-	restoreA, err := bootTailcat(ctx, sess("20261208-020101", "rvm-topicaaaa"), env)
+	restoreA, err := bootTailcat(ctx, sess("20261208-020101", "sortie-topicaaaa"), env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restoreB, err := bootTailcat(ctx, sess("20261208-020102", "rvm-topicbbbb"), env)
+	restoreB, err := bootTailcat(ctx, sess("20261208-020102", "sortie-topicbbbb"), env)
 	if err != nil {
 		t.Fatal(err)
 	}

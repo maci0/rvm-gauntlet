@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // TestDispatchMirrorsSleepIntoRetrySeams pins the wiring: App.Sleep reaches

@@ -25,15 +25,15 @@ func FuzzRenderVarsQuoting(f *testing.F) {
 	add := func(id, dir, repo, branch, workdir, gn, ge, release, a1, a2 string, have, keep, cloud bool) {
 		f.Add(id, dir, repo, branch, workdir, gn, ge, release, a1, a2, have, keep, cloud)
 	}
-	add("20261207-150405", "~/.rvm/20261207-150405", "o/r", "main", "~/work", "O'Brien", "o@example.com", "~/.rvm-release",
+	add("20261207-150405", "~/.sortie/20261207-150405", "o/r", "main", "~/work", "O'Brien", "o@example.com", "~/.sortie-release",
 		"-r", "--x=$(touch pwned)", true, false, true)
-	add("id1", "~/.rvm/id1", "o/r", "it's a branch", "~", "a b", "e@x", "~",
+	add("id1", "~/.sortie/id1", "o/r", "it's a branch", "~", "a b", "e@x", "~",
 		"it's quoted", "`touch pwned`", false, true, false)
 	add("", "~", "", "", "~/", "", "", "",
 		"", "", false, false, false)
 	add("a\nb", "/abs/path", "o/r", "-dash", "/w", "a\rb", "g\te", "~/a'b",
 		"a\nb", "; touch pwned; echo '", true, true, true)
-	add("~/.rvm/x", "~/a b", "own'er/repo", "feat/$(id)", "~/caf\u00e9", "\u202eevil", "e", "/abs",
+	add("~/.sortie/x", "~/a b", "own'er/repo", "feat/$(id)", "~/caf\u00e9", "\u202eevil", "e", "/abs",
 		"=cmd", "a\\", true, false, false)
 	add("'", "'", "'", "'", "'", "'", "'", "'",
 		"'", "''", false, false, false)

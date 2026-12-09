@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
-// TestCorruptStoredIDAndUsageEchoesOmitted pins that load/usage errors do not echo peer-supplied stored IDs or free-form --rvm- names/values.
+// TestCorruptStoredIDAndUsageEchoesOmitted pins that load/usage errors do not echo peer-supplied stored IDs or free-form --sortie- names/values.
 func TestCorruptStoredIDAndUsageEchoesOmitted(t *testing.T) {
 	dir := t.TempDir()
 	st := session.Store{Dir: dir}

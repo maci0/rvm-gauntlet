@@ -17,7 +17,7 @@ import (
 // oracle (owner/name, no "."/".." component) holds.
 func FuzzRepoEscaped(f *testing.F) {
 	for _, s := range []string{
-		"maci0/rvm-gauntlet",
+		"maci0/sortie",
 		"a_b.c-d/e_f.g-h",
 		"a/b",
 		"A0._-/Z9._-",
@@ -63,7 +63,7 @@ func FuzzRepoEscaped(f *testing.F) {
 		"a/b\r\n",
 		"a b/c",
 		"a/b?per_page=100&page=2",
-		"maci0/rvm-gauntlet.git",
+		"maci0/sortie.git",
 		strings.Repeat("a", 64) + "/b",
 	} {
 		f.Add(s)

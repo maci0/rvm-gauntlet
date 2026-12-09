@@ -72,7 +72,7 @@ func KnownProfile(name string) bool { return slices.Contains(Profiles(), name) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
 // It lives with the scripts it names, not with any one backend: cloud and ssh backends share it.
-const SessionDir = "~/.rvm/{id}"
+const SessionDir = "~/.sortie/{id}"
 
 // Vars is the per-session configuration the scripts source.
 type Vars struct {

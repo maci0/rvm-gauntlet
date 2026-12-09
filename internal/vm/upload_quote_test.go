@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/remote"
+	"github.com/maci0/sortie/internal/remote"
 )
 
 func TestUploadPathQuotes(t *testing.T) {

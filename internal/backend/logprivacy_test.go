@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestGrokBootWarningRedactsLog pins the privacy rule for intermediate
@@ -52,7 +52,7 @@ func TestGrokBootWarningRedactsLog(t *testing.T) {
 	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	t.Cleanup(ntfySrv.Close)
 	log := &bytes.Buffer{}
-	s := &session.Session{ID: "20261208-120000", Backend: "grok", Repo: "o/r", Dir: t.TempDir(), Topic: "rvm-abc"}
+	s := &session.Session{ID: "20261208-120000", Backend: "grok", Repo: "o/r", Dir: t.TempDir(), Topic: "sortie-abc"}
 	env := Env{
 		PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		Log:    log, BootTailcat: func() bool { return true },

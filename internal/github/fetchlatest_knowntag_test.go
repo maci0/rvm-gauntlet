@@ -25,7 +25,7 @@ func TestLatestReleaseThenFetchReleaseFetchesOnce(t *testing.T) {
 	sumsName := Self.Checksums(tag)
 	var latestHits atomic.Int32
 	mux := http.NewServeMux()
-	mux.HandleFunc("/repos/maci0/rvm-gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/repos/maci0/sortie/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		latestHits.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": tag,
@@ -57,7 +57,7 @@ func TestLatestReleaseThenFetchReleaseFetchesOnce(t *testing.T) {
 	if gotTag != tag || gotSum != sumHex {
 		t.Errorf("FetchRelease tag/sum = %q/%q, want %q/%q", gotTag, gotSum, tag, sumHex)
 	}
-	if want := filepath.Join(cache, "releases", "maci0/rvm-gauntlet", tag, binName); path != want {
+	if want := filepath.Join(cache, "releases", "maci0/sortie", tag, binName); path != want {
 		t.Errorf("path = %q, want %q", path, want)
 	}
 	if n := latestHits.Load(); n != 1 {

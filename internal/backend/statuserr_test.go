@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // StatusErr must carry the cause that made the state Unknown: a token

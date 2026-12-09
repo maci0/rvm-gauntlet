@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // TestDisplayPathPortable pins the home collapse on the claimed platforms:
@@ -56,7 +56,7 @@ func TestDisplayPathPortable(t *testing.T) {
 // the launch directory).
 func TestKeyPathNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
-	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SORTIE_SSH_KEY", "")
 	if runtime.GOOS != "windows" {
 		// os.UserHomeDir may resolve via passwd despite empty HOME on some
 		// setups; only assert the not-relative invariant when it cannot.

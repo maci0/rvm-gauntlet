@@ -16,14 +16,14 @@ import (
 func TestRunScriptRerun(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id7")
+	d := filepath.Join(home, ".sortie", "id7")
 	for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	stub := "#!/bin/bash\necho ran >> \"$HOME/calls\"\nexit 0\n"
-	vars := Vars{ID: "id7", Dir: "~/.rvm/id7", Workdir: "~/work", Args: []string{"review"}}
+	vars := Vars{ID: "id7", Dir: "~/.sortie/id7", Workdir: "~/work", Args: []string{"review"}}
 	for name, body := range map[string][]byte{
 		"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render(),
 	} {

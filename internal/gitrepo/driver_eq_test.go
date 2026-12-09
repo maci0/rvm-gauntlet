@@ -14,7 +14,7 @@ import (
 // as filter=a=b) cannot ride a -c override key: git splits the -c
 // argument at its first "=", so "-c filter.a=b.clean=cat" sets filter.a
 // and leaves the a=b driver's command live. driverOverrides must pin it
-// through the GIT_CONFIG env tier instead, like scripts/rvm-git-safe.sh.
+// through the GIT_CONFIG env tier instead, like scripts/sortie-git-safe.sh.
 func TestGitCtxIgnoresEqNamedFilterDriver(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")

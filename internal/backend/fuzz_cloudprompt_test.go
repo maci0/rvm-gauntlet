@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/maci0/sortie/internal/ntfy"
 )
 
 // FuzzCloudPrompt fuzzes cloudPrompt's spliced inputs (ntfy base URL and
@@ -58,24 +60,24 @@ func FuzzCloudPrompt(f *testing.F) {
 		"https://ntfy.sh/%zz/",
 	}
 	topics := []string{
-		"rvm-abc",
-		"rvm-0123456789abcdef0123456789abcdef",
-		"rvm-ABC-123",
-		"rvm-a",
-		"rvm-" + strings.Repeat("a", 60),
-		"rvm-" + strings.Repeat("a", 61),
-		"rvm-",
-		"rvm-a/b",
-		"rvm-a?x=1",
-		"rvm-a#x",
-		"rvm-a b",
-		"rvm-a$(touch pwned)",
-		"rvm-a`id`",
-		"rvm-a;b",
-		"rvm-a_b",
-		"rvm-a.b",
-		"rvm-café",
-		"RVM-abc",
+		"sortie-abc",
+		"sortie-0123456789abcdef0123456789abcdef",
+		"sortie-ABC-123",
+		"sortie-a",
+		"sortie-" + strings.Repeat("a", 60),
+		"sortie-" + strings.Repeat("a", 61),
+		"sortie-",
+		"sortie-a/b",
+		"sortie-a?x=1",
+		"sortie-a#x",
+		"sortie-a b",
+		"sortie-a$(touch pwned)",
+		"sortie-a`id`",
+		"sortie-a;b",
+		"sortie-a_b",
+		"sortie-a.b",
+		"sortie-café",
+		"SORTIE-abc",
 		"evil",
 		"",
 	}
@@ -163,29 +165,29 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 	blob := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef-structurally-valid-blob"))
 	key := "ssh-ed25519 " + blob
 	for _, tc := range [][2]string{
-		{"https://ntfy.sh/", "rvm-abc"},
-		{"https://ntfy.sh", "rvm-" + strings.Repeat("a", 32)},
-		{"http://127.0.0.1:1234/", "rvm-abc"},
-		{"http://localhost:9999/x/", "rvm-A0-9z"},
-		{"https://ntfy.sh/sub/path/", "rvm-abc"},
-		{"https://ntfy.sh/; rm -rf ~ #", "rvm-abc"},
-		{"https://ntfy.sh/$(touch pwned)/", "rvm-abc"},
-		{"https://user@ntfy.sh/", "rvm-abc"},
-		{"https://ntfy.sh/?x=1", "rvm-abc"},
-		{"https://ntfy.sh/#frag", "rvm-abc"},
-		{"https://ntfy.sh/../etc", "rvm-abc"},
-		{"http://ntfy.sh/", "rvm-abc"},
-		{"", "rvm-abc"},
-		{"https://ntfy.sh/", "rvm-abc; rm -rf ~"},
-		{"https://ntfy.sh/", "rvm-a/b"},
-		{"https://ntfy.sh/", "rvm-a?x=1"},
+		{"https://ntfy.sh/", "sortie-abc"},
+		{"https://ntfy.sh", "sortie-" + strings.Repeat("a", 32)},
+		{"http://127.0.0.1:1234/", "sortie-abc"},
+		{"http://localhost:9999/x/", "sortie-A0-9z"},
+		{"https://ntfy.sh/sub/path/", "sortie-abc"},
+		{"https://ntfy.sh/; rm -rf ~ #", "sortie-abc"},
+		{"https://ntfy.sh/$(touch pwned)/", "sortie-abc"},
+		{"https://user@ntfy.sh/", "sortie-abc"},
+		{"https://ntfy.sh/?x=1", "sortie-abc"},
+		{"https://ntfy.sh/#frag", "sortie-abc"},
+		{"https://ntfy.sh/../etc", "sortie-abc"},
+		{"http://ntfy.sh/", "sortie-abc"},
+		{"", "sortie-abc"},
+		{"https://ntfy.sh/", "sortie-abc; rm -rf ~"},
+		{"https://ntfy.sh/", "sortie-a/b"},
+		{"https://ntfy.sh/", "sortie-a?x=1"},
 		{"https://ntfy.sh/", "evil"},
 		{"https://ntfy.sh/", ""},
-		{"https://ntfy.sh/", "rvm-a b"},
-		{"https://ntfy.sh/", "rvm-"},
-		{"https://\xc6", "rvm-0"},
-		{"https://ntfy.sh/\x01", "rvm-abc"},
-		{"https://ntfy.sh/\x7f", "rvm-abc"},
+		{"https://ntfy.sh/", "sortie-a b"},
+		{"https://ntfy.sh/", "sortie-"},
+		{"https://\xc6", "sortie-0"},
+		{"https://ntfy.sh/\x01", "sortie-abc"},
+		{"https://ntfy.sh/\x7f", "sortie-abc"},
 	} {
 		f.Add(tc[0], tc[1])
 	}
@@ -228,12 +230,12 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 		if !utf8.ValidString(base) {
 			t.Fatalf("cloudPrompt accepted invalid-UTF-8 base %q", base)
 		}
-		// Accepted topic: exactly one URL path segment of the rvm- shape,
+		// Accepted topic: exactly one URL path segment of the sortie- shape,
 		// spliced immediately after the base in the curl argument.
-		if !strings.HasPrefix(topic, "rvm-") || len(topic) < 5 || len(topic) > 64 {
-			t.Fatalf("cloudPrompt accepted topic %q outside rvm- shape", topic)
+		if !strings.HasPrefix(topic, ntfy.TopicPrefix) || len(topic) <= len(ntfy.TopicPrefix) || len(topic) > 64 {
+			t.Fatalf("cloudPrompt accepted topic %q outside sortie- shape", topic)
 		}
-		for _, r := range topic[4:] {
+		for _, r := range topic[len(ntfy.TopicPrefix):] {
 			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
 				t.Fatalf("cloudPrompt accepted topic %q containing %q", topic, r)
 			}
@@ -242,7 +244,7 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 			t.Fatalf("cloudPrompt(%q,%q) accepted but prompt lacks spliced %q%q", base, topic, splicedBase, topic)
 		}
 		// The topic also names the stale-dir link on the VM
-		// (/tmp/rvm-tailcat-<topic>.current); a topic carrying "/" would
+		// (/tmp/sortie-tailcat-<topic>.current); a topic carrying "/" would
 		// reshape that path too.
 		if strings.ContainsAny(topic, "/\\") {
 			t.Fatalf("cloudPrompt accepted topic %q with path separator", topic)

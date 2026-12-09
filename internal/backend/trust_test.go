@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 func writeHomeFile(t *testing.T, rel, body string) string {
@@ -115,10 +115,10 @@ func TestGrokStatusAndReleaseWithoutAgent(t *testing.T) {
 
 func TestAgyCloudWorkdirAndTmuxName(t *testing.T) {
 	a := agy{}
-	if !a.Cloud() || a.Workdir() != "~/.rvm/{id}/{repo}" {
+	if !a.Cloud() || a.Workdir() != "~/.sortie/{id}/{repo}" {
 		t.Errorf("agy cloud/workdir = %v/%q", a.Cloud(), a.Workdir())
 	}
-	if got := tmuxName(&session.Session{ID: "1207-150000"}); got != "rvm-1207-150000" {
+	if got := tmuxName(&session.Session{ID: "1207-150000"}); got != "sortie-1207-150000" {
 		t.Errorf("tmuxName = %q", got)
 	}
 }
@@ -141,7 +141,7 @@ func TestSSHBackendProvisionRecordsAddr(t *testing.T) {
 	if err := b.Release(context.Background(), s); err != nil {
 		t.Errorf("ssh Release = %v", err)
 	}
-	if got := Workdir(b, &session.Session{ID: "1207-150000", Repo: "o/zos"}); got != "~/.rvm/1207-150000/zos" {
+	if got := Workdir(b, &session.Session{ID: "1207-150000", Repo: "o/zos"}); got != "~/.sortie/1207-150000/zos" {
 		t.Errorf("ssh Workdir = %q", got)
 	}
 	// grok workdir ignores id/repo

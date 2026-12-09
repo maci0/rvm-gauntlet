@@ -32,7 +32,7 @@ ALLOWLIST: dict[str, str] = {}
 
 def _qualified(pkg: str, name: str) -> str:
     # Qualified key: every non-identifier byte of the package path becomes
-    # a dot, so `github.com/maci0/rvm-gauntlet/internal/cli.TestX` (go list,
+    # a dot, so `github.com/maci0/sortie/internal/cli.TestX` (go list,
     # dashes kept) and the nm symbol form agree after the same
     # normalization in `_collected`. Keying by bare name let one package's
     # collected test (FuzzReleaseTag exists in both internal/github and
@@ -291,7 +291,7 @@ def _collected() -> set[str]:
                 # same name in another package must not mask it.
                 # Normalize the whole symbol the same way `_declared`
                 # normalizes the import path: nm keeps `-` in package
-                # paths (`rvm-gauntlet/internal/cli.TestX`), but a
+                # paths (`sortie/internal/cli.TestX`), but a
                 # prefix built from the qualified key never matches it
                 # raw, and `_qualified(pkg, "")` adds a trailing dot
                 # that shifts the name by one segment.

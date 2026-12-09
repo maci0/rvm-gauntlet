@@ -20,14 +20,14 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/github"
+	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // rollbackTimeout bounds the cleanup after a failed or interrupted launch.
@@ -64,7 +64,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return nil
 	}
 	// Validate the backend name before the terminal check: a typo in
-	// RVM_BACKEND/--backend is a configuration error, and reporting
+	// SORTIE_BACKEND/--backend is a configuration error, and reporting
 	// "attaching needs a terminal" first would send the operator to fix
 	// their terminal instead of their backend. prepare() calls
 	// backend.New first thing, so validating here costs one map lookup.
@@ -84,9 +84,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 	}
 	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		if f.profile == remote.ProfileShell {
-			return errors.New("opening a shell needs a terminal; start with --detach and connect with rvm-gauntlet ssh ID")
+			return errors.New("opening a shell needs a terminal; start with --detach and connect with sortie ssh ID")
 		}
-		return fmt.Errorf("attaching needs a terminal; start detached with --detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
+		return fmt.Errorf("attaching needs a terminal; start detached with --detach and follow with 'sortie wait' or 'sortie logs'")
 	}
 	l, err := a.prepare(ctx, f)
 	if err != nil {
@@ -98,11 +98,11 @@ func (a *App) run(ctx context.Context, args []string) error {
 	}
 	switch {
 	case !s.Runs():
-		a.step("machine ready in session %s (connect: rvm-gauntlet ssh %s)", s.ID, s.ID)
+		a.step("machine ready in session %s (connect: sortie ssh %s)", s.ID, s.ID)
 	case !s.Gauntlet():
-		a.step("profile %s running in session %s (log: rvm-gauntlet logs, detach: Ctrl-b d, stop: rvm-gauntlet rm)", s.Profile, s.ID)
+		a.step("profile %s running in session %s (log: sortie logs, detach: Ctrl-b d, stop: sortie rm)", s.Profile, s.ID)
 	default:
-		a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)", s.ID)
+		a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: sortie attach, stop: sortie rm)", s.ID)
 	}
 	if f.detach {
 		return nil
@@ -244,7 +244,7 @@ func parseGitIdentity(cfg string) (name, email string) {
 }
 
 func microagentConfig() string {
-	// A path env, so ASCII trim only like RVM_SSH_KEY/XDG_CACHE_HOME
+	// A path env, so ASCII trim only like SORTIE_SSH_KEY/XDG_CACHE_HOME
 	// (vm.KeyPath): TrimEnvToken's Unicode trim would silently rewrite
 	// a leading-NBSP path onto the different file past it, instead of
 	// naming it (checkMicroagentConfig then refuses it as relative).
@@ -258,7 +258,7 @@ func microagentConfig() string {
 		// operator's. Anchor under a nonexistent path so
 		// checkMicroagentConfig fails naming the default;
 		// microagentConfigErr reports the cause.
-		return filepath.Join(os.TempDir(), "rvm-gauntlet-no-home", ".microagent", "config.toml")
+		return filepath.Join(os.TempDir(), "sortie-no-home", ".microagent", "config.toml")
 	}
 	return filepath.Join(home, ".microagent", "config.toml")
 }
@@ -314,7 +314,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		s = &session.Session{
 			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
 			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now,
-			RvmVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
+			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
 		if s.Gauntlet() {
 			s.Workdir = backend.Workdir(l.backend, s)
@@ -347,7 +347,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		if err != nil {
 			return s, err
 		}
-		kid, kerr := l.gh.AddDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub)
+		kid, kerr := l.gh.AddDeployKey(ctx, s.Repo, "sortie "+s.ID, keyPub)
 		if kerr != nil {
 			// Lost-response reconcile: the POST may have created the key
 			// server-side while its reply (or AddDeployKey's own reconcile
@@ -355,7 +355,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			// no rm/rollback can ever delete, since the session never records
 			// it. One list by title+pubkey adopts it if it exists; only a key
 			// that truly was not created degrades to keyless.
-			if found, ferr := l.gh.FindDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub); ferr == nil && found != 0 {
+			if found, ferr := l.gh.FindDeployKey(ctx, s.Repo, "sortie "+s.ID, keyPub); ferr == nil && found != 0 {
 				kid, kerr = found, nil
 			}
 		}
@@ -503,12 +503,12 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	// reached the session file (kill in the POST-to-Save window), which
 	// delete-by-ID above cannot name. Idempotent on rerun.
 	if s.Gauntlet() {
-		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
+		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
 			errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
+		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so sortie rm can retry: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 		return
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
@@ -540,7 +540,7 @@ func newDeployKey(id string) (privPEM []byte, pub string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
-	block, err := ssh.MarshalPrivateKey(sk, "rvm-gauntlet "+id)
+	block, err := ssh.MarshalPrivateKey(sk, "sortie "+id)
 	if err != nil {
 		return nil, "", err
 	}
@@ -564,7 +564,7 @@ func newDeployKeyFrom(id string, r io.Reader) (privPEM []byte, pub string, err e
 	if err != nil {
 		return nil, "", err
 	}
-	block, err := marshalEd25519PrivateKey(sk, pk, "rvm-gauntlet "+id)
+	block, err := marshalEd25519PrivateKey(sk, pk, "sortie "+id)
 	if err != nil {
 		return nil, "", err
 	}

@@ -10,13 +10,13 @@
 
 No other services, code generation, or network access needed for the unit tests.
 
-Supported platforms (the claim CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README Install); remote machines (`~/.rvm/<id>/`, `setup.sh`) on Linux x86_64 only — the gauntlet/microagent/Zig assets fetched there are linux/amd64, and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
+Supported platforms (the claim CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README Install); remote machines (`~/.sortie/<id>/`, `setup.sh`) on Linux x86_64 only — the gauntlet/microagent/Zig assets fetched there are linux/amd64, and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
 
 ## Build and test
 
 ```sh
 make help          # list every target
-make build         # binary to .scratch/rvm-gauntlet
+make build         # binary to .scratch/sortie
 make test          # all tests (TMPDIR outside the tree, see TEST_TMP in the Makefile)
 make check         # full gate CI runs on this host: gofmt -s, vet, go fix -diff, go mod tidy, shellcheck, workflow-shell, py-compile, tests, test-collection, SBOM LF + makefile-pins + changelog self-check (PYTHONWARNINGS=error)
 make race          # tests under the race detector (needs a C compiler; nightly CI + `make release`, not in `make check`)
@@ -30,7 +30,7 @@ Single package or single test (the fast edit-test loop):
 make test-one PKG=./internal/ntfy RUN=TestWaitAddress
 make test-one PKG=./internal/cli
 go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # bare form — no hermetic flags, no TMPDIR pin
-TMPDIR=/tmp/rvm-gauntlet-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
+TMPDIR=/tmp/sortie-test-tmp go test ./internal/vm/ -run TestKnownHostsAlgorithms -v   # …with TMPDIR outside the tree, like make
 ```
 
 The bare `go test` form works on Linux/macOS (default `TMPDIR` is already outside the tree) but is **not** equivalent to `make test-one`: it builds without the tailcat `ts_omit_*` tags, without `-mod=readonly` and the pinned proxy/sumdb, and with cached results (`-count=1` omitted) — a bare pass can fail in CI and vice versa. `make test-one` pins `TMPDIR` and the hermetic flags, so prefer it when a result must match CI exactly. `make test-one`, `make test` and `make race` all pass `-count=1`, so none reuse cached results — a cached pass cannot hide a failure or race between runs.

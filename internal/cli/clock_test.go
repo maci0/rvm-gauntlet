@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestAppClockInjection pins the deterministic clock seam: with Now fixed, sessionAge

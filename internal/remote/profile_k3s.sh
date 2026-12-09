@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # k3s launch profile: joins this machine to an existing, reachable K3s server as an agent.
-# Run as `bash profile_k3s.sh [ARGS...]` with cwd = the session dir ~/.rvm/<id>; ARGS are
+# Run as `bash profile_k3s.sh [ARGS...]` with cwd = the session dir ~/.sortie/<id>; ARGS are
 # appended to `k3s agent`. Runs as the login user with passwordless `sudo -n`, or as root.
 #
 # Env (the session's env file):
@@ -37,12 +37,12 @@ done
 
 D=$PWD
 uid=$(id -u)
-dir=$HOME/.rvm/k3s/$K3S_VERSION
+dir=$HOME/.sortie/k3s/$K3S_VERSION
 if [ ! -x "$dir/k3s" ]; then
-  mkdir -p "$HOME/.rvm/k3s"
+  mkdir -p "$HOME/.sortie/k3s"
   # Per-process temp beside the destination; mv -T refuses a non-empty target, so the
   # first racing rerun to rename wins and the others drop their copy.
-  tmp=$(mktemp -d "$HOME/.rvm/k3s/.install-XXXXXX")
+  tmp=$(mktemp -d "$HOME/.sortie/k3s/.install-XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$tmp/k3s" "$K3S_BIN_URL"
   echo "$K3S_SHA256  $tmp/k3s" | sha256sum -c -

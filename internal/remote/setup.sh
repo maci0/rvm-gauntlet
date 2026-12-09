@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs on the machine at launch, after the vars file, scripts, binaries and keys are in
-# ~/.rvm/<id> (safe to re-run after an ambiguous failure). Prepares the checkout and starts
-# run.sh in tmux session rvm-<id>.
+# ~/.sortie/<id> (safe to re-run after an ambiguous failure). Prepares the checkout and starts
+# run.sh in tmux session sortie-<id>.
 set -euo pipefail
-# shellcheck source=/dev/null # vars is rendered per session by rvm-gauntlet
+# shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
 
 # Re-running setup.sh (a launch retry after an ambiguous failure) must converge, not start
@@ -16,7 +16,7 @@ set -euo pipefail
 # on PATH; without it the exit-code check alone decides, which is the same answer for a
 # finished run and a safe fall-through for a live one (the launch below then fails loudly
 # on the missing tool instead of silently converging on a dead session).
-if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=rvm-$ID" 2>/dev/null; }; then
+if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=sortie-$ID" 2>/dev/null; }; then
   exit 0
 fi
 
@@ -43,17 +43,17 @@ esac
 
 # WORKDIR is rm -rf'd below before publishing a fresh clone, so refuse anything
 # but the two shapes the launcher provisions: Grok's fixed /workspace, or this
-# session's ~/.rvm/<id>/<repo> checkout. A vars file naming "/", "~" or a broad
+# session's ~/.sortie/<id>/<repo> checkout. A vars file naming "/", "~" or a broad
 # path must never reach the rm.
 case "$WORKDIR" in
-  /workspace | "$HOME"/.rvm/"$ID"/*) ;;
+  /workspace | "$HOME"/.sortie/"$ID"/*) ;;
   *)
     echo "refusing unsafe WORKDIR: $WORKDIR" >&2
     exit 1
     ;;
 esac
 
-# The deploy key is used through core.sshCommand under host alias rvm-github: a cloud VM's gitconfig
+# The deploy key is used through core.sshCommand under host alias sortie-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
 GIT_SSH="ssh -i $D/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$D/known_hosts -o HostKeyAlias=github.com -o HostName=github.com -o User=git"
 if [ ! -d "$WORKDIR/.git" ]; then
@@ -69,7 +69,7 @@ if [ ! -d "$WORKDIR/.git" ]; then
   clone_tmp=$(mktemp -d "$D/clone-XXXXXX")
   trap 'rm -rf "$clone_tmp"' EXIT
   if [ -n "$HAVE_KEY" ]; then
-    git -c core.sshCommand="$GIT_SSH" clone -q --branch "$BRANCH" "git@rvm-github:$REPO.git" "$clone_tmp/repo"
+    git -c core.sshCommand="$GIT_SSH" clone -q --branch "$BRANCH" "git@sortie-github:$REPO.git" "$clone_tmp/repo"
   else
     git clone -q --branch "$BRANCH" "https://github.com/$REPO.git" "$clone_tmp/repo"
   fi
@@ -119,10 +119,10 @@ fi
 cd "$WORKDIR"
 re=${REPO//./\\.}
 remote_url=$(git remote get-url origin)
-grep -qE "github\.com[:/]$re(\.git)?/?$|rvm-github:$re\.git$" <<<"$remote_url" ||
+grep -qE "github\.com[:/]$re(\.git)?/?$|sortie-github:$re\.git$" <<<"$remote_url" ||
   { echo "$WORKDIR is not a clone of $REPO" >&2; exit 1; }
 if [ -n "$HAVE_KEY" ]; then
-  git remote set-url origin "git@rvm-github:$REPO.git"
+  git remote set-url origin "git@sortie-github:$REPO.git"
   git config core.sshCommand "$GIT_SSH"
 fi
 git fetch -q origin "$BRANCH"
@@ -144,12 +144,12 @@ case $zig_v in
 esac
 if [ -n "$zig_v" ]; then
   # build.zig.zon is repo-controlled input; the version becomes a path under
-  # ~/.rvm/zig/ and a symlink target. Reject anything but a plain version.
+  # ~/.sortie/zig/ and a symlink target. Reject anything but a plain version.
   case $zig_v in
     *[!0-9A-Za-z._-]*|.*|*..*) echo "build.zig.zon: bad minimum_zig_version: $zig_v" >&2; exit 1 ;;
     *) ;;
   esac
-  z=$HOME/.rvm/zig/$zig_v
+  z=$HOME/.sortie/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
     command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
@@ -193,17 +193,17 @@ if [ -n "$zig_v" ]; then
       *) ;;
     esac
     # Per-process temp names: a racing rerun (retry after an ambiguous
-    # failure) shares $D and $HOME/.rvm/zig with this run. Fixed
+    # failure) shares $D and $HOME/.sortie/zig with this run. Fixed
     # zig.tar.xz names interleaved the two downloads - one run's rm -rf
     # deleted the other's tree mid-install. Unique temps make each
     # install whole; temps are removed below (and on any failure via
     # the trap), so reruns cannot accumulate unbounded files - at most
     # one per in-flight install.
-    mkdir -p "$HOME/.rvm/zig"
+    mkdir -p "$HOME/.sortie/zig"
     # XXXXXX last, with the suffix appended after: BSD mktemp rejects a
     # template whose Xs are not at the end, GNU accepts both spellings.
     zig_tar="$(mktemp "$D/zig-XXXXXX").tar.xz"
-    zig_tmpdir=$(mktemp -d "$HOME/.rvm/zig/.install-XXXXXX")
+    zig_tmpdir=$(mktemp -d "$HOME/.sortie/zig/.install-XXXXXX")
     trap 'rm -rf "$zig_tmpdir" "$zig_tar"' EXIT
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
     # sha256sum -c reads GNU mode chars; shasum prints "<hash>  <file>" in the same format.
@@ -278,6 +278,6 @@ fi
 # here; tmux then refuses the duplicate name. That session is the launch
 # this rerun wanted, so convergence is success, not failure (run.sh's own
 # one-shot guard is the second line of defence).
-if ! tmux new-session -d -s "rvm-$ID" -x 200 -y 50 "$D/run.sh" 2>/dev/null; then
-  tmux has-session -t "=rvm-$ID" 2>/dev/null || exit 1
+if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/run.sh" 2>/dev/null; then
+  tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
 fi

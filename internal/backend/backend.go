@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // Status is a machine's state as far as a session cares.
@@ -135,7 +135,7 @@ func Names() []string {
 }
 
 // New builds the backend called name. The rejected spelling is named
-// (single-line via %q on the folded token): a typo'd RVM_BACKEND must be
+// (single-line via %q on the folded token): a typo'd SORTIE_BACKEND must be
 // identifiable from the error alone, not guessed from the env.
 func New(name string, opts map[string]string) (Backend, error) {
 	f, ok := registry[name]

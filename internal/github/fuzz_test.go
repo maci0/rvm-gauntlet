@@ -14,7 +14,7 @@ import (
 // Anything accepted must re-parse to https on an allowlisted hostname.
 func FuzzSafeDownloadURL(f *testing.F) {
 	for _, s := range []string{
-		"https://github.com/maci0/rvm-gauntlet/releases/download/v1.0.0/rvm-gauntlet_1.0.0_linux_amd64",
+		"https://github.com/maci0/sortie/releases/download/v1.0.0/sortie_1.0.0_linux_amd64",
 		"https://objects.githubusercontent.com/github-production-release-asset/1/x?auth=1",
 		"https://foo.githubusercontent.com/x",
 		"https://githubusercontent.com/x",

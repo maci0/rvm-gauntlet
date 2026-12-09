@@ -7,12 +7,12 @@ import "testing"
 // the same backend as the ASCII-padded spelling instead of failing as
 // unknown. Path envs keep ASCII-only trim (see vm.KeyPath).
 func TestBackendNameUnicodeSpacePadding(t *testing.T) {
-	t.Setenv("RVM_BACKEND", "\u00a0SSH\u00a0")
+	t.Setenv("SORTIE_BACKEND", "\u00a0SSH\u00a0")
 	f, err := parseRunFlags(nil)
 	if err != nil || f.backend != "ssh" {
 		t.Errorf("NBSP env backend: %+v, %v", f, err)
 	}
-	t.Setenv("RVM_BACKEND", "")
+	t.Setenv("SORTIE_BACKEND", "")
 	f, err = parseRunFlags([]string{"--backend=\ufeffGROK"})
 	if err != nil || f.backend != "grok" {
 		t.Errorf("BOM flag backend: %+v, %v", f, err)

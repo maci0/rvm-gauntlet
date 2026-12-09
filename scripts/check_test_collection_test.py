@@ -26,8 +26,8 @@ _spec.loader.exec_module(_guard)
 
 
 def test_qualified_distinguishes_same_name_in_two_packages() -> None:
-    gh = _guard._qualified("github.com/maci0/rvm-gauntlet/internal/github", "FuzzReleaseTag")
-    cli = _guard._qualified("github.com/maci0/rvm-gauntlet/internal/cli", "FuzzReleaseTag")
+    gh = _guard._qualified("github.com/maci0/sortie/internal/github", "FuzzReleaseTag")
+    cli = _guard._qualified("github.com/maci0/sortie/internal/cli", "FuzzReleaseTag")
     assert gh != cli, "same bare name in two packages must not share a key"
     assert gh.endswith(".FuzzReleaseTag") and cli.endswith(".FuzzReleaseTag")
 
@@ -35,13 +35,13 @@ def test_qualified_distinguishes_same_name_in_two_packages() -> None:
 def test_qualified_matches_nm_dash_mangling() -> None:
     # `_declared` derives the import path from `go list` (real dashes);
     # `_collected` derives it from `go tool nm` symbols. nm keeps the
-    # dash too (`github.com/maci0/rvm-gauntlet/internal/cli.TestX`), so
+    # dash too (`github.com/maci0/sortie/internal/cli.TestX`), so
     # `_collected` must normalize the whole symbol with the same
     # non-identifier -> dot rule before prefixing; both sides then agree.
     import re
 
-    from_list = _guard._qualified("github.com/maci0/rvm-gauntlet/internal/cli", "TestX")
-    sym = "github.com/maci0/rvm-gauntlet/internal/cli.TestX"
+    from_list = _guard._qualified("github.com/maci0/sortie/internal/cli", "TestX")
+    sym = "github.com/maci0/sortie/internal/cli.TestX"
     norm = re.sub(r"[^A-Za-z0-9_]", ".", sym)
     assert norm == from_list
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestResolveExplicitIDSkipsRepoLookup: an explicit session id must

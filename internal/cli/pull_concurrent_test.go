@@ -11,7 +11,7 @@ import (
 
 // TestConcurrentPull: two pulls of the same session racing (double-click,
 // retried script) must both succeed and leave the same wip state. Before the
-// unique scratch index, both shared ~/.rvm/ID/wip-index: one's rm/cp/add
+// unique scratch index, both shared ~/.sortie/ID/wip-index: one's rm/cp/add
 // interleaved with the other's, corrupting the tree or failing spuriously.
 // Each pull gets its own App (own Out/Err), as two processes would: App is
 // single-goroutine by design (one Main), so sharing its buffers here would
@@ -38,14 +38,14 @@ func TestConcurrentPull(t *testing.T) {
 			t.Fatalf("concurrent pull %d: %v", i, err)
 		}
 	}
-	if got := git(t, f.local, "show", "rvm-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
+	if got := git(t, f.local, "show", "sortie-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
 		t.Errorf("wip new.md = %q, want the pulled file", got)
 	}
 	// Sequential rerun converges to the same state.
 	if err := f.run("pull", f.s.ID); err != nil {
 		t.Fatalf("rerun pull: %v", err)
 	}
-	if got := git(t, f.local, "show", "rvm-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
+	if got := git(t, f.local, "show", "sortie-"+f.s.ID+"/wip:new.md"); got != "fixed docs" {
 		t.Errorf("wip new.md after rerun = %q", got)
 	}
 }

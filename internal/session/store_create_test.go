@@ -16,7 +16,7 @@ func TestMissingDirs(t *testing.T) {
 	if got := missingDirs(existing); len(got) != 0 {
 		t.Errorf("missingDirs(existing) = %v, want none", got)
 	}
-	dir := filepath.Join(existing, "nested", "rvm-gauntlet")
+	dir := filepath.Join(existing, "nested", "sortie")
 	got := missingDirs(dir)
 	want := []string{dir, filepath.Join(existing, "nested")}
 	if len(got) != len(want) {
@@ -34,7 +34,7 @@ func TestMissingDirs(t *testing.T) {
 // tightened modes — the path the ancestor fsyncs in save() protect.
 func TestSaveCreatesNestedStore(t *testing.T) {
 	t.Parallel()
-	st := Store{Dir: filepath.Join(t.TempDir(), "state", "rvm-gauntlet")}
+	st := Store{Dir: filepath.Join(t.TempDir(), "state", "sortie")}
 	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	s := &Session{ID: NewID(t0), Backend: "ssh", Repo: "o/a", Dir: "/r/a", Created: t0}
 	if err := st.Save(s); err != nil {
@@ -71,7 +71,7 @@ func TestSaveCreatesNestedStore(t *testing.T) {
 func TestMissingDirsChainShape(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
-	dir := filepath.Join(parent, "state", "rvm-gauntlet")
+	dir := filepath.Join(parent, "state", "sortie")
 	got := missingDirs(dir)
 	want := []string{dir, filepath.Join(parent, "state")}
 	if len(got) != len(want) {

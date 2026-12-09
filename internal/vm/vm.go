@@ -28,9 +28,9 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 	"golang.org/x/term"
 
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/retry"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const dialTimeout = 45 * time.Second
@@ -76,7 +76,7 @@ var (
 // whitespace: TrimSpace would eat a legitimate leading Unicode space (U+00A0 etc.)
 // in a path, silently pointing at a different file.
 func KeyPath() string {
-	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" {
+	if p := strings.Trim(os.Getenv("SORTIE_SSH_KEY"), " \t\r\n"); p != "" {
 		return p
 	}
 	home, err := textbound.HomeDir()
@@ -87,32 +87,32 @@ func KeyPath() string {
 		// authorize whatever key happens to sit there instead of the
 		// operator's default. Anchor under a nonexistent path so every
 		// read fails naming the default; KeyPathErr reports the cause.
-		home = filepath.Join(os.TempDir(), "rvm-gauntlet-no-home")
+		home = filepath.Join(os.TempDir(), "sortie-no-home")
 	}
 	return filepath.Join(home, ".ssh", "id_ed25519")
 }
 
-// KeyPathErr reports a set-but-relative RVM_SSH_KEY: a relative key path
+// KeyPathErr reports a set-but-relative SORTIE_SSH_KEY: a relative key path
 // resolves against the launch cwd, so the same command from another
 // directory would authorize a different (or planted) key. Blank counts
 // as unset (the ~/.ssh/id_ed25519 default). KeyPath itself stays total
 // for display paths; the key-read sites (fileKeySigner, auth) enforce
 // it themselves, and prepare/doctor check it up front.
 func KeyPathErr() error {
-	if p := strings.Trim(os.Getenv("RVM_SSH_KEY"), " \t\r\n"); p != "" {
+	if p := strings.Trim(os.Getenv("SORTIE_SSH_KEY"), " \t\r\n"); p != "" {
 		if !filepath.IsAbs(p) {
-			return fmt.Errorf("path in $RVM_SSH_KEY is relative (set an absolute path or unset it)")
+			return fmt.Errorf("path in $SORTIE_SSH_KEY is relative (set an absolute path or unset it)")
 		}
 		return nil
 	}
 	if _, err := textbound.HomeDir(); err != nil {
-		return fmt.Errorf("no home directory for the default SSH key (set HOME or RVM_SSH_KEY to an absolute path)")
+		return fmt.Errorf("no home directory for the default SSH key (set HOME or SORTIE_SSH_KEY to an absolute path)")
 	}
 	return nil
 }
 
 // AgentSockErr reports a set-but-relative SSH_AUTH_SOCK: like
-// RVM_SSH_KEY, a relative socket resolves against the launch cwd, so
+// SORTIE_SSH_KEY, a relative socket resolves against the launch cwd, so
 // the same command from another directory would dial a different (or
 // planted) agent. Blank counts as unset. auth() itself stays total;
 // callers that dial the agent must check this first (doctor folds it
@@ -139,7 +139,7 @@ func HasUsableKey() error {
 		done()
 		return nil
 	} else {
-		return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set RVM_SSH_KEY, or start ssh-agent with a key): %w", textbound.DisplayPath(KeyPath()), err)
+		return fmt.Errorf("no usable SSH key at %s and no answering ssh-agent (set SORTIE_SSH_KEY, or start ssh-agent with a key): %w", textbound.DisplayPath(KeyPath()), err)
 	}
 }
 
@@ -152,7 +152,7 @@ func FileKeyPubAndErr() (pub string, err error) {
 	s, serr := fileKeySigner()
 	if serr != nil {
 		disp := textbound.DisplayPath(KeyPath())
-		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(serr, disp))
+		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(serr, disp))
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
 }
@@ -182,7 +182,7 @@ const maxKeyBytes = 1 << 20
 // as an error. The fd closes on every path.
 func readCappedKey(path string) ([]byte, error) {
 	// No-follow: a symlinked key path must not silently substitute an
-	// attacker-planted key (shared $HOME/.ssh or a swapped RVM_SSH_KEY
+	// attacker-planted key (shared $HOME/.ssh or a swapped SORTIE_SSH_KEY
 	// target) for the operator's own; ssh(1) likewise refuses a key
 	// it cannot prove is a plain file. Regular-file-only, via the
 	// shared handle the read then uses.
@@ -210,7 +210,7 @@ func authFor(transport string) (ssh.AuthMethod, func(), error) {
 		s, err := fileKeySigner()
 		if err != nil {
 			disp := textbound.DisplayPath(KeyPath())
-			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set RVM_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
+			return nil, nil, fmt.Errorf("no usable SSH key at %s for the cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(err, disp))
 		}
 		return ssh.PublicKeys(s), func() {}, nil
 	case transportSSH:
@@ -782,7 +782,7 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	var out, errb bytes.Buffer
 	if err := v.runCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
 		// The command text itself is dropped: callers embed paths (workdir,
-		// ~/.rvm/ID) and args in it, and the error reaches shareable
+		// ~/.sortie/ID) and args in it, and the error reaches shareable
 		// stderr/bug reports. Remote stderr gets $HOME collapsed like
 		// every other shareable snippet (gitrepo.GitCtx).
 		snip := textbound.RedactHome(textbound.Snippet(errb.String()))
@@ -805,8 +805,8 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	ctx, cancel := context.WithTimeout(ctx, runCtxTimeout)
 	defer cancel()
 	q := remote.Path(path)
-	// Unique temp per call: a fixed .rvm-tmp sibling lets two uploads to the
-	// same destination (a retried install, a double-launched rvm-gauntlet)
+	// Unique temp per call: a fixed .sortie-tmp sibling lets two uploads to the
+	// same destination (a retried install, a double-launched sortie)
 	// share one file offset — interleaved writes corrupt both, and one
 	// upload's mv/cleanup steals the other's bytes. With a unique temp each
 	// upload is whole and the final mv wins atomically, so a rerun converges
@@ -878,7 +878,7 @@ func uploadTempPath(path string) (string, error) {
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", fmt.Errorf("upload temp for %s: %w", textbound.DisplayPath(path), err)
 	}
-	return path + ".rvm-upload-" + hex.EncodeToString(b[:]), nil
+	return path + ".sortie-upload-" + hex.EncodeToString(b[:]), nil
 }
 
 // sha256Cmd verifies a remote file with whichever tool the machine has: GNU sha256sum

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/sshtest"
+	"github.com/maci0/sortie/internal/sshtest"
 )
 
 func sha256HexForTest(b []byte) string {
@@ -23,7 +23,7 @@ func setup(t *testing.T) (*sshtest.Server, Conn) {
 	t.Helper()
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
-	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SORTIE_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	srv := sshtest.Start(t, client, server)
 	return srv, Conn{ID: "t", Transport: transportSSH, Addr: srv.Addr, User: "tester"}
@@ -52,7 +52,7 @@ func TestRunAndUpload(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(srv.Home, "a/b/f")); err != nil || string(b) != "data" {
 		t.Errorf("uploaded content %q, %v; want %q", b, err, "data")
 	}
-	if _, err := os.Stat(filepath.Join(srv.Home, "a/b/f.rvm-tmp")); err == nil {
+	if _, err := os.Stat(filepath.Join(srv.Home, "a/b/f.sortie-tmp")); err == nil {
 		t.Error("temporary upload file left behind")
 	}
 
@@ -90,7 +90,7 @@ func TestWrongClientKeyFailsFast(t *testing.T) {
 	_, s := setup(t)
 	stranger := t.TempDir()
 	sshtest.Start(t, stranger, t.TempDir()) // mints a client key this server does not accept
-	t.Setenv("RVM_SSH_KEY", filepath.Join(stranger, ".ssh", "id_ed25519"))
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(stranger, ".ssh", "id_ed25519"))
 	start := time.Now()
 	if _, err := Dial(context.Background(), s); err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Fatalf("err %v, want key rejected", err)

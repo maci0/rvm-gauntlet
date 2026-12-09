@@ -13,9 +13,9 @@ import (
 	"golang.org/x/net/idna"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // statusTimeout bounds the reachability probe behind ssh's Status.
@@ -198,7 +198,7 @@ func (b sshServer) Provision(_ context.Context, s *session.Session, _ Env) error
 	return nil
 }
 
-// Status reports whether the server answers over SSH; the run itself is reported by rvm-gauntlet status.
+// Status reports whether the server answers over SSH; the run itself is reported by sortie status.
 func (sshServer) Status(ctx context.Context, s *session.Session) Status {
 	st, _ := (sshServer{}).StatusErr(ctx, s)
 	return st

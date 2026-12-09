@@ -13,7 +13,7 @@ import (
 func TestRunScript(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id1")
+	d := filepath.Join(home, ".sortie", "id1")
 	work := filepath.Join(home, "work")
 	for _, p := range []string{filepath.Join(d, "bin"), work} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
@@ -22,8 +22,8 @@ func TestRunScript(t *testing.T) {
 	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\necho \"$MICROAGENT_CONFIG\" > \"$HOME/cfg\"\nexit 3\n"
 	vars := Vars{
-		ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
-		GitName: "O'Brien", GitEmail: "o@example.com", Cloud: true, Release: "~/.rvm-release",
+		ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
+		GitName: "O'Brien", GitEmail: "o@example.com", Cloud: true, Release: "~/.sortie-release",
 		Args: []string{"-r", "it's quoted", "--x=$(touch pwned)", "a b"},
 	}
 	for name, body := range map[string][]byte{
@@ -49,13 +49,13 @@ func TestRunScript(t *testing.T) {
 	if got := read("args"); got != want {
 		t.Errorf("gauntlet args:\n%s\nwant:\n%s", got, want)
 	}
-	if got := read(".rvm/id1/exit-code"); got != "3\n" {
+	if got := read(".sortie/id1/exit-code"); got != "3\n" {
 		t.Errorf("exit-code %q", got)
 	}
 	if got := read("cfg"); got != d+"/microagent.toml\n" {
 		t.Errorf("MICROAGENT_CONFIG %q", got)
 	}
-	read(".rvm-release")
+	read(".sortie-release")
 	if _, err := os.Stat(filepath.Join(work, "pwned")); err == nil {
 		t.Error("an argument was evaluated by the shell")
 	}
@@ -64,12 +64,12 @@ func TestRunScript(t *testing.T) {
 func TestRunScriptKeepAndOwnLog(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id2")
+	d := filepath.Join(home, ".sortie", "id2")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"
-	vars := Vars{ID: "id2", Dir: "~/.rvm/id2", Workdir: "~", Cloud: true, Keep: true, Release: "~/.rvm-release",
+	vars := Vars{ID: "id2", Dir: "~/.sortie/id2", Workdir: "~", Cloud: true, Keep: true, Release: "~/.sortie-release",
 		Args: []string{"--no-sandbox", "--log=/x"}}
 	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
@@ -84,7 +84,7 @@ func TestRunScriptKeepAndOwnLog(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(home, "args")); string(b) != "--no-sandbox\n--log=/x\n" {
 		t.Errorf("args %q: --no-sandbox and --log should suppress the added flags", b)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".rvm-release")); err == nil {
+	if _, err := os.Stat(filepath.Join(home, ".sortie-release")); err == nil {
 		t.Error("released a kept VM")
 	}
 }
@@ -92,12 +92,12 @@ func TestRunScriptKeepAndOwnLog(t *testing.T) {
 func TestRunScriptSubcommand(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id3")
+	d := filepath.Join(home, ".sortie", "id3")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"
-	vars := Vars{ID: "id3", Dir: "~/.rvm/id3", Workdir: "~", Release: "~/.rvm-release", Args: []string{"runs", "--json"}}
+	vars := Vars{ID: "id3", Dir: "~/.sortie/id3", Workdir: "~", Release: "~/.sortie-release", Args: []string{"runs", "--json"}}
 	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)
@@ -116,10 +116,10 @@ func TestRunScriptSubcommand(t *testing.T) {
 func TestPath(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"~/.rvm/x":   `"$HOME"/'.rvm/x'`,
-		"/workspace": `'/workspace'`,
-		"~/a'b":      `"$HOME"/'a'\''b'`,
-		"~":          `"$HOME"`,
+		"~/.sortie/x": `"$HOME"/'.sortie/x'`,
+		"/workspace":  `'/workspace'`,
+		"~/a'b":       `"$HOME"/'a'\''b'`,
+		"~":           `"$HOME"`,
 	} {
 		if got := Path(in); got != want {
 			t.Errorf("Path(%q) = %s, want %s", in, got, want)
@@ -134,7 +134,7 @@ func TestRunScriptWaitsForReady(t *testing.T) {
 	t.Parallel()
 	for _, ready := range []bool{true, false} {
 		home := t.TempDir()
-		d := filepath.Join(home, ".rvm", "id1")
+		d := filepath.Join(home, ".sortie", "id1")
 		tools := filepath.Join(home, "tools")
 		for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work"), tools} {
 			if err := os.MkdirAll(p, 0o755); err != nil {
@@ -142,14 +142,14 @@ func TestRunScriptWaitsForReady(t *testing.T) {
 			}
 		}
 		stub := "#!/bin/bash\ncommand -v mytool > \"$HOME/found\"\nexit 0\n"
-		vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
-			Cloud: true, Keep: true, Release: "~/.rvm-release", Ready: "~/.rvm-ready", ReadyWait: 2}
+		vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
+			Cloud: true, Keep: true, Release: "~/.sortie-release", Ready: "~/.sortie-ready", ReadyWait: 2}
 		files := map[string][]byte{
-			".rvm/id1/bin/gauntlet": []byte(stub), ".rvm/id1/run.sh": Run(), ".rvm/id1/vars": vars.Render(),
+			".sortie/id1/bin/gauntlet": []byte(stub), ".sortie/id1/run.sh": Run(), ".sortie/id1/vars": vars.Render(),
 			"tools/mytool": []byte("#!/bin/sh\n"), ".profile": []byte("PATH=\"$HOME/tools:$PATH\"\n"),
 		}
 		if ready {
-			files[".rvm-ready"] = []byte("installed go 1.27\x1b[2J and zig\n")
+			files[".sortie-ready"] = []byte("installed go 1.27\x1b[2J and zig\n")
 		}
 		for name, body := range files {
 			if err := os.WriteFile(filepath.Join(home, name), body, 0o755); err != nil {
@@ -176,12 +176,12 @@ func TestRunScriptWaitsForReady(t *testing.T) {
 }
 
 // TestRunScriptExportsSSHCommand: gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which
-// overrides the checkout's core.sshCommand and leaves the deploy key's rvm-github alias unresolvable,
+// overrides the checkout's core.sshCommand and leaves the deploy key's sortie-github alias unresolvable,
 // so every push fails. run.sh exports the checkout's command before starting gauntlet.
 func TestRunScriptExportsSSHCommand(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id1")
+	d := filepath.Join(home, ".sortie", "id1")
 	work := filepath.Join(home, "work")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 		t.Fatal(err)
@@ -193,7 +193,7 @@ func TestRunScriptExportsSSHCommand(t *testing.T) {
 		}
 	}
 	stub := "#!/bin/bash\nprintf '%s' \"$GIT_SSH_COMMAND\" > \"$HOME/sshcmd\"\n"
-	vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work", HaveKey: true}
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work", HaveKey: true}
 	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)
@@ -215,14 +215,14 @@ func TestRunScriptUTF8Locale(t *testing.T) {
 	t.Parallel()
 	for given, want := range map[string]string{"C": "C.UTF-8", "": "C.UTF-8", "de_DE.UTF-8": "de_DE.UTF-8"} {
 		home := t.TempDir()
-		d := filepath.Join(home, ".rvm", "id1")
+		d := filepath.Join(home, ".sortie", "id1")
 		for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
 			if err := os.MkdirAll(p, 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
 		stub := "#!/bin/bash\nprintf '%s' \"${LC_ALL:-$LANG}\" > \"$HOME/locale\"\n"
-		vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work"}
+		vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work"}
 		for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
 			if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 				t.Fatal(err)

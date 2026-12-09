@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/github"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // failingBackend's Release fails with peer-shaped error text.
@@ -17,7 +17,7 @@ type failingBackend struct{}
 
 func (failingBackend) Cloud() bool { return true }
 func (failingBackend) Workdir() string {
-	return "~/.rvm/{id}"
+	return "~/.sortie/{id}"
 }
 func (failingBackend) Provision(context.Context, *session.Session, backend.Env) error {
 	return nil

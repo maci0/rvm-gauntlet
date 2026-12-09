@@ -15,7 +15,7 @@ import (
 )
 
 // profileRun is one run of a profile script: its exit code, output, and the temp $HOME and
-// session dir ($HOME/.rvm/sess1, the cwd) it ran with.
+// session dir ($HOME/.sortie/sess1, the cwd) it ran with.
 type profileRun struct {
 	code           int
 	stdout, stderr string
@@ -30,7 +30,7 @@ var profileGuarded = []string{"sudo", "k3s", "nomad", "curl", "apt-get"}
 const profileTimeout = 30 * time.Second
 
 // runProfile runs `bash <script> args...` (python3 for a .py script) from session dir
-// $HOME/.rvm/sess1 with only env, HOME and PATH set, so no variable of the test process
+// $HOME/.sortie/sess1 with only env, HOME and PATH set, so no variable of the test process
 // leaks in. PATH is stub (a test's own stubs), then guard stubs for profileGuarded that
 // log and exit 99, then the host PATH; any guard hit fails the test.
 func runProfile(t *testing.T, script, stub, home string, env, args []string) profileRun {
@@ -49,13 +49,13 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := filepath.Join(home, ".rvm", "sess1")
+	d := filepath.Join(home, ".sortie", "sess1")
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	guards := map[string]string{}
 	for _, name := range profileGuarded {
-		guards[name] = "echo \"$0 $*\" >>\"$RVM_TEST_GUARD_LOG\"\nexit 99\n"
+		guards[name] = "echo \"$0 $*\" >>\"$SORTIE_TEST_GUARD_LOG\"\nexit 99\n"
 	}
 	guard := stubDir(t, guards)
 	guardLog := filepath.Join(guard, "guard.log")
@@ -67,7 +67,7 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 	if stub != "" {
 		path = stub + string(os.PathListSeparator) + path
 	}
-	cmd.Env = append([]string{"HOME=" + home, "PATH=" + path, "RVM_TEST_GUARD_LOG=" + guardLog}, env...)
+	cmd.Env = append([]string{"HOME=" + home, "PATH=" + path, "SORTIE_TEST_GUARD_LOG=" + guardLog}, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	r := profileRun{home: home, d: d}
@@ -141,7 +141,7 @@ func pinnedVersion(t *testing.T, script, name string) string {
 // skips the download and execs the fake, which prints its argv.
 func seedBinary(t *testing.T, home, tool, version string) {
 	t.Helper()
-	dir := filepath.Join(home, ".rvm", tool, version)
+	dir := filepath.Join(home, ".sortie", tool, version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

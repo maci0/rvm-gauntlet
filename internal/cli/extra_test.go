@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestParseRunFlagsEdges(t *testing.T) {
-	t.Setenv("RVM_BACKEND", "")
+	t.Setenv("SORTIE_BACKEND", "")
 	f, err := parseRunFlags([]string{"--host", "me@box", "--backend=ssh"})
 	if err != nil || f.host != "me@box" || f.backend != "ssh" {
 		t.Errorf("space-valued flags: %+v, %v", f, err)
@@ -45,7 +45,7 @@ func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 		t.Errorf("doctor with gauntlet flag = %v", err)
 	}
 	if err := app.doctor(context.Background(), []string{"--bogus"}); err == nil {
-		t.Error("doctor with unknown rvm flag succeeded")
+		t.Error("doctor with unknown flag succeeded")
 	}
 }
 
@@ -65,7 +65,7 @@ func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
 	t.Setenv("PATH", ghStub+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	t.Setenv("RVM_BACKEND", "")
+	t.Setenv("SORTIE_BACKEND", "")
 	// no key, no microagent config, no token, outside a repo (warn only): doctor must exit 1 via exitCode
 	dir := t.TempDir()
 	prev, _ := os.Getwd()
@@ -111,7 +111,7 @@ func TestReplaceFile(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".rvm-gauntlet-update-") {
+		if strings.HasPrefix(e.Name(), ".sortie-update-") {
 			t.Errorf("temp update file left behind: %s", e.Name())
 		}
 	}
@@ -141,10 +141,10 @@ func TestBackendForAndDirs(t *testing.T) {
 	if _, err := backendFor(&session.Session{Backend: "nosuch"}); err == nil {
 		t.Error("backendFor unknown backend succeeded")
 	}
-	if got := sessionDirPath(s); got != "~/.rvm/1207-150000" {
+	if got := sessionDirPath(s); got != "~/.sortie/1207-150000" {
 		t.Errorf("sessionDirPath = %q", got)
 	}
-	if got := tmuxTarget(s); got != "'=rvm-1207-150000'" {
+	if got := tmuxTarget(s); got != "'=sortie-1207-150000'" {
 		t.Errorf("tmuxTarget = %q", got)
 	}
 }
@@ -152,11 +152,11 @@ func TestBackendForAndDirs(t *testing.T) {
 func TestDispatchVersionHelpAndListEmpty(t *testing.T) {
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 	app := &App{Version: "v1.2.3", Out: out, Err: errb, Store: session.Store{Dir: filepath.Join(t.TempDir(), "none")}}
-	if err := app.dispatch(context.Background(), []string{"version"}); err != nil || out.String() != "rvm-gauntlet v1.2.3\n" {
+	if err := app.dispatch(context.Background(), []string{"version"}); err != nil || out.String() != "sortie v1.2.3\n" {
 		t.Errorf("version = %v, %q", err, out.String())
 	}
 	out.Reset()
-	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil || !strings.Contains(out.String(), "rvm-gauntlet update") {
+	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil || !strings.Contains(out.String(), "sortie update") {
 		t.Errorf("help = %v, %q", err, out.String())
 	}
 	out.Reset()
@@ -184,7 +184,7 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 	if got := microagentConfig(); !strings.HasSuffix(got, filepath.Join(".microagent", "config.toml")) {
 		t.Errorf("microagentConfig default = %q", got)
 	}
-	// Path env: ASCII trim only (like RVM_SSH_KEY). A leading NBSP is a
+	// Path env: ASCII trim only (like SORTIE_SSH_KEY). A leading NBSP is a
 	// real path character, not padding: trimming it would silently
 	// point at the different file past it.
 	t.Setenv("MICROAGENT_CONFIG", "\u00a0/somewhere/custom.toml")
@@ -197,7 +197,7 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	d, err := cacheDir()
-	if err != nil || !strings.HasSuffix(d, "rvm-gauntlet") {
+	if err != nil || !strings.HasSuffix(d, "sortie") {
 		t.Errorf("cacheDir = %q, %v", d, err)
 	}
 }
@@ -205,14 +205,14 @@ func TestCacheDirAndMicroagentConfig(t *testing.T) {
 func TestWipeCmdCloudVsLocal(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	local := wipeCmd(s, false)
-	// qSessionDir renders the session dir remote.Quoted ("$HOME"/'.rvm/1207-150000'), never a
-	// bare ~/.rvm/... (an unquoted ~ would not expand mid-word in every shell), and the
-	// cloud suffix is raw ~/.rvm-release appended after it.
-	if strings.Contains(local, ".rvm-release") || !strings.Contains(local, `"$HOME"/'.rvm/1207-150000'`) {
+	// qSessionDir renders the session dir remote.Quoted ("$HOME"/'.sortie/1207-150000'), never a
+	// bare ~/.sortie/... (an unquoted ~ would not expand mid-word in every shell), and the
+	// cloud suffix is raw ~/.sortie-release appended after it.
+	if strings.Contains(local, ".sortie-release") || !strings.Contains(local, `"$HOME"/'.sortie/1207-150000'`) {
 		t.Errorf("local wipe = %q", local)
 	}
 	cloud := wipeCmd(s, true)
-	if !strings.Contains(cloud, "touch ~/.rvm-release && sync") {
+	if !strings.Contains(cloud, "touch ~/.sortie-release && sync") {
 		t.Errorf("cloud wipe = %q", cloud)
 	}
 }

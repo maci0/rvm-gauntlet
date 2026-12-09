@@ -15,8 +15,8 @@ import (
 // an empty directory". A complete clone (valid origin) is kept.
 func TestSetupScriptRerunAfterPartialClone(t *testing.T) {
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "idp")
-	work := filepath.Join(home, ".rvm", "idp", "r")
+	d := filepath.Join(home, ".sortie", "idp")
+	work := filepath.Join(home, ".sortie", "idp", "r")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ esac
 		"bin/git": []byte(gitStub), "bin/tmux": []byte(tmuxStub),
 		"bin/curl": []byte(okStub), "bin/sha256sum": []byte(okStub),
 		"setup.sh": Setup(),
-		"vars":     Vars{ID: "idp", Dir: d, Repo: "o/r", Branch: "main", Workdir: "~/.rvm/idp/r"}.Render(),
+		"vars":     Vars{ID: "idp", Dir: d, Repo: "o/r", Branch: "main", Workdir: "~/.sortie/idp/r"}.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)

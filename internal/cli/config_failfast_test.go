@@ -9,19 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
-// A typo'd RVM_BACKEND is a configuration error: run() must name it before
+// A typo'd SORTIE_BACKEND is a configuration error: run() must name it before
 // the terminal check, so a detached-less launch in a non-terminal reports
 // the backend, not "attaching needs a terminal".
 func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
-	t.Setenv("RVM_BACKEND", "bogus")
+	t.Setenv("SORTIE_BACKEND", "bogus")
 	app := &App{Out: os.Stdout, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.run(context.Background(), nil)
 	if err == nil || !strings.Contains(err.Error(), "unknown backend") || !strings.Contains(err.Error(), `"bogus"`) {
-		t.Errorf("run with bogus RVM_BACKEND = %v, want unknown-backend naming the value", err)
+		t.Errorf("run with bogus SORTIE_BACKEND = %v, want unknown-backend naming the value", err)
 	}
 	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Errorf("run bogus backend err = %T, want usageError (exit 2)", err)
@@ -175,19 +175,19 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 	}
 }
 
-// A relative RVM_SSH_KEY resolved against the cwd: the same command from
+// A relative SORTIE_SSH_KEY resolved against the cwd: the same command from
 // another directory read a different key. doctor must FAIL the key line
 // with the relative refusal for both cloud and ssh backends.
 func TestDoctorReportsRelativeSSHKey(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GH_TOKEN", "unused")
-	t.Setenv("RVM_SSH_KEY", "relkey")
+	t.Setenv("SORTIE_SSH_KEY", "relkey")
 	out := &bytes.Buffer{}
 	app := &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
 	_ = app.doctor(context.Background(), []string{"--backend=ssh", "--host=localhost"})
-	if !strings.Contains(out.String(), "FAIL  SSH key") || !strings.Contains(out.String(), "RVM_SSH_KEY is relative") {
-		t.Errorf("doctor with relative RVM_SSH_KEY lacks key FAIL line:\n%s", out)
+	if !strings.Contains(out.String(), "FAIL  SSH key") || !strings.Contains(out.String(), "SORTIE_SSH_KEY is relative") {
+		t.Errorf("doctor with relative SORTIE_SSH_KEY lacks key FAIL line:\n%s", out)
 	}
 }
 

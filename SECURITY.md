@@ -1,6 +1,6 @@
 # Security
 
-rvm-gauntlet is a single-user CLI: it runs gauntlet for a local git repo on
+sortie is a single-user CLI: it runs gauntlet for a local git repo on
 a remote machine (Grok/Antigravity cloud VM, or an SSH server you own),
 uploading binaries and secrets to that machine over SSH. The full attack
 surface, trust boundaries, and risk ranking are in
@@ -66,7 +66,7 @@ What the code actually does, so expectations match reality:
   redirects off that host or https-to-http downgrades, so the token
   cannot follow a redirect off-host (`apiClient`). The ntfy topic, the SSH public key, and the
   tailcat address do travel outside SSH (agent prompt, ntfy.sh).
-- Downloaded releases (gauntlet, microagent, and `rvm-gauntlet update`)
+- Downloaded releases (gauntlet, microagent, and `sortie update`)
   are fetched only from HTTPS URLs on GitHub hosts and SHA-256-checked
   against the checksum file from the same GitHub release (binaries stream
   to disk under a 512 MiB cap; the checksum file is capped at 16 MiB
@@ -89,7 +89,7 @@ What the code actually does, so expectations match reality:
   it would otherwise dial against the launch cwd — a different or planted
   agent per directory. The `ssh` backend checks it at launch and `doctor`
   FAILs it; cloud backends ignore the variable (file key only).
-- A relative `RVM_SSH_KEY` is refused in the dial paths themselves, not
+- A relative `SORTIE_SSH_KEY` is refused in the dial paths themselves, not
   only at launch/`doctor` preparation (`internal/vm/vm.go` `KeyPathErr`,
   enforced in `fileKeySigner` and `auth`): `attach`/`ssh`/`status` from a
   different directory can no longer read a different (or planted) key file
@@ -104,13 +104,13 @@ What the code actually does, so expectations match reality:
   (`internal/session/fileguard_unix.go`, `fileguard_windows.go`). A file
   crafted by your own user account is still trusted on shape alone (T9),
   except that a present `workdir` is pinned to the exact provisioned
-  shape — `grok`: `/workspace`; `agy`/`ssh`: `~/.rvm/<id>/<repo-name>`
+  shape — `grok`: `/workspace`; `agy`/`ssh`: `~/.sortie/<id>/<repo-name>`
   from the file's own ID/repo (`internal/session/session.go` `validate`,
   `eabde34`) — and `setup.sh` refuses before its `rm -rf "$WORKDIR"` any
-  value other than `/workspace` or `$HOME/.rvm/$ID/*`
+  value other than `/workspace` or `$HOME/.sortie/$ID/*`
   (`internal/remote/setup.sh`). The remote guard is a prefix check only;
   the exact pin is the client's.
-- A relative `RVM_SSH_KEY` is refused on every key-read path (absolute
+- A relative `SORTIE_SSH_KEY` is refused on every key-read path (absolute
   only, `internal/vm/vm.go` `KeyPathErr`, enforced in `fileKeySigner`
   and the file half of `auth`): it would otherwise read a key from the
   launch directory. The release cache tree that holds the binaries
@@ -120,7 +120,7 @@ What the code actually does, so expectations match reality:
   (`internal/textbound/prune.go` `PruneStaleTempsAt`, regular files
   only).
 - On the machine, gauntlet and microagent run as your SSH user with the
-  uploaded secrets on the same filesystem. rvm-gauntlet provides no
+  uploaded secrets on the same filesystem. sortie provides no
   isolation between the workload (the repo being worked on) and those
   secrets beyond filesystem modes (threat T3). The one-shot `running`
   marker `run.sh` claims before starting gauntlet only prevents a replay
@@ -156,12 +156,12 @@ What the code actually does, so expectations match reality:
   `safeGitConfig`, `driverOverrides`, `driverFreeSubcommand`,
   `sanitizedGitEnv`; driver names containing `=` are pinned via the
   `GIT_CONFIG_COUNT` env tier since `c231860`, the same way in
-  `scripts/rvm-git-safe.sh` via an `mktemp` pins file), and cancelling
+  `scripts/sortie-git-safe.sh` via an `mktemp` pins file), and cancelling
   a local `git`/`gh`/`grok`/`tmux` client call kills its whole process
   group on Unix (`internal/execctx`; a 5s `WaitDelay` also bounds any
   descendant that escaped the group and holds the pipes; the daemonized
   tmux server itself is untouched); the
-  same prefix ships as `scripts/rvm-git-safe.sh` for the operator's own
+  same prefix ships as `scripts/sortie-git-safe.sh` for the operator's own
   interactive git in a checkout, which plain `git` would otherwise run a
   crafted `core.fsmonitor`/filter/textconv driver from the repo config
   (the tool's hardened calls cover only the tool itself).
@@ -184,7 +184,7 @@ Supported versions: only the latest tagged release line is maintained
 `## Unreleased`, and `v0.10.2` is the latest tagged release; the next tag
 renames `## Unreleased` to its version). Security fixes land in a new tagged
 release (version and CHANGELOG section kept in sync at release time) and
-are picked up by `rvm-gauntlet update` (on Windows that command now
+are picked up by `sortie update` (on Windows that command now
 refuses up front, before any token lookup, API call, or download, since
 no Windows release binary ships; `update --check` still reports the
 latest tag — `internal/cli/update.go` `update`, `43c96b0`), which refuses to downgrade a

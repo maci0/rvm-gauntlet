@@ -11,7 +11,7 @@ import (
 )
 
 func TestParseRunFlags(t *testing.T) {
-	t.Setenv("RVM_BACKEND", "")
+	t.Setenv("SORTIE_BACKEND", "")
 	f, err := parseRunFlags([]string{"--backend", "ssh", "--host=me@box", "--detach", "--keep", "--", "-j", "10", "--push"})
 	if err != nil {
 		t.Fatal(err)
@@ -26,13 +26,13 @@ func TestParseRunFlags(t *testing.T) {
 	if f, _ := parseRunFlags(nil); f.backend != defaultBackend {
 		t.Errorf("default backend %q", f.backend)
 	}
-	t.Setenv("RVM_BACKEND", "agy")
+	t.Setenv("SORTIE_BACKEND", "agy")
 	if f, _ := parseRunFlags(nil); f.backend != "agy" {
-		t.Errorf("RVM_BACKEND ignored: %q", f.backend)
+		t.Errorf("SORTIE_BACKEND ignored: %q", f.backend)
 	}
-	t.Setenv("RVM_BACKEND", " agy ")
+	t.Setenv("SORTIE_BACKEND", " agy ")
 	if f, _ := parseRunFlags(nil); f.backend != "agy" {
-		t.Errorf("padded RVM_BACKEND not trimmed: %q", f.backend)
+		t.Errorf("padded SORTIE_BACKEND not trimmed: %q", f.backend)
 	}
 	// An explicit empty value is a mistake, not "use the default".
 	for _, bad := range [][]string{
@@ -90,7 +90,7 @@ func TestExtraArgsRejected(t *testing.T) {
 }
 
 func TestParseRunFlagsMessage(t *testing.T) {
-	t.Setenv("RVM_BACKEND", "")
+	t.Setenv("SORTIE_BACKEND", "")
 	f, err := parseRunFlags([]string{"--message", "install wine\nuse python 3.12", "--", "-j", "4"})
 	if err != nil || f.message != "install wine\nuse python 3.12" || strings.Join(f.gauntlet, " ") != "-j 4" {
 		t.Fatalf("parsed %+v, %v", f, err)

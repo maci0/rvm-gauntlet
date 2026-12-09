@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
+	"github.com/maci0/sortie/internal/gitrepo"
 )
 
 func TestParseGitIdentity(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // TestAgyReleaseFailureKeepsLog: a failed release (broken tmux) must not
@@ -19,7 +19,7 @@ func TestAgyReleaseFailureKeepsLog(t *testing.T) {
 	stubTmux(t, 2) // broken tmux: has-session exits 2
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	if err := os.MkdirAll(filepath.Join(cache, "rvm-gauntlet", "agy"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(cache, "sortie", "agy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(agyLogPath(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {

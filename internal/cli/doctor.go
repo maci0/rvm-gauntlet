@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/github"
+	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 // maxPubKeyBytes caps the sibling .pub read in doctor: a public key is one
@@ -46,7 +46,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	for i := 0; i < len(args); i++ {
 		name, _, hasVal := strings.Cut(args[i], "=")
 		if name != "--backend" && name != "--host" {
-			return usageErrf("doctor takes only --backend and --host (see rvm-gauntlet doctor --help)")
+			return usageErrf("doctor takes only --backend and --host (see sortie doctor --help)")
 		}
 		if !hasVal {
 			i++
@@ -96,7 +96,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
 	keyPath, microCfg := vm.KeyPath(), microagentConfig()
-	// A relative RVM_SSH_KEY resolves against the cwd, so doctor (and a
+	// A relative SORTIE_SSH_KEY resolves against the cwd, so doctor (and a
 	// launch) must name that instead of probing whatever the cwd holds:
 	// fold it into both key checks so neither reads a cwd-relative key.
 	if kerr := vm.KeyPathErr(); kerr != nil {
@@ -105,7 +105,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		derivedPub = ""
 	}
 	// A relative SSH_AUTH_SOCK is dialed cwd-relative by auth(), the
-	// same silent cwd dependence KeyPathErr refuses for RVM_SSH_KEY:
+	// same silent cwd dependence KeyPathErr refuses for SORTIE_SSH_KEY:
 	// fold it into the key line for the ssh backend (cloud backends
 	// ignore the agent socket entirely).
 	if !cloud {

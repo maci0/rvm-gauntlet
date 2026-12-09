@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // The scratch-index path must reach the EXIT trap through a variable, never

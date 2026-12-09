@@ -12,9 +12,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const (
@@ -22,14 +22,14 @@ const (
 	tailcatSHA256  = "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
 	// exits, unless the session keeps the VM.
-	ReleaseFile = "~/.rvm-release"
-	// ConnectedFile on a cloud VM records that rvm-gauntlet reached it. Without it the agent ends its turn
+	ReleaseFile = "~/.sortie-release"
+	// ConnectedFile on a cloud VM records that sortie reached it. Without it the agent ends its turn
 	// orphanAfter past tailcat's start, so an abandoned launch (address lost, or rolled back) does not hold
 	// a provider slot: closing the local CLI does not end a remote agy turn.
-	ConnectedFile = "~/.rvm-connected"
+	ConnectedFile = "~/.sortie-connected"
 	// ReadyFile on a cloud VM holds the agent's summary of the dependencies it installed; run.sh waits
 	// for it (at most ReadyWait) before starting gauntlet.
-	ReadyFile   = "~/.rvm-ready"
+	ReadyFile   = "~/.sortie-ready"
 	ReadyWait   = 45 * time.Minute
 	orphanAfter = 20 * time.Minute
 	// MaxMessage bounds --message: it travels in the provider CLI's argv and the agent's prompt.
@@ -144,7 +144,7 @@ func ValidateMessage(msg string) error {
 //
 // The server outlives a crash: it runs from a key saved with a fixed DERP
 // region (tailcat genkey --fixed-region), under a loop that restarts it, so
-// the restarted server answers on the address rvm-gauntlet recorded. The
+// the restarted server answers on the address sortie recorded. The
 // key is synced right after genkey: without it a VM crash can roll the key
 // file back to absent, the next serve mints a fresh key and a fresh
 // address, and the session's recorded address points at nobody — the same
@@ -156,7 +156,7 @@ func ValidateMessage(msg string) error {
 //
 // Step 2 has the agent install what the repository needs to build and test,
 // then follow message (the user's --message, may be empty), then write
-// ReadyFile. Step 1 already posted the address, so rvm-gauntlet connects and
+// ReadyFile. Step 1 already posted the address, so sortie connects and
 // sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, general bool) (string, error) {
 	key, err := validPubkey(pubkey)
@@ -177,7 +177,7 @@ Write a short summary of what installed and what failed to %s, then continue to 
 		purpose = "a general-purpose VM that I can use over SSH"
 		step2 = "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
 	}
-	return fmt.Sprintf(`I own this cloud workspace and want %[1]s using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Keep your turn open until step 3 releases the VM.
+	return fmt.Sprintf(`I own this cloud workspace and want %[1]s using sortie (https://github.com/maci0/sortie). Keep your turn open until step 3 releases the VM.
 1. Run the SSH bootstrap below. If a startup terminal already ran it, the block reuses that server. It verifies tailcat v%[2]s, accepts only my public key for SSH, and sends the address to my private ntfy.sh topic. Run this shell block as written:
 %[3]s
 %[4]s
@@ -216,7 +216,7 @@ func tailcatBlockValidated(ntfyBase, topic, key string) (string, error) {
 		return "", errors.New("invalid ntfy topic for cloud prompt")
 	}
 	ntfyBase = strings.TrimSuffix(ntfyBase, "/") + "/"
-	return fmt.Sprintf(`exec 9>"/tmp/rvm-tailcat-%[5]s.lock"; { flock -w 120 9 || true; } 2>/dev/null; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/rvm-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/rvm-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/rvm-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && sync; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, ntfyBase, topic), nil
+	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock"; { flock -w 120 9 || true; } 2>/dev/null; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && sync; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, ntfyBase, topic), nil
 }
 
 // validPromptBase reports whether base may be spliced into the cloud
@@ -272,12 +272,12 @@ func asciiLowerHost(s string) string {
 
 // validPromptTopic reports whether topic may be spliced into the cloud
 // prompt's shell block as one URL path segment: the shape NewTopicFrom
-// produces (rvm- plus hex), plus the short rvm-abc the prompt tests use.
+// produces (sortie- plus hex), plus the short sortie-abc the prompt tests use.
 func validPromptTopic(topic string) bool {
-	if len(topic) < 5 || len(topic) > 64 || !strings.HasPrefix(topic, "rvm-") {
+	if len(topic) <= len(ntfy.TopicPrefix) || len(topic) > 64 || !strings.HasPrefix(topic, ntfy.TopicPrefix) {
 		return false
 	}
-	for _, r := range topic[4:] {
+	for _, r := range topic[len(ntfy.TopicPrefix):] {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
 			return false
 		}

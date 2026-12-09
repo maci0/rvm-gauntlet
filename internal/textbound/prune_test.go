@@ -24,22 +24,22 @@ func writeAged(t *testing.T, dir, name string, age time.Duration) string {
 
 func TestPruneStaleTempsRemovesOldMatchingOnly(t *testing.T) {
 	dir := t.TempDir()
-	old := writeAged(t, dir, "rvm-20261207-000001-abc.bundle", 2*time.Hour)
-	fresh := writeAged(t, dir, "rvm-20261207-000002-def.bundle", 0)
+	old := writeAged(t, dir, "sortie-20261207-000001-abc.bundle", 2*time.Hour)
+	fresh := writeAged(t, dir, "sortie-20261207-000002-def.bundle", 0)
 	other := writeAged(t, dir, "keep.bundle", 2*time.Hour)
-	notTemp := writeAged(t, dir, "rvm-20261207-000001-abc.bundle.keep", 2*time.Hour)
-	mkdir := filepath.Join(dir, "rvm-dir.bundle")
+	notTemp := writeAged(t, dir, "sortie-20261207-000001-abc.bundle.keep", 2*time.Hour)
+	mkdir := filepath.Join(dir, "sortie-dir.bundle")
 	if err := os.Mkdir(mkdir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(mkdir, time.Now().Add(-2*time.Hour), time.Now().Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "rvm-link.bundle")
+	link := filepath.Join(dir, "sortie-link.bundle")
 	if err := os.Symlink(old, link); err != nil {
 		t.Fatal(err)
 	}
-	PruneStaleTemps(dir, "rvm-*.bundle", time.Hour)
+	PruneStaleTemps(dir, "sortie-*.bundle", time.Hour)
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Errorf("old matching temp kept: stat err = %v", err)
 	}
@@ -54,17 +54,17 @@ func TestPruneStaleTempsRemovesOldMatchingOnly(t *testing.T) {
 }
 
 func TestPruneStaleTempsMissingDirNoPanic(t *testing.T) {
-	PruneStaleTemps(filepath.Join(t.TempDir(), "absent"), "rvm-*.bundle", time.Hour)
+	PruneStaleTemps(filepath.Join(t.TempDir(), "absent"), "sortie-*.bundle", time.Hour)
 }
 
 func TestPruneStaleTempsAtUsesInjectedInstant(t *testing.T) {
 	dir := t.TempDir()
-	p := writeAged(t, dir, "rvm-aged.bundle", 2*time.Hour)
-	PruneStaleTempsAt(dir, "rvm-*.bundle", time.Hour, time.Now().Add(-3*time.Hour))
+	p := writeAged(t, dir, "sortie-aged.bundle", 2*time.Hour)
+	PruneStaleTempsAt(dir, "sortie-*.bundle", time.Hour, time.Now().Add(-3*time.Hour))
 	if _, err := os.Stat(p); err != nil {
 		t.Errorf("kept file pruned under injected instant: %v", err)
 	}
-	PruneStaleTempsAt(dir, "rvm-*.bundle", time.Hour, time.Now())
+	PruneStaleTempsAt(dir, "sortie-*.bundle", time.Hour, time.Now())
 	if _, err := os.Stat(p); !os.IsNotExist(err) {
 		t.Errorf("stale file kept under injected instant: %v", err)
 	}

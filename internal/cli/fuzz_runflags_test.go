@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // FuzzParseRunFlags fuzzes parseRunFlags, up's hand-rolled flag parser. Everything
@@ -52,7 +52,7 @@ func FuzzParseRunFlags(f *testing.F) {
 				return
 			}
 		}
-		t.Setenv("RVM_BACKEND", "")
+		t.Setenv("SORTIE_BACKEND", "")
 		orig := append([]string(nil), args...)
 		got, err := parseRunFlags(args)
 		if !slices.Equal(args, orig) {

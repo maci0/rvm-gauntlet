@@ -22,12 +22,12 @@ import (
 // stub tailcat. Run twice it must converge: the second run reuses the live
 // server instead of starting a second one, which would fail to bind and post
 // an empty address. A server that crashes is restarted by the block's loop
-// on the same saved key, so the address rvm-gauntlet recorded stays valid.
+// on the same saved key, so the address sortie recorded stays valid.
 // A rerun after the loop itself died stops the orphaned server, takes a
 // fresh dir and removes the stale one.
 //
 // Isolation: the block derives its workdir from the topic
-// (/tmp/rvm-tailcat-<topic>.current -> /tmp/rvm-tailcat-XXXXXX), so a fresh
+// (/tmp/sortie-tailcat-<topic>.current -> /tmp/sortie-tailcat-XXXXXX), so a fresh
 // random topic keeps this test off every other run's files. Only the
 // recorded process groups are killed.
 func TestCloudPromptTailcatSurvives(t *testing.T) {
@@ -89,7 +89,7 @@ exit 0
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatal(err)
 	}
-	topic := "rvm-test-" + hex.EncodeToString(raw)
+	topic := "sortie-test-" + hex.EncodeToString(raw)
 	prompt, err := cloudPrompt("https://ntfy.invalid/", topic, key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ exit 0
 	if err := os.WriteFile(blockPath, []byte(prompt[start+len("as written:\n"):end]+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	link := "/tmp/rvm-tailcat-" + topic + ".current"
+	link := "/tmp/sortie-tailcat-" + topic + ".current"
 	tcDir := func() string {
 		dir, _ := os.Readlink(link)
 		return dir

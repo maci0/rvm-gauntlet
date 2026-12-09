@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/ntfy"
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestWithBootTerminal(t *testing.T) {
@@ -40,7 +40,7 @@ func TestWithBootTerminal(t *testing.T) {
 		if ts := terminals(t, got); len(ts) != 1 || ts[0]["name"] != bootTerminal || ts[0]["command"] != "run-me" {
 			t.Errorf("%q: terminals = %v", original, ts)
 		}
-		if !strings.Contains(got, `"start": "true # rvm-gauntlet"`) {
+		if !strings.Contains(got, `"start": "true # sortie"`) {
 			t.Errorf("%q: no start command, so grok would not run the terminal:\n%s", original, got)
 		}
 	}

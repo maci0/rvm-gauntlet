@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/retry"
+	"github.com/maci0/sortie/internal/retry"
 )
 
 // A 429 carrying Retry-After must space the retry by at least that hint,

@@ -39,8 +39,8 @@ K0S_VERSION=v1.37.3+k0s.0
 # equal to GitHub's asset digest for the same file.
 K0S_SHA256=1104c14987757196b9b7966714aa10bed9a6608cdb5b7f8313d5a9ae709c6840
 K0S_URL=https://github.com/k0sproject/k0s/releases/download/v1.37.3%2Bk0s.0/k0s-v1.37.3+k0s.0-amd64
-K0S_DATA_DIR=/var/lib/k0s-rvm
-K0S_KUBELET_ROOT=/var/lib/kubelet-rvm-k0s
+K0S_DATA_DIR=/var/lib/k0s-sortie
+K0S_KUBELET_ROOT=/var/lib/kubelet-sortie-k0s
 D=$PWD
 
 host_platform=$(uname -sm)
@@ -59,10 +59,10 @@ fi
 
 # Shared across sessions: download to a per-process temp dir beside the destination, verify,
 # then rename into place. mv -T refuses to nest inside a dir a racing rerun already published.
-k0s_dir=$HOME/.rvm/k0s/$K0S_VERSION
+k0s_dir=$HOME/.sortie/k0s/$K0S_VERSION
 if [ ! -x "$k0s_dir/k0s" ]; then
-  mkdir -p "$HOME/.rvm/k0s"
-  k0s_tmp=$(mktemp -d "$HOME/.rvm/k0s/.install-XXXXXX")
+  mkdir -p "$HOME/.sortie/k0s"
+  k0s_tmp=$(mktemp -d "$HOME/.sortie/k0s/.install-XXXXXX")
   trap 'rm -rf "$k0s_tmp"' EXIT
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 900 -o "$k0s_tmp/k0s" "$K0S_URL"
   echo "$K0S_SHA256  $k0s_tmp/k0s" | sha256sum -c -

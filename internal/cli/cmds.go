@@ -19,14 +19,14 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 
-	"github.com/maci0/rvm-gauntlet/internal/backend"
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/github"
-	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
-	"github.com/maci0/rvm-gauntlet/internal/remote"
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
-	"github.com/maci0/rvm-gauntlet/internal/vm"
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/github"
+	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
 )
 
 const (
@@ -98,7 +98,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 		return a.sshShell(ctx, s, "")
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("attach needs a terminal; use 'rvm-gauntlet logs %s' or 'rvm-gauntlet ssh %s COMMAND'", s.ID, s.ID)
+		return fmt.Errorf("attach needs a terminal; use 'sortie logs %s' or 'sortie ssh %s COMMAND'", s.ID, s.ID)
 	}
 	cmd := `case $TERM in dumb|"") TERM=xterm-256color ;; esac; ` +
 		`infocmp "$TERM" >/dev/null 2>&1 || TERM=xterm-256color; export TERM; ` +
@@ -183,7 +183,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 		id, args = args[0], args[1:]
 	}
 	if !forced && id == "" && len(args) > 0 && isFlagArg(args[0]) {
-		return usageErrf("ssh: unknown flag (see rvm-gauntlet ssh --help)")
+		return usageErrf("ssh: unknown flag (see sortie ssh --help)")
 	}
 	s, err := a.resolve(ctx, id)
 	if err != nil {
@@ -217,7 +217,7 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 
 func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND)", s.ID)
+		return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (sortie ssh %s COMMAND)", s.ID)
 	}
 	defer a.resumeWhile(ctx, s)()
 	return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
@@ -299,7 +299,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 // wait polls until gauntlet exits and returns its exit status as this process's.
 func (a *App) wait(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
-	a.setUsage(fs, "rvm-gauntlet wait [--interval DUR] [ID]", "Block until gauntlet exits; exit with its status.")
+	a.setUsage(fs, "sortie wait [--interval DUR] [ID]", "Block until gauntlet exits; exit with its status.")
 	every := fs.Duration("interval", waitInterval, "poll period")
 	help, err := a.parseFlagsErr(fs, args)
 	if help {
@@ -370,8 +370,8 @@ func (a *App) wait(ctx context.Context, args []string) error {
 }
 
 // pull copies the commits made on the machine since the run started (plus any
-// uncommitted work, snapshotted as refs/rvm/wip) into the local repo as
-// refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub
+// uncommitted work, snapshotted as refs/sortie/wip) into the local repo as
+// refs/remotes/sortie-ID/*, through a git bundle streamed over SSH: no GitHub
 // push needed.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if !s.Gauntlet() {
@@ -386,8 +386,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// revisits them. The age must exceed pullTimeout, which bounds how
 	// long a live bundle temp streams; 2*pullTimeout keeps a just-timed-out
 	// peer's temp one more round.
-	textbound.PruneStaleTempsAt(gitDir, "rvm-*.bundle", 2*pullTimeout, a.now())
-	f, err := os.CreateTemp(gitDir, "rvm-"+s.ID+"-*.bundle")
+	textbound.PruneStaleTempsAt(gitDir, "sortie-*.bundle", 2*pullTimeout, a.now())
+	f, err := os.CreateTemp(gitDir, "sortie-"+s.ID+"-*.bundle")
 	if err != nil {
 		return err
 	}
@@ -405,8 +405,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	// moves under the user. The epoch ident makes the same tree+parent
 	// produce the same commit, so rerunning pull converges on one wip.
 	cmd := worktreeCmd(s) + ` && if [ "$t" != "$(git rev-parse 'HEAD^{tree}')" ]; then ` +
-		`git update-ref refs/rvm/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=rvm-gauntlet -c user.email=rvm-gauntlet@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
-		`else git update-ref -d refs/rvm/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/rvm/*' ^` + remote.Quote(s.Base)
+		`git update-ref refs/sortie/wip "$(GIT_COMMITTER_DATE='1970-01-01T00:00:00Z' GIT_AUTHOR_DATE='1970-01-01T00:00:00Z' git -c user.name=sortie -c user.email=sortie@invalid commit-tree "$t" -p HEAD -m 'uncommitted work on the machine')"; ` +
+		`else git update-ref -d refs/sortie/wip 2>/dev/null; true; fi && git bundle create - --branches --glob='refs/sortie/*' ^` + remote.Quote(s.Base)
 	// Bundle streams to disk (temp file removed below); cap its size with both
 	// the shared bounded writer and cappedFile so a runaway machine cannot
 	// fill the local disk. ErrOverflow fails pull.
@@ -444,8 +444,8 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 	if err != nil {
 		return fmt.Errorf("git bundle on the machine: %w: %s", err, textbound.RedactHome(textbound.SingleLine(errb.String())))
 	}
-	ns := "refs/remotes/rvm-" + s.ID
-	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/rvm/*:"+ns+"/*"); err != nil {
+	ns := "refs/remotes/sortie-" + s.ID
+	if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "fetch", "-q", path, "+refs/heads/*:"+ns+"/*", "+refs/sortie/*:"+ns+"/*"); err != nil {
 		return err
 	}
 	// Make the fetched objects and refs durable before acking pull: git
@@ -469,7 +469,7 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 }
 
 // syncFetchedRefs fsyncs the files a pull fetch just created — pack files,
-// loose objects, and the refs/remotes/rvm-ID/* ref files (plus packed-refs
+// loose objects, and the refs/remotes/sortie-ID/* ref files (plus packed-refs
 // when git packed them) — then every directory holding them, deepest first.
 // A directory sync alone does not flush file data, and a file sync alone
 // does not flush a new directory entry; pull needs both before it may ack
@@ -526,7 +526,7 @@ func syncFetchedRefs(gitDir, ns string) error {
 	}
 	refDir := filepath.Join(gitDir, filepath.FromSlash(ns))
 	// Ancestor ref dirs: the first pull for a session creates
-	// refs/remotes/ and refs/remotes/rvm-ID/ ; syncing only the leaf
+	// refs/remotes/ and refs/remotes/sortie-ID/ ; syncing only the leaf
 	// leaves their entries in refs/remotes unsynced, so a power loss can
 	// roll the whole namespace back while rm wipes the machine copy.
 	// Walk every parent from gitDir down to refDir.
@@ -745,7 +745,7 @@ feed:
 		}
 	}
 	w := tabwriter.NewWriter(a.Out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tRVM\tGAUNTLET\tMICROAGENT")
+	fmt.Fprintln(w, "ID\tBACKEND\tMACHINE\tREPO\tAGE\tKEY\tSORTIE\tGAUNTLET\tMICROAGENT")
 	// One clock read for the whole listing: ages in one table are
 	// comparable, and a long probe above does not skew later rows
 	// (sessionAge re-read a.now() per row; behaviour identical at
@@ -761,7 +761,7 @@ feed:
 		// sessions apart, which ID/REPO/AGE already give. The full args stay in
 		// the 0600/0700 session file the operator owns.
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			sessionAgeAt(now, s.Created), key, orNA(s.RvmVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
+			sessionAgeAt(now, s.Created), key, orNA(s.SortieVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
 	}
 	return w.Flush()
 }
@@ -851,7 +851,7 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "rvm-gauntlet rm [--force] [ID | --all]", "")
+	a.setUsage(fs, "sortie rm [--force] [ID | --all]", "")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a VM-only cloud session or a machine with unpushed work or no connection")
 	help, err := a.parseFlagsErr(fs, args)
@@ -1025,7 +1025,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	// and a racing retry may have created a second under the same
 	// title. The sweep is idempotent — a rerun finds none left.
 	if s.Gauntlet() && gh != nil {
-		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
+		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}
 	}
@@ -1085,7 +1085,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 				// transfer failure is not a save failure to mask.
 				return err
 			}
-			return fmt.Errorf("save run log to %s: %w (rvm-gauntlet rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
+			return fmt.Errorf("save run log to %s: %w (sortie rm --force forgets the log too)", textbound.DisplayPath(logPath), err)
 		}
 		if errors.Is(err, errLogUnchanged) {
 			fmt.Fprintf(a.Err, "==> %s: %s (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
@@ -1123,7 +1123,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 			// not ride a shareable stderr error; --force keeps them in
 			// the 0600 .dropped evidence file instead.
 			n := strings.Count(strings.TrimSpace(unsaved), "\n") + 1
-			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (rvm-gauntlet pull fetches the commits; --force drops it)", n)
+			return fmt.Errorf("the machine has %d line(s) of work that is neither on GitHub nor pulled (sortie pull fetches the commits; --force drops it)", n)
 		}
 		// --force drops the work, but never silently: durable evidence of
 		// exactly what was destroyed (SHAs + subjects, fsynced) stays in

@@ -4,25 +4,25 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 func TestKeyPathTrim(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
-	t.Setenv("RVM_SSH_KEY", "  /keys/id  ")
+	t.Setenv("SORTIE_SSH_KEY", "  /keys/id  ")
 	if got := KeyPath(); got != "/keys/id" {
 		t.Errorf("KeyPath() = %q, want trimmed", got)
 	}
-	t.Setenv("RVM_SSH_KEY", "   ")
+	t.Setenv("SORTIE_SSH_KEY", "   ")
 	if got := KeyPath(); got != "/home/u/.ssh/id_ed25519" {
-		t.Errorf("blank RVM_SSH_KEY: KeyPath() = %q, want default", got)
+		t.Errorf("blank SORTIE_SSH_KEY: KeyPath() = %q, want default", got)
 	}
 }
 
 func TestAuthReportsAgentOnly(t *testing.T) {
 	// A usable ssh-agent with no key file must not fail with "no usable SSH key".
 	t.Setenv("HOME", "/home/u")
-	t.Setenv("RVM_SSH_KEY", "/nonexistent/key")
+	t.Setenv("SORTIE_SSH_KEY", "/nonexistent/key")
 	t.Setenv("SSH_AUTH_SOCK", "/nonexistent/sock")
 	_, _, err := auth()
 	if err == nil || !strings.Contains(err.Error(), "no usable SSH key") {
@@ -34,27 +34,27 @@ func TestKeyPathErr(t *testing.T) {
 	// No home + no explicit key names no default key: refuse instead
 	// of anchoring under the temp dir (a planted key there would be
 	// authorized). An explicit absolute key needs no home.
-	t.Setenv("RVM_SSH_KEY", "")
+	t.Setenv("SORTIE_SSH_KEY", "")
 	t.Setenv("HOME", "")
 	if _, herr := textbound.HomeDir(); herr != nil {
 		if err := KeyPathErr(); err == nil || !strings.Contains(err.Error(), "no home directory") {
 			t.Errorf("KeyPathErr(no home) = %v, want no-home refusal", err)
 		}
-		t.Setenv("RVM_SSH_KEY", "/keys/id")
+		t.Setenv("SORTIE_SSH_KEY", "/keys/id")
 		if err := KeyPathErr(); err != nil {
 			t.Errorf("KeyPathErr(no home, explicit key) = %v, want nil", err)
 		}
 	}
 	t.Setenv("HOME", "/home/u")
-	t.Setenv("RVM_SSH_KEY", "relkey")
+	t.Setenv("SORTIE_SSH_KEY", "relkey")
 	if err := KeyPathErr(); err == nil || !strings.Contains(err.Error(), "relative") {
 		t.Errorf("KeyPathErr(relative) = %v, want relative refusal", err)
 	}
-	t.Setenv("RVM_SSH_KEY", "  /keys/id  ")
+	t.Setenv("SORTIE_SSH_KEY", "  /keys/id  ")
 	if err := KeyPathErr(); err != nil {
 		t.Errorf("KeyPathErr(padded abs) = %v, want nil", err)
 	}
-	t.Setenv("RVM_SSH_KEY", "   ")
+	t.Setenv("SORTIE_SSH_KEY", "   ")
 	if err := KeyPathErr(); err != nil {
 		t.Errorf("KeyPathErr(blank) = %v, want nil (unset)", err)
 	}
@@ -90,7 +90,7 @@ func TestAgentSockErr(t *testing.T) {
 
 func TestAuthRefusesRelativeAgentSock(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("RVM_SSH_KEY", "/nonexistent/key")
+	t.Setenv("SORTIE_SSH_KEY", "/nonexistent/key")
 	t.Setenv("SSH_AUTH_SOCK", "relative/sock")
 	_, _, err := auth()
 	if err == nil || !strings.Contains(err.Error(), "SSH_AUTH_SOCK is relative") {
@@ -100,15 +100,15 @@ func TestAuthRefusesRelativeAgentSock(t *testing.T) {
 
 func TestKeyReadsRefuseRelativeKeyPath(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("RVM_SSH_KEY", "relkey")
+	t.Setenv("SORTIE_SSH_KEY", "relkey")
 	t.Setenv("SSH_AUTH_SOCK", "")
-	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
-		t.Errorf("FileKeyPubAndErr(relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	if _, err := FileKeyPubAndErr(); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
+		t.Errorf("FileKeyPubAndErr(relative) = %v, want relative refusal naming SORTIE_SSH_KEY", err)
 	}
-	if _, _, err := auth(); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
-		t.Errorf("auth(relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	if _, _, err := auth(); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
+		t.Errorf("auth(relative) = %v, want relative refusal naming SORTIE_SSH_KEY", err)
 	}
-	if _, _, err := authFor(""); err == nil || !strings.Contains(err.Error(), "RVM_SSH_KEY is relative") {
-		t.Errorf("authFor(cloud, relative) = %v, want relative refusal naming RVM_SSH_KEY", err)
+	if _, _, err := authFor(""); err == nil || !strings.Contains(err.Error(), "SORTIE_SSH_KEY is relative") {
+		t.Errorf("authFor(cloud, relative) = %v, want relative refusal naming SORTIE_SSH_KEY", err)
 	}
 }

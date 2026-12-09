@@ -6,7 +6,7 @@ Measured 2026-12-09 with rvm-gauntlet 0.12.0 and Antigravity CLI 1.5.25. Limits 
 | --- | --- | --- | --- |
 | Grok | 31 SuperGrok (3 existing + 28 probes); 10 on earlier Premium | 4 / 15.63 GiB | 253.29 / 246.23 GiB ext4 |
 | Antigravity | 15 in an earlier test (`RESOURCE_EXHAUSTED`); cap not retested | 2 / 7.77 GiB | 97.87 / 84.68 GiB overlay |
-| SSH | Host-dependent | Host-dependent | `rvm-gauntlet ssh ID 'df -h "$HOME" .'` |
+| SSH | Host-dependent | Host-dependent | `sortie ssh ID 'df -h "$HOME" .'` |
 
 Grok refused the next launch. Removing the 28 probes restored the original count of 3. VM-only mode consumes one slot. The disk measurements cover the same filesystem at the root, working directory, and temporary directory on each cloud VM.
 

@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/maci0/rvm-gauntlet/internal/version"
+	"github.com/maci0/sortie/internal/version"
 	"math/big"
 	"strings"
 	"testing"

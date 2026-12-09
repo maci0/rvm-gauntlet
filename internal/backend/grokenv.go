@@ -18,8 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 var grokEnvMarkCounter atomic.Uint64
@@ -50,29 +50,29 @@ func grokEnvMark() string {
 }
 
 const (
-	// bootTerminal names the terminal rvm-gauntlet adds to a repo's Grok environment. Grok runs every
+	// bootTerminal names the terminal sortie adds to a repo's Grok environment. Grok runs every
 	// environment terminal when a VM boots, before the agent acts, so tailcat starts and posts its
 	// address without the agent's help.
-	bootTerminal = "rvm-gauntlet-tailcat"
+	bootTerminal = "sortie-tailcat"
 	// bootStart is the no-op start command added for the boot terminal; the comment marks it as
-	// rvm-gauntlet's, so a restore after a crashed launch removes it too.
-	bootStart = "true # rvm-gauntlet"
+	// sortie's, so a restore after a crashed launch removes it too.
+	bootStart = "true # sortie"
 	// grokEnvTimeout bounds restoring the environment after the launch context ended.
 	grokEnvTimeout = time.Minute
 )
 
 // grokEnvLockPath names the per-repo lock serializing a Grok personal
 // environment read-modify-write across concurrent launches (double-
-// launched rvm-gauntlet). It lives in the cache dir beside the per-
+// launched sortie). It lives in the cache dir beside the per-
 // session agy log; the lock file is removed on release, so retention
 // is one file per repo while a launch holds it. The repo reaches the
 // file name only as a hash, so no path component can be smuggled in.
 func grokEnvLockPath(repo string) (string, error) {
-	d, err := rvmCacheDir()
+	d, err := sortieCacheDir()
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(d, "rvm-gauntlet", "agy")
+	dir := filepath.Join(d, "sortie", "agy")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("grok env lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}

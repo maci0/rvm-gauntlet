@@ -14,7 +14,7 @@ import (
 // recorded repo dir. Logs/ rides along as plain files beside the JSON.
 func TestRestoreCopiedStore(t *testing.T) {
 	t.Parallel()
-	src := Store{Dir: filepath.Join(t.TempDir(), "state", "rvm-gauntlet")}
+	src := Store{Dir: filepath.Join(t.TempDir(), "state", "sortie")}
 	t0 := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	a := &Session{ID: NewID(t0), Backend: "ssh", Repo: "o/a", Dir: "/r/a", Transport: TransportSSH, Addr: "box:22", Base: "abc1234", Created: t0}
 	b := &Session{ID: NewID(t0.Add(time.Hour)), Backend: "grok", Repo: "o/b", Dir: "/r/b", Created: t0.Add(time.Hour)}
@@ -36,7 +36,7 @@ func TestRestoreCopiedStore(t *testing.T) {
 	}
 
 	// Restore: copy the tree to a fresh location, as a home backup would.
-	dstDir := filepath.Join(t.TempDir(), "restored", "rvm-gauntlet")
+	dstDir := filepath.Join(t.TempDir(), "restored", "sortie")
 	var cpErr error
 	err := filepath.WalkDir(src.Dir, func(p string, de os.DirEntry, err error) error {
 		if err != nil || cpErr != nil {

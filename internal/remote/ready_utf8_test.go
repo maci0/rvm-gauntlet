@@ -15,19 +15,19 @@ import (
 func TestRunScriptReadySummaryUTF8Boundary(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id1")
+	d := filepath.Join(home, ".sortie", "id1")
 	for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	stub := "#!/bin/bash\nexit 0\n"
-	vars := Vars{ID: "id1", Dir: "~/.rvm/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
-		Cloud: true, Keep: true, Release: "~/.rvm-release", Ready: "~/.rvm-ready", ReadyWait: 1}
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
+		Cloud: true, Keep: true, Release: "~/.sortie-release", Ready: "~/.sortie-ready", ReadyWait: 1}
 	ready := []byte(strings.Repeat("a", 3999) + "\U0001f600" + "tail\n")
 	for name, body := range map[string][]byte{
-		".rvm/id1/bin/gauntlet": []byte(stub), ".rvm/id1/run.sh": Run(), ".rvm/id1/vars": vars.Render(),
-		".rvm-ready": ready,
+		".sortie/id1/bin/gauntlet": []byte(stub), ".sortie/id1/run.sh": Run(), ".sortie/id1/vars": vars.Render(),
+		".sortie-ready": ready,
 	} {
 		if err := os.WriteFile(filepath.Join(home, name), body, 0o755); err != nil {
 			t.Fatal(err)

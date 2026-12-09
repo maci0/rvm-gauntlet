@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maci0/rvm-gauntlet/internal/execctx"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 // gitTimeout bounds one local git call; without it a hung or prompting git
@@ -79,7 +79,7 @@ var safeGitConfig = []string{
 // attributes as filter=a=b) cannot: git splits a -c argument at its first
 // "=", so "-c filter.a=b.clean=cat" sets filter.a, not the a=b driver.
 // Those pins ride the GIT_CONFIG_COUNT env tier instead, whose values
-// are not split at "=", mirroring scripts/rvm-git-safe.sh. envPins are
+// are not split at "=", mirroring scripts/sortie-git-safe.sh. envPins are
 // ready GIT_CONFIG_KEY_n=/GIT_CONFIG_VALUE_n= entries plus the COUNT.
 // Names are parsed from the repo's own config with the static safe prefix
 // (config --list executes nothing) so any driver name, including spaces

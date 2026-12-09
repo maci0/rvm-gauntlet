@@ -22,7 +22,7 @@ func TestDisplayPathCollapsesHome(t *testing.T) {
 		"/keys/id_ed25519":       "keys/id_ed25519",
 		"/somewhere/custom.toml": "somewhere/custom.toml",
 		"relative.toml":          "relative.toml",
-		filepath.Join(home, ".rvm", "1207-163522", "microagent.toml"): "~/.rvm/1207-163522/microagent.toml",
+		filepath.Join(home, ".sortie", "1207-163522", "microagent.toml"): "~/.sortie/1207-163522/microagent.toml",
 	}
 	for in, want := range cases {
 		if got := DisplayPath(in); got != want {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 func TestDoubleDashTerminator(t *testing.T) {
@@ -47,7 +47,7 @@ func TestDoubleDashTerminator(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"help", "--", "ls"}); err != nil {
 		t.Errorf("help -- ls: %v", err)
 	}
-	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet ls") {
+	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: sortie ls") {
 		t.Errorf("help -- ls: want ls usage, got %q", app.Out.(*bytes.Buffer).String())
 	}
 	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}

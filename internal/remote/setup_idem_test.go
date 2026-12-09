@@ -12,7 +12,7 @@ import (
 // (tmux session live, or exit-code recorded) a rerun exits 0 without starting gauntlet again.
 func TestSetupScriptRerun(t *testing.T) {
 	home := t.TempDir()
-	d := filepath.Join(home, ".rvm", "id9")
+	d := filepath.Join(home, ".sortie", "id9")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestSetupScriptRerun(t *testing.T) {
 		"bin/git": []byte(stub), "bin/tmux": []byte(stub),
 		"bin/curl": []byte(stub), "bin/sha256sum": []byte(stub),
 		"setup.sh": Setup(),
-		"vars":     Vars{ID: "id9", Dir: d, Workdir: "~/.rvm/id9/r"}.Render(),
+		"vars":     Vars{ID: "id9", Dir: d, Workdir: "~/.sortie/id9/r"}.Render(),
 	} {
 		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
 			t.Fatal(err)

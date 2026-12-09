@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
+	"github.com/maci0/sortie/internal/session"
 )
 
 // Commands whose help must print to stdout and return nil, not an error.
@@ -31,7 +31,7 @@ func TestSubcommandHelp(t *testing.T) {
 	if err := app.dispatch(context.Background(), []string{"doctor", "--help"}); err != nil {
 		t.Errorf("doctor --help: %v", err)
 	}
-	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet doctor") {
+	if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: sortie doctor") {
 		t.Errorf("doctor --help: want usage on stdout, got %q", app.Out.(*bytes.Buffer).String())
 	}
 	// Top-level single-dash spellings: -help helps, -version prints.
@@ -40,7 +40,7 @@ func TestSubcommandHelp(t *testing.T) {
 		if err := app.dispatch(context.Background(), args); err != nil {
 			t.Errorf("%v: %v", args, err)
 		}
-		if args[0] == "-version" && app.Out.(*bytes.Buffer).String() != "rvm-gauntlet test\n" {
+		if args[0] == "-version" && app.Out.(*bytes.Buffer).String() != "sortie test\n" {
 			t.Errorf("-version: stdout = %q, want version line", app.Out.(*bytes.Buffer).String())
 		}
 	}
@@ -93,7 +93,7 @@ func TestDoctorHelpNoChecks(t *testing.T) {
 			t.Errorf("%v: nothing on stdout", args)
 		}
 	}
-	// Help after --rvm-* flags on doctor; a -h after "--" stays an operand.
+	// Help after --sortie-* flags on doctor; a -h after "--" stays an operand.
 	for _, args := range [][]string{{"doctor", "--backend=ssh", "-h"}, {"doctor", "--backend=ssh", "--help"}, {"doctor", "--backend=ssh", "-help"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), args); err != nil {
@@ -156,7 +156,7 @@ func TestPerCommandHelpConsistent(t *testing.T) {
 				continue
 			}
 			out := app.Out.(*bytes.Buffer).String()
-			if !strings.HasPrefix(out, usageHeader) || !strings.Contains(out, "Usage: rvm-gauntlet ") {
+			if !strings.HasPrefix(out, usageHeader) || !strings.Contains(out, "Usage: sortie ") {
 				t.Errorf("%v: help prefix wrong", args)
 			}
 			if app.Err.(*bytes.Buffer).Len() != 0 {
@@ -192,7 +192,7 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.dispatch(context.Background(), []string{"ssh", "--bogus"})
 	var uerr usageError
-	if !errors.As(err, &uerr) || !strings.Contains(uerr.msg, "(see rvm-gauntlet ssh --help)") {
+	if !errors.As(err, &uerr) || !strings.Contains(uerr.msg, "(see sortie ssh --help)") {
 		t.Errorf("ssh --bogus: err = %v, want see-help usage error", err)
 	}
 	for _, args := range [][]string{{"rm", "--all", "x"}, {"rm", "--all", "bad!"}} {
@@ -214,7 +214,7 @@ func TestHelpColumnsAlign(t *testing.T) {
 	for line := range strings.SplitSeq(app.Out.(*bytes.Buffer).String(), "\n") {
 		var section string
 		switch {
-		case strings.HasPrefix(line, "  rvm-gauntlet "):
+		case strings.HasPrefix(line, "  sortie "):
 			section = "usage"
 		case strings.HasPrefix(line, "  --"), strings.HasPrefix(line, "  -h"):
 			section = "flags"
@@ -272,7 +272,7 @@ func TestHelpSpellingsUniform(t *testing.T) {
 			if err := app.dispatch(context.Background(), []string{cmd, tok}); err != nil {
 				t.Errorf("%s %s: err = %v, want help (nil)", cmd, tok, err)
 			}
-			want := "Usage: rvm-gauntlet " + cmd
+			want := "Usage: sortie " + cmd
 			if !strings.Contains(app.Out.(*bytes.Buffer).String(), want) {
 				t.Errorf("%s %s: want usage on stdout, got %q (stderr %q)", cmd, tok, app.Out.(*bytes.Buffer).String(), app.Err.(*bytes.Buffer).String())
 			}
@@ -293,7 +293,7 @@ func TestHelpSpellingsUniform(t *testing.T) {
 		if err := app.dispatch(context.Background(), []string{tok, "ls"}); err != nil {
 			t.Errorf("%s ls: err = %v, want ls help (nil)", tok, err)
 		}
-		if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: rvm-gauntlet ls") {
+		if !strings.Contains(app.Out.(*bytes.Buffer).String(), "Usage: sortie ls") {
 			t.Errorf("%s ls: want ls usage on stdout, got %q", tok, app.Out.(*bytes.Buffer).String())
 		}
 	}
@@ -333,7 +333,7 @@ func TestHelpSpellingsUniform(t *testing.T) {
 	app = &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.dispatch(context.Background(), []string{"doctor", "--bogus"})
 	var ue usageError
-	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "(see rvm-gauntlet doctor --help)") {
+	if !errors.As(err, &ue) || !strings.Contains(ue.msg, "(see sortie doctor --help)") {
 		t.Errorf("doctor --bogus: err = %v, want see-help usage error", err)
 	}
 	if app.Out.(*bytes.Buffer).Len() != 0 {
@@ -343,7 +343,7 @@ func TestHelpSpellingsUniform(t *testing.T) {
 
 // doctor starts nothing, so a launch-only --message must be refused
 // like --detach/--keep, not accepted silently.
-func TestDoctorRejectsRvmMessage(t *testing.T) {
+func TestDoctorRejectsMessage(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	err := app.dispatch(context.Background(), []string{"doctor", "--message=install foo"})
 	var ue usageError

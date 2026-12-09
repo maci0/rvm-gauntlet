@@ -27,7 +27,7 @@ func TestFetchReleaseCacheDirsPrivate(t *testing.T) {
 	binName := Self.Binary(tag)
 	sumsName := Self.Checksums(tag)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/repos/maci0/rvm-gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/repos/maci0/sortie/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": tag,
 			"assets": []map[string]string{
@@ -54,8 +54,8 @@ func TestFetchReleaseCacheDirsPrivate(t *testing.T) {
 	for _, relDir := range []string{
 		filepath.Join(cache, "releases"),
 		filepath.Join(cache, "releases", "maci0"),
-		filepath.Join(cache, "releases", "maci0", "rvm-gauntlet"),
-		filepath.Join(cache, "releases", "maci0", "rvm-gauntlet", tag),
+		filepath.Join(cache, "releases", "maci0", "sortie"),
+		filepath.Join(cache, "releases", "maci0", "sortie", tag),
 	} {
 		fi, err := os.Stat(relDir)
 		if err != nil {

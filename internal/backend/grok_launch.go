@@ -9,8 +9,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/maci0/rvm-gauntlet/internal/session"
-	"github.com/maci0/rvm-gauntlet/internal/textbound"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
 )
 
 const grokStartMethod = "StartBackgroundComposerFromSnapshot"
@@ -39,7 +39,7 @@ func (grok) launch(ctx context.Context, s *session.Session, prompt string) error
 	}
 	if status, ok := errors.AsType[*rpcStatusError](err); ok {
 		if strings.Contains(status.Body, "reached the limit") {
-			return errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with rvm-gauntlet rm")
+			return errors.New("grok refused the agent: plan limit of running cloud agents reached; stop one with sortie rm")
 		}
 	} else if ctx.Err() == nil {
 		// The create may have succeeded even if its reply was unreadable.

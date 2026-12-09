@@ -25,20 +25,20 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0110-000000": `{"id":"0110-000000","backend":"ssh","agent":"a;b"}`,
 		"0111-000000": `{"id":"0111-000000","backend":"ssh","deploy_key_id":-1}`,
 		"0112-000000": `{"id":"0112-000000","backend":"grok","topic":"evil/topic;rm"}`,
-		"0113-000000": `{"id":"0113-000000","backend":"grok","topic":"rvm-XYZ"}`,
+		"0113-000000": `{"id":"0113-000000","backend":"grok","topic":"sortie-XYZ"}`,
 		// Right length and prefix, bad char at each end of the hex tail:
 		// a validTopic that only spot-checks the shape would route the
 		// address wait at an attacker-chosen topic.
-		"0116-000000": `{"id":"0116-000000","backend":"grok","topic":"rvm-;` + strings.Repeat("a", 31) + `"}`,
-		"0117-000000": `{"id":"0117-000000","backend":"grok","topic":"rvm-` + strings.Repeat("a", 31) + `G"}`,
-		"0118-000000": `{"id":"0118-000000","backend":"grok","topic":"rvm-` + strings.Repeat("A", 32) + `"}`,
-		"0119-000000": `{"id":"0119-000000","backend":"grok","topic":"RVM-` + strings.Repeat("a", 32) + `"}`,
-		"0120-000000": `{"id":"0120-000000","backend":"grok","topic":"rvm-` + strings.Repeat("a", 31) + `"}`,
-		"0121-000000": `{"id":"0121-000000","backend":"grok","topic":"rvm-` + strings.Repeat("a", 33) + `"}`,
+		"0116-000000": `{"id":"0116-000000","backend":"grok","topic":"sortie-;` + strings.Repeat("a", 31) + `"}`,
+		"0117-000000": `{"id":"0117-000000","backend":"grok","topic":"sortie-` + strings.Repeat("a", 31) + `G"}`,
+		"0118-000000": `{"id":"0118-000000","backend":"grok","topic":"sortie-` + strings.Repeat("A", 32) + `"}`,
+		"0119-000000": `{"id":"0119-000000","backend":"grok","topic":"SORTIE-` + strings.Repeat("a", 32) + `"}`,
+		"0120-000000": `{"id":"0120-000000","backend":"grok","topic":"sortie-` + strings.Repeat("a", 31) + `"}`,
+		"0121-000000": `{"id":"0121-000000","backend":"grok","topic":"sortie-` + strings.Repeat("a", 33) + `"}`,
 		"0122-000000": `{"id":"0122-000000","backend":"ssh","gauntlet_version":"` + strings.Repeat("v", 65) + `"}`,
-		"0123-000000": `{"id":"0123-000000","backend":"ssh","rvm_version":"` + strings.Repeat("1", 65) + `"}`,
+		"0123-000000": `{"id":"0123-000000","backend":"ssh","sortie_version":"` + strings.Repeat("1", 65) + `"}`,
 		"0114-000000": `{"id":"0114-000000","backend":"ssh","gauntlet_version":"v1.0.0\u001b[31m"}`,
-		"0115-000000": `{"id":"0115-000000","backend":"ssh","rvm_version":"v1 0"}`,
+		"0115-000000": `{"id":"0115-000000","backend":"ssh","sortie_version":"v1 0"}`,
 	}
 	for id, body := range cases {
 		if err := os.WriteFile(filepath.Join(st.Dir, id+".json"), []byte(body), 0o600); err != nil {
@@ -77,9 +77,9 @@ func TestValidTopicAndVersionRoundTrip(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	s := &Session{
 		ID: NewID(time.Now()), Backend: "grok",
-		Topic:           "rvm-" + strings.Repeat("a1", 16),
+		Topic:           "sortie-" + strings.Repeat("a1", 16),
 		GauntletVersion: strings.Repeat("v", 64),
-		RvmVersion:      "v1.2.3",
+		SortieVersion:   "v1.2.3",
 		Transport:       TransportTailcat,
 		Addr:            "tc12345678901234567890",
 	}
@@ -94,9 +94,9 @@ func TestValidTopicAndVersionRoundTrip(t *testing.T) {
 		t.Errorf("round-trip topic/version = %q/%q, want %q/%q", got.Topic, got.GauntletVersion, s.Topic, s.GauntletVersion)
 	}
 	for _, bad := range []*Session{
-		{ID: NewID(time.Now()), Backend: "grok", Topic: "rvm-" + strings.Repeat("a", 33)},
+		{ID: NewID(time.Now()), Backend: "grok", Topic: "sortie-" + strings.Repeat("a", 33)},
 		{ID: NewID(time.Now()), Backend: "ssh", GauntletVersion: strings.Repeat("v", 65)},
-		{ID: NewID(time.Now()), Backend: "ssh", RvmVersion: strings.Repeat("1", 65)},
+		{ID: NewID(time.Now()), Backend: "ssh", SortieVersion: strings.Repeat("1", 65)},
 	} {
 		if err := st.Save(bad); err == nil {
 			t.Errorf("Save accepted out-of-bound %+v", bad)

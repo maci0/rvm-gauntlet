@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """bench launch profile: the docs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
 
-Run with cwd = the session dir ~/.rvm/<id>. Extra arguments are ignored with a warning.
+Run with cwd = the session dir ~/.sortie/<id>. Extra arguments are ignored with a warning.
 Human-readable lines go to stderr (same names as the documented recipe); the last stdout
 line is one JSON object with system facts and every metric (name, unit, value).
 Linux x86_64 only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the documented
@@ -209,8 +209,8 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
 
 
 def install_geekbench() -> str:
-    """Path to geekbench6 under ~/.rvm/geekbench/<version>, downloading and verifying once."""
-    root = os.path.join(os.path.expanduser("~"), ".rvm", "geekbench")
+    """Path to geekbench6 under ~/.sortie/geekbench/<version>, downloading and verifying once."""
+    root = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench")
     final = os.path.join(root, GEEKBENCH_VERSION)
     binary = os.path.join(final, "geekbench6")
     if os.access(binary, os.X_OK):
