@@ -2,6 +2,8 @@
 
 Both K3s and k0s ran cross-node workloads on two Grok workers. Use this setup for a Grok-only worker pool.
 
+For the verified kernel Tailscale setup, see [Kubernetes over Tailscale on Grok VMs](grok-tailscale-kubernetes.md). This page records the earlier relay experiments.
+
 ## What the lab showed
 
 | Finding | Consequence |
