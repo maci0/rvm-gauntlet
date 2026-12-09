@@ -81,6 +81,9 @@ func (a *App) run(ctx context.Context, args []string) error {
 		}
 	}
 	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+		if f.noGauntlet {
+			return errors.New("opening a shell needs a terminal; start with --rvm-detach and connect with rvm-gauntlet ssh ID")
+		}
 		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
 	}
 	l, err := a.prepare(ctx, f)
@@ -90,6 +93,13 @@ func (a *App) run(ctx context.Context, args []string) error {
 	s, err := a.start(ctx, l)
 	if err != nil {
 		return err
+	}
+	if s.NoGauntlet {
+		a.step("machine ready in session %s (connect: rvm-gauntlet ssh %s)", s.ID, s.ID)
+		if f.detach {
+			return nil
+		}
+		return a.attach(ctx, s)
 	}
 	a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)", s.ID)
 	if f.detach {
@@ -106,11 +116,20 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
 		return nil, err
 	}
-	if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
-		return nil, err
+	if !f.noGauntlet || f.backend == "grok" {
+		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
+			return nil, err
+		}
 	}
-	if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
-		return nil, err
+	switch {
+	case !f.noGauntlet:
+		if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
+			return nil, err
+		}
+	case f.backend == "agy":
+		if l.info.Top, err = os.Getwd(); err != nil {
+			return nil, err
+		}
 	}
 	if err := vm.KeyPathErr(); err != nil {
 		return nil, err
@@ -140,6 +159,9 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		// (before downloads and any machine work) that at least one credential exists,
 		// instead of starting a session that can only fail at its first dial.
 		return nil, err
+	}
+	if f.noGauntlet {
+		return l, nil
 	}
 	l.microagentConfig = microagentConfig()
 	if err := microagentConfigErr(); err != nil {
@@ -289,10 +311,12 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	for range 3600 {
 		s = &session.Session{
 			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Created: now,
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, NoGauntlet: l.flags.noGauntlet, Created: now,
 			RvmVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
-		s.Workdir = backend.Workdir(l.backend, s)
+		if !s.NoGauntlet {
+			s.Workdir = backend.Workdir(l.backend, s)
+		}
 		err := a.Store.SaveNew(s)
 		if err == nil {
 			break
@@ -312,33 +336,39 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		}
 	}()
 
-	keyPEM, keyPub, err := a.newDeployKey(s.ID)
-	if err != nil {
-		return s, err
-	}
-	kid, kerr := l.gh.AddDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub)
-	if kerr != nil {
-		// Lost-response reconcile: the POST may have created the key
-		// server-side while its reply (or AddDeployKey's own reconcile
-		// list) failed. Proceeding without the id would leak a write key
-		// no rm/rollback can ever delete, since the session never records
-		// it. One list by title+pubkey adopts it if it exists; only a key
-		// that truly was not created degrades to keyless.
-		if found, ferr := l.gh.FindDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub); ferr == nil && found != 0 {
-			kid, kerr = found, nil
-		}
-	}
-	if kerr != nil {
-		fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(textbound.RedactHome(kerr.Error())))
-		keyPEM = nil
+	var keyPEM []byte
+	if s.NoGauntlet {
+		a.step("starting a %s machine (session %s)", s.Backend, s.ID)
 	} else {
-		s.DeployKeyID = kid
-		if err := a.Store.Save(s); err != nil {
+		var keyPub string
+		keyPEM, keyPub, err = a.newDeployKey(s.ID)
+		if err != nil {
 			return s, err
 		}
-	}
+		kid, kerr := l.gh.AddDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub)
+		if kerr != nil {
+			// Lost-response reconcile: the POST may have created the key
+			// server-side while its reply (or AddDeployKey's own reconcile
+			// list) failed. Proceeding without the id would leak a write key
+			// no rm/rollback can ever delete, since the session never records
+			// it. One list by title+pubkey adopts it if it exists; only a key
+			// that truly was not created degrades to keyless.
+			if found, ferr := l.gh.FindDeployKey(ctx, s.Repo, "rvm-gauntlet "+s.ID, keyPub); ferr == nil && found != 0 {
+				kid, kerr = found, nil
+			}
+		}
+		if kerr != nil {
+			fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(textbound.RedactHome(kerr.Error())))
+			keyPEM = nil
+		} else {
+			s.DeployKeyID = kid
+			if err := a.Store.Save(s); err != nil {
+				return s, err
+			}
+		}
 
-	a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
+		a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
+	}
 	perr := l.backend.Provision(ctx, s, backend.Env{
 		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.errWriter(), Persist: a.Store.Save,
 		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, BootTailcat: func() bool { return a.soleLaunch(s) },
@@ -350,7 +380,11 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, perr
 	}
 
-	a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
+	if s.NoGauntlet {
+		a.step("connecting to the machine")
+	} else {
+		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
+	}
 	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
 		return s, err
@@ -364,6 +398,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		if err := v.RunCtx(ctx, "touch "+backend.ConnectedFile+" && sync", nil, nil, nil); err != nil {
 			return s, err
 		}
+	}
+	if s.NoGauntlet {
+		return s, ctx.Err()
 	}
 	if err := a.install(ctx, v, s, l, keyPEM); err != nil {
 		return s, err
@@ -443,7 +480,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
 	var errs []error
-	if s.Addr != "" && !l.backend.Cloud() {
+	if s.Addr != "" && !l.backend.Cloud() && !s.NoGauntlet {
 		v, err := vm.Dial(ctx, connOf(s))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
@@ -465,8 +502,10 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	// Same sweep as rm: covers a key created server-side whose ID never
 	// reached the session file (kill in the POST-to-Save window), which
 	// delete-by-ID above cannot name. Idempotent on rerun.
-	if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
-		errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
+	if !s.NoGauntlet {
+		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
+			errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so rvm-gauntlet rm can retry: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))

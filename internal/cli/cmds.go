@@ -94,6 +94,9 @@ func connOf(s *session.Session) vm.Conn {
 }
 
 func (a *App) attach(ctx context.Context, s *session.Session) error {
+	if s.NoGauntlet {
+		return a.sshShell(ctx, s, "")
+	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return fmt.Errorf("attach needs a terminal; use 'rvm-gauntlet logs %s' or 'rvm-gauntlet ssh %s COMMAND'", s.ID, s.ID)
 	}
@@ -156,6 +159,9 @@ func (a *App) streamCmd(ctx context.Context, s *session.Session, cmd string) err
 }
 
 func (a *App) logs(ctx context.Context, s *session.Session) error {
+	if s.NoGauntlet {
+		return errors.New("this session has no gauntlet log")
+	}
 	// No Canceled-swallow: README/help promise exit 130 on Ctrl-C/SIGTERM,
 	// and Main maps a returned context.Canceled to 130. Swallowing it here
 	// made `logs` exit 0 on interrupt, unlike every other command.
@@ -183,13 +189,12 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	cd := "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
+	var cd string
+	if !s.NoGauntlet {
+		cd = "cd " + remote.Path(s.Workdir) + " 2>/dev/null; "
+	}
 	if len(args) == 0 {
-		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-			return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND) or use logs", s.ID)
-		}
-		defer a.resumeWhile(ctx, s)()
-		return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
+		return a.sshShell(ctx, s, cd)
 	}
 	cmd := cd + strings.Join(args, " ") // joined like ssh joins its command words
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
@@ -210,6 +215,14 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 	return exitCodeForRemote(err)
 }
 
+func (a *App) sshShell(ctx context.Context, s *session.Session, cd string) error {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return fmt.Errorf("ssh with no command needs a terminal; give a COMMAND (rvm-gauntlet ssh %s COMMAND)", s.ID)
+	}
+	defer a.resumeWhile(ctx, s)()
+	return vm.Attach(ctx, connOf(s), cd+`exec "${SHELL:-bash}" -l`, a.reconnecting)
+}
+
 // exitCodeForRemote maps a remote command's *ssh.ExitError to this process's
 // exit status (silent: output already shown), or returns err unchanged when
 // it carries no in-range status.
@@ -225,6 +238,9 @@ func exitCodeForRemote(err error) error {
 // runState asks the machine whether gauntlet still runs: "running", "exited N", or "gone" when neither
 // the tmux session nor an exit status exists.
 func runState(ctx context.Context, s *session.Session) (string, error) {
+	if s.NoGauntlet {
+		return "disabled", nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	v, err := vm.Probe(ctx, connOf(s))
@@ -270,7 +286,7 @@ func (a *App) status(ctx context.Context, s *session.Session) error {
 	if machine == backend.Unknown && machineErr != nil && ctx.Err() == nil {
 		shown += " (" + textbound.SingleLine(textbound.RedactHome(machineErr.Error())) + ")"
 	}
-	if run == "running" && machine == backend.Finished && a.resumeAgent(ctx, s, false) {
+	if (run == "running" || s.NoGauntlet) && machine == backend.Finished && a.resumeAgent(ctx, s, false) {
 		shown += " (agent resumed)"
 	}
 	// run is remote stdout (exit-code file contents): sanitize at this
@@ -304,6 +320,9 @@ func (a *App) wait(ctx context.Context, args []string) error {
 	s, err := a.resolve(ctx, fs.Arg(0))
 	if err != nil {
 		return err
+	}
+	if s.NoGauntlet {
+		return errors.New("this session has no gauntlet run to wait for")
 	}
 	misses := 0
 	for {
@@ -355,6 +374,9 @@ func (a *App) wait(ctx context.Context, args []string) error {
 // refs/remotes/rvm-ID/*, through a git bundle streamed over SSH: no GitHub
 // push needed.
 func (a *App) pull(ctx context.Context, s *session.Session) error {
+	if s.NoGauntlet {
+		return errors.New("this session has no managed checkout to pull")
+	}
 	gitDir, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return fmt.Errorf("local repo %s: %w", textbound.DisplayPath(s.Dir), err)
@@ -687,7 +709,9 @@ func (a *App) list(ctx context.Context) error {
 						continue
 					}
 					states[i] = backend.Running
-					a.refreshVersionsOn(ctx, v, all[i])
+					if !all[i].NoGauntlet {
+						a.refreshVersionsOn(ctx, v, all[i])
+					}
 					v.Close()
 					continue
 				}
@@ -747,6 +771,9 @@ feed:
 // (bin/gauntlet update, then a hot reload) changes them after launch. A machine that does not
 // answer, or answers with anything but two version lines, keeps what was recorded.
 func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
+	if s.NoGauntlet {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
 	v, err := vm.Dial(ctx, connOf(s))
@@ -826,7 +853,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	a.setUsage(fs, "rvm-gauntlet rm [--force] [ID | --all]", "")
 	all := fs.Bool("all", false, "remove every session")
-	force := fs.Bool("force", false, "remove even when the machine has unpushed work or cannot be reached")
+	force := fs.Bool("force", false, "allow removal of a VM-only cloud session or a machine with unpushed work or no connection")
 	help, err := a.parseFlagsErr(fs, args)
 	if help {
 		return nil
@@ -868,7 +895,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	var ghErr error // one credential failure must not strand the other sessions in --all
 	var errs []error
 	for _, s := range targets {
-		if gh == nil && ghErr == nil {
+		if !s.NoGauntlet && gh == nil && ghErr == nil {
 			var token string
 			token, ghErr = github.TokenCtx(ctx)
 			if ghErr == nil {
@@ -930,7 +957,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err != nil {
 		return err
 	}
-	if s.Addr == "" && force && s.Agent != "" {
+	if s.NoGauntlet && b.Cloud() && s.Agent != "" && !force {
+		return errors.New("releasing this VM deletes its files; copy out what you need, then use rm --force")
+	}
+	if !s.NoGauntlet && s.Addr == "" && force && s.Agent != "" {
 		// A cloud session whose agent launched but whose address never
 		// arrived: the VM may hold a checkout and log rm can never
 		// inspect — the same unverified destruction as an unreachable
@@ -948,7 +978,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		}
 		fmt.Fprintf(a.Err, "==> %s: no address recorded, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
-	if s.Addr != "" {
+	if !s.NoGauntlet && s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		v, err := vm.Probe(pctx, connOf(s))
 		cancel()
@@ -994,7 +1024,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	// session never recorded (DeleteDeployKey by ID cannot name it),
 	// and a racing retry may have created a second under the same
 	// title. The sweep is idempotent — a rerun finds none left.
-	if gh != nil {
+	if !s.NoGauntlet && gh != nil {
 		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}

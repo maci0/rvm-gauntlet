@@ -58,6 +58,7 @@ rvm-gauntlet help [COMMAND]                    show help for the whole CLI or on
 --rvm-backend=NAME   grok, agy or ssh, case-insensitive (default: $RVM_BACKEND, else grok)
 --rvm-host=[USER@]HOST[:PORT]   server for the ssh backend
 --rvm-detach         start the run but do not attach
+--rvm-no-gauntlet    open a shell without running gauntlet (Grok still needs a repo)
 --rvm-keep           keep a cloud VM alive after gauntlet exits
 --rvm-message=TEXT   extra instructions for a cloud agent (no secrets: the provider CLI gets it as an argument)
 --rvm-help           show help
@@ -66,6 +67,12 @@ rvm-gauntlet help [COMMAND]                    show help for the whole CLI or on
 Every other flag goes to gauntlet unchanged, and everything after a `--` goes to gauntlet as given. ID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Sessions are JSON files in `$XDG_STATE_HOME/rvm-gauntlet/` (`~/.local/state/rvm-gauntlet/` when `XDG_STATE_HOME` is unset; a relative `XDG_STATE_HOME` is an error for store-backed commands and a `doctor` FAIL); `rm` saves the run log to `logs/ID.log` there (fsynced before the machine is wiped). Release downloads cache under `$XDG_CACHE_HOME/rvm-gauntlet/` (via `os.UserCacheDir` otherwise: `~/.cache/rvm-gauntlet/` on Linux, `~/Library/Caches/rvm-gauntlet/` on macOS, `$LocalAppData/rvm-gauntlet/` on Windows when `XDG_CACHE_HOME` is blank — a relative `LocalAppData` is ignored there; a relative `XDG_CACHE_HOME` is an error). Relative `RVM_SSH_KEY`/`MICROAGENT_CONFIG`/`SSH_AUTH_SOCK` values are errors (absolute paths only). Path env values (`RVM_SSH_KEY`, `SSH_AUTH_SOCK`, `MICROAGENT_CONFIG`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`) are trimmed of surrounding ASCII whitespace only — a leading Unicode space stays part of the path; backend, token envs and `--rvm-*` values trim surrounding Unicode whitespace and invisible format runes at the edges (a BOM prefix is dropped too). A blank value counts as unset except for `--rvm-backend=`/`--rvm-host=`, which is an error. Backend names are case-insensitive (`SSH`, `Grok` work). Before a launch downloads or starts anything, it validates the SSH credential the chosen backend will actually use — for a cloud backend an unencrypted key file (its public half is derived from the private key, so a missing, stale or mismatched sibling `.pub` cannot strand the run; `doctor` warns when one disagrees), for `ssh` that key or an answering ssh-agent — the same checks `doctor` reports.
 
 Exit status: 0 success, 1 an error (message on stderr; `doctor` uses it for a failed check; `update --check` also exits 1 when a newer release is available), 2 a usage error (a bad flag or argument, before anything ran), 130 interrupted (Ctrl-C or SIGTERM). Any other code comes only from `wait` or `ssh`, mirroring the remote exit status. Data goes to stdout, progress and errors to stderr (an empty `ls` prints "no sessions" on stdout); `attach`, an interactive `ssh` shell, and a launch without `--rvm-detach` need a terminal and refuse without one.
+
+## General-purpose VM
+
+Run `rvm-gauntlet --rvm-no-gauntlet` to start a cloud VM and open a login shell. Add `--rvm-detach` to start in the background, then use `rvm-gauntlet ssh ID` with the printed session ID. This mode skips Gauntlet, microagent, repository dependency setup, and deploy keys. Grok still requires a clean GitHub checkout with a pushed branch because it provisions the VM from that repository.
+
+With `--rvm-backend=ssh --rvm-host=USER@HOST`, the flag opens a shell on an existing server and requires no repository. Use `rvm-gauntlet rm ID` to forget that SSH session. For a cloud VM, copy out any files you want to keep, then use `rvm-gauntlet rm --force ID` to release it.
 
 ## Backends
 

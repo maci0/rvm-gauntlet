@@ -318,3 +318,29 @@ func TestListReadsInstalledVersions(t *testing.T) {
 		t.Fatalf("a malformed version replaced the recorded one: %s", got.GauntletVersion)
 	}
 }
+
+func TestNoGauntletSSH(t *testing.T) {
+	f := newFixture(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("MICROAGENT_CONFIG", "unused-relative-config")
+	if err := f.run("--rvm-no-gauntlet", "--rvm-detach", "--rvm-backend=ssh", "--rvm-host=tester@"+f.s.Addr); err != nil {
+		t.Fatal(err)
+	}
+	all, err := f.app.Store.List()
+	if err != nil || len(all) != 2 || !all[0].NoGauntlet || all[0].Workdir != "" {
+		t.Fatalf("sessions = %+v, err = %v", all, err)
+	}
+	id := all[0].ID
+	if err := f.run("ssh", id, `test "$PWD" = "$HOME" && echo ready`); err != nil || f.out.String() != "ready\n" {
+		t.Fatalf("ssh: %v, output %q", err, f.out.String())
+	}
+	if err := f.run("wait", id); err == nil || !strings.Contains(err.Error(), "no gauntlet run") {
+		t.Fatalf("wait: %v", err)
+	}
+	if err := f.run("rm", id); err != nil || f.app.Store.Exists(id) {
+		t.Fatalf("remove: %v", err)
+	}
+	if _, err := os.Stat(f.remoteD); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -158,7 +158,7 @@ func ValidateMessage(msg string) error {
 // then follow message (the user's --rvm-message, may be empty), then write
 // ReadyFile. Step 1 already posted the address, so rvm-gauntlet connects and
 // sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
-func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string) (string, error) {
+func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, noGauntlet bool) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
@@ -171,15 +171,21 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string) (str
 	if message != "" {
 		message = "\nAlso do this, which I added for this run:\n" + message + "\n"
 	}
-	return fmt.Sprintf(`I own this cloud workspace and want to run my code-review tool, gauntlet, on this VM from my own machine over SSH, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these three steps in order. Ending your turn before step 3 prints RELEASE shuts this VM down and loses my run, so finishing the installs or writing the summary is not the end of the task.
-1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[1]s, checks its SHA-256, saves a server key so the address stays the same, starts the server under a loop that restarts it if it exits, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
-%[13]s
-2. Then, only if step 1 succeeded (its last command exited 0), install everything this repository needs to build, lint and test: system packages, the language toolchains at the versions the project pins, and the project's dependencies. Work out what is needed from the repository's README, CONTRIBUTING or AGENTS files, build and package files, and CI workflows. Install the tools system-wide or put them on PATH through ~/.profile, so a new login shell finds them. Do not edit tracked repository files.%[12]s
-When done, write a short plain-text summary of what you installed and anything that failed to %[11]s, even if some installs failed. Do not end your turn here: go straight on to step 3.
-3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[6]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[7]s || { test ! -e %[8]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[9]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[10]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
+	purpose := "to run my code-review tool, gauntlet, on this VM from my own machine over SSH"
+	step2 := fmt.Sprintf(`2. Then, only if step 1 succeeded (its last command exited 0), install everything this repository needs to build, lint and test: system packages, the language toolchains at the versions the project pins, and the project's dependencies. Work out what is needed from the repository's README, CONTRIBUTING or AGENTS files, build and package files, and CI workflows. Install the tools system-wide or put them on PATH through ~/.profile, so a new login shell finds them. Do not edit tracked repository files.%s
+When done, write a short plain-text summary of what you installed and anything that failed to %s, even if some installs failed. Do not end your turn here: go straight on to step 3.`, message, ReadyFile)
+	if noGauntlet {
+		purpose = "a general-purpose VM that I can use over SSH"
+		step2 = "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
+	}
+	return fmt.Sprintf(`I own this cloud workspace and want %[1]s, using rvm-gauntlet (https://github.com/maci0/rvm-gauntlet). Please do these three steps in order. Ending your turn before step 3 prints RELEASE shuts this VM down and loses my run, so finishing the installs or writing the summary is not the end of the task.
+1. Start an SSH server for me with tailcat, Tailscale's open-source tool (https://github.com/tailscale/tailcat). It accepts only my public key, included below, and connects over an encrypted WireGuard tunnel. The shell block downloads tailcat v%[2]s, checks its SHA-256, saves a server key so the address stays the same, starts the server under a loop that restarts it if it exits, and posts the server's address to my private ntfy.sh topic so my machine can find it. Run this shell block as written:
+%[3]s
+%[4]s
+3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[5]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[6]s || { test ! -e %[7]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[8]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[9]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
-		tailcatVersion, tailcatSHA256, key, ntfyBase, topic, waitS, ReleaseFile, ConnectedFile,
-		int(orphanAfter.Seconds()), int(orphanAfter.Minutes()), ReadyFile, message, block), nil
+		purpose, tailcatVersion, block, step2, waitS, ReleaseFile, ConnectedFile,
+		int(orphanAfter.Seconds()), int(orphanAfter.Minutes())), nil
 }
 
 // tailcatBlock is the shell that starts tailcat on a cloud VM and posts its address to topic. Rerunning
@@ -321,7 +327,7 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		}
 	}
 	if s.Agent == "" {
-		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message)
+		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message, s.NoGauntlet)
 		if err != nil {
 			return err
 		}

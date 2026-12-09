@@ -41,6 +41,7 @@ type Session struct {
 	Dir         string    `json:"dir"`     // local repo root
 	Workdir     string    `json:"workdir"` // repo checkout on the VM
 	Args        []string  `json:"args"`    // gauntlet flags as given
+	NoGauntlet  bool      `json:"no_gauntlet,omitempty"`
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
@@ -149,6 +150,9 @@ func (s *Session) validate() error {
 	// (ls KEY=yes, rm demands a token) and name a key that cannot exist.
 	if s.DeployKeyID < 0 {
 		return fmt.Errorf("bad deploy key id")
+	}
+	if s.NoGauntlet && (s.Workdir != "" || s.DeployKeyID != 0) {
+		return fmt.Errorf("VM-only session has checkout or deploy key metadata")
 	}
 	switch s.Transport {
 	case "", TransportTailcat, TransportSSH:

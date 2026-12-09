@@ -91,7 +91,7 @@ func FuzzCloudPrompt(f *testing.F) {
 		if len(base) > 512 || len(topic) > 512 {
 			return
 		}
-		prompt, err := cloudPrompt(base, topic, key, 540, "")
+		prompt, err := cloudPrompt(base, topic, key, 540, "", false)
 		baseOK := validPromptBase(base) == nil
 		topicOK := validPromptTopic(topic)
 		if (err == nil) != (baseOK && topicOK) {
@@ -193,7 +193,7 @@ func FuzzCloudPromptBaseTopic(f *testing.F) {
 		if len(base) > 512 || len(topic) > 256 {
 			return
 		}
-		prompt, err := cloudPrompt(base, topic, key, 1, "")
+		prompt, err := cloudPrompt(base, topic, key, 1, "", false)
 		if err != nil {
 			return
 		}

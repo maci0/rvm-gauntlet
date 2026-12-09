@@ -91,8 +91,12 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 // repo, branch and session ID. RenameBackgroundComposer takes the new title in newName; an unknown
 // field name is accepted and clears the title.
 func nameAgent(ctx context.Context, s *session.Session) error {
+	name := fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID)
+	if s.NoGauntlet {
+		name = fmt.Sprintf("VM %s@%s (%s)", s.Repo, s.Branch, s.ID)
+	}
 	return rpc(ctx, "RenameBackgroundComposer", map[string]string{
-		"bcId": s.Agent, "newName": fmt.Sprintf("gauntlet %s@%s (%s)", s.Repo, s.Branch, s.ID),
+		"bcId": s.Agent, "newName": name,
 	}, nil)
 }
 
