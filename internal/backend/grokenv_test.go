@@ -264,7 +264,7 @@ func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	var steps []string
-	for _, step := range strings.Split(string(b), "\n--- ") {
+	for step := range strings.SplitSeq(string(b), "\n--- ") {
 		step = strings.TrimPrefix(step, "--- ")
 		if strings.HasPrefix(step, "set ") || strings.HasPrefix(step, "start agent") {
 			steps = append(steps, strings.TrimSpace(step))
