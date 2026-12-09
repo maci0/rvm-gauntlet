@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -247,5 +249,50 @@ func TestDoctorFollowsProfile(t *testing.T) {
 	}
 	if out := doctor("--backend=agy"); !strings.Contains(out, "FAIL  current dir is a clean, pushed GitHub repo") {
 		t.Errorf("doctor for gauntlet outside a repo does not fail the repo check:\n%s", out)
+	}
+}
+
+// rm's wipe must stop the profile itself, not only its tmux session: a
+// Nomad agent takes tmux's SIGHUP as "reload config" and keeps running,
+// and a container started with --image outlives its docker client.
+func TestWipeCmdStopsProfileAndContainer(t *testing.T) {
+	home := t.TempDir()
+	s := &session.Session{ID: "1207-150000", Image: "ghcr.io/o/img:1"}
+	d := filepath.Join(home, ".sortie", s.ID)
+	bin := filepath.Join(home, "bin")
+	for _, p := range []string{d, bin} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	docker := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/docker-args\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	profile := exec.Command("sleep", "30")
+	if err := profile.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- profile.Wait() }()
+	t.Cleanup(func() { _ = profile.Process.Kill() })
+	if err := os.WriteFile(filepath.Join(d, "profile.pid"), []byte(strconv.Itoa(profile.Process.Pid)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wipe := exec.Command("sh", "-c", wipeCmd(s, false))
+	wipe.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin", "TMUX_TMPDIR=" + home}
+	if out, err := wipe.CombinedOutput(); err != nil {
+		t.Fatalf("wipe: %v\n%s", err, out)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("wipe left the profile process running")
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "docker-args")); string(b) != "rm\n-f\nsortie-"+s.ID+"\n" {
+		t.Errorf("docker args = %q, want rm -f sortie-%s", b, s.ID)
+	}
+	if _, err := os.Stat(d); err == nil {
+		t.Error("wipe left the session directory")
 	}
 }

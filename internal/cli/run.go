@@ -525,8 +525,19 @@ func (a *App) rollback(s *session.Session, l *launch) {
 
 // wipeCmd stops the run and deletes the session's directory on the machine (keys, config, log, and for
 // fresh clones the checkout). On a cloud VM it also tells the agent to end its turn.
+//
+// A script profile is stopped before its tmux session: launch.sh records the profile's PID while it
+// runs (no exit-code yet), and a Nomad agent takes tmux's SIGHUP as a config reload. SIGTERM to a
+// sudo-run agent reaches it through sudo. An --image container outlives its docker client, so it is
+// removed by name.
 func wipeCmd(s *session.Session, cloud bool) string {
-	cmd := fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), qSessionDir(s))
+	d := qSessionDir(s)
+	cmd := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && [ -r %[1]s/profile.pid ]; then kill -TERM "$(cat %[1]s/profile.pid)" 2>/dev/null; fi; `, d)
+	if s.Image != "" {
+		name := remote.Quote("sortie-" + s.ID)
+		cmd += fmt.Sprintf("{ docker rm -f %[1]s || sudo -n docker rm -f %[1]s; } >/dev/null 2>&1; ", name)
+	}
+	cmd += fmt.Sprintf("tmux kill-session -t %s 2>/dev/null; rm -rf %s", tmuxTarget(s), d)
 	if cloud {
 		// Synced: the release file is the only signal that ends the cloud
 		// agent's turn; unsynced it can roll back on a VM crash while rm

@@ -44,6 +44,7 @@ if [ -n "$IMAGE" ]; then
 else
   (
     set -- "$D/profile" "${ARGS[@]}"
+    echo "$BASHPID" > "$D/profile.pid" # exec keeps the PID; rm signals it (see wipeCmd)
     if [ -r "$D/env" ]; then
       while IFS= read -r line || [ -n "$line" ]; do
         case $line in "" | "#"*) continue ;; *) ;; esac

@@ -95,3 +95,34 @@ func TestLaunchEnvCannotRedirect(t *testing.T) {
 		t.Errorf("profile saw %q, want %q", got, want)
 	}
 }
+
+// TestLaunchRecordsProfilePID: run mode without an image writes the profile's own PID to
+// profile.pid, the process rm signals before it kills the tmux session.
+func TestLaunchRecordsProfilePID(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	d := filepath.Join(home, ".sortie", "id1")
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1"}
+	for name, body := range map[string]string{
+		"launch.sh": string(Launch()), "vars": string(vars.Render()), "profile": "#!/bin/sh\necho $$ > \"$HOME/pid\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", filepath.Join(d, "launch.sh"), "run")
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("launch.sh run: %v\n%s", err, out)
+	}
+	want, err := os.ReadFile(filepath.Join(home, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(d, "profile.pid")); err != nil || string(got) != string(want) {
+		t.Errorf("profile.pid = %q, %v; want the profile's PID %q", got, err, want)
+	}
+}
