@@ -14,7 +14,7 @@ import (
 )
 
 // The release cache holds binaries update/launch execute; the dirs
-// fetchRelease creates must not be group/other accessible (0700, like the
+// FetchRelease creates must not be group/other accessible (0700, like the
 // session store), so no other local user can list or traverse the tree.
 func TestFetchReleaseCacheDirsPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {

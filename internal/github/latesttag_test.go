@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// latestRelease applies FetchLatest's tag contract: a release document whose
+// LatestRelease applies FetchLatest's tag contract: a release document whose
 // tag is not a plain token (path traversal, controls) is rejected at the
 // tag lookup too, not only when the download derives asset names from it.
 func TestLatestReleaseRejectsBadTag(t *testing.T) {
@@ -20,7 +20,7 @@ func TestLatestReleaseRejectsBadTag(t *testing.T) {
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
 	c := tlsTestClient(srv, "")
-	if _, err := c.latestRelease(context.Background(), "maci0/zos"); err == nil || !strings.Contains(err.Error(), "bad release tag") {
-		t.Errorf("latestRelease on traversal tag err = %v, want bad release tag", err)
+	if _, err := c.LatestRelease(context.Background(), "maci0/zos"); err == nil || !strings.Contains(err.Error(), "bad release tag") {
+		t.Errorf("LatestRelease on traversal tag err = %v, want bad release tag", err)
 	}
 }

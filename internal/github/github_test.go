@@ -313,9 +313,9 @@ func TestLatestReleaseAndAddDeployKey(t *testing.T) {
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
 	c := tlsTestClient(srv, "t")
-	rel, err := c.latestRelease(context.Background(), "maci0/zos")
+	rel, err := c.LatestRelease(context.Background(), "maci0/zos")
 	if err != nil || rel.Tag != "v2.0.0" {
-		t.Errorf("latestRelease = %q, %v", rel.Tag, err)
+		t.Errorf("LatestRelease = %q, %v", rel.Tag, err)
 	}
 	id, err := c.AddDeployKey(context.Background(), "maci0/zos", "sortie x", "ssh-ed25519 AAAA")
 	if err != nil || id != 99 {

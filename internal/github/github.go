@@ -113,21 +113,6 @@ type Client struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// trustedParsedURL validates an already-parsed URL against c's allowlist:
-// when trustedHosts is set the scheme is not checked (test seams serve
-// http://127.0.0.1), otherwise safeParsedDownloadURL requires https on a
-// known GitHub host. Parsing once here lets urlAllowed share one parse
-// across every policy branch.
-func (c *Client) trustedParsedURL(u *neturl.URL) error {
-	if c.trustedHosts != nil {
-		if !c.trustedHosts[u.Hostname()] {
-			return fmt.Errorf("refusing download from untrusted host %q", u.Hostname())
-		}
-		return nil
-	}
-	return safeParsedDownloadURL(u)
-}
-
 // safeParsedDownloadURL requires an https URL on a trusted host, so a
 // hostile or compromised API response cannot redirect the client at an
 // internal or http endpoint.
@@ -302,7 +287,8 @@ func (c *Client) urlAllowed(raw string) bool {
 	if safeParsedDownloadURL(u) == nil {
 		return true
 	}
-	if c.trustedParsedURL(u) == nil {
+	// Tests only: trustedHosts admits its hosts without the https check (seams serve http://127.0.0.1).
+	if c.trustedHosts[u.Hostname()] {
 		return true
 	}
 	return c.trustedDownloadURL(u)
@@ -380,17 +366,18 @@ func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	return &hc
 }
 
-func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
-	// Asset URLs come from the API response; only follow them to GitHub's own hosts, so a
-	// compromised or spoofed release document cannot bounce the client (with no token attached)
-	// to an arbitrary internal/metadata endpoint.
+// getAsset GETs a release asset with retries and hands each 200 body to read; read's error is
+// returned as is (retry.Permanent stops the retries). Asset URLs come from the API response; only
+// follow them to GitHub's own hosts, so a compromised or spoofed release document cannot bounce
+// the client to an arbitrary internal/metadata endpoint. No Authorization header: release assets
+// are public, and the header must never follow a redirect to a third-party host.
+func (c *Client) getAsset(ctx context.Context, url string, read func(io.Reader) error) error {
 	if !c.urlAllowed(url) {
-		return nil, retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
+		return retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
 	}
 	var blocked atomic.Bool
 	hc := c.assetClient(&blocked)
-	var b []byte
-	err := retry.Do(ctx, c.policy(), func() error {
+	return retry.Do(ctx, c.policy(), func() error {
 		blocked.Store(false)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
@@ -411,8 +398,17 @@ func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
 			}
 			return retry.Permanent(err)
 		}
-		b, err = io.ReadAll(io.LimitReader(resp.Body, maxSumsBytes+1))
-		textbound.DrainBody(resp.Body) // when the cap bit, the tail stays unread; drain it for reuse
+		return read(resp.Body)
+	})
+}
+
+// download reads a small asset (the checksum file) whole.
+func (c *Client) download(ctx context.Context, url string) ([]byte, error) {
+	var b []byte
+	err := c.getAsset(ctx, url, func(body io.Reader) error {
+		var err error
+		b, err = io.ReadAll(io.LimitReader(body, maxSumsBytes+1))
+		textbound.DrainBody(body) // when the cap bit, the tail stays unread; drain it for reuse
 		if err == nil && len(b) > maxSumsBytes {
 			return retry.Permanent(fmt.Errorf("asset larger than %d bytes", maxSumsBytes))
 		}
@@ -431,38 +427,10 @@ func (c *Client) trustedDownloadURL(u *neturl.URL) bool {
 
 // downloadTo streams a release binary to dst (a .tmp sibling the caller renames), hashing as it goes
 // so the tens-of-MB payload never sits whole in memory. The byte cap is checked on what arrived:
-// LimitReader alone would silently truncate an oversized body. Like download, it refuses
-// non-HTTPS and untrusted-host URLs via urlAllowed before fetching.
+// LimitReader alone would silently truncate an oversized body.
 func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error) {
-	if !c.urlAllowed(url) {
-		return "", retry.Permanent(fmt.Errorf("refusing download from untrusted URL %q", url))
-	}
-	var blocked atomic.Bool
-	hc := c.assetClient(&blocked)
 	var sum string
-	err := retry.Do(ctx, c.policy(), func() error {
-		blocked.Store(false)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
-			return retry.Permanent(err)
-		}
-		// No Authorization header here: release assets are public, and the
-		// header must never follow a redirect to a third-party host.
-		resp, err := hc.Do(req)
-		if err != nil && blocked.Load() {
-			return retry.Permanent(err)
-		}
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			err := downloadStatusError(resp, url)
-			if transient(resp.StatusCode) {
-				return retry.After(err, retry.ParseRetryAfter(resp.Header, c.nowTime()))
-			}
-			return retry.Permanent(err)
-		}
+	err := c.getAsset(ctx, url, func(body io.Reader) error {
 		// 0600 until verified (FetchLatest chmods 0755 before rename), and
 		// no group/other read on a partially written binary.
 		f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
@@ -477,7 +445,7 @@ func (c *Client) downloadTo(ctx context.Context, url, dst string) (string, error
 			return retry.Permanent(errors.Join(cerr, f.Close()))
 		}
 		h := sha256.New()
-		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxAssetBytes+1))
+		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, maxAssetBytes+1))
 		if err == nil && n > maxAssetBytes {
 			err = retry.Permanent(fmt.Errorf("download exceeds %d bytes", maxAssetBytes))
 		}
@@ -560,10 +528,6 @@ type Release struct {
 	} `json:"assets"`
 }
 
-// latestRelease fetches and validates the latest release document for
-// repo. The tag contract (present, plain release tag) is FetchLatest's:
-// a traversal tag must be rejected on every path that joins it into a
-// cache path or logs/compares it (update).
 // repoEscaped returns owner/name as two escaped URL path segments, or an
 // error for anything that is not exactly one slash joining two non-empty
 // segments free of traversal, controls and URL-structural characters.
@@ -588,7 +552,12 @@ func repoEscaped(repo string) (string, error) {
 	return neturl.PathEscape(owner) + "/" + neturl.PathEscape(name), nil
 }
 
-func (c *Client) latestRelease(ctx context.Context, repo string) (Release, error) {
+// LatestRelease fetches and validates the latest release document for repo. The tag contract
+// (present, plain release tag) is FetchLatest's: a traversal tag must be rejected on every path
+// that joins it into a cache path or logs/compares it (update). Callers that both check the tag
+// and then download (update) share this one fetch via FetchRelease, instead of paying
+// releases/latest twice and racing two documents.
+func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, error) {
 	esc, err := repoEscaped(repo)
 	if err != nil {
 		return Release{}, err
@@ -606,22 +575,14 @@ func (c *Client) latestRelease(ctx context.Context, repo string) (Release, error
 	return rel, nil
 }
 
-// LatestRelease returns the latest release document for repo. Callers
-// that both check the tag and then download (update) share this one
-// fetch via FetchRelease, instead of paying releases/latest twice and
-// racing two documents.
-func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, error) {
-	return c.latestRelease(ctx, repo)
-}
-
 // FetchLatest downloads a's binary from the repo's latest release into cacheDir, verified against the
 // release's checksum file, and returns its path, tag and SHA-256. A cached copy is re-verified.
 func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (path, tag, sum string, err error) {
-	rel, err := c.latestRelease(ctx, a.Repo)
+	rel, err := c.LatestRelease(ctx, a.Repo)
 	if err != nil {
 		return "", "", "", err
 	}
-	return c.fetchRelease(ctx, a, cacheDir, rel)
+	return c.FetchRelease(ctx, a, cacheDir, rel)
 }
 
 // FetchRelease is FetchLatest over an already-fetched release document:
@@ -630,10 +591,6 @@ func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (pat
 // re-validated here, so a stale or mismatched document still fails the
 // same tag checks).
 func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel Release) (path, tag, sum string, err error) {
-	return c.fetchRelease(ctx, a, cacheDir, rel)
-}
-
-func (c *Client) fetchRelease(ctx context.Context, a Asset, cacheDir string, rel Release) (path, tag, sum string, err error) {
 	if rel.Tag == "" {
 		return "", "", "", fmt.Errorf("%s: release response has no tag_name", a.Repo)
 	}
