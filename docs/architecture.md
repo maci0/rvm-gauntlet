@@ -48,7 +48,7 @@ flowchart LR
 | `internal/cli` | command dispatch, `--rvm-*` flag parsing, launch with rollback, every subcommand |
 | `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user), never a session record, so it imports no `session` package |
-| `internal/remote` | the embedded scripts that run on the machine and the per-session `vars` file |
+| `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
@@ -119,7 +119,9 @@ flowchart TD
 
 ## On the machine
 
-`~/.rvm/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created) and `known_hosts` (github.com pinned), `gauntlet.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `rvm-github`, which no cloud VM URL rewrite matches, and sets `commit.gpgsign` and `tag.gpgsign` to false, overriding the cloud VM's global signing with the provider's key. `rm` deletes the directory after saving the log and checking for unpushed work.
+`~/.rvm/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created) and `known_hosts` (github.com pinned), `run.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `rvm-github`, which no cloud VM URL rewrite matches, and sets `commit.gpgsign` and `tag.gpgsign` to false, overriding the cloud VM's global signing with the provider's key. `rm` deletes the directory after saving the log and checking for unpushed work.
+
+A script profile (every profile but `gauntlet` and `shell`) uploads `vars`, `launch.sh`, `profile` (the built-in `internal/remote/profile_NAME.*` or `--rvm-profile-file`, run through its `#!` line) and, with `--rvm-env-file`, `env` (mode 600, NAME=VALUE lines checked locally by `checkEnvFile`). `launch.sh` starts itself in tmux session `rvm-ID`; there it exports `env` in a subshell (or passes it to `docker run --env-file` when `--rvm-image` is set), tees the profile's output into `run.log`, and records `exit-code` like `run.sh`. A script profile has no checkout, so `rm` saves `run.log` and wipes the directory without the unpushed-work check.
 
 Remote commands run through the user's login shell, which may be zsh: quote anything zsh expands, such as a tmux target starting with `=`.
 

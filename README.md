@@ -39,8 +39,11 @@ rvm-gauntlet help [COMMAND]                    show help for the whole CLI or on
 --rvm-backend=NAME   grok, agy or ssh, case-insensitive (default: $RVM_BACKEND, else grok)
 --rvm-host=[USER@]HOST[:PORT]   server for the ssh backend
 --rvm-detach         start the run but do not attach
---rvm-no-gauntlet    open a shell without running gauntlet (Grok still needs a repo)
---rvm-keep           keep a cloud VM alive after gauntlet exits
+--rvm-profile=NAME   gauntlet (default), shell, k0s, k3s or nomad
+--rvm-profile-file=PATH   run your own #! script instead of a built-in profile
+--rvm-env-file=PATH  NAME=VALUE lines exported to a script profile, uploaded over SSH (mode 600)
+--rvm-image=REF      run the script profile in this container image (privileged, host network)
+--rvm-keep           keep a cloud VM alive after the profile exits
 --rvm-message=TEXT   extra instructions for a cloud agent (no secrets: the provider CLI gets it as an argument)
 --rvm-help           show help
 ```
@@ -49,9 +52,21 @@ Other arguments pass through to gauntlet. Use `--` to forward everything after i
 
 Sessions live under `$XDG_STATE_HOME/rvm-gauntlet` (default `~/.local/state/rvm-gauntlet`). `rm` saves logs under `logs/ID.log` there. Release downloads use `$XDG_CACHE_HOME/rvm-gauntlet` or the platform cache. Use absolute paths for path overrides. Exit codes are 0 for success, 1 for error, 2 for usage, and 130 for interruption. `wait` and `ssh` return remote exit codes.
 
-## VM-only mode
+## Profiles
 
-Run `rvm-gauntlet --rvm-no-gauntlet` for a shell. Add `--rvm-detach`, then reconnect with `rvm-gauntlet ssh ID`. This skips gauntlet setup, microagent, and deploy keys. Grok still requires a clean, pushed GitHub branch.
+A profile decides what runs once the machine is up on SSH, like cloud-init user data. `gauntlet` (the default) clones the branch and runs gauntlet. `shell` runs nothing; reconnect with `rvm-gauntlet ssh ID`. The script profiles download a pinned, SHA-256-verified binary and run it in tmux, logging to `run.log`; `logs`, `wait` and `rm` work as for gauntlet.
+
+| Profile | Runs | Env file needs |
+| --- | --- | --- |
+| `k3s` | K3s agent joining an existing server | `K3S_URL`, `K3S_TOKEN` |
+| `k0s` | k0s worker joining an existing controller | `K0S_TOKEN` |
+| `nomad` | Nomad client joining existing servers | `NOMAD_SERVERS` |
+
+```sh
+rvm-gauntlet --rvm-profile=k3s --rvm-env-file=k3s.env --rvm-detach -- --node-label=pool=grok
+```
+
+Arguments after `--` go to the profile. Each script's header lists its optional variables. Join tokens belong in the env file: it travels over SSH and never reaches the agent prompt or a process's argv. `--rvm-profile-file=PATH` runs your own `#!` script the same way, and `--rvm-image=REF` runs the script inside that image with `docker run --privileged --network host` on the machine. The profiles only join a cluster the machine can already reach; see [Grok Kubernetes workers](docs/k3s-overlay.md) for the networking. Script and shell profiles skip gauntlet setup, microagent, and deploy keys. Grok still requires a clean, pushed GitHub branch.
 
 For an existing host, add `--rvm-backend=ssh --rvm-host=USER@HOST`. No repo is needed. `rm ID` forgets that session. Copy out cloud VM files before releasing one with `rm --force ID`.
 

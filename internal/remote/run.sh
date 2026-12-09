@@ -66,7 +66,7 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
 fi
 mkdir -p "$HOME/.cache"
 extra=(--sandbox-write "$HOME/.cache")
-log=(--log "$D/gauntlet.log")
+log=(--log "$D/run.log")
 # only a review run takes these; subcommands like version or runs reject flags they do not own
 case ${ARGS[0]:-} in ""|-*|review) ;; *) extra=() log=() ;; esac
 for a in "${ARGS[@]}"; do

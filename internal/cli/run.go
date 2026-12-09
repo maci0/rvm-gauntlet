@@ -50,6 +50,8 @@ type launch struct {
 	gauntlet, micro   string // verified local binaries
 	gauntletSum, mSum string
 	gauntletTag, mTag string
+	profileScript     []byte // script profiles: the script launch.sh runs
+	envFile           []byte // script profiles: the validated --rvm-env-file, nil when none
 }
 
 func (a *App) run(ctx context.Context, args []string) error {
@@ -81,7 +83,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 		}
 	}
 	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
-		if f.noGauntlet {
+		if f.profile == remote.ProfileShell {
 			return errors.New("opening a shell needs a terminal; start with --rvm-detach and connect with rvm-gauntlet ssh ID")
 		}
 		return fmt.Errorf("attaching needs a terminal; start detached with --rvm-detach and follow with 'rvm-gauntlet wait' or 'rvm-gauntlet logs'")
@@ -94,14 +96,14 @@ func (a *App) run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if s.NoGauntlet {
+	switch {
+	case !s.Runs():
 		a.step("machine ready in session %s (connect: rvm-gauntlet ssh %s)", s.ID, s.ID)
-		if f.detach {
-			return nil
-		}
-		return a.attach(ctx, s)
+	case !s.Gauntlet():
+		a.step("profile %s running in session %s (log: rvm-gauntlet logs, detach: Ctrl-b d, stop: rvm-gauntlet rm)", s.Profile, s.ID)
+	default:
+		a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)", s.ID)
 	}
-	a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: rvm-gauntlet attach, stop: rvm-gauntlet rm)", s.ID)
 	if f.detach {
 		return nil
 	}
@@ -116,13 +118,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
 		return nil, err
 	}
-	if !f.noGauntlet || f.backend == "grok" {
+	if f.profile == "" || f.backend == "grok" {
 		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
 			return nil, err
 		}
 	}
 	switch {
-	case !f.noGauntlet:
+	case f.profile == "":
 		if l.base, err = gitrepo.GitCtx(ctx, "-C", l.info.Top, "rev-parse", "HEAD"); err != nil {
 			return nil, err
 		}
@@ -160,8 +162,8 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		// instead of starting a session that can only fail at its first dial.
 		return nil, err
 	}
-	if f.noGauntlet {
-		return l, nil
+	if f.profile != "" {
+		return l, l.readProfile()
 	}
 	l.microagentConfig = microagentConfig()
 	if err := microagentConfigErr(); err != nil {
@@ -311,10 +313,10 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	for range 3600 {
 		s = &session.Session{
 			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, NoGauntlet: l.flags.noGauntlet, Created: now,
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now,
 			RvmVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
-		if !s.NoGauntlet {
+		if s.Gauntlet() {
 			s.Workdir = backend.Workdir(l.backend, s)
 		}
 		err := a.Store.SaveNew(s)
@@ -337,8 +339,8 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}()
 
 	var keyPEM []byte
-	if s.NoGauntlet {
-		a.step("starting a %s machine (session %s)", s.Backend, s.ID)
+	if !s.Gauntlet() {
+		a.step("starting a %s machine for profile %s (session %s)", s.Backend, s.Profile, s.ID)
 	} else {
 		var keyPub string
 		keyPEM, keyPub, err = a.newDeployKey(s.ID)
@@ -380,7 +382,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		return s, perr
 	}
 
-	if s.NoGauntlet {
+	if !s.Gauntlet() {
 		a.step("connecting to the machine")
 	} else {
 		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
@@ -399,8 +401,11 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			return s, err
 		}
 	}
-	if s.NoGauntlet {
+	if !s.Runs() {
 		return s, ctx.Err()
+	}
+	if !s.Gauntlet() {
+		return s, errors.Join(a.launchProfile(ctx, v, s, l), ctx.Err())
 	}
 	if err := a.install(ctx, v, s, l, keyPEM); err != nil {
 		return s, err
@@ -424,19 +429,14 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 		Cloud: l.backend.Cloud(), Release: backend.ReleaseFile, Args: s.Args,
 		Ready: backend.ReadyFile, ReadyWait: int(backend.ReadyWait.Seconds()),
 	}
-	type file struct {
-		path string
-		mode os.FileMode
-		data []byte
-	}
-	files := []file{
+	files := []upload{
 		{d + "/vars", 0o600, vars.Render()},
 		{d + "/setup.sh", 0o700, remote.Setup()},
 		{d + "/run.sh", 0o700, remote.Run()},
 		{d + "/known_hosts", 0o600, []byte(github.HostKey + "\n")},
 	}
 	if keyPEM != nil {
-		files = append(files, file{d + "/deploy_key", 0o600, keyPEM})
+		files = append(files, upload{d + "/deploy_key", 0o600, keyPEM})
 	}
 	// Every upload here is independent (distinct paths, one shared SSH connection): run them
 	// concurrently instead of paying each transfer's round trips in series.
@@ -480,7 +480,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
 	var errs []error
-	if s.Addr != "" && !l.backend.Cloud() && !s.NoGauntlet {
+	if s.Addr != "" && !l.backend.Cloud() && s.Runs() {
 		v, err := vm.Dial(ctx, connOf(s))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
@@ -502,7 +502,7 @@ func (a *App) rollback(s *session.Session, l *launch) {
 	// Same sweep as rm: covers a key created server-side whose ID never
 	// reached the session file (kill in the POST-to-Save window), which
 	// delete-by-ID above cannot name. Idempotent on rerun.
-	if !s.NoGauntlet {
+	if s.Gauntlet() {
 		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "rvm-gauntlet "+s.ID); err != nil {
 			errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
 		}

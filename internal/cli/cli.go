@@ -60,8 +60,15 @@ RVM FLAGS (all other flags, and everything after --, go to gauntlet unchanged)
   --rvm-host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
   --rvm-detach         start the run but do not attach
-  --rvm-no-gauntlet    open a shell without running gauntlet (Grok still needs a repo)
-  --rvm-keep           keep a cloud VM alive after gauntlet exits
+  --rvm-profile=NAME   what runs on the machine: %s (default gauntlet); shell
+                       opens a shell, the rest run a script (args after -- go to it)
+  --rvm-profile-file=PATH
+                       run your own script (needs a #! line), like cloud-init user data
+  --rvm-env-file=PATH  NAME=VALUE lines exported to a script profile; uploaded over SSH
+                       (mode 600), so join tokens never reach the agent prompt or argv
+  --rvm-image=REF      run the script profile in this container image (docker on the machine,
+                       privileged, host network)
+  --rvm-keep           keep a cloud VM alive after the profile exits
   --rvm-message=TEXT   extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before gauntlet starts (no secrets: the
                        provider CLI receives it as an argument)
@@ -592,8 +599,13 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	return false, nil
 }
 
+// launchProfiles are the names --rvm-profile takes: every profile but custom, which --rvm-profile-file selects.
+func launchProfiles() []string {
+	return slices.DeleteFunc(remote.Profiles(), func(p string) bool { return p == remote.ProfileCustom })
+}
+
 func (a *App) help() {
-	fmt.Fprintf(a.Out, usage, strings.Join(backend.Names(), ", "), defaultBackend)
+	fmt.Fprintf(a.Out, usage, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
 }
 
 // withSession resolves the one optional ID argument a command takes.
@@ -638,8 +650,11 @@ type runFlags struct {
 	backend, host      string
 	message            string // extra instructions for a cloud agent's prompt
 	detach, keep, help bool
-	noGauntlet         bool
-	gauntlet           []string
+	profile            string   // session.Profile: "" is gauntlet
+	profileFile        string   // local script for the custom profile
+	envFile            string   // local KEY=VALUE file uploaded for a script profile
+	image              string   // container image a script profile runs in
+	gauntlet           []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
 
 // parseRunFlags takes --rvm-NAME and --rvm-NAME=VALUE (or --rvm-NAME VALUE for valued flags) anywhere
@@ -713,8 +728,23 @@ func parseRunFlags(args []string) (runFlags, error) {
 			}
 		case "detach":
 			err = boolean(&f.detach)
-		case "no-gauntlet":
-			err = boolean(&f.noGauntlet)
+		case "profile":
+			if f.profile, err = value(); err == nil {
+				switch {
+				case f.profile == remote.ProfileGauntlet:
+					f.profile = ""
+				case f.profile == remote.ProfileCustom || !remote.KnownProfile(f.profile):
+					err = usageErrf("unknown --rvm-profile; use one of %s, or --rvm-profile-file", strings.Join(launchProfiles(), ", "))
+				}
+			}
+		case "profile-file":
+			f.profileFile, err = value()
+		case "env-file":
+			f.envFile, err = value()
+		case "image":
+			if f.image, err = value(); err == nil && !session.ValidImage(f.image) {
+				err = usageErrf("--rvm-image: not a container image reference")
+			}
 		case "keep":
 			err = boolean(&f.keep)
 		case "help":
@@ -733,8 +763,18 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.help {
 		return f, nil // help wins over the host/backend cross-check below: nothing runs
 	}
-	if f.noGauntlet && len(f.gauntlet) != 0 {
-		return f, usageErrf("--rvm-no-gauntlet takes no gauntlet arguments")
+	if f.profileFile != "" {
+		if f.profile != "" {
+			return f, usageErrf("--rvm-profile and --rvm-profile-file are exclusive")
+		}
+		f.profile = remote.ProfileCustom
+	}
+	script := f.profile != "" && f.profile != remote.ProfileShell
+	if f.profile == remote.ProfileShell && len(f.gauntlet) != 0 {
+		return f, usageErrf("--rvm-profile=shell takes no arguments")
+	}
+	if !script && (f.envFile != "" || f.image != "") {
+		return f, usageErrf("--rvm-env-file and --rvm-image are for script profiles, not gauntlet or shell")
 	}
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--rvm-host is for the ssh backend only")
@@ -747,7 +787,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 
 // rvmFlags are the --rvm- flag names, for catching a mistyped one before it reaches gauntlet,
 // which rejects it only after the machine is up and its dependencies are installed.
-var rvmFlags = []string{"rvm-backend", "rvm-host", "rvm-detach", "rvm-keep", "rvm-no-gauntlet", "rvm-message", "rvm-help"}
+var rvmFlags = []string{"rvm-backend", "rvm-host", "rvm-detach", "rvm-keep", "rvm-profile", "rvm-profile-file", "rvm-env-file", "rvm-image", "rvm-message", "rvm-help"}
 
 // rvmTypoDistance is how many single-character edits from an --rvm- flag name still read
 // as a typo of it. No gauntlet flag is within 3 edits of one (checked against gauntlet's

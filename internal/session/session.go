@@ -24,6 +24,7 @@ import (
 	"github.com/maci0/rvm-gauntlet/internal/execctx"
 	"github.com/maci0/rvm-gauntlet/internal/gitrepo"
 	"github.com/maci0/rvm-gauntlet/internal/ntfy"
+	"github.com/maci0/rvm-gauntlet/internal/remote"
 	"github.com/maci0/rvm-gauntlet/internal/textbound"
 )
 
@@ -36,12 +37,13 @@ type Session struct {
 	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
-	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
-	Repo        string    `json:"repo"`    // owner/name on GitHub
-	Dir         string    `json:"dir"`     // local repo root
-	Workdir     string    `json:"workdir"` // repo checkout on the VM
-	Args        []string  `json:"args"`    // gauntlet flags as given
-	NoGauntlet  bool      `json:"no_gauntlet,omitempty"`
+	Base        string    `json:"base"`              // commit the run started from; pull bundles what came after it
+	Repo        string    `json:"repo"`              // owner/name on GitHub
+	Dir         string    `json:"dir"`               // local repo root
+	Workdir     string    `json:"workdir"`           // repo checkout on the VM
+	Args        []string  `json:"args"`              // gauntlet flags as given
+	Profile     string    `json:"profile,omitempty"` // launch profile (remote.Profiles); empty is gauntlet
+	Image       string    `json:"image,omitempty"`   // container image the profile runs in; empty: on the machine
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
@@ -61,6 +63,10 @@ const (
 // User, Workdir and Base into remote shell commands, local paths and dial
 // calls; a crafted file must not reach those sinks unchecked.
 var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
+
+// imagePattern is a container image reference as docker run takes it; a leading letter or digit keeps
+// it from reading as a docker flag.
+var imagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$`)
 
 // maxSessionFileBytes caps one session record Load buffers. save() writes
 // a MarshalIndent of Session — args are the only unbounded field and are
@@ -151,8 +157,14 @@ func (s *Session) validate() error {
 	if s.DeployKeyID < 0 {
 		return fmt.Errorf("bad deploy key id")
 	}
-	if s.NoGauntlet && (s.Workdir != "" || s.DeployKeyID != 0) {
-		return fmt.Errorf("VM-only session has checkout or deploy key metadata")
+	if s.Profile != "" && (s.Profile == remote.ProfileGauntlet || !remote.KnownProfile(s.Profile)) {
+		return errors.New("unknown profile")
+	}
+	if !s.Gauntlet() && (s.Workdir != "" || s.DeployKeyID != 0) {
+		return fmt.Errorf("%s session has checkout or deploy key metadata", s.Profile)
+	}
+	if s.Image != "" && !ValidImage(s.Image) {
+		return errors.New("bad image")
 	}
 	switch s.Transport {
 	case "", TransportTailcat, TransportSSH:
@@ -967,3 +979,12 @@ func validVersion(v string) bool {
 	}
 	return true
 }
+
+// Gauntlet reports whether the session runs gauntlet on a checkout of its repo: the default profile.
+func (s *Session) Gauntlet() bool { return s.Profile == "" }
+
+// Runs reports whether the session runs a profile in tmux on the machine: every profile but shell.
+func (s *Session) Runs() bool { return s.Profile != remote.ProfileShell }
+
+// ValidImage reports whether ref is a container image reference a session may record.
+func ValidImage(ref string) bool { return imagePattern.MatchString(ref) }

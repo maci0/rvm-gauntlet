@@ -122,8 +122,17 @@ func FuzzParseRunFlags(f *testing.F) {
 		if got.detach {
 			canon = append(canon, "--rvm-detach")
 		}
-		if got.noGauntlet {
-			canon = append(canon, "--rvm-no-gauntlet")
+		switch {
+		case got.profileFile != "":
+			canon = append(canon, "--rvm-profile-file="+got.profileFile)
+		case got.profile != "":
+			canon = append(canon, "--rvm-profile="+got.profile)
+		}
+		if got.envFile != "" {
+			canon = append(canon, "--rvm-env-file="+got.envFile)
+		}
+		if got.image != "" {
+			canon = append(canon, "--rvm-image="+got.image)
 		}
 		if got.keep {
 			canon = append(canon, "--rvm-keep")
@@ -135,7 +144,8 @@ func FuzzParseRunFlags(f *testing.F) {
 			t.Fatalf("parseRunFlags(%q) = %+v, canonical %q re-parse: %v", orig, got, canon, err)
 		}
 		if again.backend != got.backend || again.host != got.host || again.message != got.message ||
-			again.detach != got.detach || again.keep != got.keep || again.noGauntlet != got.noGauntlet ||
+			again.detach != got.detach || again.keep != got.keep || again.profile != got.profile || again.profileFile != got.profileFile ||
+			again.envFile != got.envFile || again.image != got.image ||
 			!slices.Equal(again.gauntlet, got.gauntlet) {
 			t.Fatalf("parseRunFlags(%q) = %+v, canonical %q re-parses as %+v", orig, got, canon, again)
 		}

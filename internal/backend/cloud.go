@@ -158,7 +158,7 @@ func ValidateMessage(msg string) error {
 // then follow message (the user's --rvm-message, may be empty), then write
 // ReadyFile. Step 1 already posted the address, so rvm-gauntlet connects and
 // sets up in parallel; run.sh holds gauntlet back until ReadyFile exists.
-func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, noGauntlet bool) (string, error) {
+func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, general bool) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
@@ -173,7 +173,7 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, noGa
 	purpose := "to run my code-review tool, gauntlet, on this VM from my own machine over SSH"
 	step2 := fmt.Sprintf(`2. Then, only if step 1 succeeded, install the repository's dependencies and pinned language toolchains. Check its build files, CI workflows, README, CONTRIBUTING and AGENTS files. Make the tools available to login shells system-wide or via ~/.profile.%s
 Write a short summary of what installed and what failed to %s, then continue to step 3.`, message, ReadyFile)
-	if noGauntlet {
+	if general {
 		purpose = "a general-purpose VM that I can use over SSH"
 		step2 = "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
 	}
@@ -326,7 +326,7 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		}
 	}
 	if s.Agent == "" {
-		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message, s.NoGauntlet)
+		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message, !s.Gauntlet())
 		if err != nil {
 			return err
 		}

@@ -45,7 +45,7 @@ func TestRunScript(t *testing.T) {
 		}
 		return string(b)
 	}
-	want := strings.Join(append(vars.Args, "--sandbox-write", home+"/.cache", "--log", d+"/gauntlet.log"), "\n") + "\n"
+	want := strings.Join(append(vars.Args, "--sandbox-write", home+"/.cache", "--log", d+"/run.log"), "\n") + "\n"
 	if got := read("args"); got != want {
 		t.Errorf("gauntlet args:\n%s\nwant:\n%s", got, want)
 	}

@@ -63,8 +63,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if f.detach || f.keep {
 		return usageErrf("doctor takes no --rvm-detach or --rvm-keep (it starts nothing)")
 	}
-	if f.noGauntlet {
-		return usageErrf("doctor takes no --rvm-no-gauntlet (it starts nothing)")
+	if f.profile != "" || f.envFile != "" || f.image != "" {
+		return usageErrf("doctor takes no --rvm-profile, --rvm-profile-file, --rvm-env-file or --rvm-image (it starts nothing)")
 	}
 	if f.message != "" {
 		return usageErrf("doctor takes no --rvm-message (it starts nothing)")

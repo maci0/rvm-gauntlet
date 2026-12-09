@@ -976,7 +976,7 @@ shipped binary. The only listener in the tree is the test SSH server above.
     (`internal/cli/cmds.go` `pull`), then fsyncs the fetched files and
     their directories before acking (`syncFetchedRefs`, `1017e1f`;
     already-synced paths skipped on the re-walk since `cb8c2c3`,
-    `synced` — a renamed-in pack is a new path and is never skipped). `rm` saves `gauntlet.log` locally
+    `synced` — a renamed-in pack is a new path and is never skipped). `rm` saves `run.log` locally
     (0600, in a 0700 dir, via a fsynced temp renamed over `ID.log` so a
     failed transfer never truncates a prior copy, `saveRunLog`/`errLogUnchanged`)
     and refuses to wipe work not present locally unless `--force` (`drain`, `notLocal`). A rerun `rm` whose machine
@@ -1111,7 +1111,7 @@ Classes below use the boundary numbers from §3.
   a person.
 - **B10 return path (T7).** Tampering: crafted bundle/objects from a
   hostile machine reach local git. Info disclosure: the saved
-  `gauntlet.log` is the one deliberate local copy of remote output
+  `run.log` is the one deliberate local copy of remote output
   (0600, `internal/cli/cmds.go` `drain`).
 - **Local state (T9, T12).** Tampering: session JSON fields drive dial
   targets and remote paths; shape is validated on load and on save
@@ -1944,7 +1944,7 @@ the operator's own flags.
 
 - **Audit trail.** There is no security audit log. Progress goes to stderr
   (`internal/cli/cli.go` `step`); the durable artifacts are session JSON,
-  the remote `gauntlet.log` salvaged locally on `rm` (fsynced temp renamed
+  the remote `run.log` salvaged locally on `rm` (fsynced temp renamed
   over `ID.log`, capped at 256 MiB, `saveRunLog`) and the fsynced `ID.dropped` record a
   `--force` `rm` writes before destroying machine-only work — shas when the
   work check ran, `unreachable:`/`unchecked:` lines when it could not
