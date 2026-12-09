@@ -27,3 +27,15 @@ func TestBackendNameUnicodeSpacePadding(t *testing.T) {
 		t.Error("NBSP-only backend value accepted, want error")
 	}
 }
+
+// Path flags get the ASCII-only trim path env vars get: an NBSP or BOM at either end is part of the
+// file name. Token flags (backend, host) still trim Unicode padding.
+func TestPathFlagsKeepUnicodeEdges(t *testing.T) {
+	f, err := parseRunFlags([]string{"--profile-file=\u00a0p.sh ", "--env-file", "\ufeffenv\u00a0", "--host=\u00a0box\ufeff", "--backend=ssh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.profileFile != "\u00a0p.sh" || f.envFile != "\ufeffenv\u00a0" || f.host != "box" {
+		t.Fatalf("profileFile %q envFile %q host %q; want paths with their Unicode edges, host trimmed", f.profileFile, f.envFile, f.host)
+	}
+}

@@ -23,7 +23,7 @@ Measured 2026-12-09 with the same Alpine image on the host and pod networks. Eac
 
 No added pod-network RTT penalty was resolved: mean pod RTT was within 0.06 ms of node RTT in both directions. The near-identical TCP rates are consistent with a bottleneck on the shared path; Tailscale documents that public DERP relays limit throughput. [Tailscale performance diagnostics](https://tailscale.com/docs/reference/troubleshooting/poor-performance-tailnet)
 
-On k0s, four parallel streams gave a median aggregate 22.51 Mbps across three runs. UDP delivered about 10 and 22 Mbps at those offered rates, and 23.17 Mbps at 30 Mbps offered. IPv4 ICMP packets with DF set passed at 1280 bytes and failed at 1281; match the pod MTU to the Tailscale interface.
+On k0s, four parallel streams gave a median aggregate 22.51 Mbps across three runs. UDP offered at 10 and 22 Mbps arrived at about 10 and 22 Mbps, and at 23.17 Mbps when 30 Mbps was offered. IPv4 ICMP packets with DF set passed at 1280 bytes and failed at 1281; match the pod MTU to the Tailscale interface.
 
 ## Regional relay comparison
 

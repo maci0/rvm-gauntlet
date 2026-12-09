@@ -421,7 +421,7 @@ const holdFollowup = "My run on this VM is still going. Go back to step 3 now: r
 // processes: wait and attach (and an operator's status) poll Resume on
 // independent timers, and two callers both reading Finished would send the
 // follow-up twice, a non-idempotent append the provider cannot dedup. A
-// per-session trust lock (resumeLockPath) serializes check-and-send; the
+// per-session trust lock (resumeLockTarget) serializes check-and-send; the
 // waiter re-reads status inside it, so it sends nothing once the first
 // follow-up flipped the agent to RUNNING. A lost-response send (POST
 // landed, reply dropped) re-reads status once and, only on a proven
@@ -437,11 +437,11 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 	} else if st != Finished {
 		return false, nil
 	}
-	lockPath, lerr := resumeLockPath(s)
+	target, lerr := resumeLockTarget(s)
 	if lerr != nil {
 		return false, lerr
 	}
-	lock, lerr := acquireTrustLock(lockPath)
+	lock, lerr := acquireTrustLock(target)
 	if lerr != nil {
 		// Fail soft: a lock held past lockTimeout must not error the
 		// caller's work; the next poll retries. (false, nil) claims no resume.
@@ -468,11 +468,11 @@ func (grok) Resume(ctx context.Context, s *session.Session) (resumed bool, err e
 	return true, nil
 }
 
-// resumeLockPath names the per-session trust-lock target Resume serializes
+// resumeLockTarget names the per-session trust-lock target Resume serializes
 // on, in the cache dir of the per-session log (agyLog); the lock file
 // (target plus .lock) is removed on lock release. s.ID reaches the name
 // only through session-load validation.
-func resumeLockPath(s *session.Session) (string, error) {
+func resumeLockTarget(s *session.Session) (string, error) {
 	logPath, err := agyLog(s)
 	if err != nil {
 		return "", err
@@ -481,7 +481,7 @@ func resumeLockPath(s *session.Session) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("resume lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}
-	return filepath.Join(dir, s.ID+".resume.lock"), nil
+	return filepath.Join(dir, s.ID+".resume"), nil
 }
 
 // Release archives the agent, which ends its run; Grok recycles the VM minutes later (sometimes 40+).

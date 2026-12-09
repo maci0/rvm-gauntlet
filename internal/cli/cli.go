@@ -732,10 +732,15 @@ func parseRunFlags(args []string) (runFlags, error) {
 				i++
 				v = args[i]
 			}
-			// Backend/host are tokens, not paths (a host never starts
-			// with a Unicode space): Unicode-space padding and a BOM
-			// (editor/Windows clipboard) trim like ASCII space.
-			v = textbound.TrimEnvToken(v)
+			// Paths get the ASCII-only trim path envs get: an NBSP or BOM at
+			// either end is part of the file name. Other values are tokens or
+			// text, where Unicode-space padding and a BOM (editor/Windows
+			// clipboard) trim like ASCII space.
+			if name == "profile-file" || name == "env-file" {
+				v = strings.Trim(v, " \t\r\n")
+			} else {
+				v = textbound.TrimEnvToken(v)
+			}
 			if v == "" {
 				return "", usageErrf("--%s needs a value", name)
 			}

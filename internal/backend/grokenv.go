@@ -59,12 +59,12 @@ const (
 	grokEnvTimeout = time.Minute
 )
 
-// grokEnvLockPath names the per-repo lock serializing a Grok personal
-// environment read-modify-write across concurrent launches, in the cache
-// dir beside the per-session agy log; the lock file is removed on
-// release. The repo reaches the name only as a hash, so no path component
+// grokEnvLockTarget names the per-repo trust-lock target serializing a Grok
+// personal environment read-modify-write across concurrent launches, in the
+// cache dir beside the per-session agy log; the lock file (target plus .lock)
+// is removed on release. The repo reaches the name only as a hash, so no path component
 // can be smuggled in.
-func grokEnvLockPath(repo string) (string, error) {
+func grokEnvLockTarget(repo string) (string, error) {
 	d, err := sortieCacheDir()
 	if err != nil {
 		return "", err
@@ -74,17 +74,17 @@ func grokEnvLockPath(repo string) (string, error) {
 		return "", fmt.Errorf("grok env lock dir %s: %w", textbound.DisplayPath(dir), textbound.RedactFSErr(err))
 	}
 	sum := sha256.Sum256([]byte(repo))
-	return filepath.Join(dir, "grok-env-"+hex.EncodeToString(sum[:8])+".lock"), nil
+	return filepath.Join(dir, "grok-env-"+hex.EncodeToString(sum[:8])), nil
 }
 
 // acquireGrokEnvLock serializes one repo's environment deploy/restore;
 // the caller re-reads the environment inside it.
 func acquireGrokEnvLock(repo string) (*trustLock, error) {
-	lockPath, err := grokEnvLockPath(repo)
+	target, err := grokEnvLockTarget(repo)
 	if err != nil {
 		return nil, err
 	}
-	return acquireTrustLock(lockPath)
+	return acquireTrustLock(target)
 }
 
 // bootTailcat puts this session's tailcat block into the repo's personal Grok environment as a boot
