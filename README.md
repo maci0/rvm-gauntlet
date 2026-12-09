@@ -63,7 +63,7 @@ For an existing host, add `--rvm-backend=ssh --rvm-host=USER@HOST`. No repo is n
 | `agy` | Antigravity login and local tmux | 15 environments in an earlier test; managed-agent SSH setup was refused |
 | `ssh` | Your server and its host key in `~/.ssh/known_hosts` | Host-dependent |
 
-Grok operations use RPC after login. Reauthenticate with `grok login` if the saved session expires. Full SSH setup needs bash, git, tmux, curl and a SHA-256 tool. Zig projects also need jq and xz. See [VM sizes and benchmarks](docs/vm-benchmarks.md) and [Kubernetes worker experiments](docs/k3s-overlay.md).
+Grok operations use RPC after login. Reauthenticate with `grok login` if the saved session expires. Full SSH setup needs bash, git, tmux, curl and a SHA-256 tool. Zig projects also need jq and xz. See [VM sizes and benchmarks](docs/vm-benchmarks.md) and [Grok Kubernetes workers](docs/k3s-overlay.md).
 
 ## Run lifecycle
 

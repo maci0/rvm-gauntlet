@@ -1,14 +1,14 @@
-# K3s and k0s workers on managed VMs
+# K3s and k0s workers on Grok VMs
 
-Use Grok VMs as the primary worker pool. Both K3s and k0s ran cross-node workloads on Grok. Antigravity reached the relay without a confirmed worker join, and its [VM benchmarks](vm-benchmarks.md) are recorded separately.
+Both K3s and k0s ran cross-node workloads on two Grok workers. Use this setup for a Grok-only worker pool.
 
 ## What the lab showed
 
 | Finding | Consequence |
 | --- | --- |
-| Native IPs repeat across VMs (Grok `172.30.0.2`, Antigravity `192.168.0.2`). | A native address cannot be a node IP. Every node needs a unique overlay address. |
+| Both Grok VMs had the native IP `172.30.0.2`. | Assign a unique overlay IP to each node. |
 | A socat reachability probe got back the nonce of the VM that sent it. | The probe reached itself, not a peer. A cross-VM test must check a nonce unique to the remote VM. |
-| Grok and Antigravity VMs can open `/dev/net/tun` under `sudo`. Grok also has a WireGuard device; Antigravity does not. | An L3 overlay works on both. `wireguard-native` Flannel works only on Grok. |
+| Grok VMs can open `/dev/net/tun` under `sudo` and create a kernel WireGuard interface. | A TUN overlay and Flannel `wireguard-native` both worked. |
 | VXLAN was unavailable. | Flannel's default backend fails. Use `wireguard-native` or a bridge CNI with static routes. |
 | `tailscaled` v1.106.4 started its kernel interface and stopped at login. | Kernel Tailscale may be possible. No VM was enrolled in a tailnet, so this is untested. |
 
@@ -55,9 +55,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   classDef setup fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-  classDef migration fill:#fef9c3,stroke:#eab308,color:#713f12
   classDef success fill:#bbf7d0,stroke:#16a34a,color:#14532d
-  classDef danger fill:#fee2e2,stroke:#ef4444,color:#7f1d1d
 
   subgraph local["Local host"]
     ctl["k0s controller in Docker<br/>API 26443, Konnectivity 28132<br/>network.provider: custom"]
@@ -67,21 +65,18 @@ flowchart LR
     w4["worker 10.254.73.4<br/>bridge CNI 10.244.0.0/24"]
     w5["worker 10.254.73.5<br/>bridge CNI 10.244.1.0/24"]
   end
-  agy["Antigravity worker 10.254.73.6<br/>relay connected, join unconfirmed"]
   ctl --- relay
   relay <-->|"WebSocket, routes 10.244.x.0/24 to node"| w4
   relay <--> w5
-  relay <-.-> agy
 
   class ctl,relay setup
   class w4,w5 success
-  class agy migration
 ```
 
 - Controller: separate Docker container so its ports do not collide with the K3s lab; `api.externalAddress: 10.254.73.1`.
 - kube-router, the default k0s CNI, failed because the VM kernel lacks ipset support.
 - Replacement: the CNI `bridge` and `host-local` plugins with one `/24` per node, explicit routes to the other nodes' pod CIDRs via the TUN, and `FORWARD` rules limited to the overlay and pod ranges.
-- Result: HTTP between pods on the two Grok workers passed. The Antigravity worker uses the same bridge setup at `10.244.2.0/24`; it reached the relay, but no `Ready` node was observed.
+- Result: HTTP between pods on the two Grok workers passed.
 
 ## Cross-node network benchmark
 
@@ -98,7 +93,7 @@ Two Grok workers per cluster. K3s used Tailcat over DERP for the relay transport
 | k0s | host | 5 → 4 | 469.7 | 4.76 / 4.76 / 4.97 / 4.75 / 4.77 | 4.80 | 6.99 |
 | k0s | host | 4 → 5 | 469.5 | 4.75 / 9.14 / 4.75 / 4.75 / 4.75 | 5.63 | 6.39 |
 
-From the controller host, mean overlay RTT was 217.0 and 216.8 ms to K3s workers, and 237.1 and 231.9 ms to k0s workers. The Antigravity guest did not respond to those probes.
+From the controller host, mean overlay RTT was 217.0 and 216.8 ms to K3s workers, and 237.1 and 231.9 ms to k0s workers.
 
 ## Grok startup config
 
@@ -136,7 +131,7 @@ flowchart LR
     dw["Durable workers<br/>stateful pods, PVs"]
   end
   net["Private L3 network<br/>kernel WireGuard or Tailscale"]
-  subgraph managed["Managed VMs"]
+  subgraph managed["Grok VMs"]
     mw["Preemptible workers<br/>taint rvm.capacity=preemptible"]
     jobs["Or: job runners polling<br/>an HTTPS queue"]
   end
@@ -171,11 +166,11 @@ The public beta API also accepts follow-ups at `POST /v1/agents/{id}/runs` with 
 
 A worker reached the Connect endpoint and received HTTP 401 without credentials. With authorization, it could send a follow-up as soon as the turn finishes, while the VM is still awake. Whether steering an active turn also refreshes the idle timer is unverified. Once the VM hibernates, its own heartbeat stops. Run recovery on the control-plane host and keep the Grok credential there.
 
-Check Kubernetes `Ready` separately. If the worker fails to return after a bounded recovery window, replace it and rejoin with a fresh node identity. The follow-up test verified session state only. VM identity and running processes can be lost on recycle. Antigravity keepalive remains unverified.
+Check Kubernetes `Ready` separately. If the worker fails to return after a bounded recovery window, replace it and rejoin with a fresh node identity. The follow-up test verified session state only. VM identity and running processes can be lost on recycle.
 
 ### Preemption constraints
 
-- Grok stops running processes when it snapshots an environment ([builds](https://docs.grok.com/build/agents-window/cloud-agent/builds)). Each new Antigravity conversation starts in a fresh environment ([remote agents](https://antigravity.google/docs/remote-agents/)). Neither documents a runtime limit, so a worker can vanish without notice.
+- Grok stops running processes when it snapshots a build environment. The runtime idle limit is unpublished, so a worker can disappear without notice. [Builds](https://docs.grok.com/build/agents-window/cloud-agent/builds) · [Runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security)
 - Kubernetes keeps pods bound to an unreachable node for 300 s by default; set a shorter `tolerationSeconds` on pods meant for these nodes ([taints](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/)).
 - Graceful node shutdown is off by default, and a VM that disappears never runs it. After confirming a node is gone, the `node.kubernetes.io/out-of-service` taint force-deletes its pods ([node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/)).
 - A PodDisruptionBudget cannot prevent an involuntary disruption such as a VM disappearing ([disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/)).
@@ -192,7 +187,7 @@ Check Kubernetes `Ready` separately. If the worker fails to return after a bound
 | [K3s `--vpn-auth`](https://docs.k3s.io/networking/distributed-multicloud) | Experimental K3s integration with Tailscale as the node network. | Needs kernel Tailscale on every node, which the managed VMs did not reach. |
 | [tailscale-orb](https://github.com/orbiously/tailscale-orb) | Community CircleCI orb that joins a CI build host to a tailnet. Uncertified. | Not a Kubernetes networking component. |
 
-An optional direct L3 network, such as plain WireGuard between hosts you control, removes the relay hop. On the managed VMs it needs an inbound UDP path, which neither provider documents, so the relay stays.
+Direct WireGuard removes the relay hop if the Grok guests can exchange UDP across their NATs. The lab verified the kernel interface and WireGuard over the relay. Direct guest-to-guest UDP remains unverified.
 
 ## References
 

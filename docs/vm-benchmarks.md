@@ -10,7 +10,7 @@ Measured 2026-12-09 with rvm-gauntlet 0.12.0 and Antigravity CLI 1.5.25. Limits 
 
 Grok refused the next launch. Removing the 28 probes restored the original count of 3. VM-only mode consumes one slot. The disk measurements cover the same filesystem at the root, working directory, and temporary directory on each cloud VM.
 
-Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`; an interactive shell is available via **Overview > Terminal**. For OpenSSH, use a Linux server you control. [Launch diagnostics](provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
+Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`, and **Overview > Terminal** provides an interactive shell. [Antigravity Kubernetes trial](antigravity-kubernetes.md) · [Launch diagnostics](provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
 
 ## Results
 
