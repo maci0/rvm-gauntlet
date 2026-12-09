@@ -67,7 +67,6 @@ const (
 	maxDrainCheckLines = 4096
 )
 
-
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
 // terminfo for this terminal (dumb, kitty, ghostty), so TERM falls back to xterm-256color there.
 // connOf projects a session onto the dial fields vm needs; vm imports
