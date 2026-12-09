@@ -2,6 +2,8 @@
 
 K3s and k0s each ran on two separate Grok workers with their control planes in local Docker. Standard bridge and host-local CNI plugins attach pods to each worker. Kernel Tailscale carries the pod CIDRs between workers and makes them reachable from the local host.
 
+Grok documents userspace Tailscale for managed agents. The four tested Ubuntu 24.04 workers with kernel 6.18.67 also ran kernel-mode Tailscale on `rvmts0` with a 1280-byte MTU, and routed pod CIDRs through that interface. Here kernel mode refers to the kernel TUN interface and host routing. The `tailscaled` process still handles WireGuard encryption. This depends on the guest exposing `/dev/net/tun` and granting `CAP_NET_ADMIN` to the process that starts `tailscaled --tun=rvmts0`. After a VM image change, check `ip tuntap show dev rvmts0`, confirm the peer pod CIDRs appear in `ip route show table 52`, and run a cross-node pod request. [Grok VPN setup](https://docs.grok.com/build/agents-window/cloud-agent/vpn#tailscale)
+
 See [Grok CNI performance](grok-cni-performance.md) for paired node and pod benchmarks and regional relay trials.
 
 ```mermaid
@@ -31,7 +33,10 @@ flowchart LR
   peer -. "Tailcat TCP to Headscale" .-> hs
   node <-->|"WireGuard over Tailscale, DERP when needed"| ts
   peer <--> ts
-  node <-->|"WireGuard between worker nodes"| peer
+  relay["EC2 peer relay<br/>us-east-1, UDP 40000"]
+  relay -. "Tailcat TCP to Headscale" .-> hs
+  node <-->|"WireGuard packets over UDP"| relay
+  peer <-->|"WireGuard packets over UDP"| relay
   keep -->|"Status and conditional follow-up"| lifecycle["Grok session API"]
 ```
 
@@ -50,7 +55,7 @@ The curl targets are the test pods from this run. Read current pod IPs with `kub
 
 ## Reproduce the network
 
-1. Run Headscale on the control host with a private address range inside `100.64.0.0/10`. This setup uses `100.103.44.0/24`, Headscale 0.28.0, and Tailscale 1.106.4. Bind Headscale to loopback and use Tailcat to forward that single raw TCP port on each VM. Headscale control traffic is separate from WireGuard pod traffic. Enroll the host and each VM with short-lived, single-use keys delivered through SSH stdin. Use kernel mode on `rvmts0`, `--accept-routes=true`, and `--accept-dns=false`. Workers also set `--snat-subnet-routes=false`.
+1. Run Headscale on the control host with a private address range inside `100.64.0.0/10`. This setup uses `100.103.44.0/24`, Headscale 0.29.8, and Tailscale 1.106.4. Bind Headscale to loopback and use Tailcat to forward that single raw TCP port on each VM. Headscale control traffic is separate from WireGuard pod traffic. Enroll the host and each VM with short-lived, single-use keys delivered through SSH stdin. Use kernel mode on `rvmts0`, `--accept-routes=true`, and `--accept-dns=false`. Workers also set `--snat-subnet-routes=false`.
 2. Give K3s `--flannel-backend=none --disable-network-policy`, an agentless API, and the controller's real tailnet address and published port in `--advertise-address` and `--advertise-port`. Give k0s `network.provider: custom` and `api.externalAddress` set to the controller tailnet IP. Use disjoint pod ranges and set each worker's node IP to its tailnet address. Restrict the tailnet ACL to the Kubernetes endpoints and cluster traffic.
 3. Install the standard `bridge`, `host-local`, `loopback`, and `portmap` CNI binaries in `/opt/cni/bin` on these versions. Both runtimes used `/etc/cni/net.d`. Get the assigned `spec.podCIDR` from the Node and run [the CNI setup script](../scripts/grok-tailscale-cni.sh) as root on that worker. On the controller, run `scripts/grok-approve-pod-route.sh HEADSCALE_CONTAINER KUBECONFIG NODE`. It matches the node's tailnet name and IP and approves only its assigned CIDR. The worker script handles both nft and legacy iptables when the guest's Docker firewall sets legacy forwarding to DROP.
 4. Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the exact Grok worker session IDs. This lab runs it as a user systemd unit named `rvm-grok-keepalive`. After a controlled end to a k0s worker's turn, the service resumed the session. Check `journalctl --user -u rvm-grok-keepalive` and Kubernetes Node readiness. On permanent VM loss, remove its stale Node and Headscale route, then enroll a replacement with a fresh node identity and approve its new pod CIDR.
