@@ -51,3 +51,47 @@ func TestLaunchImage(t *testing.T) {
 		t.Errorf("exit-code %q, %v", b, err)
 	}
 }
+
+// TestLaunchEnvCannotRedirect runs launch.sh's run mode without an image and with an env file whose
+// keys name launch.sh's own variables: the session's profile still runs with its own arguments, and
+// sees the env file's values.
+func TestLaunchEnvCannotRedirect(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	d := filepath.Join(home, ".sortie", "id1")
+	evil := filepath.Join(home, "evil")
+	if err := os.MkdirAll(evil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Args: []string{"a b"}}
+	profile := "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$1\" \"$D\" \"$K\" > \"$HOME/profile-out\"\n"
+	env := "D=" + evil + "\nARGS=injected\nK=v\n"
+	for name, body := range map[string]string{
+		"launch.sh": string(Launch()), "vars": string(vars.Render()), "profile": profile, "env": env,
+	} {
+		if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(evil, "profile"), []byte("#!/bin/sh\ntouch \"$HOME/redirected\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(d, "launch.sh"), "run")
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("launch.sh run: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(home, "redirected")); err == nil {
+		t.Fatal("env file key D redirected the profile")
+	}
+	got, err := os.ReadFile(filepath.Join(home, "profile-out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a b|" + evil + "|v\n"; string(got) != want {
+		t.Errorf("profile saw %q, want %q", got, want)
+	}
+}

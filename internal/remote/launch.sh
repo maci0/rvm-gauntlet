@@ -30,8 +30,9 @@ if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; 
 fi
 cd "$D" || exit 1
 # The env file is KEY=VALUE lines, the format docker run --env-file reads: no quoting, # comments.
-# The launcher validated every key; values are taken verbatim. Exported in the subshell only, so a
-# key cannot shadow this script's own variables, and never on argv, where secrets would be visible.
+# The launcher validated every key; values are taken verbatim and never put on argv, where secrets
+# would be visible. Exported in the subshell only; the command is fixed in the positional
+# parameters first, which no key can name, so a key such as D or ARGS cannot change what runs.
 env_args=()
 [ -r "$D/env" ] && env_args=(--env-file "$D/env")
 if [ -n "$IMAGE" ]; then
@@ -42,13 +43,14 @@ if [ -n "$IMAGE" ]; then
     -v "$D:$D" -w "$D" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
 else
   (
+    set -- "$D/profile" "${ARGS[@]}"
     if [ -r "$D/env" ]; then
       while IFS= read -r line || [ -n "$line" ]; do
         case $line in "" | "#"*) continue ;; *) ;; esac
         export "${line%%=*}=${line#*=}"
       done < "$D/env"
     fi
-    exec "$D/profile" "${ARGS[@]}"
+    exec "$@"
   ) 2>&1 | tee -a "$D/run.log"
 fi
 code=${PIPESTATUS[0]}
