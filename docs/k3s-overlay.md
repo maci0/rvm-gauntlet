@@ -76,7 +76,7 @@ flowchart LR
 - Controller: separate Docker container so its ports do not collide with the K3s lab; `api.externalAddress: 10.254.73.1`.
 - kube-router, the default k0s CNI, failed because the VM kernel lacks ipset support.
 - Replacement: the CNI `bridge` and `host-local` plugins with one `/24` per node, explicit routes to the other nodes' pod CIDRs via the TUN, and `FORWARD` rules limited to the overlay and pod ranges.
-- Result: HTTP between pods on the two Grok workers passed.
+- Cross-node pod HTTP passed. Same-node pod ICMP and TCP failed on both workers, and cluster DNS failed from the tested pod. Bridge netfilter was enabled. The likely gap is `FORWARD` from the CNI bridge back to itself. A bridge-scoped rule and a DNS retest are needed before using this k0s configuration. Same-node traffic and DNS worked in K3s.
 
 ## Cross-node network benchmark
 
@@ -94,6 +94,8 @@ Two Grok workers per cluster. K3s used Tailcat over DERP for the relay transport
 | k0s | host | 4 → 5 | 469.5 | 4.75 / 9.14 / 4.75 / 4.75 / 4.75 | 5.63 | 6.39 |
 
 From the controller host, mean overlay RTT was 217.0 and 216.8 ms to K3s workers, and 237.1 and 231.9 ms to k0s workers.
+
+Worker-to-worker RTT matched the sum of the two host legs. Pod and node RTT were within 8 ms on both paths, so changing the CNI alone would leave most of the latency. Downloads used a single HTTP stream and measured short transfers, including TCP slow start.
 
 ## Grok startup config
 
@@ -165,6 +167,8 @@ For a finished VM-only Grok session, `status` sends a follow-up. It skips that c
 The public beta API also accepts follow-ups at `POST /v1/agents/{id}/runs` with an API key. It returns `409 agent_busy` if a run is already active. The lab used the CLI-login path. [Cloud Agents API](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints#send-a-follow-up-or-steer)
 
 A worker reached the Connect endpoint and received HTTP 401 without credentials. With authorization, it could send a follow-up as soon as the turn finishes, while the VM is still awake. Whether steering an active turn also refreshes the idle timer is unverified. Once the VM hibernates, its own heartbeat stops. Run recovery on the control-plane host and keep the Grok credential there.
+
+In one idle probe, a detached guest process sent HTTPS heartbeats every 30 seconds. The last arrived 14 minutes 45 seconds after the turn was first observed as `Finished`, and the next heartbeat never arrived. A follow-up restored the same kernel boot and the original process resumed sending. Guest uptime advanced only 16.5 seconds during a 203-second wall-clock gap. This VM paused about 15 minutes after the turn ended despite outbound traffic. The timing is a single observation.
 
 Check Kubernetes `Ready` separately. If the worker fails to return after a bounded recovery window, replace it and rejoin with a fresh node identity. The follow-up test verified session state only. VM identity and running processes can be lost on recycle.
 
