@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (($# != 4)); then
-  echo 'usage: grok-tailscale-cni.sh k3s|k0s POD_CIDR TAILSCALE_BINARY SOCKET' >&2
+if (($# != 4)) || [[ $1 != k0s ]]; then
+  echo 'usage: grok-tailscale-cni.sh k0s POD_CIDR TAILSCALE_BINARY SOCKET' >&2
   exit 2
 fi
 
-case "$1" in
-  k3s) cluster=10.42.0.0/16; prefix=10.42 ;;
-  k0s) cluster=10.244.0.0/16; prefix=10.244 ;;
-  *) exit 2 ;;
-esac
+cluster=10.244.0.0/16
 cidr=$2
-if [[ ! $cidr =~ ^(10\.[0-9]+)\.([0-9]{1,3})\.0/24$ ]] ||
-  [[ ${BASH_REMATCH[1]} != "$prefix" ]] || ((10#${BASH_REMATCH[2]} > 255)); then
-  echo 'expected a /24 allocated from the selected cluster pod CIDR' >&2
+if [[ ! $cidr =~ ^10\.244\.([0-9]{1,3})\.0/24$ ]] ||
+  ((10#${BASH_REMATCH[1]} > 255)); then
+  echo 'expected a /24 allocated from 10.244.0.0/16' >&2
   exit 2
 fi
 gateway=${cidr%.*}.1

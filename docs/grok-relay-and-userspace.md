@@ -2,7 +2,7 @@
 
 ## Placement and relay options
 
-The four tested workers preferred Ashburn in Tailscale `netcheck`. Earlier Cloudflare traces returned `IAD`. Cursor classifies the observed `3.41.214.64/26` egress block as `anyrun-aws-use1-prod-96n7`, and AWS maps it to `us-east-1`. This identifies the egress region and a nearby relay location. The provider did not expose a VM data center, availability zone, or placement guarantee. [Cursor egress ranges](https://cursor.com/docs/ips.json) · [AWS IP ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html)
+The four tested workers preferred Ashburn in Tailscale `netcheck`. Cloudflare traces returned `IAD`. Cursor classifies the observed `3.41.214.64/26` egress block as `anyrun-aws-use1-prod-96n7`, and AWS maps it to `us-east-1`. This identifies the egress region and a nearby relay location. The provider did not expose a VM data center, availability zone, or placement guarantee. [Cursor egress ranges](https://cursor.com/docs/ips.json) · [AWS IP ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html)
 
 Eight TCP connects per worker and endpoint gave indistinguishable medians of 0.63–0.68 ms across public AWS us-east-1, AWS us-east-2, and Hetzner Ashburn endpoints. These connection times cannot establish physical placement. Three 20 MiB HTTPS range downloads per worker from the Ashburn speed-test endpoint had medians of 1.34 and 1.58 Gbps. Short cached HTTPS downloads do not predict relay capacity, but the workers can receive well above 23 Mbps on this path.
 
@@ -16,7 +16,7 @@ All four Grok workers returned 20 of 20 nonce UDP probes to the EC2 address. Per
 
 ### k0s worker comparison
 
-Same two Grok workers and pod namespaces, with public DERP first and the EC2 `t4g.micro` peer relay second. Each cell has 20 ICMP probes and five four-second single-stream TCP receiver measurements after a one-second warmup. Each UDP loss result is one five-second test at a 100 Mbps offered rate with 1,200-byte datagrams. Tailscale confirmed the path before and after each cell. Public DERP used Ashburn from C and New York from D.
+Same two Grok workers and pod namespaces, on public DERP and on the EC2 `t4g.micro` peer relay. Each cell has 20 ICMP probes and five four-second single-stream TCP receiver measurements after a one-second warmup. Each UDP loss result is one five-second test at a 100 Mbps offered rate with 1,200-byte datagrams. Tailscale confirmed the path before and after each cell. Public DERP used Ashburn from C and New York from D.
 
 | Direction and endpoint | DERP RTT (ms) | EC2 RTT (ms) | DERP TCP (Mbps) | EC2 TCP (Mbps) | DERP UDP loss | EC2 UDP loss |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -25,7 +25,7 @@ Same two Grok workers and pod namespaces, with public DERP first and the EC2 `t4
 | D to C, node | 15.90 | 2.53 | 22.8 | 662.2 | 55.89% | 0.02% |
 | D to C, pod | 15.85 | 2.58 | 22.8 | 692.0 | 55.15% | 0.02% |
 
-RTT and TCP values are medians. All ICMP probes returned. At 25 Mbps, UDP loss ranged from 0 to 0.17% on DERP and 0 to 0.03% on EC2. EC2 single-stream runs ranged from 517 to 1,220 Mbps. K3s also selected the peer relay in both directions. After restoring the micro, the two K3s pod directions gave 4.31 and 4.27 ms median RTT (20 of 20 replies), with no UDP loss at 25 or 100 Mbps. Three four-second TCP runs per direction gave medians of 1,358 and 247 Mbps, with ranges of 201 to 1,422 and 234 to 865 Mbps. The sample was variable and used a different worker pair. The local host still reached the k0s node by direct UDP at 257 to 258 ms and reached pods on both clusters over HTTP.
+RTT and TCP values are medians. All ICMP probes returned. At 25 Mbps, UDP loss ranged from 0 to 0.17% on DERP and 0 to 0.03% on EC2. EC2 single-stream runs ranged from 517 to 1,220 Mbps. The local host reached the k0s node by direct UDP at 257 to 258 ms and reached its pods over HTTP.
 
 One 90-second, four-stream TCP test from C to D on the micro averaged 329 Mbps at the receiver. The first and last ten measured intervals averaged 1,085 and 178 Mbps at the sender. The EC2 ENA counters recorded 2,138 packet-rate allowance events during the test, with zero bandwidth allowance events. These measurements include burst behavior and do not establish an all-day throughput floor. [EC2 network credits and allowances](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-network-bandwidth.html)
 
@@ -58,12 +58,12 @@ The `t9g.nano` is the lower-cost choice for light workloads and delivered 93% of
 
 Tailcat is a userspace TCP and UDP forwarding tool without a host TUN device. For this test it forwarded a loopback iperf3 listener on one Grok VM to a loopback client on the other. Both VMs stayed on the same worker pair, and the responder used a fixed public DERP region. Each direction had three four-second TCP runs after a one-second warmup. Figures are median receiver rates.
 
-| Relay | Mean ping from the prior 15-sample trial | TCP A to B | TCP B to A |
+| Relay | Mean ping (15 samples) | TCP A to B | TCP B to A |
 | --- | ---: | ---: | ---: |
 | Ashburn | 9.44 ms | 22.19 Mbps | 22.28 Mbps |
 | New York | 16.77 ms | 22.19 Mbps | 22.02 Mbps |
 
-The earlier 4 MiB HTTP transfer through New York measured 21.7 Mbps in both directions. Tailcat is suitable for forwarding individual services. The [kernel Tailscale CNI trials](grok-cni-performance.md) carried full pod CIDRs at about 23 Mbps on the same public relay class. [Tailcat](https://github.com/tailscale/tailcat)
+A 4 MiB HTTP transfer through New York measured 21.7 Mbps in both directions. Tailcat is suitable for forwarding individual services. The [kernel Tailscale CNI trials](grok-cni-performance.md) carried full pod CIDRs at about 23 Mbps on the same public relay class. [Tailcat](https://github.com/tailscale/tailcat)
 
 ## ZeroTier userspace sockets
 
@@ -71,7 +71,7 @@ The published `libzt` 1.8.4 Python wheel could not import on this Linux host bec
 
 The probe used a one-byte TCP request and reply for RTT, then three 4 MiB transfers in each direction. With the existing Tailscale interfaces visible, the Grok VM pair measured **14.99 ms** median RTT, **20.29 Mbps** upload and **18.99 Mbps** download. The SDK announced a direct peer path, but Tailscale was available underneath. This result alone did not establish a separate direct underlay.
 
-With the Tailscale and other virtual interfaces excluded and fresh identities on both VMs, the SDK explicitly reported a relayed peer. The isolated VM pair measured **317.22 ms** median RTT (317.08–318.24 ms), **4.23 Mbps** median upload, and **4.24 Mbps** median download. The SDK sockets were bound only to the physical guest NIC during this trial. This separates the relay result from the earlier run that could use the existing Tailscale fabric. [ZeroTier NAT and relaying](https://docs.zerotier.com/roots/#nat-behavior-and-relaying)
+With the Tailscale and other virtual interfaces excluded and fresh identities on both VMs, the SDK explicitly reported a relayed peer. The isolated VM pair measured **317.22 ms** median RTT (317.08–318.24 ms), **4.23 Mbps** median upload, and **4.24 Mbps** median download. The SDK sockets were bound only to the physical guest NIC during this trial. This separates the relay result from the run with the Tailscale interface available. [ZeroTier NAT and relaying](https://docs.zerotier.com/roots/#nat-behavior-and-relaying)
 
 The local host reached a Grok VM over ZeroTier at **254.51 ms** median RTT. Median upload was **1.67 Mbps** across three samples. Median download was **4.41 Mbps** across two completed samples. The final download hit the test time limit. The SDK can carry application sockets without a host TUN interface. Kubernetes pod routing still needs a host network interface or a separate forwarding adapter.
 

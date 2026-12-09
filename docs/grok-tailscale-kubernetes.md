@@ -1,8 +1,8 @@
-# Kubernetes over Tailscale on Grok VMs
+# k0s over Tailscale on Grok VMs
 
-K3s and k0s each ran on two separate Grok workers with their control planes in local Docker. Standard bridge and host-local CNI plugins attach pods to each worker. Kernel Tailscale carries the pod CIDRs between workers and makes them reachable from the local host.
+The k0s controller runs in local Docker with two preemptible Grok workers. Standard bridge and host-local CNI plugins attach pods to each worker. Kernel Tailscale carries the pod CIDRs between workers and makes them reachable from the local host.
 
-Grok documents userspace Tailscale for managed agents. The four tested Ubuntu 24.04 workers with kernel 6.18.67 also ran kernel-mode Tailscale on `rvmts0` with a 1280-byte MTU, and routed pod CIDRs through that interface. Here kernel mode refers to the kernel TUN interface and host routing. The `tailscaled` process still handles WireGuard encryption. This depends on the guest exposing `/dev/net/tun` and granting `CAP_NET_ADMIN` to the process that starts `tailscaled --tun=rvmts0`. After a VM image change, check `ip tuntap show dev rvmts0`, confirm the peer pod CIDRs appear in `ip route show table 52`, and run a cross-node pod request. [Grok VPN setup](https://docs.grok.com/build/agents-window/cloud-agent/vpn#tailscale)
+Grok documents userspace Tailscale for managed agents. The tested k0s workers on Ubuntu 24.04 with kernel 6.18.67 also ran kernel-mode Tailscale on `rvmts0` with a 1280-byte MTU, and routed pod CIDRs through that interface. Here kernel mode refers to the kernel TUN interface and host routing. The `tailscaled` process still handles WireGuard encryption. This depends on the guest exposing `/dev/net/tun` and granting `CAP_NET_ADMIN` to the process that starts `tailscaled --tun=rvmts0`. After a VM image change, check `ip tuntap show dev rvmts0`, confirm the peer pod CIDRs appear in `ip route show table 52`, and run a cross-node pod request. [Grok VPN setup](https://docs.grok.com/build/agents-window/cloud-agent/vpn#tailscale)
 
 See [Grok CNI performance](grok-cni-performance.md) for paired node and pod benchmarks and regional relay trials.
 
@@ -12,13 +12,10 @@ flowchart LR
     kubectl["kubectl and HTTP clients"]
     ts["Kernel Tailscale<br/>100.103.44.1"]
     hs["Headscale<br/>loopback 17080"]
-    k3["K3s API<br/>16443"]
     k0["k0s API and Konnectivity<br/>26443 and 28132"]
     keep["Keepalive user service"]
-    kubectl --> k3
     kubectl --> k0
     kubectl --> ts
-    ts --- k3
     ts --- k0
   end
   subgraph grok["Grok VMs"]
@@ -42,26 +39,41 @@ flowchart LR
 
 ## Local access
 
-The lab saved two private kubeconfigs. The API endpoints are bound to loopback and the controller's tailnet IP.
+The API is reachable through the private kubeconfig on the controller. Keep the API, datastore, and persistent volumes on hosts you control.
 
 ```sh
-kubectl --kubeconfig=.scratch/tailscale-lab/k3s.kubeconfig get nodes,pods -o wide
 kubectl --kubeconfig=.scratch/tailscale-lab/k0s.kubeconfig get nodes,pods -o wide
-curl http://10.42.0.3:8080/
 curl http://10.244.0.4:8080/
 ```
 
-The curl targets are the test pods from this run. Read current pod IPs with `kubectl get pods -o wide`. Add a toleration for `rvm.capacity=preemptible:NoSchedule` to workloads on these nodes. Both clusters passed bidirectional cross-node pod HTTP, pod DNS, ClusterIP HTTP, direct pod HTTP from this host, and NodePort HTTP through the other worker. A two-replica Deployment with required hostname anti-affinity scheduled one running container on each worker in both clusters. CoreDNS needed a worker toleration. k0s also needed `enable-aggregator-routing: "true"` under `spec.api.extraArgs` for its metrics API.
+The curl target is a lab test pod. Read current pod IPs with `kubectl get pods -o wide`. Add a toleration for `rvm.capacity=preemptible:NoSchedule` to workloads on these nodes. k0s passed bidirectional cross-node pod HTTP, pod DNS, ClusterIP HTTP, direct pod HTTP from this host, and NodePort HTTP through the other worker. A two-replica Deployment with required hostname anti-affinity scheduled one running container on each worker. CoreDNS requires a worker toleration. Enable `enable-aggregator-routing: "true"` under `spec.api.extraArgs` for the metrics API.
 
 ## Reproduce the network
 
 1. Run Headscale on the control host with a private address range inside `100.64.0.0/10`. This setup uses `100.103.44.0/24`, Headscale 0.29.8, and Tailscale 1.106.4. Bind Headscale to loopback and use Tailcat to forward that single raw TCP port on each VM. Headscale control traffic is separate from WireGuard pod traffic. Enroll the host and each VM with short-lived, single-use keys delivered through SSH stdin. Use kernel mode on `rvmts0`, `--accept-routes=true`, and `--accept-dns=false`. Workers also set `--snat-subnet-routes=false`.
-2. Give K3s `--flannel-backend=none --disable-network-policy`, an agentless API, and the controller's real tailnet address and published port in `--advertise-address` and `--advertise-port`. Give k0s `network.provider: custom` and `api.externalAddress` set to the controller tailnet IP. Use disjoint pod ranges and set each worker's node IP to its tailnet address. Restrict the tailnet ACL to the Kubernetes endpoints and cluster traffic.
-3. Install the standard `bridge`, `host-local`, `loopback`, and `portmap` CNI binaries in `/opt/cni/bin` on these versions. Both runtimes used `/etc/cni/net.d`. Get the assigned `spec.podCIDR` from the Node and run [the CNI setup script](../scripts/grok-tailscale-cni.sh) as root on that worker. On the controller, run `scripts/grok-approve-pod-route.sh HEADSCALE_CONTAINER KUBECONFIG NODE`. It matches the node's tailnet name and IP and approves only its assigned CIDR. The worker script handles both nft and legacy iptables when the guest's Docker firewall sets legacy forwarding to DROP.
-4. Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the exact Grok worker session IDs. This lab runs it as a user systemd unit named `rvm-grok-keepalive`. After a controlled end to a k0s worker's turn, the service resumed the session. Check `journalctl --user -u rvm-grok-keepalive` and Kubernetes Node readiness. On permanent VM loss, remove its stale Node and Headscale route, then enroll a replacement with a fresh node identity and approve its new pod CIDR.
+2. Set k0s `network.provider: custom`, `network.podCIDR: 10.244.0.0/16`, and `api.externalAddress` to the controller tailnet IP. The lab uses API port 26443 and Konnectivity agent port 28132. Set each worker's node IP to its unique tailnet IP. Scope access to the k0s endpoints and worker traffic.
+3. Install the standard `bridge`, `host-local`, `loopback`, and `portmap` CNI binaries in `/opt/cni/bin`. k0s reads `/etc/cni/net.d`. Get the assigned `spec.podCIDR` from the Node and run [the CNI setup script](../scripts/grok-tailscale-cni.sh) as root on that worker with `k0s POD_CIDR TAILSCALE_BINARY SOCKET`. On the controller, run `scripts/grok-approve-pod-route.sh HEADSCALE_CONTAINER KUBECONFIG NODE`. It matches the node's tailnet name and IP and approves only its assigned CIDR. The worker script handles both nft and legacy iptables when the guest's Docker firewall sets legacy forwarding to DROP.
 
 The [Headscale TCP forward](../scripts/grok-headscale-forward.sh) checks the loopback health endpoint and restarts Tailcat after three failures. It sets Tailcat's `TS_DEBUG_ALWAYS_USE_DERP=true` for these control connections so they cannot depend on the tailnet they bootstrapped. Pod traffic uses normal kernel Tailscale path selection. For a permanent control endpoint, serve Headscale over HTTPS through a transport that supports its protocol upgrade.
 
-The Headscale forward recovered after a control transport restart. k0s briefly reported `No agent available` for `kubectl exec` after its routes returned. If it persists, restart `daemonset/konnectivity-agent` in `kube-system` and wait for its pods to reconnect.
+If `kubectl exec` reports `No agent available` after the routes recover, restart `daemonset/konnectivity-agent` in `kube-system` and wait for its pods to reconnect.
 
-The setup uses IPv4 pod routing. Kubernetes NetworkPolicy enforcement and automatic VM replacement are outside this lab. The local Tailcat, Tailscale, and keepalive services are transient systemd units. Persist them and the Docker control planes before relying on control-host reboot recovery.
+The setup uses IPv4 pod routing. Kubernetes NetworkPolicy enforcement and automatic VM replacement are outside this lab. The local Tailcat, Tailscale, and keepalive services are transient systemd units. Persist them and the Docker control plane before relying on control-host reboot recovery.
+
+## Keep Grok sessions active
+
+Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the Grok VM-only session IDs. It polls `status` every 30 seconds. Set `RVM_KEEPALIVE_BIN` to the launcher that owns those sessions. The live lab uses `rvm-gauntlet` and the `rvm-grok-keepalive` user service.
+
+For a finished VM-only session, `status` can send a follow-up. It skips the call while the agent is running. Keep the Grok credential on the control host so recovery can continue when the guest is paused. In one idle probe, outbound heartbeats stopped about 15 minutes after the turn ended and resumed on the same boot after a follow-up. Grok does not publish an idle timeout. [Grok runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security#what-data-is-stored-where-and-for-how-long)
+
+Check `journalctl --user -u rvm-grok-keepalive` and Kubernetes Node readiness separately. On permanent VM loss, remove the stale Kubernetes Node and Headscale route, then enroll a replacement with a fresh node identity and approve its pod CIDR.
+
+## Preemptible workloads
+
+Use `rvm.capacity=preemptible:NoSchedule` and schedule stateless pods that tolerate it. For batch work, a VM can pull jobs over HTTPS and upload results. Keep persistent storage on durable workers.
+
+Kubernetes defaults to 300 seconds before evicting pods from an unreachable node. Set a shorter toleration for replaceable workloads as needed. A PodDisruptionBudget cannot prevent involuntary VM loss. Apply the out-of-service taint only after confirming the worker is shut down. [Taints and tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) · [Disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [Node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/)
+
+## Tailscale options
+
+Kernel Tailscale carries the pod routes. Userspace Tailscale gives individual services proxy access to a private API or queue. Tailcat forwards the Headscale TCP port and the Tailscale Kubernetes operator can expose the API or Services. The bridge CNI attaches pods to the routed network. [Userspace Tailscale](https://tailscale.com/kb/1112/userspace-networking) · [Tailcat](https://github.com/tailscale/tailcat) · [Kubernetes operator](https://tailscale.com/docs/kubernetes-operator)
