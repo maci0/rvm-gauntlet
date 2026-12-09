@@ -44,14 +44,17 @@ esac
 # WORKDIR is rm -rf'd below before publishing a fresh clone, so refuse anything
 # but the two shapes the launcher provisions: Grok's fixed /workspace, or this
 # session's ~/.sortie/<id>/<repo> checkout. A vars file naming "/", "~" or a broad
-# path must never reach the rm.
+# path must never reach the rm; a ".." component would climb out of the session dir.
+workdir_safe=""
 case "$WORKDIR" in
-  /workspace | "$HOME"/.sortie/"$ID"/*) ;;
-  *)
-    echo "refusing unsafe WORKDIR: $WORKDIR" >&2
-    exit 1
-    ;;
+  */.. | */../*) ;;
+  /workspace | "$HOME"/.sortie/"$ID"/*) workdir_safe=1 ;;
+  *) ;;
 esac
+if [ -z "$workdir_safe" ]; then
+  echo "refusing unsafe WORKDIR: $WORKDIR" >&2
+  exit 1
+fi
 
 # The deploy key is used through core.sshCommand under host alias sortie-github: a cloud VM's gitconfig
 # rewrites github.com URLs to a short-lived token, and the alias matches none of those rewrites.
