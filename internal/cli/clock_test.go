@@ -53,42 +53,18 @@ func TestAppClockInjection(t *testing.T) {
 	}
 }
 
-// TestAppDeterministicSeams pins the seeded-key contract: with App.KeyReader
-// seeded, two keys are byte-identical; a different seed differs; nil KeyReader
-// (production) still yields distinct crypto keys. The Env.Now/TopicReader
-// wiring is covered in backend (topic_env/trust tests).
-func TestAppDeterministicSeams(t *testing.T) {
+// TestNewDeployKeyDistinct: every session gets its own key pair.
+func TestNewDeployKeyDistinct(t *testing.T) {
 	t.Parallel()
-	seed := bytes.Repeat([]byte{0x07}, 64)
-	app := &App{KeyReader: bytes.NewReader(seed)}
-	p1, u1, err := app.newDeployKey("1207-150000")
+	_, ua, err := newDeployKey("1207-150000")
 	if err != nil {
 		t.Fatal(err)
 	}
-	app2 := &App{KeyReader: bytes.NewReader(seed)}
-	p2, u2, err := app2.newDeployKey("1207-150000")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(p1) != string(p2) || u1 != u2 {
-		t.Errorf("seeded deploy keys differ:\n%s %s\n%s %s", p1, u1, p2, u2)
-	}
-	other := &App{KeyReader: bytes.NewReader(bytes.Repeat([]byte{0x08}, 64))}
-	if _, u3, err := other.newDeployKey("1207-150000"); err != nil || u3 == u1 {
-		t.Errorf("different seed gave same pub %q err=%v", u3, err)
-	}
-	// Nil reader: production crypto keys differ per call; assert the
-	// calls themselves succeed rather than ignoring their errors.
-	a, b := &App{}, &App{}
-	_, ua, err := a.newDeployKey("1207-150000")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ub, err := b.newDeployKey("1207-150000")
+	_, ub, err := newDeployKey("1207-150000")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ua == ub || ua == "" {
-		t.Errorf("nil-reader keys collide or empty: %q %q", ua, ub)
+		t.Errorf("deploy keys collide or are empty: %q %q", ua, ub)
 	}
 }

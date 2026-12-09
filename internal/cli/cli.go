@@ -220,11 +220,6 @@ type App struct {
 	// via backend.Env). A simulator passes a seeded reader so the topic (and thus
 	// the cloud prompt's topic URL) reproduces; never wire a seeded reader in production.
 	TopicReader io.Reader
-	// KeyReader supplies deploy-key entropy; nil uses crypto/rand (production).
-	// Same simulation-only contract as TopicReader: a seeded reader replays the
-	// keypair, a predictable one in production would hand the repo to anyone
-	// who guesses the seed, so production wiring never sets it.
-	KeyReader io.Reader
 	// Sleep waits between `wait` polls; nil uses a real timer. A simulator sets
 	// it to advance virtual time; ctx cancellation still wins in both paths.
 	// It also drives every retry backoff that goes through retry.Do with the

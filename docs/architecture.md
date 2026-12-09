@@ -87,7 +87,7 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context (`probeTimeout`), but `provisionCloud` passes its own launch context. `rm` bounds its SSH probe with that timeout via `runState`/`Probe` and does not call `Status`.
 - A backend may also implement `Resume(ctx, s) (bool, error)` (only `grok` does): it re-opens the turn of an agent that ended early. `status` calls it for a running gauntlet or a VM-only session, `wait` on each poll that finds the run going, interactive `attach`/`ssh` every two minutes (`resumeWhile`), and `provisionCloud` once when a `Finished` agent ends before posting its address; each call reads `Status` once.
-- Tests inject clocks and sleeps for session timestamps, retry delays, SSH reconnects, and cloud locks. Test-only entropy readers cover ntfy topics and deploy keys. Production uses wall-clock time and crypto/rand.
+- Tests inject clocks and sleeps for session timestamps, retry delays, SSH reconnects, and cloud locks. A test-only entropy reader covers ntfy topics. Production uses wall-clock time and crypto/rand.
 
 ## Launch
 

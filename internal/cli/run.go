@@ -5,11 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -350,7 +348,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		a.step("starting a %s machine for profile %s (session %s)", s.Backend, s.Profile, s.ID)
 	} else {
 		var keyPub string
-		keyPEM, keyPub, err = a.newDeployKey(s.ID)
+		keyPEM, keyPub, err = newDeployKey(s.ID)
 		if err != nil {
 			return s, err
 		}
@@ -550,9 +548,7 @@ func wipeCmd(s *session.Session, cloud bool) string {
 	return cmd
 }
 
-// newDeployKey makes a fresh ed25519 key pair for one session's GitHub access.
-// Production entropy is crypto/rand; App.KeyReader (simulation only, nil in
-// production wiring) seeds it so a replayed run reproduces the same keypair.
+// newDeployKey makes a fresh ed25519 key pair, from crypto/rand, for one session's GitHub access.
 func newDeployKey(id string) (privPEM []byte, pub string, err error) {
 	pk, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -567,82 +563,6 @@ func newDeployKey(id string) (privPEM []byte, pub string, err error) {
 		return nil, "", err
 	}
 	return pem.EncodeToMemory(block), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))), nil
-}
-
-// newDeployKeyFrom is newDeployKey over r. Exported only within the package as
-// the simulation seam; production wiring always passes crypto/rand via App.
-// ssh.MarshalPrivateKeyWithPassphrase draws its randomness from crypto/rand
-// directly (checkints/padding), bypassing r, so a seeded PEM would differ
-// byte-for-byte between replays. Marshal deterministically from the seeded
-// key instead: ed25519.GenerateKey(r) fixes pk/sk, and the OpenSSH private
-// block below is a pure function of sk (checkints derived from sk, padding
-// is the fixed 1,2,3... sequence MarshalPrivateKey itself emits).
-func newDeployKeyFrom(id string, r io.Reader) (privPEM []byte, pub string, err error) {
-	pk, sk, err := ed25519.GenerateKey(r)
-	if err != nil {
-		return nil, "", err
-	}
-	block, err := marshalEd25519PrivateKey(sk, pk, "sortie "+id)
-	if err != nil {
-		return nil, "", err
-	}
-	sp, err := ssh.NewPublicKey(pk)
-	if err != nil {
-		return nil, "", err
-	}
-	return pem.EncodeToMemory(block), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))), nil
-}
-
-// newDeployKeyOnApp makes a keypair through App.KeyReader; nil (production) stays crypto/rand.
-func (a *App) newDeployKey(id string) (privPEM []byte, pub string, err error) {
-	if a.KeyReader == nil {
-		return newDeployKey(id)
-	}
-	return newDeployKeyFrom(id, a.KeyReader)
-}
-
-// marshalEd25519PrivateKey renders sk in OpenSSH private-key format as a pure
-// function of (sk, pk, comment) — same wire format ssh.MarshalPrivateKey
-// produces, but with checkints derived from sk instead of crypto/rand, so a
-// seeded reader replays the PEM byte-for-byte. Production never calls this:
-// newDeployKey keeps ssh.MarshalPrivateKey over crypto/rand.
-func marshalEd25519PrivateKey(sk ed25519.PrivateKey, pk ed25519.PublicKey, comment string) (*pem.Block, error) {
-	if len(sk) != ed25519.PrivateKeySize || len(pk) != ed25519.PublicKeySize {
-		return nil, errors.New("bad ed25519 key size")
-	}
-	// checkints: MarshalPrivateKey draws two random uint32s; here derive both
-	// from sk so replay is deterministic. Any equal pair is valid (parsers
-	// only check they match each other and the embedded pubkey matches sk).
-	chk := binary.BigEndian.Uint32(sk[:4])
-	var body []byte
-	putU32 := func(v uint32) { var b [4]byte; binary.BigEndian.PutUint32(b[:], v); body = append(body, b[:]...) }
-	putStr := func(b []byte) { putU32(uint32(len(b))); body = append(body, b...) }
-	putU32(chk)
-	putU32(chk)
-	putStr([]byte("ssh-ed25519"))
-	putStr(pk)
-	putStr(sk) // OpenSSH ed25519 private blob is the 64-byte seed||pub key
-	putStr([]byte(comment))
-	for pad := byte(1); len(body)%8 != 0; pad++ {
-		body = append(body, pad)
-	}
-	var raw []byte
-	put := func(b []byte) {
-		var n [4]byte
-		binary.BigEndian.PutUint32(n[:], uint32(len(b)))
-		raw = append(raw, n[:]...)
-		raw = append(raw, b...)
-	}
-	const magic = "openssh-key-v1\x00"
-	raw = append(raw, magic...)
-	put([]byte("none"))
-	put([]byte("none"))
-	put([]byte(""))
-	putU32raw := func(v uint32) { var b [4]byte; binary.BigEndian.PutUint32(b[:], v); raw = append(raw, b[:]...) }
-	putU32raw(1)
-	put(pk)
-	put(body)
-	return &pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: raw}, nil
 }
 
 // soleLaunch reports whether s is the only launch for its repo still waiting for an address. A Grok
