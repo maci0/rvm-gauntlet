@@ -340,6 +340,13 @@ func (grok) Status(ctx context.Context, s *session.Session) Status {
 // can name why the provider could not be read (no login, 401, timeout)
 // instead of a bare "unknown" that reads as provider silence.
 func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
+	st, _, err := grokStatus(ctx, s)
+	return st, err
+}
+
+// grokStatus is StatusErr plus whether the agent is paused: Release archives a paused agent, which
+// Status reports as Stopped like the states that need no archive.
+func grokStatus(ctx context.Context, s *session.Session) (Status, bool, error) {
 	var info struct {
 		Composer struct {
 			Composer struct {
@@ -349,12 +356,13 @@ func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 		} `json:"composer"`
 	}
 	if err := rpc(ctx, "GetBackgroundComposerInfo", map[string]string{"bcId": s.Agent}, &info); err != nil {
-		return Unknown, err
+		return Unknown, false, err
 	}
 	c := info.Composer.Composer
+	paused := !c.IsArchived && strings.HasSuffix(c.Status, "_PAUSED")
 	switch {
 	case c.IsArchived:
-		return Stopped, nil
+		return Stopped, false, nil
 	// QUEUED is a live agent the provider has not started yet: mapping it
 	// Unknown would block Release forever (its default fails closed) and
 	// strand a queued VM with no handle. PAUSED is the mirror: accepted
@@ -362,24 +370,24 @@ func (grok) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
 	// the provider to resume it first.
 	case strings.HasSuffix(c.Status, "_RUNNING"), strings.HasSuffix(c.Status, "_CREATING"),
 		strings.HasSuffix(c.Status, "_QUEUED"):
-		return Running, nil
+		return Running, false, nil
 	case strings.HasSuffix(c.Status, "_ERROR"):
-		return Failed, nil
+		return Failed, false, nil
 	case strings.HasSuffix(c.Status, "_FINISHED"):
-		return Finished, nil
+		return Finished, false, nil
 	case c.Status == "":
-		return Unknown, fmt.Errorf("grok status for agent %s: provider returned no status", s.Agent)
+		return Unknown, false, fmt.Errorf("grok status for agent %s: provider returned no status", s.Agent)
 	case strings.HasSuffix(c.Status, "_COMPLETED"), strings.HasSuffix(c.Status, "_CANCELLED"),
 		strings.HasSuffix(c.Status, "_ARCHIVED"), strings.HasSuffix(c.Status, "_SUCCEEDED"),
 		strings.HasSuffix(c.Status, "_PAUSED"):
-		return Stopped, nil
+		return Stopped, paused, nil
 	}
 	// Unrecognized provider status (new enum value, renamed field): fail
 	// closed as Unknown, never Stopped. Release treats Stopped as
 	// already-released and skips Archive, so mapping an unknown live
 	// state to Stopped would strand a running VM with no handle; ls
 	// showing unknown for a new terminal state is the safe direction.
-	return Unknown, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", s.Agent, c.Status)
+	return Unknown, false, fmt.Errorf("grok status for agent %s: unrecognized provider status %q", s.Agent, c.Status)
 }
 
 // holdFollowup is the message Resume sends; the agent still has the launch prompt, so it knows step 3.
@@ -486,11 +494,11 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 	if s.Agent == "" {
 		return nil
 	}
-	st, serr := (grok{}).StatusErr(ctx, s)
-	switch st {
-	case Stopped:
+	st, paused, serr := grokStatus(ctx, s)
+	switch {
+	case st == Stopped && !paused:
 		return nil
-	case Running, Finished, Failed, Refused:
+	case st == Stopped, st == Running, st == Finished, st == Failed, st == Refused:
 		return rpc(ctx, "ArchiveBackgroundComposer", map[string]string{"bcId": s.Agent}, nil)
 	default: // Unknown: no proven state; never archive blind.
 		// Name the cause: a bare "unreadable" sent the operator to retry
