@@ -52,7 +52,7 @@ flowchart LR
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs`/`SanitizedEnv` |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs` and `textbound.SanitizedGitEnv` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh` and Antigravity launcher calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both ride it, so a tag means the same in both layers |

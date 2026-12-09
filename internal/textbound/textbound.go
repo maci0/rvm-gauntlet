@@ -198,15 +198,6 @@ func isFormat(r rune) bool {
 		r == 0xe0001 || (r >= 0xe0020 && r <= 0xe007f)
 }
 
-// isBlankRune reports runes that contribute no visible text for LastLine's
-// blank test: Unicode spaces (TrimSpace's set) plus format/invisible runes
-// (isFormat) and C0/C1 controls. A trailing line holding only U+200B or
-// U+034F is blank, not a JSON line; TrimSpace alone kept it and the parse
-// then failed on invisible text.
-func isBlankRune(r rune) bool {
-	return isFormat(r) || (r < 0x20) || (r >= 0x7f && r <= 0x9f) || unicode.IsSpace(r)
-}
-
 // isGraphemeTailRune reports runes that only extend the preceding base:
 // combining marks (Mn/Me/Mc), Hangul Jamo vowel/trailing consonants, and
 // emoji skin-tone modifiers. ZWJ/variation selectors never reach here
@@ -299,82 +290,6 @@ func dropLastGrapheme(b []byte) []byte {
 		}
 	}
 	return b
-}
-
-// LastLine returns the last non-blank line of s, with trailing CR (CRLF
-// output) and ANSI escapes removed, for parsing a provider CLI final JSON
-// line. Snippet is wrong here: CR/ESC become U+FFFD glued to the JSON.
-func LastLine(s string) string {
-	// Scan backwards for the last non-blank line and strip ANSI only
-	// there: splitting and stripping every line walked the whole
-	// (up to 1 MiB) launch output for a value only the tail decides.
-	// "Blank" stays TrimSpace-after-strip, as the forward scan
-	// decided: an ANSI-only line strips to empty and does not win.
-	// Strip one leading BOM (encoding signature): a CLI writing its
-	// JSON line with a UTF-8 BOM would fail json.Unmarshal on \ufeff{...}.
-	s = strings.TrimPrefix(s, "\ufeff")
-	for rest := s; rest != ""; {
-		i := strings.LastIndexByte(rest, '\n')
-		line := rest[i+1:]
-		if i < 0 {
-			rest = ""
-		} else {
-			rest = rest[:i]
-		}
-		line = stripANSI(strings.TrimSuffix(line, "\r"))
-		line = strings.TrimPrefix(line, "\ufeff") // BOM on the winning line only
-		// Blank = no visible rune: TrimSpace alone classified a
-		// format-only tail (U+200B, U+034F) as content, so a provider
-		// whose final line is invisible text shadowed its JSON line.
-		if strings.TrimFunc(line, isBlankRune) != "" {
-			return line
-		}
-	}
-	return ""
-}
-
-func stripANSI(s string) string {
-	if !strings.ContainsRune(s, 0x1b) {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); {
-		if s[i] != 0x1b {
-			b.WriteByte(s[i])
-			i++
-			continue
-		}
-		if i+1 >= len(s) {
-			break
-		}
-		switch s[i+1] {
-		case '[':
-			j := i + 2
-			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
-				j++
-			}
-			i = j + 1
-		case ']':
-			j := i + 2
-			for j < len(s) && s[j] != 0x07 && !(s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\') {
-				j++
-			}
-			if j < len(s) && s[j] == 0x1b {
-				j += 2
-			} else if j < len(s) {
-				j++
-			}
-			i = j
-		default:
-			// Skip a whole rune, not a byte: ESC before a multi-byte
-			// rune must not orphan its continuation bytes (invalid
-			// UTF-8 out of valid input).
-			_, size := utf8.DecodeRuneInString(s[i+1:])
-			i += 1 + size
-		}
-	}
-	return b.String()
 }
 
 // drainCapBytes bounds how much of an HTTP error body is read-and-discarded

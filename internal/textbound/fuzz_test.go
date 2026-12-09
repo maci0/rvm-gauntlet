@@ -102,7 +102,7 @@ func FuzzTruncateBytes(f *testing.F) {
 // FuzzBoundedWriterAndSnippet fuzzes the writer cap and the two display
 // sanitizers together: a BoundedWriter over fuzzed chunks must never accept
 // more than its cap, must surface ErrOverflow once past it, and must never
-// crash on zero/negative caps or empty writes; Snippet/LastLine on the same
+// crash on zero/negative caps or empty writes; Snippet on the same
 // bytes must not leak ESC or CR and must stay valid UTF-8 when the input was.
 func FuzzBoundedWriterAndSnippet(f *testing.F) {
 	for _, s := range []string{
@@ -159,15 +159,6 @@ func FuzzBoundedWriterAndSnippet(f *testing.F) {
 			if isControl(r) && r != '\t' && r != '\n' {
 				t.Fatalf("Snippet(%q) kept control %U: %q", in, r, sn)
 			}
-		}
-		// LastLine: strips ANSI (no ESC survives) and CR; for parsing a
-		// provider final JSON line, surviving text must not gain ESC.
-		ll := LastLine(string(in))
-		if strings.ContainsRune(ll, 0x1b) {
-			t.Fatalf("LastLine(%q) kept ESC: %q", in, ll)
-		}
-		if utf8.Valid(in) && !utf8.ValidString(ll) {
-			t.Fatalf("LastLine(%q) invalid UTF-8: %q", in, ll)
 		}
 	})
 }

@@ -66,14 +66,6 @@ type Env struct {
 	Now func() time.Time
 }
 
-// now returns the Env clock, defaulting to the real wall clock.
-func (e Env) now() time.Time {
-	if e.Now != nil {
-		return e.Now()
-	}
-	return time.Now()
-}
-
 // Backend is one kind of machine.
 type Backend interface {
 	// Cloud reports whether the machine is a disposable VM held by a cloud agent. Cloud machines get a

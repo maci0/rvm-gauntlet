@@ -23,12 +23,4 @@ func TestSeparatorsAndInvisibleDropped(t *testing.T) {
 			t.Errorf("TruncateBytes kept %U: %q", []rune(r)[0], got)
 		}
 	}
-	// LastLine must skip format-only tail lines (TrimSpace alone kept them,
-	// shadowing the real JSON line above).
-	if got := LastLine("{\"a\":1}\n\u200b\n"); got != `{"a":1}` {
-		t.Errorf("LastLine format tail = %q, want JSON above", got)
-	}
-	if got := LastLine("{\"a\":1}\n\u034f\n"); got != `{"a\":1}` && got != `{"a":1}` {
-		t.Errorf("LastLine U+034F tail = %q, want JSON above", got)
-	}
 }

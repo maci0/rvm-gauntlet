@@ -29,21 +29,3 @@ func TestSnippetStripsBidiFormat(t *testing.T) {
 		t.Errorf("Snippet kept CR: %q", got)
 	}
 }
-
-func TestLastLineCRLFAndANSI(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"{\"bcId\":\"abc\"}\r\n":                     "{\"bcId\":\"abc\"}",
-		"noise\r\n{\"bcId\":\"abc\"}\r\n":            "{\"bcId\":\"abc\"}",
-		"\x1b[32m{\"bcId\":\"abc\"}\x1b[0m\n":        "{\"bcId\":\"abc\"}",
-		"\x1b]8;;https://evil\x07{\"bcId\":\"abc\"}": "{\"bcId\":\"abc\"}",
-		"{\"bcId\":\"abc\"}\n\n":                     "{\"bcId\":\"abc\"}",
-		"":                                           "",
-		"  \n":                                       "",
-	}
-	for in, want := range cases {
-		if got := LastLine(in); got != want {
-			t.Errorf("LastLine(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

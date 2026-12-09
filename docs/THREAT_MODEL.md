@@ -91,7 +91,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
 - **Grok RPC replies:** agent ID from the start reply (refused if empty or carrying control
   characters, `internal/backend/grok_launch.go` `launch`); composer status mapped to a closed enum,
   an unrecognized status reading as `Unknown` (`internal/backend/grok.go` `StatusErr`); the
-  repo's personal environment JSON, which `withBootTerminal` rewrites and `deployGrokEnv` writes
+  repo's personal environment JSON, which `withBootTerminal` rewrites and `deployGrokEnvFrom` writes
   back and confirms (`internal/backend/grokenv.go`). Reply decode is capped at 4 MiB
   (`rpcPayload`).
 - **agy log** (`--log-file`), scanned for provider errors (`internal/backend/agy.go` `StatusErr`,

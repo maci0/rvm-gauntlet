@@ -235,35 +235,6 @@ func TestGrokProvisionWithoutBootLeavesEnvironment(t *testing.T) {
 	}
 }
 
-// A write Grok acknowledges but does not apply is an error, and the launch goes on without the
-// boot terminal.
-func TestDeployGrokEnvVerifies(t *testing.T) {
-	log := fakeGrok(t, "{}", true)
-	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"terminals":[]}`); err == nil {
-		t.Fatal("write that did not apply returned nil")
-	}
-	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
-	env, _ := provisionNoAddress(t, s, true)
-	b, _ := os.ReadFile(log)
-	if !strings.Contains(string(b), "start agent") || !strings.Contains(env.Log.(*bytes.Buffer).String(), "tailcat will not start at boot") {
-		t.Errorf("launch after a failed environment write: log %q, warnings %q", b, env.Log.(*bytes.Buffer).String())
-	}
-}
-
-// Deploying the environment the repo already holds skips the set+readback
-// round trips: restore after a boot writes the pre-boot value back, and a
-// second identical deploy changes nothing.
-func TestDeployGrokEnvSkipsUnchanged(t *testing.T) {
-	log := fakeGrok(t, `{"install":"make deps","terminals":[]}`, false)
-	if err := deployGrokEnv(context.Background(), "github.com/o/r", `{"install":"make deps","terminals":[]}`); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(log)
-	if strings.Contains(string(b), "set ") {
-		t.Errorf("unchanged environment was written: %s", b)
-	}
-}
-
 func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
 	fakeGrok(t, `{"install":"make deps"}`, false)
 	for i, id := range []string{"20261208-010206", "20261208-010207"} {

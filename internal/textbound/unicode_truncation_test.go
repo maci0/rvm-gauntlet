@@ -58,18 +58,6 @@ func TestSnippetInvalidUTF8BecomesReplacement(t *testing.T) {
 	}
 }
 
-// LastLine parses a provider's final JSON line: a UTF-8 BOM (Windows
-// editor / CLI) glued to "{" failed json.Unmarshal downstream.
-func TestLastLineStripsBOM(t *testing.T) {
-	t.Parallel()
-	if got := LastLine("\ufeff{\"bcId\":\"abc\"}\n"); got != `{"bcId":"abc"}` {
-		t.Errorf("LastLine(BOM json) = %q", got)
-	}
-	if got := LastLine("noise\n\ufeff{\"bcId\":\"abc\"}\r\n"); got != `{"bcId":"abc"}` {
-		t.Errorf("LastLine(BOM tail line) = %q", got)
-	}
-}
-
 func TestTrimEnvTokenUnicodeSpaceAndBOM(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{

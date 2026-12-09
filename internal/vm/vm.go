@@ -387,13 +387,6 @@ func dialSleepFn() func(ctx context.Context, d time.Duration) error {
 	return DialSleep
 }
 
-// DialSleepFn returns the current DialSleep seam under the same lock
-// dispatch writes through SetDialSleep with — the read side of that
-// pair, for callers (tests) outside the package.
-func DialSleepFn() func(ctx context.Context, d time.Duration) error {
-	return dialSleepFn()
-}
-
 // Dial connects to the machine Conn describes, retrying while the network or tunnel comes up.
 func Dial(ctx context.Context, s Conn) (*VM, error) {
 	p := DialRetry

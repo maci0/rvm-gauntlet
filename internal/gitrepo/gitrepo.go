@@ -47,13 +47,6 @@ const maxGitOutputBytes = 32 << 20
 // suffices there. A copy, so no caller can mutate the shared pin.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
-// SanitizedEnv returns the process env with GIT_CONFIG_* env config
-// stripped, for those same direct-git callers: env config would
-// otherwise outrank the static SafeConfigArgs pins (GIT_CONFIG_COUNT/
-// KEY/VALUE/PARAMETERS) or redefine the value a read reports.
-// GIT_CONFIG_GLOBAL/SYSTEM and repo-selection vars stay, as in GitCtx.
-func SanitizedEnv() []string { return textbound.SanitizedGitEnv() }
-
 // safeGitConfig pins command-bearing keys off. The hooksPath/attributesFile
 // values name the platform null device (os.DevNull: /dev/null on Linux/macOS,
 // NUL on Windows): a hardcoded /dev/null is a relative path on Windows, where

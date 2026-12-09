@@ -199,15 +199,6 @@ func SetRPCNow(now func() time.Time) {
 	rpcMu.Unlock()
 }
 
-// RPCNowFn returns the current rpcNow seam under the same lock dispatch
-// writes through SetRPCNow with — the read side of that pair, for callers
-// (tests) outside the package, mirroring vm.DialSleepFn.
-func RPCNowFn() func() time.Time {
-	rpcMu.Lock()
-	defer rpcMu.Unlock()
-	return rpcNow
-}
-
 // rpcStatusError is a non-200 Connect response, mirroring github's
 // statusError: callers and tests match the numeric Code (errors.As)
 // instead of substring-matching the rendered status text, whose wording

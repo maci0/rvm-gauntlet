@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	neturl "net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -138,16 +137,6 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	if _, err := New("tok").download(context.Background(), srv.URL+"/ok"); err == nil || !strings.Contains(err.Error(), "untrusted") {
 		t.Errorf("download from untrusted host err = %v, want refusal", err)
 	}
-}
-
-// testHost extracts the hostname (no port) from an httptest server URL for trustedHosts.
-func testHost(t *testing.T, serverURL string) string {
-	t.Helper()
-	u, err := neturl.Parse(serverURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.Hostname()
 }
 
 // rewriteTransport dials the local TLS test server for every host while leaving

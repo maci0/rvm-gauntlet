@@ -5,7 +5,7 @@ import "testing"
 // sameJSON compares decoded values: float64 decoding equates distinct
 // integers past 2^53 (9007199254740993 and ...92 both become
 // 9007199254740992), so a grok-env write differing only in such a number
-// read back as unchanged and deployGrokEnv skipped the write. Numbers
+// read back as unchanged and deployGrokEnvFrom skipped the write. Numbers
 // must compare exactly (UseNumber), while reformatting (1e2 vs 100,
 // key order, escapes) still matches.
 func TestSameJSONBigIntExact(t *testing.T) {

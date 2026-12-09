@@ -85,21 +85,6 @@ func sleepFn() func(context.Context, time.Duration) error {
 	return sleep
 }
 
-// SetSleepForTest swaps the process-wide wait seam and returns a restore
-// func. Tests in this package assign sleep directly (same-package, before
-// any concurrent reader); external packages must use this setter.
-func SetSleepForTest(fn func(context.Context, time.Duration) error) func() {
-	sleepMu.Lock()
-	old := sleep
-	sleep = fn
-	sleepMu.Unlock()
-	return func() {
-		sleepMu.Lock()
-		sleep = old
-		sleepMu.Unlock()
-	}
-}
-
 // maxDuration is the largest representable wait; doubling past it would
 // wrap negative and turn a backoff into an immediate retry.
 const maxDuration = time.Duration(1<<63 - 1)

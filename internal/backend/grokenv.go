@@ -248,7 +248,7 @@ func grokEnvJSON(ctx context.Context, repo string) (string, error) {
 	return res.EnvironmentJSON, nil
 }
 
-// deployOneGrokEnv is deployGrokEnv's write+readback, split so the caller can
+// deployOneGrokEnv is deployGrokEnvFrom's write+readback, split so the caller can
 // skip it entirely when nothing changes: a write whose JSON value already is
 // the current environment changes nothing, and Grok drops it anyway.
 func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
@@ -269,30 +269,10 @@ func deployOneGrokEnv(ctx context.Context, repo, envJSON string) error {
 	return nil
 }
 
-// deployGrokEnv saves envJSON as the repo's personal Grok environment and
-// reads it back, unless the current environment already holds the same JSON
-// value: restore then deploys the pre-boot environment it just replaced, so
-// a second identical deploy would pay a set+readback round trip to write
-// what is already there. Grok acknowledges, then skips, a write whose text
-// matches an earlier version of the environment, so a whitespace nonce
-// makes every actual write's text new without changing its JSON value
-// (deployOneGrokEnv). Callers hold the per-repo lock (acquireGrokEnvLock)
-// across their read-modify-write, so the unchanged check and the write
-// it guards cannot interleave with a peer launch's deploy for the repo.
-func deployGrokEnv(ctx context.Context, repo, envJSON string) error {
-	current, err := grokEnvJSON(ctx, repo)
-	if err != nil {
-		return err
-	}
-	return deployGrokEnvFrom(ctx, repo, envJSON, current)
-}
-
-// deployGrokEnvFrom is deployGrokEnv over a caller-known current value.
-// Both callers read current inside the same per-repo lock this deploy
-// runs under, so re-reading it here paid a redundant RPC round trip on
-// every grok launch and restore (bootTailcat/restoreGrokEnv each read
-// once, then deployGrokEnv read again) for a value the lock guarantees
-// cannot have changed in between.
+// deployGrokEnvFrom writes envJSON as repo's personal environment unless it already equals
+// current, the value both callers (bootTailcat, restoreGrokEnv) read inside the per-repo lock
+// this deploy runs under. Grok acknowledges, then skips, a write whose text matches an earlier
+// version, so deployOneGrokEnv adds a whitespace nonce to every write.
 func deployGrokEnvFrom(ctx context.Context, repo, envJSON, current string) error {
 	if sameJSON(current, envJSON) || (strings.TrimSpace(current) == "" && strings.TrimSpace(envJSON) == "") {
 		return nil

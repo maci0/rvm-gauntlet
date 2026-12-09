@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// FuzzSameJSON fuzzes sameJSON, the equality gate deployGrokEnv uses to
+// FuzzSameJSON fuzzes sameJSON, the equality gate deployGrokEnvFrom uses to
 // skip a redundant environment write: a false equal skips a needed write,
 // a false unequal rewrites every launch, and a hang on a crafted exponent
 // wedges the launch. Inputs are arbitrary text from the on-disk/remote
