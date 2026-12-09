@@ -249,3 +249,31 @@ func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
 		}
 	}
 }
+
+// A launch that may not boot tailcat itself (a peer launch for the repo is
+// still waiting) must strip the peer's boot terminal before its agent
+// starts: otherwise its VM boots the peer's block and posts this VM's
+// address to the peer's topic. The peer's agent still starts tailcat.
+func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
+	peer, _ := withBootTerminal(`{"install":"make deps"}`, "echo cGVlcg== | base64 -d | bash")
+	log := fakeGrok(t, peer, false)
+	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
+	_, _ = provisionNoAddress(t, s, false)
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	for _, step := range strings.Split(string(b), "\n--- ") {
+		step = strings.TrimPrefix(step, "--- ")
+		if strings.HasPrefix(step, "set ") || strings.HasPrefix(step, "start agent") {
+			steps = append(steps, strings.TrimSpace(step))
+		}
+	}
+	if len(steps) < 2 || !strings.HasPrefix(steps[0], "set ") || steps[1] != "start agent" {
+		t.Fatalf("steps = %q, want the environment set before the agent starts", steps)
+	}
+	if got := strings.TrimPrefix(steps[0], "set "); bootEnvCommand(got) != "" || !sameJSON(got, `{"install":"make deps","terminals":[]}`) {
+		t.Errorf("environment before start = %s, want the user's keys and no boot terminal", got)
+	}
+}

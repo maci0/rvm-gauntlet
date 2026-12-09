@@ -44,7 +44,9 @@ func (grok) Workdir() string { return "/workspace" }
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
 	restore := func() {}
 	err := provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
-		if env.BootTailcat != nil && env.BootTailcat() {
+		switch {
+		case env.BootTailcat == nil:
+		case env.BootTailcat():
 			r, err := bootTailcat(ctx, s, env)
 			if err != nil {
 				if env.Log != nil {
@@ -52,6 +54,12 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 				}
 			} else {
 				restore = r
+			}
+		default:
+			// A peer launch's boot terminal would start the peer's tailcat block on this VM and post
+			// this VM's address to the peer's topic. Strip it; the peer's agent starts tailcat itself.
+			if err := restoreGrokEnv(ctx, "github.com/"+s.Repo, ""); err != nil {
+				return fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)
 			}
 		}
 		return g.launch(ctx, s, prompt)

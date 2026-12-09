@@ -145,6 +145,7 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 // terminal nobody holds — a crashed earlier launch's — is also removed
 // only when it is the one this restore deployed; otherwise the next
 // launch's deploy replaces it and its restore strips it.
+// An empty command strips whatever boot terminal is there (a peer's included).
 func restoreGrokEnv(ctx context.Context, repo, command string) error {
 	lock, err := acquireGrokEnvLock(repo)
 	if err != nil {
@@ -155,7 +156,7 @@ func restoreGrokEnv(ctx context.Context, repo, command string) error {
 	if err != nil {
 		return err
 	}
-	if bootEnvCommand(current) != command {
+	if got := bootEnvCommand(current); got == "" || command != "" && got != command {
 		return nil
 	}
 	back, err := withBootTerminal(current, "")
