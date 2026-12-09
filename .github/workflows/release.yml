@@ -120,9 +120,11 @@ jobs:
           # Read the asset set back and compare it exactly before undrafting: an
           # upload that reports success but drops or renames a file must fail
           # here, while the release is still an invisible draft a rerun can redo.
+          # The provenance job's *.intoto.jsonl from an earlier run are not this
+          # job's uploads, so a rerun skips them instead of staying a draft.
           # shellcheck disable=SC2086 # intentional splitting of the fixed asset list above
           want=$(for f in $assets; do basename "$f"; done | LC_ALL=C sort)
-          got=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+          got=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".intoto.jsonl") | not)' | LC_ALL=C sort)
           if [ "$want" != "$got" ]; then
             echo "uploaded assets do not match the expected set for $GITHUB_REF_NAME" >&2
             echo "want:" >&2; echo "$want" >&2
