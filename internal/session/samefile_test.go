@@ -45,3 +45,29 @@ func TestResolveSkipsSessionWithoutDir(t *testing.T) {
 		t.Errorf("Resolve(%q) picked session %s with no Dir", repo, s.ID)
 	}
 }
+
+// A file another sortie process removes between List's directory read and
+// its Load is gone, not corrupt: rm --all and ls must not fail on it.
+func TestListSkipsFileRemovedMidListing(t *testing.T) {
+	st := Store{Dir: t.TempDir()}
+	t0 := time.Now()
+	keep, gone := &Session{ID: NewID(t0), Backend: "ssh", Created: t0}, &Session{ID: NewID(t0.Add(time.Second)), Backend: "ssh", Created: t0}
+	for _, s := range []*Session{keep, gone} {
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orig := readStoreDir
+	t.Cleanup(func() { readStoreDir = orig })
+	readStoreDir = func(dir string) ([]os.DirEntry, error) {
+		ents, err := orig(dir)
+		if rerr := os.Remove(st.path(gone.ID)); rerr != nil {
+			t.Fatal(rerr)
+		}
+		return ents, err
+	}
+	all, err := st.List()
+	if err != nil || len(all) != 1 || all[0].ID != keep.ID {
+		t.Errorf("List = %v, %v; want only %s and no error", all, err, keep.ID)
+	}
+}

@@ -763,6 +763,9 @@ func (st Store) Load(id string) (*Session, error) {
 	return &s, nil
 }
 
+// readStoreDir lists the store; tests swap it to remove a file between listing and loading.
+var readStoreDir = os.ReadDir
+
 // List returns all sessions, newest first. A corrupt file is skipped and
 // named in the returned error (joined with any others): it must not block
 // recovery of every other session — ls/Resolve/rm --all stay usable, and
@@ -771,7 +774,7 @@ func (st Store) Load(id string) (*Session, error) {
 // refuses to act blind); List itself only fails on store-level errors
 // (unreadable directory). See docs/recovery.md "Corrupt session file".
 func (st Store) List() ([]*Session, error) {
-	ents, err := os.ReadDir(st.Dir)
+	ents, err := readStoreDir(st.Dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -787,6 +790,9 @@ func (st Store) List() ([]*Session, error) {
 		}
 		s, err := st.Load(id)
 		if err != nil {
+			if errors.As(err, new(NotFoundError)) {
+				continue // removed by another sortie process since ReadDir
+			}
 			corrupt = append(corrupt, err)
 			continue
 		}
