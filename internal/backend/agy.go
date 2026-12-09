@@ -159,7 +159,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 	// reaps the tmux client with any helper it spawned, and WaitDelay
 	// bounds Run's pipe wait past the deadline (tmuxWaitDelay, set here
 	// because it can differ from execctx's bound).
-	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", "="+s.Agent, "-c", s.Dir, "--",
+	c := execctx.Command(lctx, "tmux", "new-session", "-d", "-s", s.Agent, "-c", s.Dir, "--",
 		"agy", "--remote-agent", "--model", agyModel, "--dangerously-skip-permissions",
 		"--log-file", logPath, "-i", prompt)
 	c.WaitDelay = tmuxWaitDelay
