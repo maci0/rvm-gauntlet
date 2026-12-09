@@ -124,13 +124,10 @@ def check_file(path: str) -> int:
     if not blocks:
         print(f"{path}: no run: blocks found (extraction gap?)", file=sys.stderr)
         return 1
-    missing_timeout = _jobs_without_timeout(text)
-    if missing_timeout:
-        for job in missing_timeout:
-            print(
-                f"{path}: job {job} has no timeout-minutes (6h default)",
-                file=sys.stderr,
-            )
+    timeout_errors = _job_timeout_errors(text)
+    if timeout_errors:
+        for error in timeout_errors:
+            print(f"{path}: {error}", file=sys.stderr)
         return 1
     failures = 0
     for lineno, script in blocks:
@@ -172,23 +169,25 @@ def _assert_flags_match_makefile() -> None:
     assert want == have, f"shellcheck flags drift: Makefile {want!r} != workflow {have!r}"
 
 
-def _jobs_without_timeout(text: str) -> "list[str]":
-    """Job ids under `jobs:` with no job-level `timeout-minutes:`.
+def _job_timeout_errors(text: str) -> "list[str]":
+    """Check timeout-minutes on four-space job keys in the workflows here.
 
-    Every job in this repo carries one (15m CI, 20m release): a job without
-    it runs to the 6h default, and release.yml's SLSA provenance job once
-    had none — a hung generator would hold the release concurrency group
-    for hours, blocking any rerun of the tag. Line scan only (no YAML
-    dependency, like the extraction above). A job id is a plain
-    two-space-indented `  <id>:` key, optionally followed by a trailing
-    comment (`  build: # main build`); a `timeout-minutes:` counts only
-    at job level (four-space indent, the depth of `runs-on:`/`steps:`),
-    so a nested key of the same name under `strategy:` cannot false-pass
-    a job that has none. Comment-only lines never count.
+    Runner jobs require a timeout. Reusable workflow calls delegate timeout
+    settings to the called workflow and cannot set timeout-minutes.
     """
-    missing: "list[str]" = []
+    errors: "list[str]" = []
     current: "str | None" = None
     has_timeout = False
+    calls_workflow = False
+
+    def check_job() -> None:
+        if current is None:
+            return
+        if calls_workflow and has_timeout:
+            errors.append(f"job {current} calls a reusable workflow and cannot set timeout-minutes")
+        elif not calls_workflow and not has_timeout:
+            errors.append(f"job {current} has no timeout-minutes (6h default)")
+
     in_jobs = False
     for line in text.splitlines():
         if line.startswith("jobs:"):
@@ -204,15 +203,16 @@ def _jobs_without_timeout(text: str) -> "list[str]":
         indent = len(line) - len(stripped)
         code = stripped.split("#", 1)[0].rstrip()
         if indent == 2 and code.endswith(":") and not stripped.startswith("-"):
-            if current is not None and not has_timeout:
-                missing.append(current)
+            check_job()
             current = code[:-1].strip()
             has_timeout = False
+            calls_workflow = False
         elif indent == 4 and stripped.startswith("timeout-minutes:"):
             has_timeout = True
-    if current is not None and not has_timeout:
-        missing.append(current)
-    return missing
+        elif indent == 4 and stripped.startswith("uses:"):
+            calls_workflow = True
+    check_job()
+    return errors
 
 
 def _run_tests() -> None:
@@ -256,24 +256,29 @@ def _run_tests() -> None:
             pass
         else:
             raise AssertionError(f"unsupported run form extracted silently: {bad!r}")
-    # Every job carries timeout-minutes (release's provenance job lacked it).
+    # Runner jobs require a timeout, while reusable workflow calls forbid it.
     timed = (
         "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    timeout-minutes: 5\n"
     )
-    assert _jobs_without_timeout(timed) == []
+    assert _job_timeout_errors(timed) == []
+    reusable = "jobs:\n  a:\n    uses: org/repo/.github/workflows/build.yml@v1\n"
+    assert _job_timeout_errors(reusable) == []
+    assert _job_timeout_errors(reusable + "    timeout-minutes: 5\n") == [
+        "job a calls a reusable workflow and cannot set timeout-minutes"
+    ]
     untimed = "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    runs-on: x\n"
-    assert _jobs_without_timeout(untimed) == ["b"]
+    assert _job_timeout_errors(untimed) == ["job b has no timeout-minutes (6h default)"]
     # A trailing comment on the job-id line must not hide the job from
     # the scan, and a nested `timeout-minutes:` (e.g. under `strategy:`)
     # must not false-pass a job that has no job-level timeout.
-    assert _jobs_without_timeout(
+    assert _job_timeout_errors(
         "jobs:\n  a: # main build\n    runs-on: x\n"
         "  b:\n    timeout-minutes: 5\n"
-    ) == ["a"]
-    assert _jobs_without_timeout(
+    ) == ["job a has no timeout-minutes (6h default)"]
+    assert _job_timeout_errors(
         "jobs:\n  a:\n    runs-on: x\n    strategy:\n"
         "      timeout-minutes: 5\n"
-    ) == ["a"]
+    ) == ["job a has no timeout-minutes (6h default)"]
     _assert_flags_match_makefile()
 
 
