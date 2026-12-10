@@ -36,7 +36,11 @@ case ${#existing[@]} in
     exit 1
     ;;
 esac
-mapfile -t tailnet_interfaces < <(ip -4 -o addr show | awk '$4 ~ /^100[.]103[.]44[.]/ {print $2}')
+addrs=$(ip -4 -o addr show | awk '$4 ~ /^100[.]103[.]44[.]/ {print $2}')
+tailnet_interfaces=()
+if [[ -n $addrs ]]; then
+  mapfile -t tailnet_interfaces <<< "$addrs"
+fi
 if ((${#tailnet_interfaces[@]} != 1)); then
   echo 'expected one interface with an address in 100.103.44.0/24' >&2
   exit 1

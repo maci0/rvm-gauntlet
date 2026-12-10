@@ -86,9 +86,9 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
 - **Code run on the machine:** embedded `setup.sh`, `run.sh`, `launch.sh`, and
   `profile_*.sh`/`profile_*.py` (`internal/remote/remote.go` `//go:embed`, `profiles`,
   `ProfileScript`); the operator's `--profile-file`; `sortie ssh` commands.
-- **Repo scripts:** `scripts/sortie-git-safe.sh` (operator-run hardened `git` wrapper, shellchecked
-  by `make check`). `scripts/grok-*.sh` are experiment helpers for the Grok cluster docs: not
-  release assets, not in the `make check` shellcheck pass, not reviewed by this model.
+- **Repo scripts:** `scripts/sortie-git-safe.sh` (operator-run hardened `git` wrapper) and
+  `scripts/grok-*.sh`, all shellchecked by `make check`. The `grok-*.sh` helpers for the Grok
+  cluster docs are not release assets and are not reviewed by this model.
 
 ### 2.2 Inputs that arrive from outside a trust boundary
 

@@ -29,7 +29,8 @@ approved=$(jq -c '.approved' <<< "$route")
 if [[ $approved == "[\"$cidr\"]" ]]; then
   printf '%s already serves %s\n' "$node" "$cidr"
 elif [[ $approved == '[]' ]]; then
-  docker exec "$container" headscale nodes approve-routes --identifier "$(jq -r '.id' <<< "$route")" --routes "$cidr"
+  id=$(jq -er '.id' <<< "$route")
+  docker exec "$container" headscale nodes approve-routes --identifier "$id" --routes "$cidr"
 else
   echo "$node has other approved routes. Review the Headscale node before changing them." >&2
   exit 1

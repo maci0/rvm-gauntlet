@@ -257,10 +257,10 @@ vuln:
 # DeprecationWarning) gate failures.
 # shellcheck runs at -S style (strictest; default is warning) plus the optional checks the
 # tree passes: masked-return and set-e-suppression catch real defects, the rest is
-# hygiene. One flag list covers every shell file the gate owns (internal/remote/*.sh and
-# scripts/sortie-git-safe.sh). check-unassigned-uppercase and require-double-brackets run
-# in a second shellcheck over sortie-git-safe.sh only: run.sh/setup.sh read vars rendered
-# into the sourced vars file, and they (bash) use [ throughout. In #!/bin/sh
+# hygiene. One flag list covers every shell file in the tree (internal/remote/*.sh and
+# scripts/*.sh). check-unassigned-uppercase and require-double-brackets run in a second
+# shellcheck over scripts/*.sh only: run.sh/setup.sh read vars rendered into the sourced
+# vars file, and they (bash) use [ throughout. In #!/bin/sh
 # require-double-brackets does not fire, so it gates a future bash-style edit.
 # require-variable-braces stays off (fails on this tree: mass style rewrite).
 # add-default-case: every case has an explicit *) arm (empty for fall-through), so a new
@@ -294,9 +294,9 @@ check:
 	( gate_run vet go vet ./... ) & pids="$$pids vet:$$!"; \
 	( gate_run go-fix go fix -diff ./... ) & pids="$$pids go-fix:$$!"; \
 	( gate_run mod-tidy go mod tidy -diff ) & pids="$$pids mod-tidy:$$!"; \
-	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/sortie-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
+	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/*.sh ) & pids="$$pids shellcheck:$$!"; \
 	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
-	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/sortie-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
+	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/*.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
 	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py internal/remote/*.py ) & pids="$$pids py-compile:$$!"; \
 	gate_wait "$$pids" || exit 1; \
 	$(MAKE) test || exit 1; \
