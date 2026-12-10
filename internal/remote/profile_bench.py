@@ -3,9 +3,11 @@
 
 Run with cwd = the session dir ~/.sortie/<id>. Extra arguments are ignored with a warning.
 Human-readable lines go to stderr (same names as the documented recipe); the last stdout
-line is one JSON object with system facts and every metric (name, unit, value).
+line is one JSON object with system facts, the workload sizes, this script's SHA-256 (so a
+saved run names the code that made it) and every metric (name, unit, value).
 Linux x86_64 only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the documented
-recipe does, so its numbers stay comparable.
+recipe does, so its numbers stay comparable. A download that is not HTTP 200 or is under
+1 MiB is reported in errors, never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
@@ -44,6 +46,9 @@ HASH_BLOCK = 4 * MiB
 DOWNLOAD_URL = "https://github.com/maci0/sortie/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
 CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
 CURL_TIMEOUT_S = 45
+# The pinned asset is 20,873,516 bytes (docs/vm-benchmarks.md). A response far under that is
+# an error page or a cut transfer, so it is refused instead of reported as a download rate.
+DOWNLOAD_MIN_BYTES = 1 << 20
 
 # Geekbench 6.7.1 Linux tarball from Primate Labs' CDN. SHA-256 pinned at first download on
 # 2026-12-09, not vendor-published (Primate Labs publishes no checksum).
@@ -75,6 +80,12 @@ def say(line: str) -> None:
 def fail(message: str, code: int) -> None:
     say(f"bench profile: {message}")
     sys.exit(code)
+
+
+def script_sha256() -> str:
+    """SHA-256 of the profile running, so a saved report names the workload code that made it."""
+    with open(os.path.abspath(__file__), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
@@ -191,6 +202,18 @@ def bench_disk(metrics: list[dict[str, Any]], scale: Scale) -> None:
             os.close(fd)
 
 
+def curl_fields(report: str) -> dict[str, str]:
+    """CURL_FORMAT fields, refusing a response that is not the whole pinned asset (HTTP 200)."""
+    fields = dict(kv.split("=", 1) for kv in report.split())
+    code = int(fields["code"])
+    nbytes = int(fields["bytes"])
+    if code != 200:
+        raise OSError(f"HTTP {code}, want 200")
+    if nbytes < DOWNLOAD_MIN_BYTES:
+        raise OSError(f"downloaded {nbytes} bytes, under the {DOWNLOAD_MIN_BYTES}-byte asset floor")
+    return fields
+
+
 def bench_https(metrics: list[dict[str, Any]]) -> None:
     if shutil.which("curl") is None:
         raise OSError("curl is not on PATH")
@@ -201,7 +224,7 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
     say(f"HTTPS {out.stdout.strip()}")
     if out.returncode != 0:
         raise OSError(f"curl exited {out.returncode}")
-    fields = dict(kv.split("=", 1) for kv in out.stdout.split())
+    fields = curl_fields(out.stdout)
     metrics.append({"name": "https_download", "unit": "bytes/s", "value": float(fields["Bps"])})
     metrics.append({"name": "https_time_to_first_byte", "unit": "s", "value": float(fields["first_byte_s"])})
     metrics.append({"name": "https_total_time", "unit": "s", "value": float(fields["total_s"])})
@@ -300,12 +323,14 @@ def main() -> int:
     cpus = len(os.sched_getaffinity(0))
     say("BENCH_START")
     report: dict[str, Any] = {"profile": "geekbench" if geekbench_only else "bench",
+                              "script_sha256": script_sha256(),
                               "system": system_facts(cpus)}
     metrics: list[dict[str, Any]] = []
     errors: dict[str, str] = {}
     if not geekbench_only:
         scale = SCALES[scale_name]
         report["scale"] = scale_name
+        report["workload"] = scale._asdict()
         bench_cpu(metrics, scale, cpus)
         bench_memory(metrics, scale)
         try:

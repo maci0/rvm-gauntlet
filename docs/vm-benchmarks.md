@@ -14,7 +14,7 @@ Antigravity's agent refused tailcat before SSH could connect. Managed commands w
 
 ## Results
 
-Three fresh Linux x86_64 VMs per provider, one pass each; arithmetic means. SHA-256 processed 512 MiB per thread; memory copied 64 MiB 64 times. Disk used a 256 MiB temporary file with 1 MiB direct I/O, a write sync, and 4,096 seeded random reads at QD1. HTTPS downloaded the same 20,873,516-byte GitHub release binary each time (HTTP 200). Storage caches, location, and load can affect results.
+Three fresh Linux x86_64 VMs per provider, one pass each; arithmetic means. Each metric is one sample, and no run was made against itself, so the noise floor is unknown: treat a difference smaller than a rerun on the same VM as unmeasured, not as a provider difference. SHA-256 processed 512 MiB per thread; memory copied 64 MiB 64 times. Disk used a 256 MiB temporary file with 1 MiB direct I/O, a write sync, and 4,096 seeded random reads at QD1. HTTPS downloaded the same 20,873,516-byte GitHub release binary each time (HTTP 200); a response that is not HTTP 200 or is under 1 MiB is recorded as an error, never as a rate. Storage caches, location, and load can affect results.
 
 | Metric | Grok 1 | Grok 2 | Grok 3 | Grok mean | Antigravity 1 | Antigravity 2 | Antigravity 3 | Antigravity mean |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -31,7 +31,7 @@ Three fresh Linux x86_64 VMs per provider, one pass each; arithmetic means. SHA-
 
 ## Reproduce
 
-The `bench` profile runs the same workloads and sizes and ends with one JSON line of results:
+The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which also carries the resolved sizes (`workload`) and the profile's SHA-256 (`script_sha256`), so a saved report names the code and sizes behind it and `https_bytes` can be checked against 20,873,516:
 
 ```sh
 sortie up --profile=bench --detach

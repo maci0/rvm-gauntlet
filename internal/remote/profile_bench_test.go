@@ -93,6 +93,99 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	}
 }
 
+// TestBenchProfileHTTPSNamesTheDownload runs the HTTPS step against a stub curl printing the
+// documented format line, so it needs no network: the metrics come from that line, and the
+// report also names the workload sizes and the profile's SHA-256, so a saved run can be
+// matched to the code and sizes that produced it.
+func TestBenchProfileHTTPSNamesTheDownload(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	const line = "code=200 bytes=20873516 Bps=79363174 first_byte_s=0.188640 total_s=0.266699"
+	stub := stubDir(t, map[string]string{"curl": "echo '" + line + "'\n"})
+	r := runProfile(t, "profile_bench.py", stub, t.TempDir(), []string{"BENCH_SCALE=small"}, nil)
+	if !strings.Contains(r.stderr, "HTTPS "+line) {
+		t.Errorf("stderr lacks the curl report: %q", r.stderr)
+	}
+	var report struct {
+		ScriptSHA256 string `json:"script_sha256"`
+		Workload     struct {
+			HashBlocks  int `json:"hash_blocks"`
+			RandomReads int `json:"random_reads"`
+		} `json:"workload"`
+		Metrics []struct {
+			Name  string  `json:"name"`
+			Value float64 `json:"value"`
+		} `json:"metrics"`
+		Errors map[string]string `json:"errors"`
+	}
+	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("stdout has %d lines, want only the JSON report: %q", len(lines), r.stdout)
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &report); err != nil {
+		t.Fatalf("last stdout line is not JSON: %v: %q", err, lines[0])
+	}
+	if len(report.ScriptSHA256) != 64 {
+		t.Errorf("script_sha256 %q, want a hex SHA-256", report.ScriptSHA256)
+	}
+	if report.Workload.HashBlocks != 2 || report.Workload.RandomReads != 64 {
+		t.Errorf("workload %+v, want the small scale's sizes", report.Workload)
+	}
+	got := map[string]float64{}
+	sawBytes := false
+	for _, m := range report.Metrics {
+		got[m.Name] = m.Value
+		if m.Name == "https_bytes" && m.Value == 20873516 {
+			sawBytes = true
+		}
+	}
+	for name, want := range map[string]float64{
+		"https_download":           79363174,
+		"https_time_to_first_byte": 0.18864,
+		"https_total_time":         0.266699,
+	} {
+		if got[name] != want {
+			t.Errorf("metric %s = %v, want %v", name, got[name], want)
+		}
+	}
+	if !sawBytes {
+		t.Errorf("https_bytes = %v, want the transfer size 20873516", got["https_bytes"])
+	}
+	if report.Errors["https"] != "" {
+		t.Errorf("https error %q on a 200 download", report.Errors["https"])
+	}
+}
+
+// TestBenchProfileHTTPSRefusesNonAsset checks a response that is not the pinned asset (an error
+// page, a cut transfer) is reported in errors and never as a download rate: a rate from it
+// would read as a network measurement of the wrong body.
+func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	for _, c := range []struct {
+		name, line, want string
+	}{
+		{"status", "code=503 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "HTTP 503, want 200"},
+		{"short", "code=200 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "1048576-byte asset floor"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stub := stubDir(t, map[string]string{"curl": "echo '" + c.line + "'\n"})
+			r := runProfile(t, "profile_bench.py", stub, t.TempDir(), []string{"BENCH_SCALE=small"}, nil)
+			if r.code != 1 {
+				t.Fatalf("exit %d, want 1: %q", r.code, r.stderr)
+			}
+			if !strings.Contains(r.stderr, "HTTPS_ERROR ") || !strings.Contains(r.stderr, c.want) {
+				t.Errorf("stderr lacks the refused download %q: %q", c.want, r.stderr)
+			}
+			if strings.Contains(r.stdout, "https_") {
+				t.Errorf("a refused download was reported as a rate: %q", r.stdout)
+			}
+		})
+	}
+}
+
 func TestBenchProfileRejectsEnv(t *testing.T) {
 	for _, c := range []struct {
 		env  []string
