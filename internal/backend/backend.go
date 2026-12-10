@@ -65,7 +65,8 @@ type Env struct {
 	Now func() time.Time
 }
 
-// Backend is one kind of machine.
+// Backend is one kind of machine. A backend with a readable failure cause also
+// implements StatusErr(ctx, s) (Status, error), read through StatusErrOf.
 type Backend interface {
 	// Cloud reports whether the machine is a disposable VM held by a cloud agent. Cloud machines get a
 	// release file that ends the agent's turn; a server you own does not.
@@ -78,9 +79,6 @@ type Backend interface {
 	// Status reports the machine's state. status and ls bound it with a one-minute context
 	// (probeTimeout); provisionCloud passes its launch context. Implementations should still return promptly.
 	Status(ctx context.Context, s *session.Session) Status
-	// Backends with a readable failure cause also implement optional
-	// StatusErr(ctx, s) (Status, error), read through StatusErrOf: Status
-	// plus the error that made an Unknown state unreadable.
 	// Release gives the machine back: ends the cloud agent, or nothing for a server you own.
 	Release(ctx context.Context, s *session.Session) error
 }

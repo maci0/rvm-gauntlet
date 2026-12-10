@@ -43,7 +43,7 @@ var profileEnvs = map[string]profileEnv{
 // as in launch.sh's export loop and docker's --env-file. A nil file has no pairs.
 func envValues(b []byte) map[string]string {
 	vals := make(map[string]string, bytes.Count(b, []byte("\n"))+1)
-	for _, line := range bytes.Split(b, []byte("\n")) {
+	for line := range bytes.SplitSeq(b, []byte("\n")) {
 		if len(line) == 0 || line[0] == '#' {
 			continue
 		}
