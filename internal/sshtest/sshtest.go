@@ -149,8 +149,15 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 		// kill: a grandchild inherits ch as stdout/stderr, and killing only
 		// bash leaves it pinning the copy goroutines (and Wait) past the
 		// hangup.
+		// killMu orders the kill against cmd.Wait: a watcher woken by a hangup
+		// can run after Wait reaped the child, and the kernel may already have
+		// handed the pid (or its process group) to another process.
+		var killMu sync.Mutex
+		reaped := false
 		killTree := func() {
-			if cmd.Process == nil {
+			killMu.Lock()
+			defer killMu.Unlock()
+			if reaped || cmd.Process == nil {
 				return
 			}
 			if err := killGroup(cmd.Process.Pid); err != nil {
@@ -177,6 +184,9 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 				}
 			})
 			err = cmd.Wait()
+			killMu.Lock()
+			reaped = true
+			killMu.Unlock()
 			close(done)
 			wg.Wait()
 		}
