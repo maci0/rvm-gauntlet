@@ -122,11 +122,19 @@ func TestSchemaEntries(t *testing.T) {
 	slices.Sort(want)
 	var got []string
 	kinds := map[string]int{}
+	used := map[string]bool{}
 	for _, k := range errorKinds {
 		kinds[k.Kind] = k.ExitCode
 	}
 	for _, c := range schemaCommands {
 		got = append(got, c.Name)
+		// Main reports these for any command: a bad flag or argument, a failed
+		// stdout write, an interrupt, any other failure.
+		for _, k := range []string{kindUsage, kindIO, kindInterrupted, kindInternal} {
+			if !slices.Contains(c.Errors, k) {
+				t.Errorf("%s: every command can report %s, but the entry omits it", c.Name, k)
+			}
+		}
 		switch c.OutputKind {
 		case "data":
 			if c.Cardinality == "" || len(c.OutputFields) == 0 || c.MediaType != "" {
@@ -146,6 +154,7 @@ func TestSchemaEntries(t *testing.T) {
 			if _, ok := kinds[k]; !ok {
 				t.Errorf("%s: undeclared error kind %s", c.Name, k)
 			}
+			used[k] = true
 		}
 		if c.RequiresTTY && !slices.Contains(c.Errors, kindTTYRequired) {
 			t.Errorf("%s: requires_tty without tty_required", c.Name)
@@ -157,6 +166,13 @@ func TestSchemaEntries(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("schema commands %v, dispatch commands %v", got, want)
+	}
+	// A registered kind no command lists is invisible to a client reading the
+	// document one command at a time.
+	for kind := range kinds {
+		if !used[kind] {
+			t.Errorf("error kind %s is registered but no command declares it", kind)
+		}
 	}
 	for code := range maps.Values(kinds) {
 		if code == exitUpdateAvailable {
