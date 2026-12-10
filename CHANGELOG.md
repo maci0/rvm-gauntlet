@@ -7,7 +7,12 @@ tagged `vX.Y.Z`; the tag, embedded version string and section here
 match, and `.github/workflows/release.yml` refuses to publish a tag
 with no section here.
 
-## Unreleased
+## 0.14.0
+
+### Added
+
+- External provider backend (`--backend=provider`, `--provider=NAME` or `$SORTIE_PROVIDER`, repeatable `--provider-opt=KEY=VALUE`): delegates machine lifecycle (`provision`, `status`, `release`) over stdio JSON to a `sortie-provider-<NAME>` executable on `PATH` and connects over direct TCP SSH without `ntfy` or `tailcat`. Provider names are restricted to lowercase ASCII letters, digits and hyphens so session files cannot name arbitrary paths or flags; early `{"handle":...}` lines persist immediately for rollback on interrupt.
+- Per-session pinned SSH host key (`host_key` on session records and `vm.Conn`): external providers can return an ephemeral machine's SSH host public key (`"<type> <base64>"`) for cryptographic verification on every dial without modifying `~/.ssh/known_hosts`.
 
 ### Fixed
 
