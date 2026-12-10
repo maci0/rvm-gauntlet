@@ -5,7 +5,10 @@ Usage: check_changelog.py <version> [changelog]   (default CHANGELOG.md)
 
 The section for <version> must exist and carry at least one non-blank,
 non-heading line: AGENTS.md requires the section to be non-empty, and a
-header-only section must not publish an empty release note.
+header-only section must not publish an empty release note. No version
+may have two sections: a release commit that adds the section without
+renaming `## Unreleased` leaves the old entries behind, and the gate and
+the release notes read only the first.
 """
 
 import re
@@ -45,6 +48,22 @@ def section_has_content(text: str, version: str) -> bool:
     return False
 
 
+def duplicate_versions(text: str) -> list[str]:
+    """Versions with more than one `## X.Y.Z` heading, in file order."""
+    seen: set[str] = set()
+    dupes: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith("## "):
+            continue
+        name = line[3:]
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", name):
+            continue
+        if name in seen and name not in dupes:
+            dupes.append(name)
+        seen.add(name)
+    return dupes
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print("usage: check_changelog.py <version> [changelog]", file=sys.stderr)
@@ -59,6 +78,10 @@ def main() -> int:
         return 1
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         print(f"check_changelog: version {version!r} is not X.Y.Z", file=sys.stderr)
+        return 1
+    dupes = duplicate_versions(text)
+    if dupes:
+        print(f"check_changelog: CHANGELOG.md has more than one section for {', '.join(dupes)}", file=sys.stderr)
         return 1
     if not section_has_content(text, version):
         print(f"check_changelog: CHANGELOG.md has no non-empty section for {version}", file=sys.stderr)
@@ -85,7 +108,12 @@ def _run_tests() -> None:
     assert section_has_content(invisible_only, "0.2.0") is False
     invisible_cgj = "# Changelog\n\n## 0.2.0\n\n\u034f\n\n## 0.1.1\n"
     assert section_has_content(invisible_cgj, "0.2.0") is False
-
+    # A version keeps one section; Unreleased and the header are not versions.
+    assert duplicate_versions(populated) == []
+    assert duplicate_versions("# Changelog\n\n## Unreleased\n\n- x\n\n## 0.1.1\n\n- y\n") == []
+    assert duplicate_versions("# Changelog\n\n## 0.2.0\n\n- a\n\n## 0.1.1\n\n- b\n\n## 0.2.0\n\n- c\n") == ["0.2.0"]
+    assert duplicate_versions("# Changelog\n\n## 0.2.0\n\n- a\n\n## 0.2.0\n\n- b\n\n## 0.2.0\n\n- c\n") == ["0.2.0"]
+    assert duplicate_versions("# Changelog\n\n## 0.2\n\n- a\n\n## 0.2\n\n- b\n") == []
 
 
 if __name__ == "__main__":

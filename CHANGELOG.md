@@ -2,10 +2,35 @@
 
 Notable changes to sortie, which follows [Semantic Versioning](https://semver.org/):
 while 0.x, minor releases may break interfaces, and any change that
-breaks a released interface is listed under "Breaking". Releases are
-tagged `vX.Y.Z`; the tag, embedded version string and section here
-match, and `.github/workflows/release.yml` refuses to publish a tag
-with no section here.
+breaks a released interface is listed under "Breaking". Changes land
+under `## Unreleased`, which the release commit renames to the version.
+Releases are tagged `vX.Y.Z`; the tag, embedded version string and
+section here match, and `.github/workflows/release.yml` refuses to
+publish a tag with no section here.
+
+## Unreleased
+
+### Added
+
+- An unknown command names the command one or two edits away (`unknown command; did you mean "status"?`) on the top level, `help CMD` and `schema CMD`; the token typed is never echoed.
+- `up` checks a script profile's env-file contract before it provisions: `k0s` needs `K0S_TOKEN`, `nomad` needs `NOMAD_SERVERS`, and `bench`/`geekbench` need both `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` or neither, so a missing key fails locally instead of as exit 2 on the machine. A leading UTF-8 BOM in `--env-file` is dropped before the check and the upload.
+
+### Changed
+
+- A session record whose `host_key` names any backend but `provider` is refused at load: only the provider backend writes one, and a pin replaces the `~/.ssh/known_hosts` check.
+
+### Fixed
+
+- Under `-o json`, a flag-parse error from `wait`, `rm` or `update` prints only the error envelope, naming the bad flag, instead of the flag package's usage prose before it; `-o`/`--output` after the command names itself a global flag and its place (`sortie -o json ls`) instead of failing as unknown.
+- `sortie schema` declares `io` and the kinds every command reports (`usage`, `io`, `interrupted`, `internal`); `sortie schema list` prints `ls`'s entry.
+- A `go install .../cmd/sortie@vX.Y.Z` binary reports the module version instead of `dev`, so its sessions record their launcher and `update` compares the right version; the release job fails when the shipped binary's `version` disagrees with the tag.
+- The `bench` profile reports an HTTPS error instead of a download rate when the pinned asset answers anything but HTTP 200 or arrives under 1 MiB, names its `python3` 3.9+ floor instead of dying mid-run, keeps a mount name holding U+2028 or U+00A0 from splitting the mount parse, and writes `$HOME` as `~` in report paths and errors. Its report gains `script_sha256` and the workload sizes.
+- A launch that cannot enter its workdir releases the `running` claim, so a retry runs the profile instead of silently doing nothing.
+- A non-UTF-8 branch is refused at launch instead of failing the session save.
+- Provider `provision` on a session that already records handle and address is a no-op, so a replay after an ambiguous failure cannot ask the plugin for a second machine; a plugin that breaks the stdout contract reports the protocol error beside its exit status.
+- `agy` release names the tmux session and the log path it failed on.
+- `doctor` reports a missing home directory instead of stat'ing backend files under a temp dir.
+- `grok-keepalive.sh` accepts the legacy `MMDD-HHMMSS` session ID stored sessions still carry and names a `SORTIE_KEEPALIVE_BIN` missing from `PATH` before the loop; the headscale-forward, tailscale-CNI and pod-route helpers name a missing tool and exit before any side effect.
 
 ## 0.14.0
 
