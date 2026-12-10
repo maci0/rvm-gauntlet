@@ -93,6 +93,22 @@ def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, la
     say(f"{label} {value:.2f}")
 
 
+def redact_home(text: str) -> str:
+    """$HOME collapsed to ~ in report paths and errors, which are saved and shared:
+    the expanded session dir names the login user. A $HOME2 sibling keeps its name."""
+    home = os.path.expanduser("~").rstrip(os.sep) or os.sep
+    out: list[str] = []
+    i = 0
+    while True:
+        j = text.find(home, i)
+        if j < 0:
+            out.append(text[i:])
+            return "".join(out)
+        rest = text[j + len(home):]
+        out.append(text[i:j] + ("~" if rest == "" or rest.startswith(os.sep) else home))
+        i = j + len(home)
+
+
 def mounts() -> list[tuple[str, str]]:
     """(mount point, fs type) from /proc/self/mounts, octal escapes decoded."""
     out = []
@@ -116,7 +132,7 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
         )[1]
         st = os.statvfs(real)
         facts.append({
-            "path": path,
+            "path": redact_home(path),
             "type": fstype,
             "total_bytes": st.f_blocks * st.f_frsize,
             "free_bytes": st.f_bavail * st.f_frsize,
@@ -336,16 +352,16 @@ def main() -> int:
         try:
             bench_disk(metrics, scale)
         except OSError as err:
-            errors["disk"] = str(err)
-            say(f"DISK_ERROR {err}")
+            errors["disk"] = redact_home(str(err))
+            say(f"DISK_ERROR {redact_home(str(err))}")
         if os.environ.get("BENCH_SKIP_NET") == "1":
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
             try:
                 bench_https(metrics)
             except (OSError, KeyError, ValueError) as err:
-                errors["https"] = str(err)
-                say(f"HTTPS_ERROR {err}")
+                errors["https"] = redact_home(str(err))
+                say(f"HTTPS_ERROR {redact_home(str(err))}")
     code = 0
     if geekbench:
         try:
@@ -353,8 +369,8 @@ def main() -> int:
             if report["geekbench"]["exit_code"] != 0:
                 code = 1
         except (OSError, tarfile.TarError) as err:
-            errors["geekbench"] = str(err)
-            say(f"GEEKBENCH_ERROR {err}")
+            errors["geekbench"] = redact_home(str(err))
+            say(f"GEEKBENCH_ERROR {redact_home(str(err))}")
             code = 1
     say("BENCH_END")
     report["metrics"] = metrics

@@ -2,10 +2,46 @@ package remote
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+// TestBenchRedactHome: the JSON report and its DF/error lines are saved and shared, so an
+// absolute path under $HOME collapses to ~ instead of naming the login user.
+func TestBenchRedactHome(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+bad = 0
+for got, want in [
+    (profile_bench.redact_home("/home/janeq/.sortie/sess1"), "~/.sortie/sess1"),
+    (profile_bench.redact_home("/home/janeq"), "~"),
+    (profile_bench.redact_home("/home/janeq2/x"), "/home/janeq2/x"),
+    (profile_bench.redact_home("/var/tmp/x"), "/var/tmp/x"),
+    (profile_bench.redact_home("open /home/janeq/.sortie/g: denied"), "open ~/.sortie/g: denied"),
+]:
+    if got != want:
+        print(repr(got), "want", repr(want))
+        bad = 1
+sys.exit(bad)
+`
+	cmd := exec.Command(py, "-c", probe, dir)
+	cmd.Env = []string{"HOME=/home/janeq", "PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("redact_home: %v: %s", err, out)
+	}
+}
 
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
 // skipped (curl is guarded) and checks the final stdout line is the JSON report. The disk
@@ -56,8 +92,13 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	if s.VCPUs < 1 || s.MemTotalKiB < 1 || s.Uname != "Linux x86_64" {
 		t.Errorf("system facts %+v", s)
 	}
-	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[2].Path != "/var/tmp" {
-		t.Errorf("df %+v, want /, the session dir, /var/tmp", s.DF)
+	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[1].Path != "~/.sortie/sess1" || s.DF[2].Path != "/var/tmp" {
+		t.Errorf("df %+v, want /, ~/.sortie/sess1, /var/tmp", s.DF)
+	}
+	// The report and the DF lines are saved and shared: the session dir must not
+	// carry the login user's home path into them.
+	if strings.Contains(r.stdout+r.stderr, r.home) {
+		t.Errorf("output names the home directory %q:\n%s%s", r.home, r.stdout, r.stderr)
 	}
 	for _, d := range s.DF {
 		if d.Type == "" || d.TotalBytes <= 0 {

@@ -31,7 +31,7 @@ Three fresh Linux x86_64 VMs per provider, one pass each; arithmetic means. Each
 
 ## Reproduce
 
-The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which also carries the resolved sizes (`workload`) and the profile's SHA-256 (`script_sha256`), so a saved report names the code and sizes behind it and `https_bytes` can be checked against 20,873,516:
+The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which carries the resolved sizes (`workload`), the profile's SHA-256 (`script_sha256`) and `~`-collapsed paths, so a shared report names the code and sizes behind it without the login user, and `https_bytes` can be checked against 20,873,516:
 
 ```sh
 sortie up --profile=bench --detach
