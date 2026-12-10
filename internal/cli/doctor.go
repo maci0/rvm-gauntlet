@@ -98,8 +98,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	gauntlet := f.profile == ""
 	needRepo := gauntlet || f.backend == "grok"
 	home, herr := textbound.HomeDir()
+	// With no home, the per-backend files below name no operator path: report
+	// the cause instead of probing an anchor (a planted file there would pass
+	// while a launch refuses), as the microagent config check does.
+	var homeErr error
 	if herr != nil {
-		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
+		homeErr = fmt.Errorf("home directory: %w", herr)
 	}
 	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
 	exists := func(p string) error {
@@ -108,6 +112,14 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			return textbound.RedactFSErr(err)
 		}
 		return nil
+	}
+	// homeFile checks one of a backend's files under home; with no home it
+	// reports the cause rather than stat a cwd-relative path.
+	homeFile := func(rel string) error {
+		if homeErr != nil {
+			return homeErr
+		}
+		return exists(filepath.Join(home, rel))
 	}
 	// Built first so the SSH-key check matches the backend, as prepare does (it fails exactly
 	// when a launch would): a cloud VM accepts only the key file (FileKeyPubAndErr), an ssh server
@@ -205,7 +217,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 
 	checks = append(checks, check{name: "backend", err: berr})
-	if berr == nil && b.Cloud() {
+	if cloud {
 		// Derive the public half from the private key, as prepare does, so a
 		// bad key FAILs here rather than yielding an undialable VM; the check
 		// is named after the private key prepare validates.
@@ -221,7 +233,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// but other tools (ssh-agent, installers) read it and a stale one
 		// misleads hand checks.
 		if pubErr == nil {
-			if b2, rerr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); rerr == nil {
+			if b2, sibErr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); sibErr == nil {
 				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
 					checks = append(checks, check{name: "public key " + textbound.DisplayPath(keyPath+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + textbound.DisplayPath(keyPath) + " > " + textbound.DisplayPath(keyPath) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
 				}
@@ -230,16 +242,17 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	switch f.backend {
 	case "grok":
-		login := exists(filepath.Join(home, ".grok", "auth.json"))
-		checks = append(checks, check{name: "grok login", err: login})
-		if login == nil {
+		loginErr := homeFile(".grok/auth.json")
+		checks = append(checks, check{name: "grok login", err: loginErr})
+		if loginErr == nil {
 			checks = append(checks, a.grokAgentChecks(ctx)...)
 		}
 	case "agy":
+		settingsErr := homeFile(".gemini/antigravity-cli/settings.json")
 		checks = append(checks,
 			check{name: "agy on PATH", err: onPath("agy")},
 			check{name: "tmux on PATH", err: onPath("tmux")},
-			check{name: "agy settings", err: exists(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))})
+			check{name: "agy settings", err: settingsErr})
 	case "provider":
 		if berr == nil {
 			bin := backend.ProviderBinary(f.provider)

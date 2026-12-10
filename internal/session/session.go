@@ -257,7 +257,7 @@ func (s *Session) validate() error {
 			return fmt.Errorf("bad workdir")
 		}
 		if hasDotDotComponent(s.Workdir) {
-			return fmt.Errorf("workdir contains ..")
+			return fmt.Errorf("workdir has a .. component")
 		}
 		// setup.sh rm -rf's Workdir before publishing a fresh clone, so a
 		// crafted "/", "~" or broad path must not load: pin it to the
