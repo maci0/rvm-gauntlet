@@ -95,6 +95,8 @@ func TestGrokResumeOnlyFinished(t *testing.T) {
 		{"BACKGROUND_COMPOSER_STATUS_COMPLETED", false},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
+			// Resume locks in the cache dir; keep it out of the real $HOME.
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			var mu sync.Mutex
 			var followups []map[string]string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +140,7 @@ func TestGrokResumeOnlyFinished(t *testing.T) {
 
 // A failed follow-up is an error, not a claimed resume.
 func TestGrokResumeFollowupFails(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "AddAsyncFollowupBackgroundComposer") {
 			http.Error(w, `{"code":"internal"}`, http.StatusInternalServerError)

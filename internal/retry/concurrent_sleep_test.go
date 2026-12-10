@@ -36,7 +36,11 @@ func TestConcurrentSleepSwap(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 50 {
-				_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Millisecond}, func() error { return boom })
+				// Swapping the seam must not swallow the operation's
+				// failure: every retry run still reports boom.
+				if err := Do(context.Background(), Policy{Attempts: 2, Base: time.Millisecond}, func() error { return boom }); !errors.Is(err, boom) {
+					t.Errorf("Do = %v, want the operation's boom", err)
+				}
 			}
 		})
 	}

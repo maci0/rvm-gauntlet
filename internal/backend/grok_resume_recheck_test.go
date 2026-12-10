@@ -18,6 +18,7 @@ import (
 // Finished, the recheck fails with a permanent 400 (a 503 would burn the
 // read-only retry backoff).
 func TestGrokResumeRecheckErrorPropagates(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	var statusCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "GetBackgroundComposerInfo") {
