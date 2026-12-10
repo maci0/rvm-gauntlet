@@ -419,14 +419,14 @@ func (agy) Release(ctx context.Context, s *session.Session) error {
 			return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
 		}
 	} else if _, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
-		return err
+		return fmt.Errorf("kill tmux session %s: %w", tmuxName(s), err)
 	}
 	logPath, err := agyLog(s)
 	if err != nil {
 		return err
 	}
 	if err := os.Remove(logPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return fmt.Errorf("remove agy log %s: %w", textbound.DisplayPath(logPath), textbound.RedactFSErr(err))
 	}
 	return nil
 }

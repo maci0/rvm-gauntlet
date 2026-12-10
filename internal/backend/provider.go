@@ -266,9 +266,16 @@ func (b providerBackend) Provision(ctx context.Context, s *session.Session, env 
 	wg.Wait()
 	waitErr := cmd.Wait()
 	if waitErr != nil {
+		// Keep a protocol violation beside the exit status: "exit status 1"
+		// alone hides that the plugin's stdout broke the contract.
 		msg := providerStderrSummary(stderrBuf.String())
-		if msg != "" {
+		switch {
+		case msg != "" && parseErr != nil:
+			return fmt.Errorf("%s provision failed: %s (%w); %w", ProviderBinary(b.name), msg, waitErr, parseErr)
+		case msg != "":
 			return fmt.Errorf("%s provision failed: %s (%w)", ProviderBinary(b.name), msg, waitErr)
+		case parseErr != nil:
+			return fmt.Errorf("%s provision failed: %w; %w", ProviderBinary(b.name), waitErr, parseErr)
 		}
 		return fmt.Errorf("%s provision failed: %w", ProviderBinary(b.name), waitErr)
 	}
