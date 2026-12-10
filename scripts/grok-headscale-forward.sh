@@ -6,7 +6,16 @@ if (($# != 2)); then
   exit 2
 fi
 
-read -r relay < "$2"
+# Fail before the restart loop: a forwarder whose child can never start, or whose
+# health probe is missing, spins forever instead of saying why it is not relaying.
+command -v "$1" >/dev/null 2>&1 ||
+  { echo "tailcat binary not found: $1" >&2; exit 2; }
+command -v curl >/dev/null 2>&1 ||
+  { echo 'missing on this host: curl (the forward health check needs it)' >&2; exit 2; }
+if ! read -r relay < "$2" || [[ -z $relay ]]; then
+  echo "no relay address in $2" >&2
+  exit 2
+fi
 export TS_DEBUG_ALWAYS_USE_DERP=true
 child=
 stop() {

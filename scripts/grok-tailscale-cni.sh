@@ -14,6 +14,12 @@ if [[ ! $cidr =~ ^10\.244\.([0-9]{1,3})\.0/24$ ]] ||
   exit 2
 fi
 gateway=${cidr%.*}.1
+# Tools before any side effect: a missing tailscale binary would otherwise
+# install the bridge, firewall rules and conflist, then die without advertising
+# the pod route.
+for t in "$3" jq ip iptables install; do
+  command -v "$t" >/dev/null 2>&1 || { echo "missing on this host: $t" >&2; exit 1; }
+done
 bridge=sortiecni0
 cni_name=sortie-tailscale
 cni_path=/etc/cni/net.d/10-sortie-tailscale.conflist
