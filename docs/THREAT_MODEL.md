@@ -224,8 +224,9 @@ The provider backend runs a local executable and adds no listener to the binary.
 
 On the machine, `run.sh` and `launch.sh` claim a one-shot `running` marker with `noclobber` and skip
 when `exit-code` exists, and `setup.sh`/`launch.sh` skip when the tmux session is live, so a replay
-does not start the workload twice. These same-user files, which the workload can delete, are
-idempotency guards, not isolation.
+does not start the workload twice. The claim is synced, and a run that cannot enter its workdir
+releases it: only a started workload holds it. These same-user files, which the workload can delete,
+are idempotency guards, not isolation.
 
 ### Secrets flow
 

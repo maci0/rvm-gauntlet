@@ -16,7 +16,14 @@ if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; 
   exit 0
 fi
 sync || echo "sortie: failed to sync the running marker in $D; a crash replay may re-run gauntlet" >&2
-cd "$WORKDIR" || exit 1
+# The claim is ours alone (a second run.sh exits in the guard above), so a run
+# that cannot start releases it: a marker left by a run that never reached
+# gauntlet, with no exit-code, would make every retry a silent no-op.
+if ! cd "$WORKDIR"; then
+  rm -f "$D/running"
+  echo "sortie: cannot enter $WORKDIR" >&2
+  exit 1
+fi
 # gauntlet sets GIT_SSH_COMMAND=ssh unless already set, which would override the checkout's
 # core.sshCommand (setup.sh's deploy-key command for alias sortie-github) and fail every push.
 if ssh_cmd=$(git config core.sshCommand); then
