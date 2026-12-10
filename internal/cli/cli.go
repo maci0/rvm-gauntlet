@@ -58,7 +58,7 @@ USAGE
   sortie ls|list                       list sessions, machine state and installed versions
   sortie rm [--force] [ID | AGENT | --all]
                                        stop the run, release the machine, delete its deploy key
-  sortie prune                         forget stopped Grok sessions and delete their deploy keys
+  sortie prune                         forget archived or cancelled Grok sessions, delete their deploy keys
   sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                        check local prerequisites for a backend and profile
   sortie update [--check]              replace this binary with the latest checksum-verified release
@@ -495,7 +495,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				// FlagSet owners: `help CMD` is exactly `CMD --help`.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:
-				return usageErrf("unknown command (see sortie --help)")
+				return unknownCommandErr(rest[0])
 			}
 		}
 		a.help()
@@ -515,7 +515,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	if name, _, _ := strings.Cut(cmd, "="); isHelpToken(cmd) || name == "--version" || name == "-version" {
 		return usageErrf("%s takes no value (see sortie --help)", name) // the bare spellings are dispatched above
 	}
-	return usageErrf("unknown command (see sortie --help)")
+	return unknownCommandErr(cmd)
 }
 
 // setUsage gives fs a Usage printing the usage line, flag defaults and an

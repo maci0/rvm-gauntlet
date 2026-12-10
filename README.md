@@ -34,7 +34,7 @@ sortie pull [ID]                     fetch a gauntlet run's commits and uncommit
 sortie ls|list                       list sessions, machine state and installed versions
 sortie rm [--force] [ID | AGENT | --all]
                                      stop the run, release the machine, delete its deploy key
-sortie prune                         forget stopped Grok sessions and delete their deploy keys
+sortie prune                         forget archived or cancelled Grok sessions, delete their deploy keys
 sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                      check local prerequisites for a backend and profile
 sortie update [--check]              replace this binary with the latest checksum-verified release

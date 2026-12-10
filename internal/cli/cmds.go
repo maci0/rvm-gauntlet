@@ -986,7 +986,7 @@ func (a *App) prune(ctx context.Context) error {
 			Removed []string `json:"removed"`
 		}{removed}))
 	} else if len(removed) == 0 && len(errs) == 0 {
-		fmt.Fprintln(a.Out, "no stopped sessions to prune")
+		fmt.Fprintln(a.Out, "no archived or cancelled Grok sessions to prune")
 	}
 	return errors.Join(errs...)
 }

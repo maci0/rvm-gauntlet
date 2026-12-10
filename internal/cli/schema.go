@@ -249,7 +249,7 @@ func (a *App) schema(args []string) error {
 			}
 		}
 		if cmds == nil {
-			return usageErrf("schema: unknown command (see sortie --help)")
+			return usageErrf("schema: %s", unknownCommandMsg(name))
 		}
 	}
 	return a.emit(schemaDoc{
