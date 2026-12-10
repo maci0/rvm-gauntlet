@@ -330,7 +330,7 @@ func TestNoGauntletSSH(t *testing.T) {
 		t.Fatalf("sessions = %+v, err = %v", all, err)
 	}
 	id := all[0].ID
-	if err := f.run("ssh", id, `test "$PWD" = "$HOME" && echo ready`); err != nil || f.out.String() != "ready\n" {
+	if err := f.run("ssh", id, `test "$(pwd -P)" = "$(cd && pwd -P)" && echo ready`); err != nil || f.out.String() != "ready\n" {
 		t.Fatalf("ssh: %v, output %q", err, f.out.String())
 	}
 	if err := f.run("wait", id); err == nil || !strings.Contains(err.Error(), "runs no profile") {
