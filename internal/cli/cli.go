@@ -365,6 +365,14 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
 	}
+	// -o/--output is documented before the command (schema global_args): after it,
+	// name the global flag instead of calling it unknown. A command token that is
+	// no command at all (a leading "--") stays an unknown command.
+	if cmd != "" && !isFlagArg(cmd) {
+		if tok, ok := misplacedGlobalOutput(cmd, rest); ok {
+			return usageErrf("%s is a global flag; put it before the command (sortie -o json %s)", tok, cmd)
+		}
+	}
 	// A relative XDG_STATE_HOME names no state dir: fail every
 	// store-backed command at startup (like cacheDir's relative rule)
 	// rather than silently use the home fallback store. Help/version/update
@@ -630,7 +638,9 @@ func stripDoubleDash(args []string) []string {
 // parseFlagsErr parses fs with output captured so help prints once to stdout
 // (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
 // The flag package already wrote the error and usage into buf, so the returned
-// usageError has empty text and Main prints nothing more in text mode.
+// usageError has empty text and Main prints nothing more in text mode. Under -o
+// json stderr carries only the error envelope, whose message is the flag
+// package's error line: a script parsing it gets one JSON object, not prose.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
@@ -639,6 +649,9 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, usageHeader)
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
+		}
+		if a.json {
+			return false, usageErrf("%s", err.Error())
 		}
 		// "sortie: " prefixes the error line only; usage lines stay bare.
 		fmt.Fprintf(a.Err, "sortie: %s", textbound.RedactHome(buf.String()))

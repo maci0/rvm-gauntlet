@@ -229,6 +229,9 @@ func (a *App) schema(args []string) error {
 	cmds := schemaCommands
 	if len(args) > 0 {
 		name := strings.Join(args, " ")
+		if name == "list" { // a documented alias of ls, which the document names once
+			name = "ls"
+		}
 		cmds = nil
 		for _, c := range schemaCommands {
 			if c.Name == name {
