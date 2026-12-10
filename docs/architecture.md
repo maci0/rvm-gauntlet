@@ -85,7 +85,7 @@ Known pins to watch: `tailscale.com` is pre-release (`v1.105.0-pre.…`) exactly
 
 Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `up` options (`host`). First add `"NAME"` to session's known-backend list (`knownBackends`): session validates stored files against it, and `Register` panics on unlisted names.
 
-- `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Cloud backends also set `s.Topic` before launch (persisted via `Env.Persist`, cleared once the address arrives), so a mid-provision rerun waits on the topic the running agent posts to, not a fresh one nobody posts to. Set `s.Agent` before anything can fail, so `Release` can clean up.
+- `Provision` must set `s.Transport`, `s.Addr` and `s.User`; a replay on a session that records a handle and address must not provision a second machine. Cloud backends also set `s.Topic` before launch (persisted via `Env.Persist`, cleared once the address arrives), so a mid-provision rerun waits on the topic the running agent posts to, not a fresh one nobody posts to. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches for `ReleaseFile` (`~/.sortie-release`, created by `run.sh` on exit unless `--keep`, or by `rm`'s wipe on a cloud VM); `provisionCloud` does the prompt and address wait for such backends.
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context (`probeTimeout`); `provisionCloud` passes its own launch context. `rm` bounds its SSH probe with that timeout via `runState`/`Probe` and does not call `Status`.
@@ -96,7 +96,7 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 
 The `provider` backend (`internal/backend/provider.go`) delegates machine lifecycle to an executable named `sortie-provider-<NAME>` on `PATH` (`--provider=NAME` or `SORTIE_PROVIDER`). `<NAME>` is restricted to `^[a-z0-9][a-z0-9-]{0,62}$` so stored session files cannot name paths or flags.
 
-- `sortie-provider-<NAME> provision`: receives `{"protocol":1,"session_id":"...","pubkey":"...","options":{"k":["v"]}}` on stdin and writes NDJSON objects to stdout. An early `{"handle":"..."}` line is persisted to `s.Agent` immediately for rollback on cancellation; the final object carries `handle`, `addr` (`host[:port]`), optional `user`, and optional `host_key` (`"<type> <base64>"`). Stderr lines are sanitized and forwarded to progress output.
+- `sortie-provider-<NAME> provision`: receives `{"protocol":1,"session_id":"...","pubkey":"...","options":{"k":["v"]}}` on stdin and writes NDJSON objects to stdout. An early `{"handle":"..."}` line is persisted to `s.Agent` immediately for rollback on cancellation; the final object carries `handle`, `addr` (`host[:port]`), optional `user`, and optional `host_key` (`"<type> <base64>"`). Stderr lines go to progress output, sanitized. A replay on the same session is a no-op once the handle and address are recorded; without the address the plugin sees the same `session_id` and must return that machine, not a second one.
 - `sortie-provider-<NAME> status <handle>`: prints `{"status":"running|stopped|refused|finished|failed|unknown","detail":"..."}`.
 - `sortie-provider-<NAME> release <handle>`: deletes the machine idempotently (exit 0 when already gone).
 

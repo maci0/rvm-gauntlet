@@ -137,7 +137,14 @@ func (b providerBackend) lookPath() (string, error) {
 // Provision invokes `sortie-provider-<name> provision` with JSON on stdin and
 // reads NDJSON status objects from stdout. An early object carrying only handle
 // is persisted immediately so rollback can release a half-provisioned machine.
+// A session that already records the handle and address is a no-op, so a
+// replay after an ambiguous failure cannot ask the plugin for a second machine
+// and orphan the first; without the address the plugin sees the same session_id
+// and must return that machine, not a new one.
 func (b providerBackend) Provision(ctx context.Context, s *session.Session, env Env) error {
+	if s.Agent != "" && s.Addr != "" {
+		return nil
+	}
 	binPath, err := b.lookPath()
 	if err != nil {
 		return err

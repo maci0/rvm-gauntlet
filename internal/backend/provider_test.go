@@ -219,3 +219,96 @@ func TestProviderRejectsBadResponses(t *testing.T) {
 		})
 	}
 }
+
+// TestProviderProvisionRerunConverges: a retry of Provision on a session that
+// already records the handle and address is a no-op. Asking the plugin again
+// would start a second machine that s.Agent no longer names, so nothing could
+// release it.
+func TestProviderProvisionRerunConverges(t *testing.T) {
+	calls := filepath.Join(t.TempDir(), "calls.txt")
+	hk := genTestPubKey(t)
+	writeStubProvider(t, "rerunbox", `
+case "$1" in
+  provision)
+    echo call >> "`+calls+`"
+    printf '{"handle":"vm-1","addr":"10.0.0.1:22","host_key":"`+hk+`"}\n'
+    ;;
+esac
+`)
+	b, err := New("provider", map[string]string{"provider": "rerunbox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session.Session{ID: "20261210-130003", Backend: "provider", Provider: "rerunbox"}
+	env := Env{PubKey: genTestPubKey(t)}
+	if err := b.Provision(context.Background(), s, env); err != nil {
+		t.Fatalf("first Provision: %v", err)
+	}
+	first := struct{ agent, addr, user, hostKey string }{s.Agent, s.Addr, s.User, s.HostKey}
+	if err := b.Provision(context.Background(), s, env); err != nil {
+		t.Fatalf("second Provision: %v", err)
+	}
+	after := struct{ agent, addr, user, hostKey string }{s.Agent, s.Addr, s.User, s.HostKey}
+	if after != first {
+		t.Errorf("rerun changed the session: %+v -> %+v", first, after)
+	}
+	raw, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(raw), "call"); got != 1 {
+		t.Errorf("plugin provisioned %d times, want 1", got)
+	}
+}
+
+// TestProviderProvisionReplayKeepsSessionID: without a recorded address the
+// plugin is asked again, and the request names the same logical operation so a
+// conforming plugin can return the machine it already made.
+func TestProviderProvisionReplayKeepsSessionID(t *testing.T) {
+	reqs := filepath.Join(t.TempDir(), "reqs")
+	writeStubProvider(t, "replaybox", `
+case "$1" in
+  provision)
+    cat >> "`+reqs+`"
+    echo >> "`+reqs+`"
+    printf '{"handle":"vm-1","addr":"10.0.0.1:22"}\n'
+    ;;
+esac
+`)
+	b, err := New("provider", map[string]string{"provider": "replaybox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session.Session{ID: "20261210-130004", Backend: "provider", Provider: "replaybox"}
+	env := Env{PubKey: genTestPubKey(t)}
+	if err := b.Provision(context.Background(), s, env); err != nil {
+		t.Fatalf("first Provision: %v", err)
+	}
+	s.Addr = "" // a crash before the address was recorded
+	if err := b.Provision(context.Background(), s, env); err != nil {
+		t.Fatalf("replay Provision: %v", err)
+	}
+	raw, err := os.ReadFile(reqs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []providerProvisionReq
+	for i, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var req providerProvisionReq
+		if err := json.Unmarshal([]byte(line), &req); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		got = append(got, req)
+	}
+	if len(got) != 2 {
+		t.Fatalf("provision requests = %d, want 2", len(got))
+	}
+	for i, req := range got {
+		if req.SessionID != s.ID {
+			t.Errorf("request %d session_id = %q, want %q", i, req.SessionID, s.ID)
+		}
+	}
+}
