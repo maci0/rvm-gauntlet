@@ -178,9 +178,12 @@ fmt:
 # -count=1 disables the cache, whose "(cached)" output has no per-test lines and would make
 # the summaries describe an older run. Greps are unanchored: subtest lines are indented.
 # Timing uses `python3 time.monotonic()` integer seconds (`date +%s` deltas break on a
-# clock step); CI job/step times are the record across runs. `[no test files]` packages are
-# listed apart from `--- SKIP` lines so they never count as skips.
+# clock step); a missing python3 fails the target up front, since an empty start time
+# would print a bogus elapsed and still exit 0. CI job/step times are the record across
+# runs. `[no test files]` packages are listed apart from `--- SKIP` lines so they never
+# count as skips.
 test:
+	@command -v python3 >/dev/null || { echo "make test: python3 not found on PATH; the timing/skip summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
 	TMPDIR=$(TEST_TMP) go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
@@ -213,6 +216,7 @@ test-one:
 # -count=1, -v into $(SCRATCH)/race-output.txt (a CI artifact), elapsed time,
 # slowest tests (with the same no-times note) and skips.
 race:
+	@command -v python3 >/dev/null || { echo "make race: python3 not found on PATH; the timing/skip summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
@@ -278,7 +282,8 @@ vuln:
 # then the python batch in parallel). Each step's output is buffered to its own file
 # and printed in fixed order with its monotonic elapsed time (and (FAILED)); any
 # failure stops the gate before the next batch. Batch members share no output path
-# and write nothing the others read (read-only diff/lint modes).
+# and write nothing the others read (read-only diff/lint modes). A step killed before
+# it writes its result file counts as failed, never as the previous step's status.
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
@@ -290,7 +295,7 @@ check:
 	echo "gofmt: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s"; \
 	mkdir -p $(SCRATCH); gd=$(SCRATCH)/.gate.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
 	gate_run() { _n=$$1; shift; _s=$$(python3 -c 'import time; print(int(time.monotonic()))'); "$$@" >"$$gd/$$_n.out" 2>&1; _e=$$?; echo "$$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - _s )) $$_e" >"$$gd/$$_n.res"; }; \
-	gate_wait() { failed=0; for spec in $$1; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; cat "$$gd/$$_n.out"; if [ $$_e -ne 0 ]; then echo "$$_n: $${_d}s (FAILED)"; failed=1; else echo "$$_n: $${_d}s"; fi; done; [ $$failed -eq 0 ]; }; \
+	gate_wait() { failed=0; for spec in $$1; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; _d=0; _e=1; read _d _e <"$$gd/$$_n.res" || :; cat "$$gd/$$_n.out"; if [ $$_e -ne 0 ]; then echo "$$_n: $${_d}s (FAILED)"; failed=1; else echo "$$_n: $${_d}s"; fi; done; [ $$failed -eq 0 ]; }; \
 	pids=""; \
 	( gate_run vet go vet ./... ) & pids="$$pids vet:$$!"; \
 	( gate_run go-fix go fix -diff ./... ) & pids="$$pids go-fix:$$!"; \
@@ -313,8 +318,9 @@ check:
 # cross reproduces the ci.yml cross job: vet, fix-diff and build every release target
 # plus windows/amd64, without running foreign binaries (`check` vets only the host GOOS).
 # Targets run concurrently, each to its own scratch binary, and print their elapsed
-# time; a failed target dumps its buffered log. The build uses the release LDFLAGS, so
-# a -ldflags or stripped-symbol problem shows here, not at tag time; VERSION stays dev.
+# time; a failed target, or one killed before it writes its result, dumps its buffered
+# log. The build uses the release LDFLAGS, so a -ldflags or stripped-symbol problem
+# shows here, not at tag time; VERSION stays dev.
 cross:
 	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.cross.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
 	pids=""; \
@@ -328,7 +334,7 @@ cross:
 	  pids="$$pids $$n:$$!"; \
 	done; \
 	failed=0; \
-	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "cross $$_n: $${_d}s (FAILED)"; failed=1; else echo "cross $$_n: $${_d}s"; fi; done; \
+	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; _d=0; _e=1; read _d _e <"$$gd/$$_n.res" || :; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "cross $$_n: $${_d}s (FAILED)"; failed=1; else echo "cross $$_n: $${_d}s"; fi; done; \
 	[ $$failed -eq 0 ]
 
 # dist/: one binary per platform plus checksums.txt, named as update expects.
