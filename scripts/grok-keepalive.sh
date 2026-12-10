@@ -7,8 +7,10 @@ SORTIE_KEEPALIVE_SECONDS sets the interval (default: 600)' >&2
   exit 2
 fi
 
+# Both shapes session.ValidID accepts: YYYYMMDD-HHMMSS, and the legacy MMDD-HHMMSS
+# still found in stored sessions.
 for id in "$@"; do
-  if [[ ! $id =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+  if [[ ! $id =~ ^([0-9]{8}|[0-9]{4})-[0-9]{6}$ ]]; then
     echo "invalid session ID: $id" >&2
     exit 2
   fi
