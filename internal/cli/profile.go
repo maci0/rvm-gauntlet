@@ -59,6 +59,11 @@ func (l *launch) readProfile() error {
 	if err != nil {
 		return fmt.Errorf("--env-file: %w", err)
 	}
+	// Drop one leading UTF-8 BOM (Windows editors): it is not part of the
+	// first key, and docker --env-file reads the bytes uploaded here, so the
+	// strip must reach both the check and the upload (as in
+	// backend.validPubkey and github.checksumFor), not just the check.
+	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
 	if err := checkEnvFile(b); err != nil {
 		return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
 	}

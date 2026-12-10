@@ -167,3 +167,26 @@ func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 		t.Errorf("ARGS = %q, %v; want --geekbench-only then the user's argument", args, err)
 	}
 }
+
+// TestReadProfileStripsEnvFileBOM: an env file saved with a BOM (Windows
+// editor) must validate and upload the same bytes, else its first line reads
+// as "\ufeffGREETING=hi" and launch.sh hands docker --env-file a key named
+// with the BOM.
+func TestReadProfileStripsEnvFileBOM(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "p.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := filepath.Join(dir, "env")
+	if err := os.WriteFile(env, []byte("\ufeffGREETING=hi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &launch{flags: runFlags{profile: remote.ProfileCustom, profileFile: script, envFile: env}}
+	if err := l.readProfile(); err != nil {
+		t.Fatalf("readProfile: %v", err)
+	}
+	if got := string(l.envFile); got != "GREETING=hi\n" {
+		t.Errorf("env file = %q, want the BOM stripped", got)
+	}
+}
