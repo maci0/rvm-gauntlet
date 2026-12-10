@@ -7,6 +7,13 @@ tagged `vX.Y.Z`; the tag, embedded version string and section here
 match, and `.github/workflows/release.yml` refuses to publish a tag
 with no section here.
 
+## Unreleased
+
+### Fixed
+
+- `rm --force` removes an `--image` session whose machine cannot reach Docker; plain `rm` refuses it with nothing removed, where both used to fail.
+- `rm` signals the PID in `profile.pid` only while that process is still the profile, so after a reboot or a crashed launcher it cannot stop an unrelated process.
+
 ## 0.13.0
 
 First release under the sortie name. Releases through 0.12.0 used the previous name; `git show v0.12.0:CHANGELOG.md` has their notes.

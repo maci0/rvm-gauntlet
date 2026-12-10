@@ -14,6 +14,7 @@ import (
 // converge, instead of failing forever on "already exists and is not
 // an empty directory". A complete clone (valid origin) is kept.
 func TestSetupScriptRerunAfterPartialClone(t *testing.T) {
+	machineOnly(t)
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "idp")
 	work := filepath.Join(home, ".sortie", "idp", "r")

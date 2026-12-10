@@ -1,6 +1,6 @@
 # sortie
 
-Go CLI that borrows a remote machine (Grok or Antigravity cloud VM, or an SSH server) and runs a launch profile on it (gauntlet, shell, k0s, nomad, bench, or a custom script). Layout: [docs/architecture.md](docs/architecture.md); provenance: [docs/provenance.md](docs/provenance.md); setup/PR gate: [CONTRIBUTING.md](CONTRIBUTING.md). `CLAUDE.md` symlinks here; edit `AGENTS.md` only.
+Go CLI that borrows a remote machine (Grok or Antigravity cloud VM, or an SSH server) and runs a launch profile on it (gauntlet, shell, k0s, nomad, bench, geekbench, or a custom script). Layout: [docs/architecture.md](docs/architecture.md); provenance: [docs/provenance.md](docs/provenance.md); setup/PR gate: [CONTRIBUTING.md](CONTRIBUTING.md). `CLAUDE.md` symlinks here; edit `AGENTS.md` only.
 
 ## Gates
 

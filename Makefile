@@ -134,8 +134,9 @@ endif
 SCRATCH := $(CURDIR)/.scratch
 # Test tempdirs live outside the tree: inside it, git discovery from a tempdir finds this
 # repo instead of "outside a repo" (and a dirty tree fails repo checks). Root is TMPDIR, TEMP
-# or TMP, else /tmp (POSIX only; Windows sets TEMP/TMP and has no /tmp).
-TEST_TMP := $(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp)))/sortie-test-tmp
+# or TMP, else /tmp (POSIX only; Windows sets TEMP/TMP and has no /tmp). Its trailing slash (macOS
+# TMPDIR) is dropped: a // in every test path breaks tests that compare paths with $HOME.
+TEST_TMP := $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp))))/sortie-test-tmp
 # go build -o sink for `cross`: /dev/null does not exist on Windows cmd/PowerShell hosts.
 ifeq ($(OS),Windows_NT)
 NULL_BIN := NUL

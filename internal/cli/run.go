@@ -501,11 +501,13 @@ func (a *App) rollback(s *session.Session, l *launch) {
 
 // stopRunCmd stops the run: a script profile first, then the tmux session and any container it started.
 // launch.sh records the profile's PID while it runs (no exit-code yet); a Nomad agent takes tmux's SIGHUP
-// as a config reload, and SIGTERM to a sudo-run agent reaches it through sudo.
+// as a config reload, and SIGTERM to a sudo-run agent reaches it through sudo. The PID is signalled only
+// while its cmdline names this session's profile: after a reboot or a launch.sh crash it is stale.
 func stopRunCmd(s *session.Session) string {
 	target := tmuxTarget(s)
 	d := qSessionDir(s)
-	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && [ -r %[1]s/profile.pid ]; then kill -TERM "$(cat %[1]s/profile.pid)" 2>/dev/null; fi; `, d) +
+	mark := remote.Quote(strings.TrimPrefix(sessionDirPath(s), "~/") + "/profile")
+	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && pid=$(cat %[1]s/profile.pid 2>/dev/null) && grep -qF -- %[2]s "/proc/$pid/cmdline" 2>/dev/null; then kill -TERM "$pid" 2>/dev/null; fi; `, d, mark) +
 		fmt.Sprintf("if tmux has-session -t %s 2>/dev/null; then tmux kill-session -t %s; fi", target, target)
 	if s.Image == "" {
 		return stop

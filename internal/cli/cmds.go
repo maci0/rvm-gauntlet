@@ -928,6 +928,18 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	return errors.Join(errs...)
 }
 
+// prunable reports whether b's provider confirms s's agent archived or cancelled; false for a backend
+// that cannot say. Tests swap it.
+var prunable = func(ctx context.Context, b backend.Backend, s *session.Session) (bool, error) {
+	check, ok := b.(interface {
+		Prunable(context.Context, *session.Session) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return check.Prunable(ctx, s)
+}
+
 // prune never contacts the guest or issues a release. Only a provider that
 // can confirm terminal state is eligible.
 func (a *App) prune(ctx context.Context) error {
@@ -945,14 +957,8 @@ func (a *App) prune(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
 			continue
 		}
-		check, ok := b.(interface {
-			Prunable(context.Context, *session.Session) (bool, error)
-		})
-		if !ok {
-			continue
-		}
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		stopped, err := check.Prunable(pctx, s)
+		stopped, err := prunable(pctx, b, s)
 		cancel()
 		if err == nil && stopped {
 			if s.Gauntlet() && gh == nil && ghErr == nil {
@@ -1162,7 +1168,11 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		return err
 	}
 	if err := v.RunCtx(ctx, stopRunCmd(s), nil, nil, nil); err != nil {
-		return fmt.Errorf("stop the remote run before saving its files: %w", err)
+		// A dead docker daemon fails the container check; --force must still get past it.
+		if !force {
+			return fmt.Errorf("stop the remote run before saving its files: %w (nothing was removed; --force removes it anyway)", err)
+		}
+		fmt.Fprintf(a.Err, "==> %s: cannot stop the remote run (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {

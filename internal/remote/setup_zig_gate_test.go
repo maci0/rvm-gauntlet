@@ -20,6 +20,7 @@ import (
 // ../ member, an escaping symlink, or an absolute symlink target are
 // refused before extraction and nothing escapes the staging dir.
 func TestSetupZigTarGate(t *testing.T) {
+	machineOnly(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test needs a POSIX shell")
 	}

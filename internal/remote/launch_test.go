@@ -12,6 +12,7 @@ import (
 // through docker run with the env file and session dir, its arguments intact, and the container's
 // exit status is recorded.
 func TestLaunchImage(t *testing.T) {
+	machineOnly(t)
 	t.Parallel()
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "id1")
@@ -56,6 +57,7 @@ func TestLaunchImage(t *testing.T) {
 // keys name launch.sh's own variables: the session's profile still runs with its own arguments, and
 // sees the env file's values.
 func TestLaunchEnvCannotRedirect(t *testing.T) {
+	machineOnly(t)
 	t.Parallel()
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "id1")
@@ -99,6 +101,7 @@ func TestLaunchEnvCannotRedirect(t *testing.T) {
 // TestLaunchRecordsProfilePID: run mode without an image writes the profile's own PID to
 // profile.pid, the process rm signals before it kills the tmux session.
 func TestLaunchRecordsProfilePID(t *testing.T) {
+	machineOnly(t)
 	t.Parallel()
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "id1")

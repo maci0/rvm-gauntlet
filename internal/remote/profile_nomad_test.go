@@ -66,6 +66,7 @@ func TestNomadProfileRejectsPlatform(t *testing.T) {
 // TestNomadProfileClientConfig drives the script past the install step with a seeded fake
 // nomad and checks the written HCL and the exec'd argv.
 func TestNomadProfileClientConfig(t *testing.T) {
+	machineOnly(t)
 	if os.Geteuid() == 0 {
 		t.Skip("as root the profile runs a real mkdir under /var/lib")
 	}
