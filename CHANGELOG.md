@@ -13,6 +13,7 @@ with no section here.
 
 - `rm --force` removes an `--image` session whose machine cannot reach Docker; plain `rm` refuses it with nothing removed, where both used to fail.
 - `rm` signals the PID in `profile.pid` only while that process is still the profile, so after a reboot or a crashed launcher it cannot stop an unrelated process.
+- `rm` and `prune` without a GitHub token name the deploy key (`"sortie ID"` on the repo) a launch interrupted before recording its ID may have left, instead of skipping the search silently.
 
 ## 0.13.0
 

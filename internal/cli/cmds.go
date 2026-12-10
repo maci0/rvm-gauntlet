@@ -1120,6 +1120,10 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}
+	} else if s.Gauntlet() {
+		// Callers refuse a recorded DeployKeyID without a client, so only an unrecorded key can remain.
+		// Its private half lived in the session dir on the machine.
+		fmt.Fprintf(a.Err, "==> %s: no GitHub token, so a deploy key \"sortie %s\" left by an interrupted launch was not looked for; check %s under Settings > Deploy keys\n", s.ID, s.ID, s.Repo)
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
 		return err
