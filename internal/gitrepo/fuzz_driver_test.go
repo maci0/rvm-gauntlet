@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/maci0/sortie/internal/textbound"
 )
 
 // FuzzDriverOverrides fuzzes the git config-listing parser behind
@@ -114,7 +112,7 @@ func FuzzDriverOverrides(f *testing.F) {
 				continue
 			}
 			family, suffix := parts[0], strings.ToLower(parts[len(parts)-1])
-			isFamily := func(w string) bool { return textbound.ASCIIFoldEq(family, w) }
+			isFamily := func(w string) bool { return asciiFoldEq(family, w) }
 			var neutral string
 			switch {
 			case isFamily("FILTER") && (suffix == "clean" || suffix == "smudge"):

@@ -3,7 +3,6 @@ package session
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/gitrepo"
 	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/remote"
@@ -841,7 +839,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	// is a different repo, and the error below leaves the choice to the
 	// operator.
 	if _, err := os.Stat(filepath.Clean(repoDir)); err == nil {
-		if repo := repoOfDir(repoDir); repo != "" {
+		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
 			allGone := true
 			for _, s := range all {
@@ -861,52 +859,6 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		}
 	}
 	return nil, NotFoundError{"no session for " + textbound.DisplayPath(repoDir) + "; give an ID (sortie ls)"}
-}
-
-// repoOfDir reads dir's origin remote and returns owner/name when it is a
-// GitHub remote, else "". It is the restore fallback's identity check (see
-// Resolve): a plain config read, on which no hooks or filters fire.
-func repoOfDir(dir string) string {
-	for _, candidate := range []string{"remote.origin.url", "remote.origin.pushurl"} {
-		out, err := runGitConfig(dir, candidate)
-		if err != nil || out == "" {
-			continue
-		}
-		if repo, ok := gitrepo.ParseGitHubRemote(out); ok {
-			return repo
-		}
-	}
-	return ""
-}
-
-// maxGitConfigBytes caps one config value runGitConfig buffers: a remote URL
-// is a few hundred bytes, and .git/config is repo-controlled (a
-// restored/moved clone), so a planted value must not allocate without limit.
-const maxGitConfigBytes = 64 << 10
-
-// runGitConfig runs `git -C dir config --get key` and returns the trimmed
-// value. It uses gitrepo's safe-config pins and sanitized env (a config read
-// runs no drivers, so the static pins suffice), with its own output cap and
-// a 10s deadline rather than gitrepo's 1-minute gitTimeout.
-func runGitConfig(dir, key string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	args := append([]string{"-C", dir}, gitrepo.SafeConfigArgs()...)
-	args = append(args, "config", "--get", key)
-	cmd := execctx.Command(ctx, "git", args...)
-	cmd.Env = textbound.SanitizedGitEnv()
-	// Not cmd.Output: it would buffer an unbounded value before the deadline.
-	var out bytes.Buffer
-	outW := textbound.NewBoundedWriter(&out, maxGitConfigBytes)
-	cmd.Stdout = outW
-	cmd.Stderr = io.Discard
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
-	}
-	if err := outW.Err(); err != nil {
-		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxGitConfigBytes, err)
-	}
-	return strings.TrimSpace(out.String()), nil
 }
 
 // samePath compares two directory paths. When both exist, os.SameFile

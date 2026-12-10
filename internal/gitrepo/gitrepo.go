@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -28,9 +29,9 @@ const maxGitOutputBytes = 32 << 20
 
 // SafeConfigArgs returns a copy (callers cannot mutate the shared pin) of
 // safeGitConfig for callers that run git directly: cli.localObjectsCtx
-// needs a stdin pipe GitCtx cannot thread; session needs a plain config
-// read with a small output cap. They run only cat-file --batch-check or
-// config --get, which execute no drivers, so the static prefix suffices.
+// needs a stdin pipe GitCtx cannot thread. It runs only
+// cat-file --batch-check, which executes no drivers, so the static prefix
+// suffices.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
 // safeGitConfig pins off repo-local keys naming a command git would run
@@ -138,7 +139,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		family, name, suffix := parts[0], strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
 		// `git config --list` already lowercases the suffix; ToLower only
 		// affects crafted listings and cannot invent a non-ASCII match.
-		isFamily := func(want string) bool { return textbound.ASCIIFoldEq(family, want) }
+		isFamily := func(want string) bool { return asciiFoldEq(family, want) }
 		switch {
 		case isFamily("FILTER"):
 			switch suffix {
@@ -212,7 +213,7 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	c := execctx.Command(ctx, "git", argv...)
 	c.Stdout, c.Stderr = outW, errW
-	c.Env = textbound.SanitizedGitEnv()
+	c.Env = sanitizedGitEnv()
 	if err := c.Run(); err != nil {
 		return "", err
 	}
@@ -247,7 +248,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
 	c.Stdout, c.Stderr = outW, errW
-	c.Env = append(textbound.SanitizedGitEnv(), envPins...)
+	c.Env = append(sanitizedGitEnv(), envPins...)
 	// Never echo argv ("-C <repo>", refspecs): the repo path names the
 	// user (as in ls/doctor, no free-form values in shareable errors). Show
 	// only the subcommand; the stderr snippet has $HOME redacted.
@@ -262,6 +263,36 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w", label, oerr)
 	}
 	return strings.TrimSuffix(strings.TrimSuffix(out.String(), "\n"), "\r"), nil
+}
+
+// maxConfigValueBytes caps one config value configGet buffers: a remote URL
+// is a few hundred bytes, and .git/config is repo-controlled (a restored or
+// moved clone), so a planted value must not allocate without limit.
+const maxConfigValueBytes = 64 << 10
+
+// configGet runs `git -C dir config --get key` and returns the trimmed
+// value. It uses the safe-config pins and sanitized env (a config read runs no
+// drivers, so the static pins suffice), with its own output cap and a 10s
+// deadline rather than gitTimeout.
+func configGet(dir, key string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	args := append([]string{"-C", dir}, safeGitConfig...)
+	args = append(args, "config", "--get", key)
+	cmd := execctx.Command(ctx, "git", args...)
+	cmd.Env = sanitizedGitEnv()
+	// Not cmd.Output: it would buffer an unbounded value before the deadline.
+	var out bytes.Buffer
+	outW := textbound.NewBoundedWriter(&out, maxConfigValueBytes)
+	cmd.Stdout = outW
+	cmd.Stderr = io.Discard
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
+	}
+	if err := outW.Err(); err != nil {
+		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxConfigValueBytes, err)
+	}
+	return strings.TrimSpace(out.String()), nil
 }
 
 // gitSubcommand returns the first non-flag arg, skipping "-C <dir>" /
@@ -314,6 +345,22 @@ func ParseGitHubRemote(url string) (string, bool) {
 		return "", false
 	}
 	return m[1], true
+}
+
+// RepoOfDir reads dir's origin remote and returns owner/name when it is a
+// GitHub remote, else "": the identity of a checkout found by path (session's
+// restore fallback). A plain config read, on which no hooks or filters fire.
+func RepoOfDir(dir string) string {
+	for _, key := range []string{"remote.origin.url", "remote.origin.pushurl"} {
+		out, err := configGet(dir, key)
+		if err != nil || out == "" {
+			continue
+		}
+		if repo, ok := ParseGitHubRemote(out); ok {
+			return repo
+		}
+	}
+	return ""
 }
 
 // ValidBranch reports whether name is safe as a git branch argv word.

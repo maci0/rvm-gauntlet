@@ -53,13 +53,13 @@ flowchart LR
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts or a per-session pinned `HostKey` (`provider` only), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user/host_key), never a session record, so it imports no `session` package |
 | `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
-| `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
+| `internal/gitrepo` | local repo preconditions, GitHub remote parsing, `RepoOfDir` (a checkout's repo identity), and every git invocation: `GitCtx`, the `SafeConfigArgs` pins, and the `GIT_CONFIG_*` strip |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs` and `textbound.SanitizedGitEnv` |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback identifies a moved checkout's repo through `gitrepo.RepoOfDir` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh` and Antigravity launcher calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both use it, so a tag means the same in both |
-| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields), `SanitizedGitEnv` (the one planted-`GIT_CONFIG_*` strip for git subprocesses), and `ReadCappedFile` (the one bounded file read) for every layer above it |
+| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields), and `ReadCappedFile` (the one bounded file read) for every layer above it |
 | `internal/sshtest` | in-process SSH server for tests |
 | `internal/tools` | build-tagged `tools` only: pins `govulncheck` (`golang.org/x/vuln`) in go.mod so `make vuln` runs the go.sum-verified binary, never a floating fetch; never compiled into the shipped binary |
 
