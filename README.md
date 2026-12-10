@@ -35,7 +35,7 @@ sortie ls|list                       list sessions, machine state and installed 
 sortie rm [--force] [ID | AGENT | --all]
                                      stop the run, release the machine, delete its deploy key
 sortie prune                         forget stopped Grok sessions and delete their deploy keys
-sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                      check local prerequisites for a backend and profile
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
@@ -46,9 +46,12 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 `up` flags (ARGS after `--` go to the profile):
 
 ```
---backend=NAME       agy, grok, ssh (default: $SORTIE_BACKEND, else grok)
+--backend=NAME       agy, grok, provider, ssh (default: $SORTIE_BACKEND, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
+--provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
+                     runs sortie-provider-<NAME> on PATH
+--provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
 --profile=NAME       what runs on the machine: bench, gauntlet, geekbench, k0s, nomad, shell (default gauntlet)
 --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
 --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH (mode 600)
@@ -98,6 +101,7 @@ Script profiles download a pinned, SHA-256-checked binary and run in tmux, loggi
 | `grok` | `grok login` | 31 running VMs on SuperGrok, 10 on Premium |
 | `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
 | `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum | host-dependent |
+| `provider` | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
 On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and `attach` ask Grok to resume it while a run is active. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
 

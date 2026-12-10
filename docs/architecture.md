@@ -49,8 +49,8 @@ flowchart LR
 |---|---|
 | `cmd/sortie` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
 | `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand; `-o json` output, the error envelope and its kinds (`output.go`), and the clispec capability document (`schema.go`) |
-| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
-| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user), never a session record, so it imports no `session` package |
+| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `provider`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
+| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts or a per-session pinned `HostKey` (`ssh`/`provider`), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user/host_key), never a session record, so it imports no `session` package |
 | `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
@@ -91,6 +91,16 @@ Write `internal/backend/NAME.go` with a type that implements `Backend` and an `i
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context (`probeTimeout`); `provisionCloud` passes its own launch context. `rm` bounds its SSH probe with that timeout via `runState`/`Probe` and does not call `Status`.
 - A backend may also implement `Resume(ctx, s) (bool, error)` (only `grok` does): it re-opens the turn of an agent that ended early. `status` calls it for a running gauntlet or a VM-only session, `wait` on each poll that finds the run going, interactive `attach`/`ssh` every two minutes (`resumeWhile`), and `provisionCloud` once when a `Finished` agent ends before posting its address; each call reads `Status` once.
 - Tests inject clocks and sleeps for session timestamps, retry delays, SSH reconnects, and cloud locks. A test-only entropy reader covers ntfy topics. Production uses wall-clock time and crypto/rand.
+
+## External providers
+
+The `provider` backend (`internal/backend/provider.go`) delegates machine lifecycle to an executable named `sortie-provider-<NAME>` on `PATH` (`--provider=NAME` or `SORTIE_PROVIDER`). `<NAME>` is restricted to `^[a-z0-9][a-z0-9-]{0,62}$` so stored session files cannot name paths or flags.
+
+- `sortie-provider-<NAME> provision`: receives `{"protocol":1,"session_id":"...","pubkey":"...","options":{"k":["v"]}}` on stdin and writes NDJSON objects to stdout. An early `{"handle":"..."}` line is persisted to `s.Agent` immediately for rollback on cancellation; the final object carries `handle`, `addr` (`host[:port]`), optional `user`, and optional `host_key` (`"<type> <base64>"`). Stderr lines are sanitized and forwarded to progress output.
+- `sortie-provider-<NAME> status <handle>`: prints `{"status":"running|stopped|refused|finished|failed|unknown","detail":"..."}`.
+- `sortie-provider-<NAME> release <handle>`: deletes the machine idempotently (exit 0 when already gone).
+
+Sessions provisioned by `provider` use `TransportSSH` (plain TCP SSH, no tailcat or ntfy). When `host_key` is returned, `internal/vm` pins that key for the session instead of reading `~/.ssh/known_hosts`.
 
 ## Launch
 

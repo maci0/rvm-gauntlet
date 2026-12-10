@@ -59,7 +59,7 @@ USAGE
   sortie rm [--force] [ID | AGENT | --all]
                                        stop the run, release the machine, delete its deploy key
   sortie prune                         forget stopped Grok sessions and delete their deploy keys
-  sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+  sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                        check local prerequisites for a backend and profile
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie version|--version|-version    print the version
@@ -73,7 +73,8 @@ GLOBAL FLAGS (before the command)
                        document on stdout and reports an error as a JSON line on stderr
 
 ENVIRONMENT
-  SORTIE_BACKEND       default backend (grok, agy or ssh, case-insensitive; default grok)
+  SORTIE_BACKEND       default backend (grok, agy, provider or ssh, case-insensitive; default grok)
+  SORTIE_PROVIDER      default external provider name for --backend=provider (runs sortie-provider-<NAME>)
   SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
                        unencrypted (its public half is derived from it), for ssh, ssh-agent keys
                        (SSH_AUTH_SOCK) are offered too
@@ -111,6 +112,9 @@ for the gauntlet profile, or a script profile's own arguments.
   --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)
   --host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
+  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
+                       runs sortie-provider-<NAME> on PATH
+  --provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
   --profile=NAME       what runs on the machine: %s (default gauntlet);
                        shell opens a shell, the rest run a script
   --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
@@ -140,7 +144,7 @@ var cmdUsage = map[string]string{
 	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
 	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
 	"prune":   "Usage: sortie prune\n\nForget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are preserved.\n",
-	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
+	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
 	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",
 	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
@@ -691,7 +695,9 @@ func first(args []string) string {
 // runFlags are up's flags; the arguments after "--" go to the profile.
 type runFlags struct {
 	backend, host      string
-	message            string // extra instructions for a cloud agent's prompt
+	provider           string              // external provider name for --backend=provider
+	providerOpts       map[string][]string // parsed --provider-opt KEY=VALUE pairs
+	message            string              // extra instructions for a cloud agent's prompt
 	detach, keep, help bool
 	profile            string   // session.Profile: "" is gauntlet
 	profileFile        string   // local script for the custom profile
@@ -710,6 +716,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
+	var rawProviderOpts []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -749,7 +756,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			if v == "" {
 				return "", usageErrf("--%s needs a value", name)
 			}
-			if name == "backend" {
+			if name == "backend" || name == "provider" {
 				v = foldBackendName(v)
 			}
 			return v, nil
@@ -767,6 +774,13 @@ func parseRunFlags(args []string) (runFlags, error) {
 			f.backend, err = value()
 		case "host":
 			f.host, err = value()
+		case "provider":
+			f.provider, err = value()
+		case "provider-opt":
+			var pair string
+			if pair, err = value(); err == nil {
+				rawProviderOpts = append(rawProviderOpts, pair)
+			}
 		case "message":
 			if f.message, err = value(); err == nil {
 				if verr := backend.ValidateMessage(f.message); verr != nil {
@@ -820,8 +834,23 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")
 	}
-	if f.message != "" && f.backend == "ssh" {
-		return f, usageErrf("--message is for cloud backends; the ssh backend has no agent to read it")
+	if f.provider != "" && f.backend != "provider" {
+		return f, usageErrf("--provider is for the provider backend only")
+	}
+	if len(rawProviderOpts) > 0 && f.backend != "provider" {
+		return f, usageErrf("--provider-opt is for the provider backend only")
+	}
+	if len(rawProviderOpts) > 0 {
+		var perr error
+		if f.providerOpts, perr = backend.ParseProviderOpts(rawProviderOpts); perr != nil {
+			return f, usageErrf("%s", perr.Error())
+		}
+	}
+	if f.backend == "provider" && f.provider == "" {
+		f.provider = foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER")))
+	}
+	if f.message != "" && (f.backend == "ssh" || f.backend == "provider") {
+		return f, usageErrf("--message is for cloud backends; the %s backend has no agent to read it", f.backend)
 	}
 	return f, nil
 }
@@ -848,11 +877,23 @@ func foldBackendName(s string) string {
 	return cases.Fold().String(norm.NFC.String(s))
 }
 
-func (f runFlags) options() map[string]string { return map[string]string{"host": f.host} }
+func (f runFlags) options() map[string]string {
+	opts := map[string]string{
+		"host":     f.host,
+		"provider": f.provider,
+	}
+	if enc, err := backend.EncodeProviderOpts(f.providerOpts); err == nil && enc != "" {
+		opts["provider_opts"] = enc
+	}
+	return opts
+}
 
 // backendFor rebuilds a session's backend from what the session recorded.
 func backendFor(s *session.Session) (backend.Backend, error) {
 	opts := map[string]string{}
+	if s.Provider != "" {
+		opts["provider"] = s.Provider
+	}
 	if s.Transport == session.TransportSSH {
 		host := s.Addr
 		if s.User != "" {

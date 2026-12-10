@@ -92,8 +92,10 @@ var schemaCommands = []schemaCommand{
 		Name: "up", Description: "Start a machine, run a launch profile on it, and attach; with --detach, print the session and return.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
-			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "ssh"}, Description: "backend (default: $SORTIE_BACKEND, else grok)"},
+			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend (default: $SORTIE_BACKEND, else grok)"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
+			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend (runs sortie-provider-<NAME>)"},
+			{Name: "--provider-opt", Type: "string[]", Description: "KEY=VALUE option passed to the external provider (repeatable)"},
 			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "what runs on the machine"},
 			{Name: "--profile-file", Type: "path", Description: "your own #! script to run"},
 			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to a script profile, uploaded over SSH"},
@@ -180,8 +182,9 @@ var schemaCommands = []schemaCommand{
 		Name: "doctor", Description: "Check local prerequisites for a backend and profile without starting anything.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
-			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "ssh"}, Description: "backend to check"},
+			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend to check"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
+			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend"},
 			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "launch profile to check for"}},
 		OutputFields: []schemaField{str("backend"), boolean("ok"), {Name: "checks", Type: "array", Items: &schemaItems{Type: "object",
 			Fields: []schemaField{str("name"), str("status"), optStr("message")}}}},

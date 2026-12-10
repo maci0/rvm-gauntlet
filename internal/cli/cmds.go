@@ -66,7 +66,7 @@ const (
 // connOf projects a session onto the dial fields vm needs; vm does not
 // import session, so every cli dial goes through here.
 func connOf(s *session.Session) vm.Conn {
-	return vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User}
+	return vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User, HostKey: s.HostKey}
 }
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack

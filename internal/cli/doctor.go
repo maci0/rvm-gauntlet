@@ -82,8 +82,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	// doctor output gets pasted into bug reports.
 	for i := 0; i < len(args); i++ {
 		name, _, hasVal := strings.Cut(args[i], "=")
-		if name != "--backend" && name != "--host" && name != "--profile" {
-			return usageErrf("doctor takes only --backend, --host and --profile (see sortie doctor --help)")
+		if name != "--backend" && name != "--host" && name != "--provider" && name != "--profile" {
+			return usageErrf("doctor takes only --backend, --host, --provider and --profile (see sortie doctor --help)")
 		}
 		if !hasVal {
 			i++
@@ -240,6 +240,11 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			check{name: "agy on PATH", err: onPath("agy")},
 			check{name: "tmux on PATH", err: onPath("tmux")},
 			check{name: "agy settings", err: exists(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))})
+	case "provider":
+		if berr == nil {
+			bin := backend.ProviderBinary(f.provider)
+			checks = append(checks, check{name: bin + " on PATH", err: onPath(bin)})
+		}
 	case "ssh":
 		if berr == nil {
 			checks = append(checks, a.probeServer(ctx, b))

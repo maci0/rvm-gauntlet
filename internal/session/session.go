@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/sortie/internal/execctx"
@@ -31,9 +32,11 @@ import (
 type Session struct {
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
-	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session
+	Provider    string    `json:"provider,omitempty"`  // provider backend: sortie-provider-<name> suffix
+	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session; provider: VM handle
 	Transport   string    `json:"transport,omitempty"` // TransportTailcat or TransportSSH
 	Addr        string    `json:"addr,omitempty"`      // tailcat address, or host:port for TransportSSH
+	HostKey     string    `json:"host_key,omitempty"`  // optional pinned SSH host public key ("<type> <base64>") for TransportSSH
 	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
@@ -66,6 +69,13 @@ var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
 // imagePattern is a container image reference as docker run takes it; a leading letter or digit keeps
 // it from reading as a docker flag.
 var imagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$`)
+
+// providerNamePattern constrains external provider names so a session file can only name a
+// sortie-provider-<name> binary on PATH, never a path, flag or arbitrary executable.
+var providerNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// maxHostKeyLen bounds a pinned SSH host public key stored in a session file.
+const maxHostKeyLen = 16 << 10
 
 // maxSessionFileBytes caps one session record Load buffers and save()
 // writes. Args, the only unbounded field, are argv-sized, so 1 MiB is
@@ -172,8 +182,24 @@ func (s *Session) validate() error {
 	if !validTransportForBackend(s.Backend, s.Transport, s.Addr) {
 		return fmt.Errorf("transport does not match backend for addr")
 	}
+	if s.Provider != "" {
+		if s.Backend != providerBackend {
+			return fmt.Errorf("provider set on non-provider backend")
+		}
+		if !ValidProviderName(s.Provider) {
+			return fmt.Errorf("bad provider name")
+		}
+	}
+	if s.HostKey != "" {
+		if s.Transport != TransportSSH {
+			return fmt.Errorf("host_key requires ssh transport")
+		}
+		if !ValidHostKey(s.HostKey) {
+			return fmt.Errorf("bad host key")
+		}
+	}
 	for _, f := range []struct{ name, val string }{
-		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"provider", s.Provider}, {"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if textbound.HasControl(f.val) {
@@ -242,7 +268,7 @@ func (s *Session) validate() error {
 		switch s.Backend {
 		case "grok":
 			want = "/workspace"
-		case "agy", sshBackend:
+		case "agy", sshBackend, providerBackend:
 			if s.Repo != "" {
 				_, name, _ := strings.Cut(s.Repo, "/")
 				want = "~/.sortie/" + s.ID + "/" + name
@@ -397,18 +423,18 @@ func KnownBackend(name string) bool {
 	return slices.Contains(knownBackends, name)
 }
 
-var knownBackends = []string{"agy", "grok", "ssh"}
+var knownBackends = []string{"agy", "grok", "provider", "ssh"}
 
-// sshBackend is the one non-cloud backend; every other known backend is a
-// cloud agent reaching its VM over tailcat. The Backend/Transport pairing is
-// an invariant: Provision, the only writer, always sets both (ssh.go
-// TransportSSH, cloud.go TransportTailcat), and readers key off either half
-// (vm and cli/backendFor by Transport, doctor/prepare by Cloud()). A file
-// contradicting the pair would dial/authenticate as a different machine
-// kind than its backend lifecycle assumes, so validate rejects it. Empty
-// Transport stays loadable only with no Addr (legacy minimal files: nothing
-// to dial yet).
-const sshBackend = "ssh"
+// sshBackend and providerBackend reach their machines over plain TCP SSH;
+// every other known backend is a cloud agent reaching its VM over tailcat.
+// The Backend/Transport pairing is an invariant: Provision always sets both
+// (ssh.go/provider.go TransportSSH, cloud.go TransportTailcat), and readers
+// key off either half. Empty Transport stays loadable only with no Addr
+// (legacy minimal files: nothing to dial yet).
+const (
+	sshBackend      = "ssh"
+	providerBackend = "provider"
+)
 
 // validTransportForBackend reports whether transport is the transport
 // backend provisions. Empty is accepted only when addr is empty (see above).
@@ -416,10 +442,30 @@ func validTransportForBackend(backend, transport, addr string) bool {
 	if transport == "" {
 		return addr == ""
 	}
-	if backend == sshBackend {
+	if backend == sshBackend || backend == providerBackend {
 		return transport == TransportSSH
 	}
 	return transport == TransportTailcat
+}
+
+// ValidProviderName reports whether name is a valid sortie-provider-<name> suffix.
+func ValidProviderName(name string) bool { return providerNamePattern.MatchString(name) }
+
+// ValidHostKey reports whether line is a single canonical SSH public key ("<type> <base64>")
+// with no comment, options, newlines or control characters.
+func ValidHostKey(line string) bool {
+	if line == "" || len(line) > maxHostKeyLen || textbound.HasControl(line) {
+		return false
+	}
+	parts := strings.Split(line, " ")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return false
+	}
+	pub, comment, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || comment != "" || len(opts) != 0 || len(bytes.TrimSpace(rest)) != 0 {
+		return false
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) == line
 }
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
@@ -466,8 +512,8 @@ func normalizeCreated(t time.Time) time.Time {
 
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
-		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
+		{"id", s.ID}, {"backend", s.Backend}, {"provider", s.Provider}, {"agent", s.Agent}, {"transport", s.Transport},
+		{"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {

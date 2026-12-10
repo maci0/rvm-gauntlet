@@ -1,0 +1,391 @@
+package backend
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+)
+
+const (
+	providerProtocolVersion = 1
+	providerBinPrefix       = "sortie-provider-"
+	maxProviderLineBytes    = 64 << 10
+	maxProviderStdoutBytes  = 1 << 20
+	maxProviderStderrBytes  = 64 << 10
+	maxProviderHandleBytes  = 256
+	providerWaitDelay       = 5 * time.Second
+)
+
+// ProviderBinary returns the executable name on PATH for external provider name.
+func ProviderBinary(name string) string { return providerBinPrefix + name }
+
+// ParseProviderOpts parses repeatable KEY=VALUE flags for --backend=provider.
+func ParseProviderOpts(pairs []string) (map[string][]string, error) {
+	if len(pairs) == 0 {
+		return nil, nil
+	}
+	opts := make(map[string][]string, len(pairs))
+	for _, pair := range pairs {
+		key, val, ok := strings.Cut(pair, "=")
+		if !ok || key == "" {
+			return nil, fmt.Errorf("--provider-opt must be KEY=VALUE")
+		}
+		if textbound.HasControl(key) || textbound.HasControl(val) || !utf8.ValidString(key) || !utf8.ValidString(val) {
+			return nil, fmt.Errorf("--provider-opt contains invalid characters")
+		}
+		if strings.IndexFunc(key, unicode.IsSpace) >= 0 {
+			return nil, fmt.Errorf("--provider-opt key must not contain whitespace")
+		}
+		opts[key] = append(opts[key], val)
+	}
+	return opts, nil
+}
+
+// EncodeProviderOpts serializes parsed provider options for backend.Factory's opts map.
+func EncodeProviderOpts(opts map[string][]string) (string, error) {
+	if len(opts) == 0 {
+		return "", nil
+	}
+	b, err := json.Marshal(opts)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeProviderOpts(raw string) (map[string][]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var opts map[string][]string
+	if err := json.Unmarshal([]byte(raw), &opts); err != nil {
+		return nil, fmt.Errorf("invalid provider options: %w", err)
+	}
+	return opts, nil
+}
+
+type providerBackend struct {
+	name string
+	opts map[string][]string
+}
+
+func init() {
+	Register("provider", func(opts map[string]string) (Backend, error) {
+		name := opts["provider"]
+		if name == "" {
+			return nil, fmt.Errorf("the provider backend needs --provider=NAME (or $SORTIE_PROVIDER)")
+		}
+		if !session.ValidProviderName(name) {
+			return nil, fmt.Errorf("--provider: bad provider name %q (lowercase ASCII letters, digits, hyphens)", textbound.SingleLine(name))
+		}
+		popts, err := decodeProviderOpts(opts["provider_opts"])
+		if err != nil {
+			return nil, err
+		}
+		return providerBackend{name: name, opts: popts}, nil
+	})
+}
+
+func (providerBackend) Cloud() bool { return false }
+
+func (providerBackend) Workdir() string { return remote.SessionDir + "/{repo}" }
+
+type providerProvisionReq struct {
+	Protocol  int                 `json:"protocol"`
+	SessionID string              `json:"session_id"`
+	PubKey    string              `json:"pubkey"`
+	Options   map[string][]string `json:"options,omitempty"`
+}
+
+type providerProvisionMsg struct {
+	Handle  string `json:"handle"`
+	Addr    string `json:"addr"`
+	User    string `json:"user"`
+	HostKey string `json:"host_key"`
+}
+
+type providerStatusResp struct {
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+}
+
+func (b providerBackend) lookPath() (string, error) {
+	bin := ProviderBinary(b.name)
+	p, err := exec.LookPath(bin)
+	if err != nil {
+		return "", fmt.Errorf("%s not found on PATH: %w", bin, err)
+	}
+	return p, nil
+}
+
+// Provision invokes `sortie-provider-<name> provision` with JSON on stdin and
+// reads NDJSON status objects from stdout. An early object carrying only handle
+// is persisted immediately so rollback can release a half-provisioned machine.
+func (b providerBackend) Provision(ctx context.Context, s *session.Session, env Env) error {
+	binPath, err := b.lookPath()
+	if err != nil {
+		return err
+	}
+	reqBytes, err := json.Marshal(providerProvisionReq{
+		Protocol:  providerProtocolVersion,
+		SessionID: s.ID,
+		PubKey:    env.PubKey,
+		Options:   b.opts,
+	})
+	if err != nil {
+		return fmt.Errorf("%s provision: encode request: %w", ProviderBinary(b.name), err)
+	}
+	reqBytes = append(reqBytes, '\n')
+
+	cmd := execctx.Command(ctx, binPath, "provision")
+	cmd.Stdin = bytes.NewReader(reqBytes)
+	cmd.WaitDelay = providerWaitDelay
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("%s provision: stdout pipe: %w", ProviderBinary(b.name), err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return fmt.Errorf("%s provision: stderr pipe: %w", ProviderBinary(b.name), err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("%s provision: start: %w", ProviderBinary(b.name), err)
+	}
+
+	var stderrBuf bytes.Buffer
+	stderrW := textbound.NewBoundedWriter(&stderrBuf, maxProviderStderrBytes)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		sc := bufio.NewScanner(io.LimitReader(stderr, maxProviderStderrBytes*4))
+		sc.Buffer(make([]byte, 4096), maxProviderLineBytes)
+		for sc.Scan() {
+			line := sc.Text()
+			_, _ = stderrW.Write([]byte(line + "\n"))
+			if env.Log != nil {
+				clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
+				if clean != "" {
+					fmt.Fprintf(env.Log, "==> %s: %s\n", b.name, clean)
+				}
+			}
+		}
+	})
+
+	var (
+		gotHandle  string
+		gotAddr    string
+		gotUser    string
+		gotHostKey string
+		parseErr   error
+	)
+	limitedOut := io.LimitReader(stdout, maxProviderStdoutBytes+1)
+	sc := bufio.NewScanner(limitedOut)
+	sc.Buffer(make([]byte, 4096), maxProviderLineBytes)
+	totalRead := 0
+	for sc.Scan() {
+		lineBytes := sc.Bytes()
+		totalRead += len(lineBytes) + 1
+		if totalRead > maxProviderStdoutBytes {
+			parseErr = fmt.Errorf("%s provision: stdout exceeded %d bytes", ProviderBinary(b.name), maxProviderStdoutBytes)
+			break
+		}
+		trimmed := bytes.TrimSpace(lineBytes)
+		if len(trimmed) == 0 {
+			continue
+		}
+		var msg providerProvisionMsg
+		if err := json.Unmarshal(trimmed, &msg); err != nil {
+			parseErr = fmt.Errorf("%s provision: invalid JSON response: %w", ProviderBinary(b.name), err)
+			break
+		}
+		if msg.Handle != "" {
+			if !validProviderHandle(msg.Handle) {
+				parseErr = fmt.Errorf("%s provision: invalid machine handle", ProviderBinary(b.name))
+				break
+			}
+			if gotHandle != "" && gotHandle != msg.Handle {
+				parseErr = fmt.Errorf("%s provision: conflicting handles reported", ProviderBinary(b.name))
+				break
+			}
+			if gotHandle == "" {
+				gotHandle = msg.Handle
+				s.Provider = b.name
+				s.Agent = gotHandle
+				if env.Persist != nil {
+					if perr := env.Persist(s); perr != nil {
+						parseErr = fmt.Errorf("persist handle: %w", perr)
+						break
+					}
+				}
+			}
+		}
+		if msg.Addr != "" {
+			user, addr, herr := parseProviderAddr(msg.User, msg.Addr)
+			if herr != nil {
+				parseErr = fmt.Errorf("%s provision: %w", ProviderBinary(b.name), herr)
+				break
+			}
+			if msg.HostKey != "" && !session.ValidHostKey(msg.HostKey) {
+				parseErr = fmt.Errorf("%s provision: invalid host_key", ProviderBinary(b.name))
+				break
+			}
+			gotAddr = addr
+			gotUser = user
+			gotHostKey = msg.HostKey
+		}
+	}
+	if parseErr == nil {
+		if serr := sc.Err(); serr != nil {
+			parseErr = fmt.Errorf("%s provision: read stdout: %w", ProviderBinary(b.name), serr)
+		}
+	}
+	// Drain remaining stdout on early parse error so Wait does not stall.
+	_, _ = io.Copy(io.Discard, stdout)
+	wg.Wait()
+	waitErr := cmd.Wait()
+	if waitErr != nil {
+		msg := providerStderrSummary(stderrBuf.String())
+		if msg != "" {
+			return fmt.Errorf("%s provision failed: %s (%w)", ProviderBinary(b.name), msg, waitErr)
+		}
+		return fmt.Errorf("%s provision failed: %w", ProviderBinary(b.name), waitErr)
+	}
+	if parseErr != nil {
+		return parseErr
+	}
+	if gotHandle == "" {
+		return fmt.Errorf("%s provision: response omitted handle", ProviderBinary(b.name))
+	}
+	if gotAddr == "" {
+		return fmt.Errorf("%s provision: response omitted addr", ProviderBinary(b.name))
+	}
+	s.Provider = b.name
+	s.Agent = gotHandle
+	s.Transport = session.TransportSSH
+	s.Addr = gotAddr
+	s.User = gotUser
+	s.HostKey = gotHostKey
+	return nil
+}
+
+func (b providerBackend) Status(ctx context.Context, s *session.Session) Status {
+	st, _ := b.StatusErr(ctx, s)
+	return st
+}
+
+func (b providerBackend) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
+	if s.Agent == "" {
+		return Stopped, nil
+	}
+	binPath, err := b.lookPath()
+	if err != nil {
+		return Unknown, err
+	}
+	cmd := execctx.Command(ctx, binPath, "status", s.Agent)
+	cmd.WaitDelay = providerWaitDelay
+	var outBuf, errBuf bytes.Buffer
+	outW := textbound.NewBoundedWriter(&outBuf, maxProviderLineBytes)
+	errW := textbound.NewBoundedWriter(&errBuf, maxProviderStderrBytes)
+	cmd.Stdout = outW
+	cmd.Stderr = errW
+	if err := cmd.Run(); err != nil {
+		msg := providerStderrSummary(errBuf.String())
+		if msg != "" {
+			return Unknown, fmt.Errorf("%s status: %s (%w)", ProviderBinary(b.name), msg, err)
+		}
+		return Unknown, fmt.Errorf("%s status: %w", ProviderBinary(b.name), err)
+	}
+	if err := outW.Err(); err != nil {
+		return Unknown, fmt.Errorf("%s status: stdout exceeded limit: %w", ProviderBinary(b.name), err)
+	}
+	var resp providerStatusResp
+	if err := json.Unmarshal(bytes.TrimSpace(outBuf.Bytes()), &resp); err != nil {
+		return Unknown, fmt.Errorf("%s status: invalid JSON: %w", ProviderBinary(b.name), err)
+	}
+	st := Status(resp.Status)
+	if !st.Valid() {
+		return Unknown, fmt.Errorf("%s status: unrecognized status %q", ProviderBinary(b.name), textbound.SingleLine(resp.Status))
+	}
+	if st == Unknown && resp.Detail != "" {
+		return Unknown, errors.New(textbound.SingleLine(textbound.RedactHome(resp.Detail)))
+	}
+	return st, nil
+}
+
+func (b providerBackend) Release(ctx context.Context, s *session.Session) error {
+	if s.Agent == "" {
+		return nil
+	}
+	binPath, err := b.lookPath()
+	if err != nil {
+		return err
+	}
+	cmd := execctx.Command(ctx, binPath, "release", s.Agent)
+	cmd.WaitDelay = providerWaitDelay
+	var errBuf bytes.Buffer
+	cmd.Stdout = io.Discard
+	cmd.Stderr = textbound.NewBoundedWriter(&errBuf, maxProviderStderrBytes)
+	if err := cmd.Run(); err != nil {
+		msg := providerStderrSummary(errBuf.String())
+		if msg != "" {
+			return fmt.Errorf("%s release: %s (%w)", ProviderBinary(b.name), msg, err)
+		}
+		return fmt.Errorf("%s release: %w", ProviderBinary(b.name), err)
+	}
+	return nil
+}
+
+func parseProviderAddr(user, addr string) (string, string, error) {
+	if strings.Contains(addr, "@") {
+		return "", "", fmt.Errorf("bad addr: must not include user@")
+	}
+	if strings.Contains(user, "@") {
+		return "", "", fmt.Errorf("bad user name")
+	}
+	spec := addr
+	if user != "" {
+		spec = user + "@" + addr
+	}
+	return parseHost(spec)
+}
+
+func validProviderHandle(h string) bool {
+	if h == "" || len(h) > maxProviderHandleBytes || !utf8.ValidString(h) || textbound.HasControl(h) {
+		return false
+	}
+	if strings.HasPrefix(h, "-") || strings.ContainsAny(h, " /@;") || strings.IndexFunc(h, unicode.IsSpace) >= 0 {
+		return false
+	}
+	for _, r := range h {
+		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
+			return false
+		}
+	}
+	return true
+}
+
+func providerStderrSummary(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for _, line := range slices.Backward(lines) {
+		clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
+		if clean != "" {
+			return string(textbound.TruncateBytes([]byte(clean), 240))
+		}
+	}
+	return ""
+}

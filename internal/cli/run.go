@@ -156,6 +156,15 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 			return nil, err
 		}
 		l.pubKey = []byte(pub)
+	} else if f.backend == "provider" {
+		pub, err := vm.UsablePubKey()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := backend.ValidatePubKey(pub, vm.KeyPath()); err != nil {
+			return nil, err
+		}
+		l.pubKey = []byte(pub)
 	} else if err := vm.HasUsableKey(); err != nil {
 		// The ssh backend offers the key file plus ssh-agent keys: require at least one before
 		// downloads and machine work, not at the first dial.
@@ -301,7 +310,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// atomically, so an ID a concurrent process wins is retried, not clobbered.
 	for range 3600 {
 		s = &session.Session{
-			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+			ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
 			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now,
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
