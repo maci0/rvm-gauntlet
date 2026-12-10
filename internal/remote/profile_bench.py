@@ -391,4 +391,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # randbytes (bench_disk) is 3.9: on an older python3 it raises AttributeError
+    # out of the middle of the run instead of naming the floor.
+    if sys.version_info < (3, 9):
+        fail(f"this machine's python3 is {sys.version_info[0]}.{sys.version_info[1]}; the bench profile needs 3.9+", 1)
     sys.exit(main())
