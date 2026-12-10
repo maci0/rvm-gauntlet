@@ -1,16 +1,21 @@
-"""Pin that the Makefile ignores ambient Go toolchain state.
+"""Pin the Makefile's Go toolchain pins and the tailcat pins resting on them.
 
 Exported empty GOAMD64/GOPROXY/etc. do not beat the per-user `go env -w`
 file (GOENV), and an ambient GOROOT/GOTMPDIR/GO111MODULE would break or
 redirect `make build`. An ambient GOMODCACHE with tampered pre-seeded
 source would compile unverified code despite go.sum, so the Makefile
-re-derives it. Each case builds with a poisoned ambient env and requires
-the clean build's binary hash.
+re-derives it. Each build case uses a poisoned ambient env and requires
+the clean build's binary hash. tailcat is pinned twice outside go.mod
+(the release a cloud VM downloads, and TAILCAT_TAGS, the build tags that
+shed unused `tailscale.com` features); each must equal the module go.mod
+pins, or a bump of one copy alone pairs a client and server from
+different releases, or stops omitting features while still building.
 Run: python3 scripts/makefile_pins_test.py (or under pytest, via make check).
 """
 
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 
@@ -36,6 +41,24 @@ def _clean_hash() -> str:
     # Build once cleanly (writes .scratch/sortie) and hash it.
     scratch = os.path.join(ROOT, ".scratch", "sortie")
     return _build({}, scratch)
+
+
+def _pinned_tailcat() -> "tuple[str, str]":
+    """(version, module dir) of the go.mod-pinned tailcat, from the module cache."""
+    # GOFLAGS/GOWORK/GOENV pinned as the Makefile pins them, so an ambient
+    # value cannot resolve a different module than the build uses.
+    env = dict(os.environ, GOFLAGS="-mod=readonly", GOWORK="off", GOENV="off")
+    r = subprocess.run(
+        ["go", "list", "-m", "-f", "{{.Version}}|{{.Dir}}", "github.com/tailscale/tailcat"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=env,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    version, _, mod_dir = r.stdout.strip().partition("|")
+    assert version and mod_dir, "tailcat not resolved: %r" % r.stdout
+    return version, mod_dir
 
 
 def test_make_ignores_poisoned_goenv_file() -> None:
@@ -116,10 +139,46 @@ def test_make_builds_full_relro_pie() -> None:
     assert "RWE" not in stack_line, stack_line
 
 
+def test_tailcat_version_matches_vm_download() -> None:
+    # A cloud VM downloads the release named by internal/backend/cloud.go while
+    # the client comes from go.mod, and a dependabot bump only moves go.mod.
+    with open(os.path.join(ROOT, "internal", "backend", "cloud.go"), encoding="utf-8") as fh:
+        src = fh.read()
+    m = re.search(r'tailcatVersion\s*=\s*"([^"]+)"', src)
+    assert m, "tailcatVersion constant not found in internal/backend/cloud.go"
+    version, _ = _pinned_tailcat()
+    assert "v" + m.group(1) == version, (
+        "internal/backend/cloud.go tailcatVersion %s != go.mod tailcat %s"
+        % (m.group(1), version)
+    )
+
+
+def test_tailcat_tags_match_pinned_module() -> None:
+    # TAILCAT_TAGS is a hand copy of the pinned tailcat's build-tags.txt. A
+    # stale copy still builds: a tag the module renamed or dropped is accepted
+    # and omits nothing, relinking features (dns, serve, webclient) the build
+    # means to leave out.
+    with open(os.path.join(ROOT, "Makefile"), encoding="utf-8") as fh:
+        mk = fh.read()
+    m = re.search(r"^TAILCAT_TAGS := (\S+)$", mk, re.M)
+    assert m, "TAILCAT_TAGS not found in the Makefile"
+    have = {t.strip() for t in m.group(1).split(",") if t.strip()}
+    _, mod_dir = _pinned_tailcat()
+    with open(os.path.join(mod_dir, "build-tags.txt"), encoding="utf-8") as fh:
+        want = {t.strip() for t in fh.read().replace("\n", ",").split(",") if t.strip()}
+    assert want, "build-tags.txt under %s is empty" % mod_dir
+    assert have == want, (
+        "TAILCAT_TAGS != tailcat build-tags.txt; missing %s, extra %s"
+        % (sorted(want - have), sorted(have - want))
+    )
+
+
 if __name__ == "__main__":
     test_make_ignores_poisoned_goenv_file()
     test_make_ignores_poisoned_gomodcache()
     test_make_ignores_bogus_goroot_gotmpdir_gopath_mode()
     test_make_ignores_startup_invalid_go_env()
     test_make_builds_full_relro_pie()
+    test_tailcat_version_matches_vm_download()
+    test_tailcat_tags_match_pinned_module()
     print("ok")

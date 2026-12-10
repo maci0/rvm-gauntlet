@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	// tailcatVersion is the release a cloud VM downloads; it must equal go.mod's tailcat (makefile-pins).
 	tailcatVersion = "0.8.0"
 	tailcatSHA256  = "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
