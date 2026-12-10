@@ -47,7 +47,7 @@ flowchart LR
 
 | Package | Owns |
 |---|---|
-| `cmd/sortie` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
+| `cmd/sortie` | `main`; the version string is the `-ldflags "-X main.version=..."` stamp, else the module version `go install ...@vX.Y.Z` embeds (README Install), else `dev` |
 | `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand; `-o json` output, the error envelope and its kinds (`output.go`), and the clispec capability document (`schema.go`) |
 | `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `provider`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts or a per-session pinned `HostKey` (`ssh`/`provider`), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user/host_key), never a session record, so it imports no `session` package |
