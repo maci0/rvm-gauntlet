@@ -41,6 +41,11 @@ const (
 	ProfileShell     = "shell"
 	ProfileCustom    = "custom"
 	ProfileGeekbench = "geekbench"
+	// Profiles whose script reads the env file: the launcher checks their contract before a
+	// machine starts.
+	ProfileBench = "bench"
+	ProfileK0s   = "k0s"
+	ProfileNomad = "nomad"
 )
 
 // ProfileScript returns the built-in script for a script profile, false for any other name.

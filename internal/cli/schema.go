@@ -108,7 +108,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--provider-opt", Type: "string[]", Description: "KEY=VALUE option passed to the external provider (repeatable)"},
 			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "what runs on the machine"},
 			{Name: "--profile-file", Type: "path", Description: "your own #! script to run"},
-			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to a script profile, uploaded over SSH"},
+			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to a script profile, uploaded over SSH; required keys are checked before the machine starts"},
 			{Name: "--image", Type: "string", Description: "container image to run the script profile in"},
 			{Name: "--detach", Type: "boolean", Description: "start the run but do not attach"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM after the profile exits"},

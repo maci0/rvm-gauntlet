@@ -119,7 +119,9 @@ for the gauntlet profile, or a script profile's own arguments.
                        shell opens a shell, the rest run a script
   --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
   --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH
-                       (mode 600), so join tokens never reach the agent prompt or argv
+                       (mode 600), so join tokens never reach the agent prompt or argv;
+                       required keys are checked before the machine starts (k0s: K0S_TOKEN,
+                       nomad: NOMAD_SERVERS)
   --image=REF          run the script profile in this container image (docker on the machine,
                        privileged, host network)
   --detach             start the run but do not attach

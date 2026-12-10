@@ -92,7 +92,7 @@ sortie up --profile=k0s --env-file=k0s.env --detach
 sortie logs
 ```
 
-Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. Run one Sortie k0s worker per host. A worker needs a reachable control plane; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
+Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. Sortie checks a profile's required keys (`K0S_TOKEN`, `NOMAD_SERVERS`) and the Geekbench license pair before starting a machine, so those fail locally instead of on the machine after the VM is provisioned. Run one Sortie k0s worker per host. A worker needs a reachable control plane; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
 
 ## Backends
 

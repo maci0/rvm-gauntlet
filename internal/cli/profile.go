@@ -23,6 +23,58 @@ const maxProfileFileBytes = 1 << 20
 // envKeyPattern is a shell variable name: launch.sh exports each key, and docker --env-file reads it.
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// profileEnv is a script profile's env-file contract, mirrored from its script (profile_k0s.sh,
+// profile_nomad.sh, profile_bench.py): the keys it exits 2 without, and the two it needs both or
+// neither of. Checking it here fails the launch before a machine starts, where the script's own
+// check only runs after provisioning.
+type profileEnv struct {
+	required []string
+	paired   []string
+}
+
+var profileEnvs = map[string]profileEnv{
+	remote.ProfileK0s:       {required: []string{"K0S_TOKEN"}},
+	remote.ProfileNomad:     {required: []string{"NOMAD_SERVERS"}},
+	remote.ProfileBench:     {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
+	remote.ProfileGeekbench: {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
+}
+
+// envValues returns the effective pairs of a validated env file: the last assignment of a key wins,
+// as in launch.sh's export loop and docker's --env-file. A nil file has no pairs.
+func envValues(b []byte) map[string]string {
+	vals := make(map[string]string, bytes.Count(b, []byte("\n"))+1)
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		if len(line) == 0 || line[0] == '#' {
+			continue
+		}
+		if key, val, ok := bytes.Cut(line, []byte("=")); ok {
+			vals[string(key)] = string(val)
+		}
+	}
+	return vals
+}
+
+// checkProfileEnv applies profileEnvs, so a missing or half-set key fails here instead of as exit 2
+// on the machine. No value appears in an error: they are secrets.
+func checkProfileEnv(profile string, vals map[string]string) error {
+	want, ok := profileEnvs[profile]
+	if !ok {
+		return nil
+	}
+	for _, key := range want.required {
+		if vals[key] == "" {
+			return fmt.Errorf("the %s profile needs %s in its env file (--env-file: NAME=VALUE lines)", profile, key)
+		}
+	}
+	if len(want.paired) == 2 {
+		first, second := vals[want.paired[0]] != "", vals[want.paired[1]] != ""
+		if first != second {
+			return fmt.Errorf("the %s profile needs both %s and %s in its env file, or neither", profile, want.paired[0], want.paired[1])
+		}
+	}
+	return nil
+}
+
 // upload is one file a launch copies to the machine.
 type upload struct {
 	path string
@@ -53,7 +105,7 @@ func (l *launch) readProfile() error {
 		l.profileScript = b
 	}
 	if f.envFile == "" {
-		return nil
+		return checkProfileEnv(f.profile, nil)
 	}
 	b, err := readLocalFile(f.envFile)
 	if err != nil {
@@ -66,6 +118,9 @@ func (l *launch) readProfile() error {
 	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
 	if err := checkEnvFile(b); err != nil {
 		return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
+	}
+	if err := checkProfileEnv(f.profile, envValues(b)); err != nil {
+		return err
 	}
 	l.envFile = b
 	return nil
