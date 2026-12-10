@@ -36,12 +36,20 @@ func TestDialViaAgentOnlyKey(t *testing.T) {
 	if err := kr.Add(agent.AddedKey{PrivateKey: priv}); err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(os.TempDir(), "sortie-agent-test.sock") // unix sockets cap paths at ~108 bytes; TempDir() can exceed it
+	// Unix socket paths cap near 108 bytes, so t.TempDir() can exceed it; a unique short
+	// directory under os.TempDir() keeps concurrent runs from colliding and a stale
+	// socket from a killed run from failing this one.
+	sockDir, err := os.MkdirTemp(os.TempDir(), "sa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "s")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ln.Close(); _ = os.Remove(sock) })
+	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
 			conn, err := ln.Accept()
