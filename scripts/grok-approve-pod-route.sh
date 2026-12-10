@@ -9,6 +9,11 @@ fi
 container=$1
 kubeconfig=$2
 node=$3
+# Tools before any read: an empty route record from a missing docker would
+# otherwise fail inside jq and read as "no such node".
+for t in kubectl jq docker; do
+  command -v "$t" >/dev/null 2>&1 || { echo "missing on this host: $t" >&2; exit 1; }
+done
 record=$(kubectl --kubeconfig="$kubeconfig" get node "$node" -o json)
 cidr=$(jq -er '
   .spec.podCIDR
