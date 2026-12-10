@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/textbound"
@@ -317,15 +318,16 @@ func ParseGitHubRemote(url string) (string, bool) {
 
 // ValidBranch reports whether name is safe as a git branch argv word.
 func ValidBranch(name string) bool {
-	if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
+	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
 		return false
 	}
 	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
 		return false
 	}
 	// textbound.HasControl refuses C1 controls and invisible format runes
-	// (variation selectors pass: emoji branches carry U+FE0F), so a branch
-	// Check accepts can Save.
+	// (variation selectors pass: emoji branches carry U+FE0F); invalid UTF-8,
+	// which session JSON cannot store, is refused above, so a branch Check
+	// accepts can Save.
 	if textbound.HasControl(name) {
 		return false
 	}

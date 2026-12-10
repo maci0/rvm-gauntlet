@@ -43,6 +43,35 @@ sys.exit(bad)
 	}
 }
 
+// TestBenchParseMountsKeepsMountNames: a mount point is filesystem bytes, so a
+// legal non-UTF-8 name or one holding U+2028 must not abort system_facts or split
+// into fields; the parsed form is compared with realpath output, which uses
+// surrogateescape.
+func TestBenchParseMountsKeepsMountNames(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+got = profile_bench.parse_mounts("/dev/sda1 /mnt/\udcff ext4 rw 0 0\n/dev/sdb1 /mnt/my\\040disk xfs rw 0 0\n/dev/sdc1 /mnt/line\u2028sep btrfs rw 0 0\n")
+want = [("/mnt/\udcff", "ext4"), ("/mnt/my disk", "xfs"), ("/mnt/line\u2028sep", "btrfs")]
+if got != want:
+    print(repr(got), "want", repr(want))
+    sys.exit(1)
+`
+	cmd := exec.Command(py, "-c", probe, dir)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("parse_mounts: %v: %s", err, out)
+	}
+}
+
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
 // skipped (curl is guarded) and checks the final stdout line is the JSON report. The disk
 // step writes and removes a 4 MiB file under /var/tmp, as the real profile does.

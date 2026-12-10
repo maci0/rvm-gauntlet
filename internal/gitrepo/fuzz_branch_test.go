@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 )
 
 // FuzzValidBranch fuzzes ValidBranch, the argv-injection gate for a branch
@@ -70,7 +71,11 @@ func FuzzValidBranch(f *testing.F) {
 		if !ValidBranch(name) {
 			return
 		}
-		// Accepted => never an option, never a ref-format violation.
+		// Accepted => never an option, never a ref-format violation, and
+		// storable: session JSON cannot hold invalid UTF-8.
+		if !utf8.ValidString(name) {
+			t.Fatalf("ValidBranch(%q) accepted invalid UTF-8", name)
+		}
 		if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") ||
 			strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") ||
 			strings.HasSuffix(name, ".lock") || strings.Contains(name, "..") ||

@@ -109,15 +109,26 @@ def redact_home(text: str) -> str:
         i = j + len(home)
 
 
-def mounts() -> list[tuple[str, str]]:
+def parse_mounts(text: str) -> list[tuple[str, str]]:
     """(mount point, fs type) from /proc/self/mounts, octal escapes decoded."""
     out = []
-    with open("/proc/self/mounts", encoding="utf-8") as f:
-        for line in f:
-            fields = line.split()
-            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[1])
-            out.append((point, fields[2]))
+    # Split only on LF and ASCII spaces: kernel mount names may hold U+2028,
+    # U+0085 or U+00A0, which str.split/splitlines take as separators.
+    for line in text.split("\n"):
+        fields = [f for f in line.strip(" ").split(" ") if f]
+        if len(fields) < 3:
+            continue
+        point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[1])
+        out.append((point, fields[2]))
     return out
+
+
+def mounts() -> list[tuple[str, str]]:
+    # Mount points are filesystem bytes, not UTF-8: surrogateescape keeps a
+    # legal non-UTF-8 name comparable to os.path.realpath's str instead of
+    # aborting the whole report with UnicodeDecodeError.
+    with open("/proc/self/mounts", encoding="utf-8", errors="surrogateescape") as f:
+        return parse_mounts(f.read())
 
 
 def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
