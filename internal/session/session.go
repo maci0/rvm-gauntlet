@@ -36,7 +36,7 @@ type Session struct {
 	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session; provider: VM handle
 	Transport   string    `json:"transport,omitempty"` // TransportTailcat or TransportSSH
 	Addr        string    `json:"addr,omitempty"`      // tailcat address, or host:port for TransportSSH
-	HostKey     string    `json:"host_key,omitempty"`  // optional pinned SSH host public key ("<type> <base64>") for TransportSSH
+	HostKey     string    `json:"host_key,omitempty"`  // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
 	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
@@ -191,6 +191,12 @@ func (s *Session) validate() error {
 		}
 	}
 	if s.HostKey != "" {
+		// Only provider.Provision records a pin, from the plugin's report. Any other backend
+		// has no writer, and dial prefers a pin over ~/.ssh/known_hosts: a crafted file
+		// would skip the host-key check on an ssh server.
+		if s.Backend != providerBackend {
+			return fmt.Errorf("host_key on non-provider backend")
+		}
 		if s.Transport != TransportSSH {
 			return fmt.Errorf("host_key requires ssh transport")
 		}
