@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -246,7 +247,7 @@ func gitCmd(ctx context.Context, stdin io.Reader, args ...string) (string, error
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	// Driver-free subcommands skip driverOverrides' extra `git config
-	// --list` process (a launch's CheckCtx makes ~7 GitCtx calls).
+	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
 	if !driverFreeSubcommand(sub) {
@@ -402,9 +403,55 @@ type Info struct {
 	Repo   string // owner/name on GitHub
 }
 
-// CheckCtx, bounded by ctx, enforces what a remote run needs: a clean tree and a non-detached
-// branch with no unpushed commits (the VM clones the remote branch, so local-only work would be
-// missing), and a GitHub origin.
+// detachedHead is `git status --porcelain=v2`'s branch.head value for a detached HEAD.
+const detachedHead = "(detached)"
+
+// status is what CheckCtx needs from one `git status --porcelain=v2 --branch`
+// run: the branch, its upstream, how far ahead of it the branch is, and
+// whether the worktree is dirty.
+type status struct {
+	branch, upstream string // upstream "" when the branch has none
+	ahead            int
+	dirty            bool
+}
+
+// readStatus reads the branch state and the dirty flag in one git process,
+// where rev-parse --abbrev-ref HEAD, rev-parse @{u} and rev-list @{u}..HEAD
+// would be three more (each a process start plus ref resolution). Porcelain
+// v2 always reports branch.ab: status.aheadBehind only affects the long
+// format.
+func readStatus(ctx context.Context, top string) (status, error) {
+	// Submodule work trees are not scanned: their own config drivers are not
+	// in the listing driverOverrides pins. A moved submodule commit still shows.
+	out, err := GitCtx(ctx, "-C", top, "status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty")
+	if err != nil {
+		return status{}, err
+	}
+	var st status
+	for line := range strings.SplitSeq(out, "\n") {
+		switch {
+		case line == "" || line[0] == '#':
+			// Header lines: "# branch.<key> <value>".
+			switch key, val, _ := strings.Cut(strings.TrimPrefix(line, "# branch."), " "); key {
+			case "head":
+				st.branch = val
+			case "upstream":
+				st.upstream = val
+			case "ab":
+				// "+N -M": commits ahead of and behind the upstream.
+				ahead, _, _ := strings.Cut(strings.TrimPrefix(val, "+"), " ")
+				st.ahead, _ = strconv.Atoi(ahead)
+			}
+		default:
+			st.dirty = true // a path entry ("1 ", "2 ", "u ", "? ", "! ")
+		}
+	}
+	return st, nil
+}
+
+// CheckCtx, bounded by ctx, enforces what a remote run needs: a clean tree and
+// a non-detached branch with no unpushed commits (the VM clones the remote
+// branch, so local-only work would be missing), and a GitHub origin.
 func CheckCtx(ctx context.Context) (Info, error) {
 	var r Info
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -414,35 +461,27 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top
-	// Submodule work trees are not scanned: their own config drivers are not
-	// in the listing driverOverrides pins. A moved submodule commit still shows.
-	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain", "--ignore-submodules=dirty")
+	st, err := readStatus(ctx, top)
 	if err != nil {
 		return r, err
 	}
-	if st != "" {
+	if st.dirty {
 		return r, errors.New("uncommitted changes: commit or stash them first (the VM clones the remote, so uncommitted work would not be there)")
 	}
-	if r.Branch, err = GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
-		return r, err
-	}
-	if r.Branch == "HEAD" {
+	if st.branch == detachedHead {
 		return r, errors.New("detached HEAD: check out a branch first")
 	}
+	r.Branch = st.branch
 	// The branch becomes an argv word on the machine (clone --branch,
 	// checkout), where a leading '-' parses as a git option (--upload-pack=
 	// runs commands): refuse before any session or remote command uses it.
 	if !ValidBranch(r.Branch) {
 		return r, fmt.Errorf("bad branch name %q", r.Branch)
 	}
-	if _, err := GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
-		return r, fmt.Errorf("branch %s has no upstream; push it first: %w", r.Branch, err)
+	if st.upstream == "" {
+		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
 	}
-	ahead, err := GitCtx(ctx, "-C", top, "rev-list", "--max-count=1", "@{u}..HEAD")
-	if err != nil {
-		return r, err
-	}
-	if ahead != "" {
+	if st.ahead > 0 {
 		return r, fmt.Errorf("branch %s has unpushed commits; the VM clones the remote, push first", r.Branch)
 	}
 	origin, err := GitCtx(ctx, "-C", top, "remote", "get-url", "origin")

@@ -246,9 +246,21 @@ func TestCheck(t *testing.T) {
 	})
 }
 
-// TestGitCtxErrorOmitsRepoPath pins that GitCtx errors name only the git
-// subcommand, never the "-C <repo>" argv (the repo path names the user),
-// and that the stderr snippet has $HOME collapsed.
+// TestCheckAheadBehindConfig: CheckCtx reads the branch state from one
+// porcelain v2 status; a user's status.aheadBehind=false must not hide an
+// unpushed branch from it.
+func TestCheckAheadBehindConfig(t *testing.T) {
+	local := newRepo(t, "git@github.com:maci0/zos.git", "unpushed")
+	inRepo(t, local)
+	gitRun(t, local, "config", "status.aheadBehind", "false")
+	if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "unpushed") {
+		t.Errorf("unpushed Check err = %v, want unpushed refusal", err)
+	}
+}
+
+// TestGitCtxErrorOmitsRepoPath pins that GitCtx errors name only the git subcommand,
+// never the "-C <repo>" argv (the repo path names the user), and that the stderr
+// snippet has $HOME collapsed.
 func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

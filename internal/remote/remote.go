@@ -83,9 +83,10 @@ var profileNames = func() []string {
 // Profiles lists every profile name, sorted; custom is selected only by --profile-file.
 func Profiles() []string { return slices.Clone(profileNames) }
 
-// KnownProfile reports whether name is in Profiles. Gauntlet is the default: it is known, but a
-// session records it as an empty Profile.
-func KnownProfile(name string) bool { return slices.Contains(Profiles(), name) }
+// KnownProfile reports whether name is a profile a session may record; it reads profileNames, not
+// Profiles, so there is no per-call copy. Gauntlet is the default: it is known, but a session
+// records it as an empty Profile.
+func KnownProfile(name string) bool { return slices.Contains(profileNames, name) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
 // It lives here, not in a backend: cloud and ssh backends share it.

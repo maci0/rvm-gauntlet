@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -567,13 +568,11 @@ func syncFetchedRefs(gitDir, ns string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return textbound.RedactFSErr(err)
 	}
-	for _, name := range []string{"packed-refs"} {
-		p := filepath.Join(gitDir, name)
-		if _, err := os.Stat(p); err == nil {
-			files = append(files, p)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return textbound.RedactFSErr(err)
-		}
+	packedRefs := filepath.Join(gitDir, "packed-refs")
+	if _, err := os.Stat(packedRefs); err == nil {
+		files = append(files, packedRefs)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
 	}
 	synced := make(map[string]bool, len(files))
 	for _, f := range files {
@@ -615,17 +614,11 @@ func syncFetchedRefs(gitDir, ns string) error {
 		return textbound.RedactFSErr(err)
 	}
 	// Deepest first, the ancestor order session/store and logs use.
-	var ds []string
+	ds := make([]string, 0, len(dirs))
 	for d := range dirs {
 		ds = append(ds, d)
 	}
-	for i := 0; i < len(ds); i++ {
-		for j := i + 1; j < len(ds); j++ {
-			if len(ds[j]) > len(ds[i]) {
-				ds[i], ds[j] = ds[j], ds[i]
-			}
-		}
-	}
+	slices.SortFunc(ds, func(a, b string) int { return len(b) - len(a) })
 	for _, d := range ds {
 		if _, err := os.Stat(d); errors.Is(err, os.ErrNotExist) {
 			continue

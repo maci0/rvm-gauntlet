@@ -28,6 +28,9 @@ publish a tag with no section here.
   the `python3` version and the SHA-256 implementation, so a saved rate is read against the
   machine and library behind it instead of as a provider difference alone. Its all-vCPU hash
   rate covers the workers' own hashing, not pool and thread start-up.
+- `up` and `doctor` read the branch, its upstream, the commits ahead of it and whether the tree is
+  dirty from one `git status --porcelain=v2` process, in place of three more `rev-parse`/`rev-list`
+  runs.
 
 ### Fixed
 
