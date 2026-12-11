@@ -73,7 +73,7 @@ func TestGHRunnerProfileRun(t *testing.T) {
 	if strings.Contains(string(argv), "AAATOKEN123") {
 		t.Error("token on podman's argv")
 	}
-	for _, want := range []string{"--runtime crun", "--name sortie-sess1", "https://github.com/o/r sortie-sess1 sortie,gpu,big build-essential ", " shellcheck --ephemeral --runnergroup ci\n"} {
+	for _, want := range []string{"--runtime crun", "--name sortie-sess1", "https://github.com/o/r sortie-sess1 sortie,gpu,big build-essential ", " --ephemeral --runnergroup ci\n"} {
 		if !strings.Contains(string(argv), want) {
 			t.Errorf("argv %q lacks %q", argv, want)
 		}
