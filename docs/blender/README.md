@@ -2,6 +2,35 @@
 
 Each Sortie worker renders one inclusive frame range from a Blender scene. Assign disjoint ranges to render an animation in parallel. A single frame stays on one worker.
 
+## Where the frames go
+
+```mermaid
+flowchart LR
+    host["Launching host · Sortie CLI"]
+    a["render-a · tmux + Blender · frames 1–50"]
+    b["render-b · tmux + Blender · frames 51–100"]
+    scene["Shared storage · shot.blend and assets"]
+    out["Shared storage · renders/shot/"]
+    host -->|SSH: launch, logs, wait| a
+    host -->|SSH: launch, logs, wait| b
+    scene -->|read scene and assets| a
+    scene -->|read scene and assets| b
+    a -->|write PNGs 1–50| out
+    b -->|write PNGs 51–100| out
+    out -->|read via shared mount| host
+```
+
+Sortie starts and monitors Blender over SSH. Each Blender process writes its PNGs directly into the mounted output directory. With the same share mounted on the launching host, completed frames are visible there as files. If the launcher itself exports the directory, those files are already on its disk.
+
+Without a launcher-side mount, wait for both sessions and copy the output from either worker. Both workers see the entire sequence through the shared mount:
+
+```sh
+mkdir -p ./renders/shot
+rsync -a render-a:/shared/renders/shot/ ./renders/shot/
+```
+
+If each worker uses local storage, matching directory names still refer to separate disks. In that setup, copy each worker's range from its own host before releasing it. Sortie does not mount storage or automatically transfer frames.
+
 ## Prepare the workers
 
 Install Sortie on the launching machine. Each SSH worker needs the same Blender version on its login PATH, tmux, and access to the scene and its assets. Mount the shared output directory at the same absolute path on every worker and grant the SSH user write access. Use a separate directory per job so another render cannot overwrite its frames.
