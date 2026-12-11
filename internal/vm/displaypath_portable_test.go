@@ -51,7 +51,7 @@ func TestDisplayPathPortable(t *testing.T) {
 	}
 }
 
-// TestKeyPathNoHomeNotCwdRelative pins that a missing home never yields a
+// A missing home never yields a
 // cwd-relative ".ssh/id_ed25519" (which would silently use a key planted in
 // the launch directory).
 func TestKeyPathNoHomeNotCwdRelative(t *testing.T) {

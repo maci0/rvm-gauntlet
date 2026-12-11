@@ -24,7 +24,7 @@ import (
 // hyperlinks, title spoofing, OSC 52 clipboard writes) and CR/LF log-line
 // breaks must not survive. Invalid bytes become U+FFFD (one per byte) before
 // the cut, never manufactured by it, so the result is always valid UTF-8,
-// whether or not a control is present (DisplayPath's rule; these errors land
+// even without a control (DisplayPath's rule; these errors land
 // in bug reports).
 func TruncateBytes(b []byte, maxBytes int) string {
 	if maxBytes < 0 {
@@ -42,7 +42,7 @@ func TruncateBytes(b []byte, maxBytes int) string {
 // in U+202E is caught here too. Callers that parse (grok launch) must parse
 // the raw output: a U+FFFD for CR would glue onto the last JSON line and
 // fail the parse. Invalid UTF-8 bytes also become U+FFFD (one per byte),
-// whether or not a control is present.
+// even without a control.
 func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s)) }
 
 // HasControl reports whether s carries a C0/C1 control or an invisible

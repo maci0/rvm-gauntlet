@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestSetupCloneStaleBreakDoesNotNest: a racer that wins mkdir can be
+// A racer that wins mkdir can be
 // paused before it moves .git; the other racer's ~1s poll then times out,
 // clears the claim and publishes first. The first racer wakes up and
 // publishes into the second's checkout, so its moves must not nest a tree

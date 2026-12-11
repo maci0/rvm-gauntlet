@@ -41,7 +41,10 @@ func TestNomadProfileRejectsHCLBreakout(t *testing.T) {
 				env = append(env, "NOMAD_SERVERS=10.0.0.1:4647")
 			}
 			r := runProfile(t, "profile_nomad.sh", "", t.TempDir(), env, nil)
-			name := kv[:strings.IndexByte(kv, '=')]
+			name, value, _ := strings.Cut(kv, "=")
+			if strings.Contains(r.stdout+r.stderr, value) {
+				t.Fatal("Nomad validation logged an environment value")
+			}
 			if r.code != 2 || !strings.HasPrefix(r.stderr, "nomad profile: "+name+" has a character outside") {
 				t.Fatalf("exit %d stderr %q, want 2 and a %s refusal", r.code, r.stderr, name)
 			}
@@ -67,10 +70,8 @@ func TestNomadProfileRejectsPlatform(t *testing.T) {
 // nomad and checks the written HCL and the exec'd argv.
 func TestNomadProfileClientConfig(t *testing.T) {
 	machineOnly(t)
-	if os.Geteuid() == 0 {
-		t.Skip("as root the profile runs a real mkdir under /var/lib")
-	}
 	stub := stubDir(t, map[string]string{
+		"id":    "echo 1000",
 		"uname": "echo 'Linux x86_64'\n",
 		// mkdir of the root data dir is recorded, not run: it is a /var/lib path.
 		"sudo": "[ \"$1\" = -n ] || exit 99\nshift\nif [ \"$1\" = mkdir ]; then echo \"$*\" > \"$HOME/mkdir\"; exit 0; fi\nexec \"$@\"\n",
@@ -84,6 +85,9 @@ func TestNomadProfileClientConfig(t *testing.T) {
 	}, []string{"-log-level=debug"})
 	if r.code != 0 {
 		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
+	}
+	if strings.Contains(r.stdout+r.stderr, "10.0.0.1:4647") {
+		t.Fatal("Nomad startup logged a server address")
 	}
 	config := filepath.Join(r.d, "nomad-client.hcl")
 	if want := "ARGV agent -config=" + config + " -log-level=debug\n"; !strings.HasSuffix(r.stdout, want) {

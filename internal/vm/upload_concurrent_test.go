@@ -36,7 +36,7 @@ func (r *barrierReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// TestConcurrentUploadSamePath: two uploads racing to one destination (a
+// Two uploads racing to one destination (a
 // retried install, or a double-launched sortie) must not corrupt each
 // other through a shared temp file: both succeed, the destination holds
 // exactly one whole upload, and no temp files remain.

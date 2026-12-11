@@ -31,7 +31,7 @@ func Setup() []byte { return append([]byte(nil), setup...) }
 // Run is the run.sh script run on the machine for the gauntlet profile.
 func Run() []byte { return append([]byte(nil), run...) }
 
-// Launch is the launch.sh script that starts a script profile in tmux on the machine.
+// Launch returns launch.sh, which starts a script profile in tmux on the machine.
 func Launch() []byte { return append([]byte(nil), launch...) }
 
 // Profile names. gauntlet runs setup.sh and run.sh, shell runs nothing, custom runs the user's own
@@ -83,9 +83,8 @@ var profileNames = func() []string {
 // Profiles lists every profile name, sorted; custom is selected only by --profile-file.
 func Profiles() []string { return slices.Clone(profileNames) }
 
-// KnownProfile reports whether name is a profile a session may record; it reads profileNames, not
-// Profiles, so there is no per-call copy. Gauntlet is the default: it is known, but a session
-// records it as an empty Profile.
+// KnownProfile checks profileNames directly to avoid the copy in Profiles.
+// Sessions record the known default, gauntlet, as an empty Profile.
 func KnownProfile(name string) bool { return slices.Contains(profileNames, name) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.

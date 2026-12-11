@@ -11,7 +11,7 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog: a rerun whose machine
+// A rerun whose machine
 // log is now empty (session dir partly wiped, or run.log truncated) must
 // not erase the only saved log, and plain rm refuses.
 func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
@@ -74,7 +74,7 @@ func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	}
 }
 
-// TestRemoveForceUncheckedRecordsEvidence: when the unpushed-work check
+// When the unpushed-work check
 // fails (checkout not a repo), rm --force wipes and records durable
 // evidence.
 func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {

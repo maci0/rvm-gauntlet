@@ -51,7 +51,7 @@ func TestAgyStatusLogClassification(t *testing.T) {
 	}
 }
 
-// TestAgyReleaseAbsentSessionRemovesLog: with no tmux session, Release must
+// With no tmux session, Release must
 // still remove the agy log (its only local side effect besides
 // kill-session) and return nil; a stale log would resurrect Refused/Failed
 // on a later Status once a new session reuses the ID.

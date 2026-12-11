@@ -184,7 +184,7 @@ func TestPullNothingNew(t *testing.T) {
 	}
 }
 
-// TestRemoveFailsClosedWhenCheckFails: when the unpushed-work check errors (here the remote
+// When the unpushed-work check errors (here the remote
 // checkout is a file, not a repo), rm refuses and leaves the machine untouched.
 func TestRemoveFailsClosedWhenCheckFails(t *testing.T) {
 	f := newFixture(t)

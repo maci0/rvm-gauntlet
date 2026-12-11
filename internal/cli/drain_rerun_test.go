@@ -9,7 +9,7 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// TestDrainRerunKeepsLogOnFailedSave: a previous rm saved the log, then died
+// A previous rm saved the log, then died
 // before wiping, so the saved copy may be the only one. A rerun must not
 // truncate it before the new remote read succeeds: a failed second save
 // refuses (non-force) and leaves the copy intact.

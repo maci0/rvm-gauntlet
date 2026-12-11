@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestNotLocalDropsSHA256ObjectIDs: a SHA-256 repo names commits by 64 hex
+// A SHA-256 repo names commits by 64 hex
 // digits, so rm's work check must query those like 40-hex ones. A 40-only
 // filter leaves them unqueried, and every commit pull already fetched is
 // reported as machine-only work, refusing a plain rm.
@@ -34,7 +34,7 @@ func TestNotLocalDropsSHA256ObjectIDs(t *testing.T) {
 	}
 }
 
-// TestWorkCheckLinesSHA256Marker: the marker is a tree id too, and a SHA-256
+// The marker is a tree id too, and a SHA-256
 // repo's is 64 digits long.
 func TestWorkCheckLinesSHA256Marker(t *testing.T) {
 	if got := workCheckLines(strings.Repeat("a", 64) + " uncommitted changes"); got != 0 {

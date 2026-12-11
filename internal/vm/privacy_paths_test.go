@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestKeyErrorsCollapseHome pins that key-path failures (doctor output is
+// Key-path failures (doctor output is
 // shareable bug-report text) never carry the raw $HOME path, including via
 // the %w-wrapped os error.
 func TestKeyErrorsCollapseHome(t *testing.T) {

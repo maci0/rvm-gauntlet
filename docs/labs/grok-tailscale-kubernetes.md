@@ -48,7 +48,7 @@ flowchart LR
   class left,right,podC,podD machine
 ```
 
-The EC2 relay carries worker-to-worker packets. Public DERP handles fallback if the peer relay is unavailable. Direct host paths carry worker API and Konnectivity traffic as well as operator access to pods.
+The EC2 relay carries worker-to-worker packets. Public DERP handles fallback if the peer relay is unavailable. Direct host paths carry worker API traffic, Konnectivity traffic and operator access to pods.
 
 ## Local access
 

@@ -7,7 +7,7 @@ flowchart LR
     run -->|Licensed| local["Local result · upload disabled"]
 ```
 
-An unlicensed run uploads its result publicly to Geekbench Browser. To run with a license, put both `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` in a private env file:
+Unlicensed runs publish results to Geekbench Browser. For licensed runs, put both `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` in a private env file:
 
 ```sh
 sortie up --profile=geekbench --env-file=geekbench.env --detach

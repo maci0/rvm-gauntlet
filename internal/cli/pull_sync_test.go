@@ -36,7 +36,7 @@ func TestSyncFetchedRefs(t *testing.T) {
 	}
 }
 
-// TestSyncFetchedRefsLooseAndAncestors: the walk includes loose objects
+// The walk includes loose objects
 // under objects/??/ and every ref dir between gitDir and the fetched
 // namespace, so a first pull (creating refs/remotes/sortie-ID/) cannot ack
 // a namespace whose parent entry was never synced. syncFetchedRefs must

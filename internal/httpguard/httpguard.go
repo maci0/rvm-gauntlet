@@ -1,6 +1,5 @@
-// Package httpguard builds CheckRedirect functions for HTTP clients that carry
-// a credential or query an operator-configured base: a redirect must not move
-// the request off its initial host or drop https for http.
+// Package httpguard confines redirects for clients with credentials or an
+// operator-configured base to the initial host and forbids HTTPS downgrades.
 package httpguard
 
 import (
@@ -10,8 +9,7 @@ import (
 	"sync/atomic"
 )
 
-// MaxRedirects is net/http's default cap, which setting a CheckRedirect
-// replaces.
+// MaxRedirects restores net/http's default cap when CheckRedirect is set.
 const MaxRedirects = 10
 
 // SameHost returns a CheckRedirect that holds every hop to the initial host

@@ -8,9 +8,8 @@ import (
 	"time"
 )
 
-// TestLoadRejectsOversizedFile pins Load's bound: an oversized record is
-// corrupt (named, so List skips it) rather than buffered whole, while a
-// record under the cap still loads.
+// Load names oversized records as corrupt so List skips them without
+// buffering the whole record. Records under the cap still load.
 func TestLoadRejectsOversizedFile(t *testing.T) {
 	t.Parallel()
 	st := Store{Dir: t.TempDir()}

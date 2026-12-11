@@ -37,7 +37,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 	// refuses it too, but only after the API check and a download attempt.
 	// --check only reads the latest tag, so it stays available.
 	if runtime.GOOS == "windows" && !*checkOnly {
-		return fmt.Errorf("self-update is not supported on Windows; download the release manually")
+		return errors.New("self-update is not supported on Windows; build sortie from source")
 	}
 	// The token is optional (public releases download anonymously), but a
 	// token error (broken gh, unreadable credential store) is not "no
@@ -58,7 +58,7 @@ func (a *App) update(ctx context.Context, args []string) error {
 		if a.json {
 			return a.emit(updateResult{Current: a.Version, Latest: textbound.SingleLine(tag)})
 		}
-		fmt.Fprintf(a.Out, "sortie %s is the latest release\n", textbound.SingleLine(a.Version))
+		fmt.Fprintf(a.Out, "sortie %s is up to date (latest release: %s)\n", textbound.SingleLine(a.Version), textbound.SingleLine(tag))
 		return nil
 	}
 	if *checkOnly {
@@ -145,7 +145,7 @@ func refuseSymlinkDst(dst string) error {
 // assumes a POSIX host (README). A zero now means the wall clock (PruneStaleTempsAt).
 func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 	if runtime.GOOS == "windows" {
-		return false, fmt.Errorf("self-update is not supported on Windows; download the release manually")
+		return false, errors.New("self-update is not supported on Windows; build sortie from source")
 	}
 	// Serialize with any other update of this install dir: interleaved, the second would link dst
 	// after the first replaced it, so .prev would hold the new release instead of the old one.

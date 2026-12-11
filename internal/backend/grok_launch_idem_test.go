@@ -29,7 +29,7 @@ func TestGrokStartPayload(t *testing.T) {
 	}
 }
 
-// TestGrokLaunchRerunAdoptsRecordedAgent: re-running grok's launch on a
+// Re-running grok's launch on a
 // session with a recorded agent must not create a second one: it counts
 // against the plan limit and leaks a running VM the session file cannot
 // name (s.Agent would hold only the newcomer).

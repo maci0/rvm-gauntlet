@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """bench launch profile: the docs/labs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
 
-Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this same script with
---geekbench-only, which skips the workloads and runs only Geekbench; any other extra arguments are
-ignored with a warning. Human-readable lines go to stderr; the last stdout line is one JSON object
-with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
-made it), the UTC time it started and every metric (name, unit, value). A timed step that raises,
-or returns without its metrics, is named in errors with the metrics it recorded before raising
-dropped, and the run exits 1. A metric that is not a positive finite number, or that rounds to
-zero at the report's six decimals, covered no work and is refused the same way, instead of being
-saved as an `Infinity`, a `NaN` or a `0.000000` a reader would take for a rate. Linux x86_64
-only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the measurements did, so its numbers
-stay comparable. A download that is not HTTP 200 or not the pinned asset's exact size is
-reported in errors, never as a rate.
+Run in the session directory ~/.sortie/<id>. The geekbench profile uses --geekbench-only
+to skip other workloads. Warn and ignore other extra arguments. Human-readable output goes
+to stderr. The last stdout line is a JSON object containing system facts, workload sizes,
+this script's SHA-256 to identify the measured code, UTC start time and each metric's name, unit and value.
+
+If a timed step raises or omits metrics, discard its partial metrics, name the step in errors
+and exit 1. Reject metrics that are nonpositive, nonfinite or round to zero at six decimals:
+Infinity, NaN and 0.000000 cannot represent measured work. Requires Linux x86_64 and Python
+3.9+ (stdlib only). Use curl for HTTPS to match the original measurements. Record an error
+instead of a rate unless the response is HTTP 200 with the pinned asset's exact size.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
@@ -472,6 +470,13 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
     metric(metrics, "https_bytes", "bytes", int(fields["bytes"]), "HTTPS_BYTES")
 
 
+class GeekbenchRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://cdn.geekbench.com/"):
+            raise OSError("Geekbench download redirected off cdn.geekbench.com")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def install_geekbench() -> str:
     """Path to geekbench6 under ~/.sortie/geekbench/<version>, downloading and verifying once."""
     root = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench")
@@ -484,9 +489,8 @@ def install_geekbench() -> str:
     try:
         archive = os.path.join(tmp, "geekbench.tar.gz")
         digest = hashlib.sha256()
-        with urllib.request.urlopen(GEEKBENCH_URL, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(archive, "wb") as out:
-            if not resp.geturl().startswith("https://cdn.geekbench.com/"):
-                raise OSError(f"Geekbench download redirected off cdn.geekbench.com: {resp.geturl()}")
+        opener = urllib.request.build_opener(GeekbenchRedirectHandler())
+        with opener.open(GEEKBENCH_URL, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(archive, "wb") as out:
             while chunk := resp.read(MiB):
                 digest.update(chunk)
                 out.write(chunk)

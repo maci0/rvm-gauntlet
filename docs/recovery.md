@@ -1,8 +1,6 @@
 # Recovery
 
-Local state is the only durable state sortie owns; there is no
-database, queue, or object store to back up. What exists, and what
-survives what:
+Sortie owns only local durable state. It has no database, queue or object store to back up.
 
 | State | Where | Durability |
 |---|---|---|
@@ -122,24 +120,6 @@ Disasters:
   checkout. The same GitHub token deletes data (deploy keys) and
   protection (the key itself); the saved logs/`ID.dropped` files are
   the only same-credential survivors.
-- **Bad-deploy data loss (logical corruption).** No point-in-time
-  recovery of the state dir beyond your home backup's own history: a
-  bad release that writes a corrupt session file, or a fat-fingered
-  deletion of the state dir, is recovered by restoring the previous
-  home-backup generation, not by anything sortie keeps. sortie keeps
-  two narrow local generations: the `.prev` binary (one generation,
-  for rolling back the tool itself, above) and the saved
-  `logs/ID.log`/`ID.dropped` files beside the sessions (they survive
-  the session file, not the state dir). Signaled corruption is loud:
-  `Load` refuses unknown fields, id mismatch, and mode/owner widening,
-  and `List` names corrupt files instead of silently dropping them, so
-  a truncated or half-written file never loads as a plausible session.
+- **Bad-deploy data loss (logical corruption).** If a release corrupts a session file or you delete the state directory, restore a previous home-backup generation. Only that backup provides point-in-time recovery. Locally, `.prev` retains one binary for rollback. Saved `logs/ID.log` and `ID.dropped` survive session deletion but disappear with the state directory. `Load` rejects unknown fields, mismatched IDs and widened mode or ownership. `List` names corrupt files. A truncated or half-written file cannot pass as a valid session.
 
-Known gaps: no point-in-time recovery of remote-only work (see RPO
-above); state dir backup is the operator's existing home backup, not
-scheduled here. `TestRestoreCopiedStore` (`internal/session`) proves
-restore of the state dir: a byte-for-byte copy of the tree mounted at
-a different path lists and loads its sessions and logs, and stays
-writable through the durable save path. It has never been drilled
-against a real lost laptop (real home-backup tooling, real disk loss),
-so RTO above is an estimate, not a measured drill.
+Remote-only work has no point-in-time recovery (see RPO above). Sortie leaves state-directory backups to the operator’s existing home backup. `TestRestoreCopiedStore` (`internal/session`) lists and loads sessions and logs from a byte-for-byte copy mounted at another path and verifies durable saves there. The RTO above remains an estimate pending a lost-laptop drill with real backup tooling and disk loss.

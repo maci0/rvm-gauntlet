@@ -10,7 +10,7 @@ import (
 	"github.com/maci0/sortie/internal/remote"
 )
 
-// TestReadProfileChecksProfileEnv: a profile's required and paired env keys are checked here, before
+// A profile's required and paired env keys are checked here, before
 // any machine starts; the script's own check only runs on the machine, after provisioning.
 func TestReadProfileChecksProfileEnv(t *testing.T) {
 	for _, tc := range []struct {

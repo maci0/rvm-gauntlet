@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestSetupCloneRaceConverges: two setup.sh runs racing before either has
+// Two setup.sh runs racing before either has
 // a checkout must both exit 0 leaving one whole checkout. A plain clone
 // into $WORKDIR fails the loser with "destination already exists", and
 // launch rollback then wipes the winner's checkout; cloning into a

@@ -9,7 +9,7 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// TestStoreErrorsCollapseHome pins that store failures never carry the raw
+// Store failures never carry the raw
 // $HOME path: the store lives under $HOME by default.
 func TestStoreErrorsCollapseHome(t *testing.T) {
 	home := t.TempDir()

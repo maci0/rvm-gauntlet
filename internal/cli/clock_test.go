@@ -9,7 +9,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestAppClockInjection: with Now fixed, sessionAge and the start-of-run timestamp are
+// With Now fixed, sessionAge and the start-of-run timestamp are
 // pure functions of the injected instant; nil Now tracks the wall clock.
 func TestAppClockInjection(t *testing.T) {
 	t.Parallel()

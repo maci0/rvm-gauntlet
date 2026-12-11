@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// TestFindDeployKeyStopsPaging pins the early exit: a match on page 1
-// must not cost a round trip per remaining page.
+// A match on page 1 must skip requests for all remaining pages.
 func TestFindDeployKeyStopsPaging(t *testing.T) {
 	var gets atomic.Int32
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

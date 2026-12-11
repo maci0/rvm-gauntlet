@@ -10,9 +10,8 @@ import (
 	"testing"
 )
 
-// A 404 must count as deleted by numeric code, not by rendered status text:
-// GitHub (or a proxy in front of it) may word the reason phrase differently,
-// and an error body may mention "404 Not Found" while the status is not 404.
+// Only numeric 404 means deleted. GitHub or its proxy can vary the reason
+// phrase, and a non-404 response body can say "404 Not Found".
 func TestDeleteDeployKey404ByCodeNotText(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hj, ok := w.(http.Hijacker)

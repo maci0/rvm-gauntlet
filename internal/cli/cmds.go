@@ -87,7 +87,7 @@ func (a *App) attach(ctx context.Context, s *session.Session) error {
 		// -u: the SSH session has no locale (tailcat's server sets none), and tmux without UTF-8 draws
 		// every non-ASCII character as _.
 		"exec tmux -u attach -t " + tmuxTarget(s)
-	// The dial may retry for minutes: say so instead of a blank screen.
+	// Show progress while the dial retries, potentially for minutes.
 	fmt.Fprintf(a.Err, "==> connecting to %s (Ctrl-C to stop)\n", s.ID)
 	defer a.resumeWhile(ctx, s)()
 	return vm.Attach(ctx, connOf(s), cmd, a.reconnecting)

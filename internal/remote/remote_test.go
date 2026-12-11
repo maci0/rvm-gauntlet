@@ -89,7 +89,7 @@ func TestPath(t *testing.T) {
 	}
 }
 
-// TestRunScriptWaitsForReady: on a cloud VM, run.sh starts gauntlet only once the agent's ready file
+// On a cloud VM, run.sh starts gauntlet only once the agent's ready file
 // exists, shows its summary without control characters, and loads ~/.profile so tools the agent put on
 // PATH are found. Without the file it gives up after READY_WAIT and starts gauntlet anyway.
 func TestRunScriptWaitsForReady(t *testing.T) {

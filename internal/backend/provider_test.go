@@ -216,7 +216,7 @@ func TestProviderRejectsBadResponses(t *testing.T) {
 	}
 }
 
-// TestProviderProvisionRerunConverges: a retry of Provision on a session that
+// A retry of Provision on a session that
 // already records the handle and address is a no-op. Asking the plugin again
 // would start a second machine that s.Agent no longer names, so nothing could
 // release it.

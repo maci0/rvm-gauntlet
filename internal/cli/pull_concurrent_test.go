@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestConcurrentPull: two racing pulls of one session (double-click, retried
+// Two racing pulls of one session (double-click, retried
 // script) both succeed and leave the same wip state; a shared
 // ~/.sortie/ID/wip-index would interleave their rm/cp/add, corrupting the
 // tree or failing spuriously.

@@ -49,7 +49,7 @@ func TestStreamCmdRunsToCompletion(t *testing.T) {
 	}
 }
 
-// TestStreamCmdCancel: cancelling the ctx mid-stream returns promptly
+// Cancelling the ctx mid-stream returns promptly
 // with context.Canceled, neither blocked on os.Stdin or the remote command
 // nor swallowed to nil (logs delegates to streamCmd, so this is its
 // propagation path). The remote command sleeps far past the cancel, so

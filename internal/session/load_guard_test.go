@@ -37,7 +37,7 @@ func TestLoadRefusesWidePermissions(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesSymlink: a planted symlink at the session path must
+// A planted symlink at the session path must
 // not redirect Load to a target outside the store's own files
 // (O_NOFOLLOW on unix, Lstat refusal on Windows).
 func TestLoadRefusesSymlink(t *testing.T) {

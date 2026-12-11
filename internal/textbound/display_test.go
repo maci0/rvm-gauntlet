@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestDisplayPathCollapsesHome pins that shareable path rendering never leaks
+// Shareable path rendering never leaks
 // a username-bearing home directory: $HOME paths become ~/..., others keep
 // only trailing components.
 func TestDisplayPathCollapsesHome(t *testing.T) {

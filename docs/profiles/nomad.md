@@ -18,4 +18,4 @@ sortie up --profile=nomad --env-file=nomad.env --detach
 
 Replace the example addresses with your servers. Sortie checks for `NOMAD_SERVERS` before provisioning. The profile installs a pinned, SHA-256-verified Nomad binary, writes a client configuration and runs `nomad agent` as root. Arguments after `--` go to the agent.
 
-Optional env keys are `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE` and `NODE_NAME`. Check registration with `nomad node status` against your cluster. Use `sortie logs ID` for client startup errors.
+Optional env keys are `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE` and `NODE_NAME`. Check cluster registration with `nomad node status` and client startup errors with `sortie logs ID`.

@@ -5,7 +5,7 @@ on:
 # Read-only by default: `contents: write` is scoped to the release job.
 permissions:
   contents: read
-# One release run at a time per tag, never cancelled: a cancelled publish can leave a half-uploaded release.
+# Serialize runs per tag without cancellation to prevent partial uploads.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestBenchRedactHome: the JSON report and its DF/error lines are saved and shared, so an
+// The JSON report and its DF/error lines are saved and shared, so an
 // absolute path under $HOME collapses to ~ instead of naming the login user.
 func TestBenchRedactHome(t *testing.T) {
 	const probe = `import sys
@@ -31,7 +31,7 @@ sys.exit(bad)
 	probePython(t, "redact_home", []string{"HOME=/home/janeq"}, probe)
 }
 
-// TestBenchParseMountsKeepsMountNames: a mount point is filesystem bytes, so a
+// A mount point is filesystem bytes, so a
 // legal non-UTF-8 name or one holding U+2028 must not abort system_facts or split
 // into fields; the parsed form is compared with realpath output, which uses
 // surrogateescape.
@@ -48,7 +48,7 @@ if got != want:
 	probePython(t, "parse_mounts", nil, probe)
 }
 
-// TestBenchParseCPUModel: the CPU and memory rates are one chip's numbers, so the report names
+// The CPU and memory rates are one chip's numbers, so the report names
 // that chip; a /proc/cpuinfo with a core that names no model reads "unknown" rather than an
 // empty field or a neighbour's chip.
 func TestBenchParseCPUModel(t *testing.T) {
@@ -68,7 +68,7 @@ for got, want in [
 	probePython(t, "parse_cpu_model", nil, probe)
 }
 
-// TestBenchParseCPUSeconds: the busy and steal CPU-seconds a saved rate is read against come
+// The busy and steal CPU-seconds a saved rate is read against come
 // from /proc/stat's aggregate line (user nice system idle iowait irq softirq steal, USER_HZ), so
 // busy excludes idle and iowait, steal is its own field, and a line with other fields yields no
 // reading rather than a wrong one.
@@ -109,7 +109,7 @@ for start, end, wall, want in [
 	probePython(t, "parse_cpu_seconds", nil, probe)
 }
 
-// TestBenchCPUStealWindowNamed: the report's busy and stolen CPU-seconds are saved when
+// The report's busy and stolen CPU-seconds are saved when
 // /proc/stat read on both sides of the timed steps; an absent window is named on stderr, so a
 // reader cannot take it for a line written before the fields existed.
 func TestBenchCPUStealWindowNamed(t *testing.T) {
@@ -228,9 +228,8 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	if !strings.Contains(r.stderr, "LOADAVG_END ") {
 		t.Errorf("stderr lacks the end load average: %q", r.stderr)
 	}
-	// The load average moves over a minute, so a run slower or faster than another VM's tenant
-	// needs the busy and stolen CPU-seconds inside its own timed steps: a report without them
-	// cannot say whether another tenant's work is what made this machine look slow.
+	// Minute-scale load averages miss contention during short steps. Include busy
+	// and stolen CPU-seconds from those steps to interpret differences between VMs.
 	if s.CPUWindow.Wall <= 0 || !strings.Contains(r.stderr, "CPU_WINDOW busy=") {
 		t.Errorf("cpu window %+v (stderr names it CPU_WINDOW), want the busy/steal seconds of the timed steps",
 			s.CPUWindow)
@@ -406,7 +405,7 @@ else:
 	probePython(t, "geekbench score check", []string{"HOME=" + t.TempDir()}, probe)
 }
 
-// TestBenchStepFailureIsNamed: a timed step that fails is named in the report's errors and the
+// A timed step that fails is named in the report's errors and the
 // other steps still run, so one broken step is a refused verdict rather than a run with no report
 // at all; a signal (BaseException) still ends the run instead of being recorded as a step error.
 func TestBenchStepFailureIsNamed(t *testing.T) {
@@ -447,7 +446,7 @@ else:
 	probePython(t, "run_step", []string{"HOME=/home/janeq"}, probe)
 }
 
-// TestBenchUnrecordedStepRefused: a timed step that returns without raising and records none
+// A timed step that returns without raising and records none
 // of its metrics measured nothing, so it is named in errors (a refused run) instead of leaving a
 // report with fewer numbers than the workload names; a step already named keeps its own error,
 // and a skipped step is not judged.

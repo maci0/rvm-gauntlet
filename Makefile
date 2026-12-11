@@ -1,4 +1,4 @@
-# Hermetic, reproducible build. go.mod's `go 1.27.4` is the single toolchain pin (GOTOOLCHAIN
+# Hermetic, reproducible build. go.mod's `go` directive is the single toolchain pin (GOTOOLCHAIN
 # derives from it below, so a go.mod bump moves every build); go.sum may not drift; VCS and
 # build-path noise is stripped (vcs.revision/vcs.time/vcs.modified/pseudo-version vary with
 # commit, dirty tree or checkout path). CGO off matches the release build, so `make build`
@@ -34,8 +34,7 @@ LDFLAGS := -s -w -bindnow -X main.version=$(VERSION)
 ifeq ($(filter-out help,$(MAKECMDGOALS)),)
 # help-only: skip the missing-go error.
 else
-# `command -v` exits 127, not 1, for a missing command in dash/sh and some
-# shells, so any non-zero exit means missing.
+# Treat any nonzero `command -v` exit as missing (dash/sh can return 127).
 ifneq ($(shell command -v go >/dev/null 2>&1; echo $$?),0)
 $(error go not found on PATH; this repo pins Go $(shell sed -n 's/^go \([^ ]*\).*/\1/p' go.mod) in go.mod — install it (https://go.dev/dl/) and re-run; CONTRIBUTING.md lists all prerequisites)
 endif
@@ -241,25 +240,21 @@ race:
 vuln:
 	GOFLAGS="-mod=readonly -tags=$(TAILCAT_TAGS)" go run golang.org/x/vuln/cmd/govulncheck ./...
 
-# check runs cheap checks (gofmt, vet, shellcheck, ...) before the tests, so a lint
-# failure stops the gate in seconds. No race suite (see `race`; measured ~6s plain vs
-# ~14s race here), but a race still fails the nightly job and the release.
-# gofmt -s is scoped to cmd/ and internal/: `gofmt -s -l .` also lists generated files
-# elsewhere, so a second `make check` could fail on a clean tree. Tests keep TMPDIR
-# outside the tree (TEST_TMP).
-# vet runs every analyzer: naming one (e.g. -composites) runs ONLY the named ones,
-# dropping defaults (printf, stringintconv, copylocks, ...). composites (unkeyed
-# cross-package struct literals) and unusedresult are defaults. The ci.yml cross job
-# runs the same plain `go vet ./...` per GOOS, so local and CI vet sets match.
-# `go fix -diff` fails when an autofixable analyzer (errorsastype, stringsseq,
-# slicescontains, minmax, rangeint, ...) would rewrite the tree; fix with `go fix ./...`
-# (Makefile GOFLAGS/tags applied). Two conflicting fixes on one node (e.g. stringsseq vs
-# slicescontains on a Split loop) also fail, with "fixes skipped" on stderr and no diff:
-# rewrite that loop by hand to one form.
-# `go mod tidy -diff` fails when go.mod/go.sum are not tidy: a weekly dependabot bump
-# leaving stale requirements or missing sums would otherwise pass readonly builds.
-# PYTHONWARNINGS=error makes Python warnings (ResourceWarning, SyntaxWarning,
-# DeprecationWarning) gate failures.
+# check runs cheap lint (gofmt, vet, shellcheck, ...) first so failures stop in seconds.
+# Nightly CI and release gate race separately (~14s here vs ~6s plain; see `race`).
+# Limit gofmt -s to cmd/ and internal/: `gofmt -s -l .` picks up generated files
+# elsewhere and could fail a second `make check` on a clean tree. TEST_TMP keeps
+# test TMPDIR outside the tree.
+# Use plain `go vet ./...` here and per GOOS in ci.yml cross. Naming an analyzer
+# (e.g. -composites) disables unnamed defaults, including printf, stringintconv
+# and copylocks. composites (unkeyed cross-package literals) and unusedresult are defaults.
+# `go fix -diff` fails on suggested rewrites (errorsastype, stringsseq, slicescontains,
+# minmax, rangeint, ...). Apply `go fix ./...` with Makefile GOFLAGS/tags. Conflicting
+# fixes on one node (e.g. stringsseq vs slicescontains on a Split loop) fail with
+# "fixes skipped" on stderr and no diff; rewrite the loop by hand in one form.
+# `go mod tidy -diff` catches stale requirements or missing sums in go.mod/go.sum
+# after weekly dependabot bumps, even when readonly builds pass.
+# PYTHONWARNINGS=error fails on ResourceWarning, SyntaxWarning, DeprecationWarning, etc.
 # shellcheck runs at -S style (strictest; default is warning) plus the optional checks the
 # tree passes: masked-return and set-e-suppression catch real defects, the rest is
 # hygiene. One flag list covers every shell file in the tree (internal/remote/*.sh and

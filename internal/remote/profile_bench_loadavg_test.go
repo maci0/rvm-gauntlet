@@ -2,7 +2,7 @@ package remote
 
 import "testing"
 
-// TestBenchLoadAverageFinite: a load average spelling "nan" or "inf" parses through float()
+// A load average spelling "nan" or "inf" parses through float()
 // and would reach the saved report as a bare NaN/Infinity, which is not JSON, and a line with
 // fewer than three numbers would put the 5- and 15-minute values in the 1- and 5-minute
 // positions; either reading is named on stderr and left out instead.

@@ -10,7 +10,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestAgyReleaseErrorsNameTheOperation: a failed kill-session or log removal
+// A failed kill-session or log removal
 // must name the session or path and the cause, not hand back a bare tmux/OS
 // error the operator cannot place.
 func TestAgyReleaseErrorsNameTheOperation(t *testing.T) {

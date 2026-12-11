@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestRunScriptReadySummaryUTF8Boundary: the READY summary is capped with
+// The READY summary is capped with
 // head -c (bytes): a 4-byte emoji straddling byte 4000 must not print a
 // lone lead byte. The summary is piped through iconv -c, which drops the
 // split tail, so the printed report stays valid UTF-8.

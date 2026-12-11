@@ -278,10 +278,9 @@ func downloadStatusError(resp *http.Response, url string) error {
 	return &statusError{Method: http.MethodGet, Path: url, Code: resp.StatusCode, Status: resp.Status, Body: body, Err: rerr}
 }
 
-// apiClient is a copy of c.http with redirects held to the initial host
-// and scheme: api() carries the GitHub token, which must not go off-host
-// or over an https->http downgrade. *blocked is set when a hop is rejected,
-// so the caller fails permanently instead of retrying a refusal.
+// apiClient copies c.http and confines redirects to the initial host and scheme,
+// protecting the GitHub token from off-host redirects and HTTPS downgrades.
+// A refused hop sets *blocked and ends retries.
 func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
@@ -292,9 +291,8 @@ func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	return &hc
 }
 
-// assetClient is a copy of c.http whose redirect hops must pass urlAllowed
-// like the initial URL. *blocked is set when a hop is rejected, so the
-// caller fails permanently instead of retrying a refusal.
+// assetClient copies c.http and applies urlAllowed to every redirect as for
+// the initial URL. A refused hop sets *blocked and ends retries.
 func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {

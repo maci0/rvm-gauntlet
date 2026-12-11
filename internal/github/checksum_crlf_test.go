@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestChecksumForCRLF pins that a checksums.txt saved with CRLF endings (a
+// A checksums.txt saved with CRLF endings (a
 // Windows checkout, an editor on another platform) still verifies:
 // bufio.Scanner's ScanLines strips the trailing CR; splitting on "\n"
 // would fail every download there.

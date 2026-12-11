@@ -3,12 +3,10 @@
 
 Usage: check_changelog.py <version> [changelog]   (default CHANGELOG.md)
 
-The section for <version> must exist and carry at least one non-blank,
-non-heading line: AGENTS.md requires the section to be non-empty, and a
-header-only section must not publish an empty release note. No version
-may have two sections: a release commit that adds the section without
-renaming `## Unreleased` leaves the old entries behind, and the gate and
-the release notes read only the first.
+AGENTS.md requires at least one nonblank, non-heading line for <version> so a
+heading alone cannot publish empty notes. Each version gets one section: adding
+one without renaming `## Unreleased` leaves entries behind, and both the gate
+and release notes read only the first section.
 """
 
 import re

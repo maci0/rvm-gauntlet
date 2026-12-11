@@ -2,7 +2,7 @@ package remote
 
 import "testing"
 
-// TestBenchHTTPSMetricsRefuseNonFinite: the four HTTPS numbers come from curl's -w line through
+// The four HTTPS numbers come from curl's -w line through
 // the same sink as every other metric, so a field that is not finite (a zero-time fetch) is a
 // refused step instead of a NaN that no strict JSON reader parses; a finite line records the
 // documented units and the transfer size.

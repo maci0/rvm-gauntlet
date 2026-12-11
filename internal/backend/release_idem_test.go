@@ -11,7 +11,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestGrokReleaseIdempotent: a second Release (rm retried after a crash
+// A second Release (rm retried after a crash
 // between Release and session removal) must succeed. A second Archive may
 // error server-side, stranding the session forever, so Release reads
 // status first and skips archiving a stopped/archived agent.

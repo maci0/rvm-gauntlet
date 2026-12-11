@@ -18,8 +18,8 @@ func TestChecksumForBOM(t *testing.T) {
 
 func TestSameDeployKeyMaterial(t *testing.T) {
 	t.Parallel()
-	// same() is what FindDeployKey checks per listed key, with the caller's
-	// title/key normalized once (NFC title, type+blob material).
+	// FindDeployKey checks each listed key against the caller's title and key,
+	// normalized once to NFC and type+blob.
 	same := func(title, key string, k deployKey) bool {
 		return sameDeployKey(norm.NFC.String(title), deployKeyMaterial(key), k)
 	}

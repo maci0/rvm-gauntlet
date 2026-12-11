@@ -2,7 +2,7 @@ package backend
 
 import "testing"
 
-// TestParseHostRejectsZone: an IPv6 zone (fe80::1%eth0) has no
+// An IPv6 zone (fe80::1%eth0) has no
 // known_hosts/DNS identity (session validation's canonicalSSHAddr
 // round-trip, net.ParseIP + JoinHostPort, drops or mangles it), so
 // parseHost rejects it like any non-canonical host rather than persist

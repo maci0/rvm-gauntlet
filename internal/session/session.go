@@ -640,17 +640,14 @@ func (st Store) Exists(id string) bool {
 	return err == nil
 }
 
-// Load reads one session. Unknown keys, a filename/id mismatch, an unknown
-// backend or transport, and any field Session.validate rejects are corrupt:
-// silently accepting them would act on a run this build does not understand.
-// The JSON schema is the cross-version contract: new keys are additive
-// (omitempty), existing keys are never renamed or removed, so an older
-// release's file still loads (legacy_test.go). The reverse fails: an older
-// binary rejects a newer file's unknown keys as corrupt, so rollback must
-// not strand sessions the newer release wrote (see docs/recovery.md).
-// validate allows empty fields for legacy/minimal files, but a present Base
-// must be a 7 to 64 digit hex git id and a present Dir absolute; both hold for
-// every file prepare() writes (rev-parse HEAD and --show-toplevel).
+// Load treats unknown keys, filename/ID mismatches, unknown backends or transports,
+// and fields rejected by Session.validate as corrupt. Acting on them would run
+// a session this build cannot interpret. Add JSON keys with omitempty; never rename
+// or remove existing keys. Older files still load (legacy_test.go). Older binaries
+// reject unknown keys in newer files, so rollback must preserve access to newer
+// sessions (docs/recovery.md). Legacy/minimal files may omit fields. A present
+// Base must be a 7–64 digit hex Git ID and Dir, if present, must be absolute.
+// prepare() supplies these via rev-parse HEAD and --show-toplevel.
 func (st Store) Load(id string) (*Session, error) {
 	if err := checkID(id); err != nil {
 		return nil, err

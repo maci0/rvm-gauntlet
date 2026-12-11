@@ -18,9 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Declared but deliberately uncollected, keyed by `_qualified` name. Add an
-# entry only with a reason a reviewer can re-derive from the tree (e.g. a
-# test that needs a platform no gate runs).
+# Key deliberately uncollected tests by `_qualified` name. Each reason must
+# be verifiable from the tree (e.g. a platform no gate runs).
 ALLOWLIST: dict[str, str] = {}
 
 

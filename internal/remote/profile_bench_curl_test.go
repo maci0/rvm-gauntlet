@@ -6,7 +6,7 @@ import "testing"
 // libraries behind an HTTPS rate.
 const benchCurlVersion = "curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.11 zlib/1.3 nghttp2/1.59.0"
 
-// TestBenchNamesCurlClient: the HTTPS rate and its time to first byte are as much curl's TLS
+// The HTTPS rate and its time to first byte are as much curl's TLS
 // and HTTP stack as the link's, so the report names the client that measured them, as it names
 // the hash library behind the CPU rates; a machine with no curl says so instead of leaving the
 // version out, which a saved report could not tell from one written before the field existed.

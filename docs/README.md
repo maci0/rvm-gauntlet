@@ -1,6 +1,6 @@
 # Sortie documentation
 
-A backend supplies the machine. A profile determines what runs there. For example, use the [SSH backend](backend/ssh.md) with the [Blender profile](profiles/blender.md) to render on existing workers.
+A backend supplies the machine. A profile runs the workload. Pair the [SSH backend](backend/ssh.md) with the [Blender profile](profiles/blender.md) to render on existing workers.
 
 ```mermaid
 flowchart LR
@@ -34,4 +34,7 @@ flowchart LR
 - [Grok CNI performance](labs/grok-cni-performance.md)
 - [Grok relay and userspace networking](labs/grok-relay-and-userspace.md)
 - [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
-- [Evidence and provenance](provenance.md)
+
+## Project records
+
+[Roadmap](../roadmap.md) · [Deferred ideas](IDEAS.md) · [Evidence and provenance](provenance.md)

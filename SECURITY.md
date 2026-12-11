@@ -1,6 +1,6 @@
 # Security
 
-sortie is a single-user CLI. It borrows a remote machine (a Grok or Antigravity cloud VM, an SSH server you own, or one an external `sortie-provider-<NAME>` executable provisions), uploads binaries, scripts, and secrets to it over SSH, and runs a launch profile there. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) has the attack surface, trust boundaries, and risk ranking; threat IDs below refer to it.
+Sortie runs a single user’s launch profile on a Grok or Antigravity VM, their own SSH server, or a machine provisioned by `sortie-provider-<NAME>`. It uploads binaries, scripts and secrets over SSH. Threat IDs refer to the attack surface, trust boundaries and risk ranking in the [threat model](docs/THREAT_MODEL.md).
 
 ## What the code does
 

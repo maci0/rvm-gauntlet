@@ -12,7 +12,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestGrokResumeLostResponseAdoptsOnce: the follow-up POST lands
+// The follow-up POST lands
 // server-side but its reply is dropped. Resume re-reads status and, the
 // agent having left Finished, adopts the landed follow-up (resumed=true,
 // one send) instead of returning the RPC error, after which a poll could
@@ -58,7 +58,7 @@ func TestGrokResumeLostResponseAdoptsOnce(t *testing.T) {
 	}
 }
 
-// TestGrokResumeSendFailureStillErrors: a send that never landed (status
+// A send that never landed (status
 // still Finished on the reconcile read) keeps the error, so the caller
 // warns and a later poll retries the send.
 func TestGrokResumeSendFailureStillErrors(t *testing.T) {

@@ -2,13 +2,13 @@
 
 ## Prerequisites
 
-- Go version from `go.mod` (CI reads it via `go-version-file`; there is no other pin).
+- `go.mod` is the sole Go version pin. CI reads it via `go-version-file`.
 - `shellcheck` on PATH (`apt install shellcheck`, `brew install shellcheck`); `make check` names it if missing.
 - `git` (tests shell out to it).
 - `python3` 3.10+ on PATH for `make check` (workflow-shell, test-collection, SBOM LF, makefile-pins, changelog, and the per-step timings) and `make release` (`scripts/make-sbom.py` emits the CycloneDX SBOM and `THIRD-PARTY-LICENSES.txt`; stdlib only, no pip installs), and for the timing summary of `make test`/`make race`. Each target names it if missing.
 - A C compiler for `make race` (nightly CI and `make release`, not per-push `make check`; the shipped binary stays `CGO_ENABLED=0`).
 
-The unit tests need no other services, code generation, or network access.
+Unit tests need no other services, code generation or network access.
 
 Supported platforms (what CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README Install); remote machines (`~/.sortie/<id>/`, `setup.sh`) on Linux x86_64 only, since the gauntlet/microagent/Zig assets fetched there are linux/amd64 and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
 
@@ -24,7 +24,7 @@ make cross         # vet+fix-diff+build the CI cross matrix (release targets + w
 make fmt           # gofmt -s -w cmd internal
 ```
 
-Single package or single test (the fast edit-test loop):
+Run one package or test while editing:
 
 ```sh
 make test-one PKG=./internal/ntfy RUN=TestWaitAddress

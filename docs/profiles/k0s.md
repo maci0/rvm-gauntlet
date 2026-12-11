@@ -9,7 +9,7 @@ flowchart LR
     B -->|register node| C
 ```
 
-Use one Linux x86_64 worker per host, with root or passwordless sudo and a network path to the controller. On the controller, generate a worker token and place it in a mode-600 file on the launcher as `K0S_TOKEN=VALUE`:
+Use one Linux x86_64 worker per host, with root or passwordless sudo and a network path to the controller. Generate a worker token on the controller. On the launcher, save `K0S_TOKEN=VALUE` in a mode-600 file:
 
 ```sh
 k0s token create --role=worker
@@ -19,6 +19,6 @@ k0s token create --role=worker
 sortie up --profile=k0s --env-file=k0s.env --detach
 ```
 
-Sortie checks for the token before provisioning and uploads it over SSH. The profile installs a pinned, SHA-256-verified k0s binary, writes the token to a mode-600 file and runs `k0s worker` under a host lock. Arguments after `--` go to the worker. Its data and kubelet directories are separate from a default k0s install.
+Sortie checks for the token before provisioning and uploads it over SSH. The profile installs a pinned, SHA-256-verified k0s binary, writes the token to a mode-600 file and runs `k0s worker` under a host lock. Arguments after `--` go to the worker. Its data and kubelet directories are separate from the default installation’s.
 
 Set `NODE_IP` (comma-separated for dual stack), `NODE_NAME` (lowercase DNS name), `NODE_LABELS` or `NODE_TAINTS` in the env file to configure registration. Use `sortie logs ID` for startup errors and `kubectl get nodes` against the controller to check readiness. The cluster supplies the CNI. [Networking on Grok](../labs/grok-tailscale-kubernetes.md)

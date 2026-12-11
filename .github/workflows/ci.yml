@@ -9,7 +9,7 @@ on:
     - cron: "23 4 * * *"
 permissions:
   contents: read
-# A newer push to a PR cancels its running run; a push to main always runs to completion.
+# A new PR push cancels its previous run. Every main push runs to completion.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.head_ref || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

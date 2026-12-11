@@ -115,7 +115,7 @@ The k0s lab verifies the network and worker setup separately. Live joins via the
 
 ## Docs
 
-[Documentation index](docs/README.md) · [Roadmap](roadmap.md) · [Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/labs/vm-benchmarks.md) · [k0s on Grok VMs](docs/labs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
+[Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
 Inspect an untrusted checkout with [sortie-git-safe.sh](scripts/sortie-git-safe.sh) instead of plain git.
 

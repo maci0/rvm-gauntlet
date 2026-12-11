@@ -11,7 +11,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestGrokReleaseUnknownDoesNotArchive: with an unreadable (Unknown)
+// With an unreadable (Unknown)
 // status, grok Release must NOT archive: archiving blind and reporting
 // success forgets a maybe-live agent; failing closed keeps the session
 // for an rm retry.

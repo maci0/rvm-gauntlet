@@ -2,7 +2,7 @@ package textbound
 
 import "testing"
 
-// TestRedactHomeDoubleSeparator: a path carrying $HOME's own doubled
+// A path carrying $HOME's own doubled
 // separator (a padded TMPDIR builds one) is not matched by the cleaned
 // spelling, so the username-bearing home reached shareable snippets
 // verbatim; a padded $HOME concatenated with "/x" must render "~/x", not

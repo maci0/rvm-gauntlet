@@ -1,6 +1,6 @@
 # Distributed Blender rendering with Sortie
 
-Split an animation across workers by assigning each a disjoint frame range. One worker renders each frame using the scene’s render engine. Sortie starts Blender in background mode with embedded Python auto-execution disabled.
+Assign workers disjoint frame ranges so each frame renders once with the scene’s render engine. Sortie starts Blender in background mode with embedded Python auto-execution disabled.
 
 For a first run, follow the [eight-frame example](#end-to-end-example-render-eight-frames). It uses two SSH workers and requires no shared filesystem.
 
@@ -51,7 +51,7 @@ sortie up --backend=ssh --host=render-a --profile=blender --detach -- /shared/sh
 sortie up --backend=ssh --host=render-b --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 51 100
 ```
 
-The four arguments after `--` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. Set both numbers to the same frame to render it alone.
+The four arguments after `--` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. For one frame, use its number twice.
 
 Save the two printed session IDs. Use `sortie logs ID` for Blender output and `sortie wait ID` for each worker’s exit status. From a machine with the share mounted, check for missing or empty frames:
 

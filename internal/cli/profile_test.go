@@ -168,7 +168,7 @@ func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 	}
 }
 
-// TestReadProfileStripsEnvFileBOM: an env file saved with a BOM (Windows
+// An env file saved with a BOM (Windows
 // editor) must validate and upload the same bytes, else its first line reads
 // as "\ufeffGREETING=hi" and launch.sh hands docker --env-file a key named
 // with the BOM.

@@ -38,7 +38,7 @@ func (f *sweepFake) handler() http.Handler {
 	})
 }
 
-// TestDeleteDeployKeysByTitleSweep: the sweep deletes every key with the
+// The sweep deletes every key with the
 // session title (including duplicates a lost-response retry may have
 // created) and nothing else; a rerun deletes nothing and succeeds.
 func TestDeleteDeployKeysByTitleSweep(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestWorkCheckLinesExcludesMarker: the cap counts commits, so the "<tree>
+// The cap counts commits, so the "<tree>
 // uncommitted changes" marker must not fail a complete listing that reaches
 // maxDrainCheckLines, which would refuse plain rm and record "unchecked:"
 // instead of the SHAs. A listing past the cap still fails.

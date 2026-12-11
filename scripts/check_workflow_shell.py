@@ -44,7 +44,7 @@ def extract_run_blocks(text: str) -> "list[tuple[int, str]]":
     while i < len(lines):
         line = lines[i]
         stripped = line.lstrip()
-        # Steps are list items: `- run: ...` as well as indented `run: ...`.
+        # Match both `- run: ...` and indented `run: ...` in steps.
         if stripped.startswith("- "):
             stripped = stripped[2:].lstrip()
         indent = len(line) - len(stripped)

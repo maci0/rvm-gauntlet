@@ -1,12 +1,13 @@
 # Changelog
 
-Notable changes to sortie, which follows [Semantic Versioning](https://semver.org/):
-while 0.x, minor releases may break interfaces, and any change that
-breaks a released interface is listed under "Breaking". Changes land
-under `## Unreleased`, which the release commit renames to the version.
-Releases are tagged `vX.Y.Z`; the tag, embedded version string and
-section here match, and `.github/workflows/release.yml` refuses to
-publish a tag with no section here.
+Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
+
+## Unreleased
+
+- Clarify self-update messages on Windows and when the running build is ahead of the latest release.
+- Check every Geekbench download redirect before contacting its destination.
+- Update the Go toolchain to 1.27.5, `golang.org/x/net` to v0.64.0 and `github.com/pkg/sftp` to v1.13.13 for security fixes.
+- The Nomad profile omits env-file values from validation errors and the startup log.
 
 ## 0.16.0
 
@@ -81,7 +82,9 @@ publish a tag with no section here.
 - Under `-o json`, a flag-parse error from `wait`, `rm` or `update` prints only the error envelope, naming the bad flag, instead of the flag package's usage prose before it; `-o`/`--output` after the command names itself a global flag and its place (`sortie -o json ls`) instead of failing as unknown.
 - `sortie schema` declares `io` and the kinds every command reports (`usage`, `io`, `interrupted`, `internal`); `sortie schema list` prints `ls`'s entry.
 - A `go install .../cmd/sortie@vX.Y.Z` binary reports the module version instead of `dev`, so its sessions record their launcher and `update` compares the right version; the release job fails when the shipped binary's `version` disagrees with the tag.
-- The `bench` profile reports an HTTPS error instead of a download rate when the pinned asset answers anything but HTTP 200 or is any size but its 20,873,516 bytes, names a Geekbench run that exited 0 without printing its Single-/Multi-Core scores as an error instead of saving a result with neither, names a skipped HTTPS step in the report's `skipped` list, names its `python3` 3.9+ floor instead of dying mid-run, keeps a mount name holding U+2028 or U+00A0 from splitting the mount parse, and writes `$HOME` as `~` in report paths and errors. Its report gains `script_sha256` and the workload sizes. A timed step that raises is named in its `errors` and the report still prints, so a failed CPU, memory, disk or HTTPS step is a refused verdict naming the step instead of a traceback with no result line. A step that returns without its metrics is named the same way, so a run that measured nothing exits 1 instead of saving fewer numbers than the workload names, and a failed step keeps none of the metrics it recorded before it raised, nor is a metric that is not a positive finite number — one that rounds to zero at the report's six decimals included — written into the JSON line as `Infinity` or `0.000000` — including the four HTTPS numbers curl reports, which now go through the same sink as the rest. A Geekbench result names the SHA-256 of the binary that produced its scores, since a cached install is trusted after its tarball verified once.
+- The `bench` profile accepts an HTTPS rate only for an HTTP 200 response of exactly 20,873,516 bytes. It records skipped HTTPS in `skipped`, reports the Python 3.9+ requirement before running, preserves U+2028 and U+00A0 in mount names, and writes `$HOME` as `~` in report paths and errors.
+- Bench reports include `script_sha256` and workload sizes. If a timed CPU, memory, disk or HTTPS step raises or omits required metrics, the run exits 1, discards that step’s partial metrics and prints the JSON report with the step named in `errors`. All metrics, including curl’s four HTTPS numbers, must be finite, positive and nonzero at six decimals. Invalid values never appear as `Infinity` or `0.000000`.
+- Geekbench treats exit 0 without Single-/Multi-Core scores as an error. Results include the binary’s SHA-256 because cached installs are trusted after the initial tarball verification.
 - The `bench` profile fetches its pinned asset over HTTPS only, for the URL and every redirect (`--proto`, `--proto-redir`), so a redirect cannot land the measured body on plaintext.
 - A launch that cannot enter its workdir releases the `running` claim, so a retry runs the profile instead of silently doing nothing.
 - A non-UTF-8 branch is refused at launch instead of failing the session save.

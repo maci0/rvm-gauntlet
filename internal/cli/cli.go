@@ -191,18 +191,14 @@ type App struct {
 	Err     io.Writer
 	// json is set by -o json: data commands print JSON and Main reports errors as a JSON envelope.
 	json bool
-	// writeMu serializes concurrent writes to Out/Err: an SSH RunCtx copies
-	// stdout/stderr from separate goroutines onto one sink (setup/rollback
-	// pass a.Err for both), and resumeWhile's goroutine writes Err while
-	// Interactive/vm.Attach write the same terminal. Production Out is a
-	// OnceWriter (own mutex) and Err is os.Stderr (atomic per Write on
-	// regular files/pipes), but a bytes.Buffer sink in tests/simulators is
-	// not, so every concurrent sink goes through errWriter and this lock
-	// guards any injected writer. Sequential Fprintf(a.Out/a.Err) sites stay
-	// unlocked (one goroutine owns them). step/reconnecting/Log lock too:
-	// soleLaunch (from Provision via Env.BootTailcat) and backend Env.Log
-	// can write while a step holds the lock, and the reconnect notice fires
-	// while resumeWhile writes from its loop goroutine.
+	// writeMu serializes concurrent Out/Err writes through errWriter, including
+	// injected bytes.Buffer sinks in tests/simulators. Production Out (OnceWriter)
+	// has its own mutex; os.Stderr writes atomically per Write on regular files/pipes.
+	// SSH RunCtx copies stdout/stderr in separate goroutines to a.Err during setup
+	// and rollback. resumeWhile writes Err while Interactive/vm.Attach use the terminal.
+	// step/reconnecting/Log also lock: soleLaunch (Provision via Env.BootTailcat)
+	// and backend Env.Log may write during a step, and reconnect notices overlap
+	// resumeWhile's loop. Single-goroutine Fprintf(a.Out/a.Err) needs no lock.
 	writeMu sync.Mutex
 	Store   session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production

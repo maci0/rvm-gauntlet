@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// TestTrustLockVirtualClock: with lockNow/lockSleep set, the acquire
+// With lockNow/lockSleep set, the acquire
 // deadline runs on virtual time: a held lock times out after virtual
 // lockTimeout without real waiting, and the poll loop never calls time.Sleep.
 func TestTrustLockVirtualClock(t *testing.T) {

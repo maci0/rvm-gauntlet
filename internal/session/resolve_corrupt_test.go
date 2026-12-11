@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestResolveAllCorruptIsNotEmptyStore: when every session file is
+// When every session file is
 // corrupt, Resolve must name the corrupt files (List's error), not
 // collapse to "no sessions", which sends the operator to start a new
 // run while a live machine and deploy key sit behind the file.

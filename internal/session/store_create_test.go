@@ -31,7 +31,7 @@ func TestMissingDirs(t *testing.T) {
 	}
 }
 
-// TestSaveCreatesNestedStore: the first save into a store dir whose
+// The first save into a store dir whose
 // parents do not exist yet must still land a loadable session with the
 // tightened modes: the path the ancestor fsyncs in save() protect.
 func TestSaveCreatesNestedStore(t *testing.T) {

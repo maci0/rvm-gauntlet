@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestBenchGeekbenchFailureKeepsTheReport: a Geekbench step that fails with an error other than
+// A Geekbench step that fails with an error other than
 // the ones it raises itself is named in errors like any other step, so the workload metrics
 // measured before it still print instead of ending the run with a traceback and no report line.
 func TestBenchGeekbenchFailureKeepsTheReport(t *testing.T) {
@@ -40,10 +40,8 @@ if "cpu_sha256_1_thread" not in {m["name"] for m in report["metrics"]}:
 	probePython(t, "geekbench failure", []string{"HOME=" + t.TempDir()}, probe)
 }
 
-// TestBenchGeekbenchFailedRunKeepsNoScore: a run that exits non-zero is a step named in errors,
-// so a score it printed is a partial number of a step that did not finish and is dropped as every
-// other failed step's metrics are; the busy and stolen CPU-seconds across the run stay, since
-// they say whether another tenant's work is what a score paid for.
+// A nonzero exit names the step in errors and drops partial scores like other
+// failed metrics. Busy and stolen CPU-seconds remain to show tenant contention.
 func TestBenchGeekbenchFailedRunKeepsNoScore(t *testing.T) {
 	const probe = `import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -69,4 +67,23 @@ if sys.platform.startswith("linux"):
         sys.exit(1)
 `
 	probePython(t, "geekbench failed run", []string{"HOME=" + t.TempDir()}, probe)
+}
+
+func TestGeekbenchDownloadRedirectPolicy(t *testing.T) {
+	const probe = `import sys, urllib.request
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+handler = profile_bench.GeekbenchRedirectHandler()
+req = urllib.request.Request(profile_bench.GEEKBENCH_URL)
+for url in ("https://example.com/file", "http://cdn.geekbench.com/file"):
+    try:
+        handler.redirect_request(req, None, 302, "Found", {}, url)
+    except OSError:
+        pass
+    else:
+        raise AssertionError(url)
+url = "https://cdn.geekbench.com/file"
+assert handler.redirect_request(req, None, 302, "Found", {}, url).full_url == url
+`
+	probePython(t, "Geekbench redirect", nil, probe)
 }

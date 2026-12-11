@@ -9,7 +9,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestResolveExplicitIDSkipsRepoLookup: an explicit session id resolves
+// An explicit session id resolves
 // without the repo-top git lookup, so a hung git or cancelled ctx cannot
 // block a command that named its session. The stubbed lookup fails the
 // test if called.

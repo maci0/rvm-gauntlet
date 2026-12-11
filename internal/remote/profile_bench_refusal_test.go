@@ -2,7 +2,7 @@ package remote
 
 import "testing"
 
-// TestBenchMetricRefusesUnmeasurable: a rate that is not a finite number (json.dumps would write
+// A rate that is not a finite number (json.dumps would write
 // it as a bare Infinity or NaN no reader parses), or of zero or below the report's six decimals
 // (a timed region that covered no work), is named instead of saved; a positive value lands
 // rounded to six decimals.
@@ -39,7 +39,7 @@ if metrics[-1] != {"name": "memory_copy", "unit": "MiB/s", "value": 15465.065432
 	probePython(t, "metric", nil, probe)
 }
 
-// TestBenchFailedStepDropsItsMetrics: a step that records one number and then raises leaves no
+// A step that records one number and then raises leaves no
 // number behind, so the report's metrics are the completed steps' work and a reader taking the
 // metrics list alone never reads a failed step's partial result as the whole workload's. A step
 // that succeeds keeps every metric it recorded.
@@ -75,7 +75,7 @@ if [m["name"] for m in metrics] != ["memory_copy", "cpu_sha256_1_thread", "cpu_s
 	probePython(t, "run_step metrics", nil, probe)
 }
 
-// TestBenchDiskFactsNamesUnreadableMounts: the df rows carry a filesystem type, but an
+// The df rows carry a filesystem type, but an
 // unreadable mount table must not end the report before its timed steps run: the type reads
 // "unknown" and the sizes still come from statvfs.
 func TestBenchDiskFactsNamesUnreadableMounts(t *testing.T) {

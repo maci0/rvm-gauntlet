@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestRemoveForceNoAddressCloudRecordsEvidence: the agent launched (Agent
+// The agent launched (Agent
 // persisted before the address wait) but no address arrived, so rm --force
 // cannot inspect the checkout. Evidence is recorded before Release; if
 // Release then fails closed the session survives for retry.

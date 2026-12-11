@@ -32,7 +32,7 @@ fi
 # none can close the string or start an ${...} interpolation.
 check() {
   case $2 in
-    *[!$3]*) echo "nomad profile: $1 has a character outside [$3]: $2" >&2; exit 2 ;;
+    *[!$3]*) echo "nomad profile: $1 has a character outside [$3]" >&2; exit 2 ;;
     *) ;;
   esac
 }
@@ -101,7 +101,7 @@ data_dir=/var/lib/sortie-nomad/${D##*/}
 mv -f "$D/nomad-client.hcl.tmp" "$D/nomad-client.hcl"
 as_root mkdir -p "$data_dir"
 
-echo "nomad profile: starting nomad $NOMAD_VERSION client for $NOMAD_SERVERS"
+echo "nomad profile: starting nomad $NOMAD_VERSION client"
 if [ "$uid" -eq 0 ]; then
   exec "$dir/nomad" agent -config="$D/nomad-client.hcl" "$@"
 fi

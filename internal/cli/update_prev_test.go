@@ -54,7 +54,7 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 	}
 }
 
-// TestReplaceFileRerunSameBinary: re-running replaceFile with the same src
+// Re-running replaceFile with the same src
 // bytes (double-invoked update, retry after a lost response) converges: dst
 // stays installed and .prev keeps the pre-update binary. Without the
 // same-bytes guard the rerun hard-links the just-installed binary over
@@ -75,7 +75,7 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 	}
 }
 
-// TestReplaceFilePrevFailureFailsClosed: an unusable .prev fails closed.
+// An unusable .prev fails closed.
 func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	src, dst := replaceFixture(t)
 	prev := dst + ".prev"
@@ -93,7 +93,7 @@ func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
 	}
 }
 
-// TestEnsureLogDir: the logs dir both rm paths share is created 0700 under
+// The logs dir both rm paths share is created 0700 under
 // a missing store dir, and a pre-existing wider dir is tightened. Parent
 // fsync is unobservable here.
 func TestEnsureLogDir(t *testing.T) {

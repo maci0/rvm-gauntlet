@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestRemoveImageSessionWithDockerDown: when docker cannot list the
+// When docker cannot list the
 // session's container, plain rm refuses with nothing removed, and rm --force
 // removes the session anyway.
 func TestRemoveImageSessionWithDockerDown(t *testing.T) {

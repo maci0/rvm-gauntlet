@@ -324,9 +324,8 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 			return err
 		}
 	}
-	// Persist the agent id before the long address wait: a kill there would otherwise orphan
-	// a running cloud VM (counting against the plan limit) that no session file names for
-	// rm/rollback.
+	// Record the agent ID before waiting for its address. If killed during the wait,
+	// rm/rollback can still find the running VM that counts against the plan limit.
 	if env.Persist != nil {
 		if err := env.Persist(s); err != nil {
 			return fmt.Errorf("record agent %s: %w", s.Agent, err)

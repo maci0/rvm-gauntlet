@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestTrustLockReleaseKeepsSuccessor: after B stale-breaks holder A's lock
+// After B stale-breaks holder A's lock
 // file and re-creates it, A's release must not delete B's live lock.
 func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")

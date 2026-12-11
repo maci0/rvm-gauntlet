@@ -34,7 +34,7 @@ func statusFull(listing string) (status, error) {
 	return st, nil
 }
 
-// TestParseStatusListingMatchesFullWalk: the listing is read to its first path entry once the
+// The listing is read to its first path entry once the
 // branch and upstream headers are in, so every listing must parse to what the every-line
 // reference reads: the dirty flag, the ahead count and the branch survive, a listing whose
 // headers follow an entry is still walked, and an unreadable count is refused on both paths.

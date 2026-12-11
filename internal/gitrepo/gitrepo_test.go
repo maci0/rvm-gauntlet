@@ -283,7 +283,7 @@ func TestCheckAheadBehindConfig(t *testing.T) {
 	}
 }
 
-// TestCheckGoneUpstreamRefused: a branch whose upstream branch was deleted from
+// A branch whose upstream branch was deleted from
 // the remote keeps branch.upstream but loses branch.ab, and the VM's clone of it
 // would fail; CheckCtx refuses it, as rev-parse @{u} did before status carried
 // the state.
@@ -304,7 +304,7 @@ func TestCheckGoneUpstreamRefused(t *testing.T) {
 	}
 }
 
-// TestGitCtxErrorOmitsRepoPath pins that GitCtx errors name only the git subcommand,
+// GitCtx errors name only the git subcommand,
 // never the "-C <repo>" argv (the repo path names the user), and that the stderr
 // snippet has $HOME collapsed.
 func TestGitCtxErrorOmitsRepoPath(t *testing.T) {

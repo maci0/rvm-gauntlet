@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestWriteDroppedWorkConcurrentWhole: two concurrent --force evidence
+// Two concurrent --force evidence
 // writes to one path leave one whole record, never an interleave (as two
 // in-place truncating writes at independent offsets would).
 func TestWriteDroppedWorkConcurrentWhole(t *testing.T) {

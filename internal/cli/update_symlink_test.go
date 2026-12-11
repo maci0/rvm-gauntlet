@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestReplaceFileRefusesSymlinkDst: a planted symlink at dst (or .prev) in
+// A planted symlink at dst (or .prev) in
 // the install dir fails closed before any rename/link, leaving dst, the
 // victim target, and .prev untouched. os.Link follows a symlinked dst to
 // its target inode, so the victim would silently become the rollback copy.

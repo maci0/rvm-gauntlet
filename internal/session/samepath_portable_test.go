@@ -11,7 +11,7 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
-// TestResolveThroughSymlink pins that Resolve matches a session whose stored
+// Resolve matches a session whose stored
 // Dir is the real directory when git reports the toplevel through a symlinked
 // prefix (/tmp -> /private/tmp on macOS, a linked ~/Projects on either
 // claimed platform). Byte/NFC equality alone misses it.
@@ -48,7 +48,7 @@ func TestResolveThroughSymlink(t *testing.T) {
 	}
 }
 
-// TestSamePathCaseFoldOnlyOnCaseInsensitiveFS pins that a case-only spelling
+// A case-only spelling
 // difference folds only when the filesystem actually resolves it (macOS
 // default APFS): on a case-sensitive filesystem the differently-cased path
 // does not exist, and folding would equate two repos.
@@ -81,7 +81,7 @@ func TestSamePathCaseFoldOnlyOnCaseInsensitiveFS(t *testing.T) {
 	}
 }
 
-// TestSamePathGonePathsNeverCaseFold pins that two gone paths differing
+// Two gone paths differing
 // only by case are never equated on a case-sensitive filesystem, even when
 // their lowercase form exists as a third directory (a ToLower(na) probe
 // would match gone PROJ/Proj whenever proj exists).
@@ -107,7 +107,7 @@ func TestSamePathGonePathsNeverCaseFold(t *testing.T) {
 	}
 }
 
-// TestDefaultStoreNoHomeNotCwdRelative pins that with no home directory the
+// With no home directory the
 // store falls back under the temp dir, never to a cwd-relative ".local".
 func TestDefaultStoreNoHomeNotCwdRelative(t *testing.T) {
 	t.Setenv("HOME", "")
