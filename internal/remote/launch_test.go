@@ -98,7 +98,7 @@ func TestLaunchEnvCannotRedirect(t *testing.T) {
 	}
 }
 
-// TestLaunchRecordsProfilePID: run mode without an image writes the profile's own PID to
+// run mode without an image writes the profile's own PID to
 // profile.pid, the process rm signals before it kills the tmux session.
 func TestLaunchRecordsProfilePID(t *testing.T) {
 	machineOnly(t)

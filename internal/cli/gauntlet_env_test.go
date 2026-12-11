@@ -16,7 +16,7 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// TestGauntletEnvFile: run validates a gauntlet --env-file and each -e before any machine starts;
+// run validates a gauntlet --env-file and each -e before any machine starts;
 // install uploads the merged file mode 600 over SSH and run.sh exports it into gauntlet's
 // environment verbatim, -e lines winning. No value reaches gauntlet's argv, a remote command line,
 // another file on the machine, or sortie's output.

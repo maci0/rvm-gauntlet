@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestPullRerunSameWip: pulling the same uncommitted work twice leaves the
+// Pulling the same uncommitted work twice leaves the
 // same wip commit. git defaults the committer date to now, so without a
 // fixed one (pinned via the environment, like the author date) each rerun
 // mints a commit, moving the ref under the user and making rm's "already

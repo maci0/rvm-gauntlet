@@ -22,8 +22,7 @@ if [[ ! $interval =~ ^[1-9][0-9]{0,8}$ ]]; then
 fi
 
 bin=${SORTIE_KEEPALIVE_BIN:-sortie}
-# A keepalive that cannot reach its launcher never holds a session open: fail
-# before the loop instead of polling nothing until the agent ends its turn.
+# Fail before polling if the launcher is unreachable: the agent would end its turn.
 if ! command -v "$bin" >/dev/null 2>&1; then
   echo "keepalive binary not found: $bin (set SORTIE_KEEPALIVE_BIN to the launcher that owns the sessions)" >&2
   exit 2

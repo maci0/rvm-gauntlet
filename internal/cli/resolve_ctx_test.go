@@ -37,7 +37,7 @@ func TestResolveExplicitIDSkipsRepoLookup(t *testing.T) {
 	}
 }
 
-// TestResolveIDLessHonorsCtx: without an id, the repo-top lookup runs
+// Without an id, the repo-top lookup runs
 // under the caller's ctx: cancellation cuts off a hanging stub, falling
 // back to the sole session.
 func TestResolveIDLessHonorsCtx(t *testing.T) {

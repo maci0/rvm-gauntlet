@@ -52,7 +52,7 @@ func TestGrokReleaseIdempotent(t *testing.T) {
 	}
 }
 
-// TestGrokReleaseLostResponse: Archive lands server-side but the reply is
+// Archive lands server-side but the reply is
 // dropped. rpc never retries the mutation (rpcAttempts=1), so Release
 // errors and the caller retries it; the retry must reconcile by status
 // (now archived) and succeed without a second archive.

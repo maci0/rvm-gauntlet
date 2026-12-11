@@ -126,20 +126,16 @@ func parseHost(spec string) (user, addr string, err error) {
 	return user, net.JoinHostPort(host, port), nil
 }
 
-// hasHostControl reports whether r can never appear in a host or SSH user
-// name: C0/C1 controls and DEL, Unicode format characters (Cf: zero-width
-// space/joiners, bidi marks/overrides, BOM, U+180E, U+061C), and the other
-// invisibles IDNA's mapping silently drops like Cf: Mn U+034F, U+17B4/
-// U+17B5 and the variation selectors, Lo fillers U+115F/U+1160, Zl/Zp
-// U+2028/U+2029, Mongolian free variation selectors (U+180B to U+180D,
-// U+180F), and the shorthand/musical format blocks. Dropped runes would
-// collapse two spellings onto one A-label (verified: "bo<U+034F>x.example"
-// and "bo<U+FE00>x.example" map to box.example, "bo<U+180B>cher.example"
-// to bocher.example), so they are refused to keep identity explicit; the
-// check also covers user names, which skip the A-label round-trip. A
-// legitimate combining mark (NFD é = e+U+0301) still passes. textbound
-// shares this set (dropped from display snippets, refused in session
-// fields via HasControl): one definition of "invisible" across layers.
+// hasHostControl rejects C0/C1 controls, DEL and Unicode Cf in hosts and SSH
+// usernames (zero-width space/joiners, bidi marks/overrides, BOM, U+180E, U+061C).
+// Other invisibles include Mn U+034F, U+17B4/U+17B5 and variation selectors,
+// Lo fillers U+115F/U+1160, Zl/Zp U+2028/U+2029, Mongolian free variation
+// selectors U+180B–U+180D and U+180F, and shorthand/musical format blocks.
+// IDNA silently drops invisibles: "bo<U+034F>x.example" and "bo<U+FE00>x.example"
+// both map to box.example; "bo<U+180B>cher.example" maps to bocher.example.
+// Reject them to keep identities distinct, including usernames without an A-label
+// round-trip. Legitimate combining marks pass (NFD é = e+U+0301). textbound
+// drops the same set from display snippets and rejects it in session fields via HasControl.
 func hasHostControl(r rune) bool {
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 		return true

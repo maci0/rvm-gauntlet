@@ -2,7 +2,7 @@ package textbound
 
 import "testing"
 
-// TestRedactHomeTrailingSeparator: $HOME with a trailing separator (a
+// $HOME with a trailing separator (a
 // padded HOME env) must still collapse, as under DisplayPath's Rel rule;
 // a literal match misses it, leaking the username-bearing home verbatim
 // into shareable snippets.

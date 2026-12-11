@@ -113,7 +113,7 @@ A cloud profile releases its VM on exit unless launched with `--keep`. Copy out 
 
 ## Status
 
-Works: gauntlet runs on Grok and on your own SSH server, attach, logs, pull, rm, and self-update. Antigravity provisions VMs, but its agent refuses the SSH setup, so sortie cannot reach them.
+Verified: Gauntlet on Grok and your own SSH server, plus attach, logs, pull, rm and self-update. Antigravity provisions VMs, but its agent refuses SSH setup, leaving them unreachable by Sortie.
 
 The k0s lab verifies the network and worker setup separately. Live joins via the built-in k0s and Nomad profiles, cloud container mode, and Geekbench licensing remain unverified.
 

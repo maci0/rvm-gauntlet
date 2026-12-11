@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// TestSaveNewTightensStateDir: THREAT_MODEL states the state dir is chmodded
+// THREAT_MODEL states the state dir is chmodded
 // 0700 on every save. SaveNew is a save-class write and must tighten a
 // pre-existing wider dir like save() does, not leave session files
 // world-readable-traversable.

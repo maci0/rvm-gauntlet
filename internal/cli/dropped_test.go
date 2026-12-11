@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestRemoveForceRecordsDroppedWork: --force may drop machine-only commits,
+// --force may drop machine-only commits,
 // but durable evidence of what was destroyed outlives the session file, and
 // the wipe happens.
 func TestRemoveForceRecordsDroppedWork(t *testing.T) {

@@ -35,7 +35,7 @@ func TestTrustLockReleaseKeepsSuccessor(t *testing.T) {
 	}
 }
 
-// TestTrustLockConcurrentAcquireExclusive: many racers, at most one holder
+// Many racers, at most one holder
 // at a time (a counter never exceeds 1).
 func TestTrustLockConcurrentAcquireExclusive(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "settings.json")

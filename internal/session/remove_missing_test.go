@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestRemoveMissingStoreDir: Remove of a well-formed id whose store
+// Remove of a well-formed id whose store
 // directory does not exist yet is success ("a missing file is not an
 // error"), not a sync failure on the missing dir.
 func TestRemoveMissingStoreDir(t *testing.T) {

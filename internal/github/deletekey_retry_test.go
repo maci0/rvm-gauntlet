@@ -13,7 +13,7 @@ import (
 	"github.com/maci0/sortie/internal/retry"
 )
 
-// TestDeleteDeployKeyRetriesTransient: DeleteDeployKey is idempotent
+// DeleteDeployKey is idempotent
 // (delete by id; an already-gone key is 404, mapped to success), so a
 // transient failure mid-delete (a 503, or a lost response after the
 // server applied the delete) must be retried by api like a GET, not

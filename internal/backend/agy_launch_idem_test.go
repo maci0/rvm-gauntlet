@@ -10,7 +10,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestAgyLaunchRerunConverges: launch runs the agy TUI in a detached tmux
+// launch runs the agy TUI in a detached tmux
 // session named sortie-ID. A rerun (launch retried after an ambiguous
 // failure, or a double-launched sortie) must succeed by adopting the live
 // session already carrying this run's prompt, not fail on tmux's

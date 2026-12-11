@@ -19,4 +19,4 @@ sortie run --backend=ssh --host=user@buildbox:22 shell
 
 Authorize the launcher's public key and record the verified server key in `~/.ssh/known_hosts`. Provide bash, git, tmux, curl and either sha256sum or shasum on the server. Zig projects also need jq and xz.
 
-Sortie connects directly to the specified TCP endpoint using the configured file key or ssh-agent. Defaults are port 22 and the local username. Machine status comes from an SSH probe. Profiles run under the login account. Removing a session cleans up its work and leaves the server running.
+Sortie connects directly over TCP with the configured file key or ssh-agent, defaulting to port 22 and the local username. An SSH probe reports machine status. Profiles run as the login user. Session removal cleans up the work and leaves the server running.

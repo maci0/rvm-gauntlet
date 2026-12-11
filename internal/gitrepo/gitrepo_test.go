@@ -271,7 +271,7 @@ func TestCheck(t *testing.T) {
 	})
 }
 
-// TestCheckAheadBehindConfig: CheckCtx reads the branch state from one
+// CheckCtx reads the branch state from one
 // porcelain v2 status; a user's status.aheadBehind=false must not hide an
 // unpushed branch from it.
 func TestCheckAheadBehindConfig(t *testing.T) {

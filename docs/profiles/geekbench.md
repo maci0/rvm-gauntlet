@@ -17,6 +17,6 @@ Unlicensed runs publish results to Geekbench Browser. For licensed runs, put bot
 sortie run -d --env-file=geekbench.env geekbench
 ```
 
-For a public run, omit the env file. The profile needs Linux x86_64 and Python 3.9+. It uses the bench script's Geekbench-only mode, downloads and verifies the pinned Geekbench archive, and runs the CPU suite. A licensed run unlocks Geekbench and passes `--no-upload`. The unlock command briefly exposes the license in the worker's process list.
+For a public run, omit the env file. The profile needs Linux x86_64 and Python 3.9+. The bench script’s Geekbench-only mode downloads and verifies the pinned archive, then runs the CPU suite. A licensed run unlocks Geekbench and passes `--no-upload`. The unlock command briefly exposes the license in the worker's process list.
 
 Inspect `sortie logs ID` for the final JSON report, including the binary hash and scores. A failed run exits nonzero and drops its scores.

@@ -75,7 +75,7 @@ func TestEnvValuesLastWins(t *testing.T) {
 	}
 }
 
-// TestProfileEnvMatchesScript: profileEnvs mirrors each script's own env contract, and a key renamed
+// profileEnvs mirrors each script's own env contract, and a key renamed
 // in one without the other would let a launch provision a machine that then exits 2.
 func TestProfileEnvMatchesScript(t *testing.T) {
 	for profile, want := range profileEnvs {

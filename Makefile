@@ -310,12 +310,11 @@ check:
 	gate_wait "$$pids" || exit 1; \
 	echo "check total: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - check_start ))s (measured monotonic clock, first step to last, including the test re-invocation)"
 
-# cross reproduces the ci.yml cross job: vet, fix-diff and build every release target
-# plus windows/amd64, without running foreign binaries (`check` vets only the host GOOS).
-# Targets run concurrently, each to its own scratch binary, and print their elapsed
-# time; a failed target, or one killed before it writes its result, dumps its buffered
-# log. The build uses the release LDFLAGS, so a -ldflags or stripped-symbol problem
-# shows here, not at tag time; VERSION stays dev.
+# Match ci.yml cross: vet, fix-diff and build all release targets plus windows/amd64.
+# Never run foreign binaries; `check` vets only the host GOOS. Parallel targets
+# have separate scratch binaries and report elapsed time. Failures, including
+# targets killed before recording a result, dump their buffered logs. Release
+# LDFLAGS expose -ldflags or stripped-symbol errors before tagging; VERSION stays dev.
 cross:
 	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.cross.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
 	pids=""; \

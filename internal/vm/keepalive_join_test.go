@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// TestCloseJoinsKeepalive: Close must return only after the keepalive
+// Close must return only after the keepalive
 // goroutine exits. kaDone is the join signal Dial wires; this hand-built
 // VM mirrors it. A Close that returned while keepalive still ran would leak one
 // goroutine (and its in-flight SendRequest) per closed connection.

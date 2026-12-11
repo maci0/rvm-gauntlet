@@ -63,7 +63,7 @@ func TestRPCNowTime(t *testing.T) {
 	}
 }
 
-// TestSetLockClockMirrorsAppClock: SetLockClock (fed App.Now/App.Sleep at
+// SetLockClock (fed App.Now/App.Sleep at
 // dispatch) makes a held trust lock time out on virtual time, paired both
 // ways: the injected clock advances by exactly the waits through the
 // injected sleep, and nil restores the real clock/timer.

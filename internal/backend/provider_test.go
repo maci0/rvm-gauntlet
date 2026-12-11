@@ -257,7 +257,7 @@ esac
 	}
 }
 
-// TestProviderProvisionReplayKeepsSessionID: without a recorded address the
+// Without a recorded address the
 // plugin is asked again, and the request names the same logical operation so a
 // conforming plugin can return the machine it already made.
 func TestProviderProvisionReplayKeepsSessionID(t *testing.T) {

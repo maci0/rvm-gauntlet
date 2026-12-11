@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// TestListTieBreakOnID: sessions sharing one Created instant (same-second launches)
+// Sessions sharing one Created instant (same-second launches)
 // must list in ID order regardless of filesystem ReadDir order, so Resolve picks the
 // same session on every run. Created-descending primary order is unchanged.
 func TestListTieBreakOnID(t *testing.T) {

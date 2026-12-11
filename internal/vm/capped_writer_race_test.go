@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestOutputConcurrentStreamsSharedBudget: x/crypto/ssh copies stdout and
+// x/crypto/ssh copies stdout and
 // stderr from separate goroutines; both writers share one budget. Under
 // -race the shared counter must not race, and the cap must hold across
 // streams (not per-stream).

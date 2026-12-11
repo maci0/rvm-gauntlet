@@ -25,7 +25,7 @@ func TestWaitGoneAndBadInterval(t *testing.T) {
 	}
 }
 
-// TestWaitRejectsCorruptExitCode: wait parses the remote-controlled exit-code
+// wait parses the remote-controlled exit-code
 // file into its own exit status. A non-numeric value must error (not poll
 // forever), and so must 256: os.Exit truncates it to 0, passing a failed run.
 func TestWaitRejectsCorruptExitCode(t *testing.T) {

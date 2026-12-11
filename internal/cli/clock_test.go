@@ -51,7 +51,7 @@ func TestAppClockInjection(t *testing.T) {
 	}
 }
 
-// TestNewDeployKeyDistinct: every session gets its own key pair.
+// Every session gets its own key pair.
 func TestNewDeployKeyDistinct(t *testing.T) {
 	t.Parallel()
 	_, ua, err := newDeployKey("1207-150000")

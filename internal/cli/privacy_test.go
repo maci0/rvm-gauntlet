@@ -12,7 +12,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestListOmitsArgs: session Args are free-form gauntlet flags/values that may
+// Session Args are free-form gauntlet flags/values that may
 // carry personal data (paths, prompts, names), so ls does not print them; they
 // stay only in the 0600 session file.
 func TestListOmitsArgs(t *testing.T) {
@@ -47,7 +47,7 @@ func TestListOmitsArgs(t *testing.T) {
 	}
 }
 
-// TestDoctorUsageOmitsGauntletValues: doctor's usage error names the problem
+// doctor's usage error names the problem
 // without echoing the free-form gauntlet values the operator typed.
 func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -63,7 +63,7 @@ func TestDoctorUsageOmitsGauntletValues(t *testing.T) {
 	}
 }
 
-// TestUsageErrorsOmitArgv: no dispatch/FlagSet usage error echoes free-form
+// No dispatch/FlagSet usage error echoes free-form
 // argv (doctor's rule).
 func TestUsageErrorsOmitArgv(t *testing.T) {
 	const secret = "Jane Q Public jane.qpublic@example.com"
@@ -97,7 +97,7 @@ func TestUsageErrorsOmitArgv(t *testing.T) {
 	}
 }
 
-// TestSessionValidateOmitsStoredFields: rejecting a corrupt/manipulated
+// Rejecting a corrupt/manipulated
 // session file names the field problem without echoing stored values (Dir
 // names the user; User/Addr are peer-supplied).
 func TestSessionValidateOmitsStoredFields(t *testing.T) {

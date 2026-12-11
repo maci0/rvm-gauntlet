@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestSetupRunReturnCopies: Setup()/Run() promise a copy so no caller can
+// Setup()/Run() promise a copy so no caller can
 // mutate the embedded bytes other uploaders share (remote.go). Mutating a
 // returned slice must not change a later call, and the bytes must be the
 // embedded scripts (a shebang-led, multi-KiB script, not an empty stub):

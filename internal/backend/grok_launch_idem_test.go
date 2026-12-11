@@ -45,7 +45,7 @@ func TestGrokLaunchRerunAdoptsRecordedAgent(t *testing.T) {
 	}
 }
 
-// TestProvisionCloudRerunConverges: provisionCloud on a provisioned session
+// provisionCloud on a provisioned session
 // (agent and address recorded) is a no-op: no second agent, no wait on a
 // fresh ntfy topic the running agent never posts to. A fresh session still
 // launches exactly once.

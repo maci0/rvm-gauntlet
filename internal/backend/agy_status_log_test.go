@@ -8,7 +8,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestAgyStatusLogClassification: once the tmux session exists, agy.Status
+// Once the tmux session exists, agy.Status
 // decides Refused/Failed/Running from the session log. Pins the full Status
 // mapping (the log-tail reader is pinned separately): a swapped or removed
 // marker check (RESOURCE_EXHAUSTED as Running, "Failed to send message" as

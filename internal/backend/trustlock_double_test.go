@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestTrustLockDoubleReleaseKeepsSuccessor: release is idempotent. A
+// Release is idempotent. A
 // holder's second release must not remove a successor's lock file
 // re-created at the same path after the first release: the (dev,ino)
 // check alone would adopt the successor's identity once ours is gone.

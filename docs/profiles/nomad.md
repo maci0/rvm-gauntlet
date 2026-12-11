@@ -22,6 +22,6 @@ printf '%s\n' 'NOMAD_SERVERS=10.0.0.10:4647,10.0.0.11:4647' > nomad.env
 sortie run -d --env-file=nomad.env nomad
 ```
 
-Replace the example addresses with your servers. Sortie checks for `NOMAD_SERVERS` before provisioning. The profile installs a pinned, SHA-256-verified Nomad binary, writes a client configuration and runs `nomad agent` as root. Arguments after `--` go to the agent.
+Set `NOMAD_SERVERS` to your server addresses. Sortie requires it before provisioning. The profile installs a pinned, SHA-256-verified Nomad binary, writes a client configuration and runs `nomad agent` as root. Arguments after `--` go to the agent.
 
 Optional env keys are `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE` and `NODE_NAME`. Check cluster registration with `nomad node status` and client startup errors with `sortie logs ID`.

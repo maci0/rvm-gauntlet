@@ -9,7 +9,7 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// TestDispatchMirrorsSleepIntoRetrySeams: App.Sleep reaches the
+// App.Sleep reaches the
 // package-level seams (vm.DialSleep, backend rpcSleep via SetRPCSleep)
 // that dial/RPC call sites with no App value would otherwise burn real
 // backoff on; nil App.Sleep restores the real timers. Every command

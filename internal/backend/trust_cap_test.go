@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestTrustAgyWorkspaceCap: trustedWorkspaces grows one entry per session
+// trustedWorkspaces grows one entry per session
 // dir and Release never removes entries, so past maxTrustedWorkspaces a new
 // trust fails loudly rather than grow the settings file without bound.
 func TestTrustAgyWorkspaceCap(t *testing.T) {

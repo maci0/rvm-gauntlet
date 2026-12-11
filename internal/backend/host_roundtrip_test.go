@@ -6,7 +6,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestParseHostRoundTrip: every host parseHost accepts must yield a session
+// Every host parseHost accepts must yield a session
 // the store accepts and backendFor re-parses; a spec session validation
 // rejects would be saved by SaveNew/Save, then fail Load, stranding the
 // session. "@" in the user part (a@b@box) is rejected by both, so it never

@@ -16,7 +16,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// TestGrokBootWarningRedactsLog: env.Log is cli's Err (shareable stderr,
+// env.Log is cli's Err (shareable stderr,
 // pasted into bug reports), so an intermediate backend warning gets cli's
 // SingleLine+RedactHome shaping: no username-bearing home path, no forged
 // lines. Reachable instance: bootTailcat fails at the env RPC (grok login

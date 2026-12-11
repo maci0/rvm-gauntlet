@@ -123,7 +123,7 @@ func TestRunScriptWaitsForReady(t *testing.T) {
 	}
 }
 
-// TestRunScriptExportsSSHCommand: gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which
+// Gauntlet sets GIT_SSH_COMMAND=ssh unless it is already set, which
 // overrides the checkout's core.sshCommand and leaves the deploy key's sortie-github alias unresolvable,
 // so every push fails. run.sh exports the checkout's command before starting gauntlet.
 func TestRunScriptExportsSSHCommand(t *testing.T) {
@@ -146,7 +146,7 @@ func TestRunScriptExportsSSHCommand(t *testing.T) {
 	}
 }
 
-// TestRunScriptUTF8Locale: without a UTF-8 locale gauntlet's dashboard loses its non-ASCII glyphs;
+// Without a UTF-8 locale gauntlet's dashboard loses its non-ASCII glyphs;
 // run.sh sets C.UTF-8 under C and leaves a UTF-8 locale it was given alone.
 func TestRunScriptUTF8Locale(t *testing.T) {
 	t.Parallel()

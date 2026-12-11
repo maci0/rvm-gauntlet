@@ -44,7 +44,7 @@ func TestRemoveDoesNotTruncateSavedLogOnEmptyMachineLog(t *testing.T) {
 	}
 }
 
-// TestRemoveForceUnreachableRecordsEvidence: rm --force on an unreachable
+// rm --force on an unreachable
 // ssh server forgets the session unchecked; durable evidence of that
 // destruction outlives the session file.
 func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
@@ -97,7 +97,7 @@ func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 	}
 }
 
-// TestRemoveForceUnreachableCloudRecordsEvidence: rm --force on an
+// rm --force on an
 // unreachable cloud session archives the agent without inspecting the
 // checkout; durable evidence outlives the session file, as for ssh.
 func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
@@ -144,7 +144,7 @@ func TestRemoveKeepsSessionWhenMachineLogCannotBeRead(t *testing.T) {
 	}
 }
 
-// TestRemoveUnreachableCloudRefuses: plain rm does not release a cloud VM
+// Plain rm does not release a cloud VM
 // whose checkout it could not inspect (dial failed or no address
 // recorded); only --force drops it unchecked.
 func TestRemoveUnreachableCloudRefuses(t *testing.T) {

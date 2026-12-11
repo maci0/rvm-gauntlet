@@ -9,7 +9,7 @@ type shortWriter struct{}
 
 func (shortWriter) Write(p []byte) (int, error) { return min(2, len(p)), nil }
 
-// TestBoundedWriterShortWriteTruthfulCount: Write must report the bytes
+// Write must report the bytes
 // the inner writer actually accepted. Reporting len(p) on a short write
 // makes io.Copy believe the whole slice landed (no ErrShortWrite) and
 // breaks the cap accounting after it (wrote grows past what the inner

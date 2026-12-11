@@ -99,27 +99,9 @@ Disasters:
   downgrade; afterwards it is unreachable by id (release it in the
   provider dashboard and delete its deploy key yourself, per Corrupt
   session file). Deleting the JSON alone never touches the machine.
-- **Bad deploy / rollback.** No schema to migrate: the session JSON
-  contract above is the whole compatibility surface. `update` keeps the
-  replaced binary beside the executable as `<binary>.prev` (one
-  generation, replaced on each update; the update message names it).
-  The link is directory-fsynced before the new binary installs, and a
-  failed link aborts the update with the old binary intact, so a crash
-  cannot leave the new release beside an absent/stale `.prev`. Rolling
-  back a bad release is renaming `.prev` back, subject to the
-  session-JSON trap above: finish or `rm` live sessions on the current
-  version first, or the older binary rejects them as corrupt. Verify
-  the rollback like a restore: run the rolled-back binary's
-  `ls`/`version` and confirm your sessions still list. A `.prev` that
-  itself fails to run means a fresh download of the prior tag, not
-  staying on the bad release.
-- **Malicious/fat-finger deletion.** `rm --force` is the
-  mass-destruction path: it skips the unpushed-work refusal. It still
-  records dropped shas first (above) and has no confirmation prompt,
-  so treat `--force --all` as `rm -rf` of every session's remote
-  checkout. The same GitHub token deletes data (deploy keys) and
-  protection (the key itself); the saved logs/`ID.dropped` files are
-  the only same-credential survivors.
+- **Bad deploy / rollback.** Only the session JSON contract above governs compatibility. There is no schema migration. Each `update` keeps one prior binary beside the executable as `<binary>.prev` and prints its path. It fsyncs the link’s directory before installing the new binary. A failed link aborts with the old binary intact, so a crash cannot leave the new release with a missing or stale `.prev`.
+  Finish or `rm` live sessions on the current version before renaming `.prev` back, or the older binary rejects incompatible records as corrupt. Run the restored binary’s `ls` and `version` and confirm your sessions still list. If `.prev` cannot run, download the prior tag.
+- **Malicious or accidental deletion.** `rm --force` bypasses the unpushed-work refusal without prompting and records dropped SHAs before destruction. Treat `--force --all` like `rm -rf` on every session’s remote checkout. The same GitHub token can delete both data (deploy keys) and protection (the key itself). Only saved logs and `ID.dropped` survive use of that credential.
 - **Bad-deploy data loss (logical corruption).** If a release corrupts a session file or you delete the state directory, restore a previous home-backup generation. Only that backup provides point-in-time recovery. Locally, `.prev` retains one binary for rollback. Saved `logs/ID.log` and `ID.dropped` survive session deletion but disappear with the state directory. `Load` rejects unknown fields, mismatched IDs and widened mode or ownership. `List` names corrupt files. A truncated or half-written file cannot pass as a valid session.
 
 Remote-only work has no point-in-time recovery (see RPO above). Sortie leaves state-directory backups to the operator’s existing home backup. `TestRestoreCopiedStore` (`internal/session`) lists and loads sessions and logs from a byte-for-byte copy mounted at another path and verifies durable saves there. The RTO above remains an estimate pending a lost-laptop drill with real backup tooling and disk loss.

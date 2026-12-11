@@ -45,7 +45,7 @@ if got != want:
 	probePython(t, "bench_https", []string{"STUB_DIR=" + stub}, probe)
 }
 
-// TestBenchGeekbenchResultNamesBinary: install_geekbench trusts a cached binary after its
+// install_geekbench trusts a cached binary after its
 // tarball verified once, so the saved score names the SHA-256 of the bytes that produced it
 // instead of only the version directory they sit in.
 func TestBenchGeekbenchResultNamesBinary(t *testing.T) {

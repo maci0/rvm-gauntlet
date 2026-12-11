@@ -8,7 +8,7 @@ import (
 	"github.com/maci0/sortie/internal/ntfy"
 )
 
-// TestAppSleepReachesNtfy: App.Sleep (the `wait` poll seam) must reach the
+// App.Sleep (the `wait` poll seam) must reach the
 // ntfy client provisionCloud polls with, else a simulated launch burns real
 // 5s poll intervals while App.Sleep advances virtual time. start() wires it
 // via ntfy.Default().WithSleep(a.Sleep); this pins that the chained client

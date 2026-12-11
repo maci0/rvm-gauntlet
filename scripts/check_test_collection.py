@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Fail when a declared Go test/fuzz/benchmark/example is not collected.
 
-A file behind a build tag or filename suffix no gate builds declares tests
-that run nowhere, and the run passes with them absent. This guard parses
-declarations from source and requires each to be collected by a gated
-build (host and the cross GOOS set) or named in ALLOWLIST with a reason.
-A helper-only _test.go file declares none and is not flagged here.
+Build tags or filename suffixes can silently exclude tests from every gate.
+Parse source declarations: each must be collected by a gated host or cross-GOOS
+build or named in ALLOWLIST with a reason. Helper-only _test.go files pass.
 
 Run: python3 scripts/check_test_collection.py  (or under make check).
 """

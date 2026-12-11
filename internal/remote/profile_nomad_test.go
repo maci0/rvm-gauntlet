@@ -25,7 +25,7 @@ func TestNomadProfileMissingServers(t *testing.T) {
 	}
 }
 
-// TestNomadProfileRejectsHCLBreakout: values are spliced into HCL strings, so a quote,
+// Values are spliced into HCL strings, so a quote,
 // brace or ${ must be refused before anything is written.
 func TestNomadProfileRejectsHCLBreakout(t *testing.T) {
 	for _, kv := range []string{

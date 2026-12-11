@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// TestTrustLockProductionBoundsAllowRecovery: production lockTimeout must
+// Production lockTimeout must
 // exceed staleAfter, else a waiter's deadline fires before any lock can be
 // observed stale and a crashed holder's lock blocks every later launch.
 func TestTrustLockProductionBoundsAllowRecovery(t *testing.T) {
