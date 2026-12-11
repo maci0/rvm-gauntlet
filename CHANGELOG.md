@@ -15,6 +15,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 - Check every Geekbench download redirect before contacting its destination.
 - Update the Go toolchain to 1.27.5, `golang.org/x/net` to v0.64.0 and `github.com/pkg/sftp` to v1.13.13 for security fixes.
 - The Nomad profile omits env-file values from validation errors and the startup log.
+- `ls` no longer dials each running cloud machine to re-read its installed versions; it shows the versions recorded at launch. The ssh backend still refreshes them over the status connection it already opens. On a Grok fleet this drops `ls` from one relay SSH dial per running machine (~4 s each) to the status calls alone.
 
 ## 0.16.0
 

@@ -724,7 +724,7 @@ func (a *App) list(ctx context.Context) error {
 				// transport ssh, but its provider owns the machine state (a
 				// stopped machine may still answer SSH), so it takes the
 				// StatusErrOf path below. Cloud/agy statuses never dial
-				// either: StatusErrOf, then refreshVersions.
+				// either, and ls shows their recorded versions.
 				if all[i].Backend == "ssh" {
 					// versionProbeTimeout (20s), the ssh backend's own
 					// Status bound, not probeTimeout (a minute).
@@ -742,26 +742,11 @@ func (a *App) list(ctx context.Context) error {
 					v.Close()
 					continue
 				}
-				// A cloud machine's state comes from the provider API, so its
-				// version dial runs beside that read while it is pending. Not
-				// provider or ssh sessions: their machines may answer SSH
-				// while stopped.
-				listed := all[i].Backend == "grok" && grokCount > 1
-				ahead := b.Cloud() && all[i].Gauntlet()
-				if listed {
-					select {
-					case <-grokDone:
-						ahead = false
-					default:
-					}
-				}
-				var dialed <-chan *vm.VM
-				var stopDial context.CancelFunc
-				if ahead {
-					dialed, stopDial = dialAhead(ctx, all[i])
-				}
+				// A cloud machine's state comes from the provider API; ls shows the
+				// versions recorded at launch rather than dialing each running machine
+				// (~4 s a connection over the relay) only to re-read them.
 				read := true
-				if listed {
+				if all[i].Backend == "grok" && grokCount > 1 {
 					<-grokDone
 					st, ok := grokStates[all[i].Agent]
 					// Over listProbes the listing is the only read. Otherwise
@@ -778,19 +763,6 @@ func (a *App) list(ctx context.Context) error {
 					pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 					states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
 					cancel()
-				}
-				switch {
-				case dialed != nil && states[i] == backend.Running:
-					a.refreshVersionsDialed(ctx, dialed, stopDial, all[i])
-				case dialed != nil:
-					stopDial()
-					go func() {
-						if v := <-dialed; v != nil {
-							v.Close()
-						}
-					}()
-				case states[i] == backend.Running:
-					a.refreshVersions(ctx, all[i])
 				}
 			}
 		})
@@ -850,56 +822,12 @@ feed:
 	return w.Flush()
 }
 
-// refreshVersions reads the gauntlet and microagent versions installed in a running session's
-// directory and saves them when they differ from the recorded ones: an update on the machine
-// (bin/gauntlet update, then a hot reload) changes them after launch. A machine that does not
-// answer, or answers with anything but two version lines, keeps what was recorded.
-func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
-	if !s.Gauntlet() {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
-	defer cancel()
-	v, err := vm.Dial(ctx, connOf(s))
-	if err != nil {
-		return
-	}
-	defer v.Close()
-	a.refreshVersionsOn(ctx, v, s)
-}
-
-// dialAhead starts refreshVersions' dial before the machine state is known.
-// The caller passes both results to refreshVersionsDialed, or calls stop and
-// closes the VM it receives (nil when the dial failed).
-func dialAhead(ctx context.Context, s *session.Session) (<-chan *vm.VM, context.CancelFunc) {
-	dctx, stop := context.WithCancel(ctx)
-	dialed := make(chan *vm.VM, 1)
-	go func() {
-		v, err := vm.Dial(dctx, connOf(s))
-		if err != nil {
-			v = nil
-		}
-		dialed <- v
-	}()
-	return dialed, stop
-}
-
-// refreshVersionsDialed is refreshVersions over dialAhead's connection, with
-// the same versionProbeTimeout budget counted from the state read.
-func (a *App) refreshVersionsDialed(ctx context.Context, dialed <-chan *vm.VM, stop context.CancelFunc, s *session.Session) {
-	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
-	defer cancel()
-	context.AfterFunc(ctx, stop)
-	v := <-dialed
-	if v == nil {
-		return
-	}
-	defer v.Close()
-	a.refreshVersionsOn(ctx, v, s)
-}
-
-// refreshVersionsOn is refreshVersions over an already-dialed connection
-// (list's ssh probe), avoiding a second dial. The caller owns v.
+// refreshVersionsOn reads the gauntlet and microagent versions installed in a running session's
+// directory over an already-dialed connection (ls's ssh probe) and saves them when they differ
+// from the recorded ones: an update on the machine (bin/gauntlet update, then a hot reload)
+// changes them after launch. A machine that does not answer, or answers with anything but two
+// version lines, keeps what was recorded. ls never dials solely to refresh versions; the caller
+// owns v.
 func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Session) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()

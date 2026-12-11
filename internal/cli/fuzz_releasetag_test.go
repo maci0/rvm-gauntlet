@@ -9,7 +9,7 @@ import (
 )
 
 // validStoredVersion restates session's unexported validVersion gate:
-// <=64 bytes, [A-Za-z0-9.+-_] only. refreshVersions persists releaseTag's
+// <=64 bytes, [A-Za-z0-9.+-_] only. refreshVersionsOn persists releaseTag's
 // result through Store.Save, so a tag releaseTag accepts but this oracle
 // rejects must fail Save, and one it accepts must save cleanly.
 func validStoredVersion(v string) bool {
@@ -27,7 +27,7 @@ func validStoredVersion(v string) bool {
 
 // FuzzReleaseTag fuzzes releaseTag over remote `--version` output (two
 // lines, "gauntlet <v>" and "microagent <v>", from a machine the operator
-// may not control) that refreshVersions saves into the session file.
+// may not control) that refreshVersionsOn saves into the session file.
 // Accepted output is exactly two lines, line n reading "<name> <token>";
 // the tag is "v"+token-minus-one-leading-v and must pass (or fail closed
 // at) the Store.Save version gate, never reaching the file in a form ls
