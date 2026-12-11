@@ -55,6 +55,7 @@ type profileEnv struct {
 var profileEnvs = map[string]profileEnv{
 	remote.ProfileK0s:       {required: []string{"K0S_TOKEN"}},
 	remote.ProfileNomad:     {required: []string{"NOMAD_SERVERS"}},
+	remote.ProfileGHRunner:  {required: []string{"GH_RUNNER_URL", "GH_RUNNER_TOKEN"}},
 	remote.ProfileBench:     {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
 	remote.ProfileGeekbench: {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
 }

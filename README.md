@@ -93,6 +93,7 @@ sortie schema status
 | [`shell`](docs/profiles/shell.md) | nothing; reconnect with `sortie ssh ID` | none |
 | [`k0s`](docs/profiles/k0s.md) | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
 | [`nomad`](docs/profiles/nomad.md) | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
+| [`ghrunner`](docs/profiles/ghrunner.md) | one ephemeral GitHub Actions runner in a rootless Podman container, as an unprivileged user | `GH_RUNNER_URL`, `GH_RUNNER_TOKEN` (registration token); optional `GH_RUNNER_LABELS` |
 | [`blender`](docs/profiles/blender.md) | renders an inclusive animation frame range to numbered PNGs | none |
 | [`geekbench`](docs/profiles/geekbench.md) | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
 | [`bench`](docs/profiles/bench.md) | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/labs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |

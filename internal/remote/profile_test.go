@@ -24,7 +24,7 @@ type profileRun struct {
 
 // profileGuarded are the host tools a profile test must never reach: privilege, the real
 // agents, the network, and package installs.
-var profileGuarded = []string{"sudo", "k0s", "nomad", "curl", "apt-get"}
+var profileGuarded = []string{"sudo", "k0s", "nomad", "podman", "curl", "apt-get"}
 
 // profileTimeout bounds one script run, so a wedged script fails instead of hanging.
 const profileTimeout = 30 * time.Second

@@ -123,7 +123,8 @@ profile verbatim: gauntlet's flags, or a script profile's own arguments.
   --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,
-                       nomad: NOMAD_SERVERS; bench and geekbench: GEEKBENCH_LICENSE_EMAIL and
+                       nomad: NOMAD_SERVERS; ghrunner: GH_RUNNER_URL and GH_RUNNER_TOKEN;
+                       bench and geekbench: GEEKBENCH_LICENSE_EMAIL and
                        GEEKBENCH_KEY, or neither)
   -e, --env=NAME       add NAME with its value from sortie's environment to the env file
                        (repeatable; wins over an --env-file line); NAME=VALUE is refused, so

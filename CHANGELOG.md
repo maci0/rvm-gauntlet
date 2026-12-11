@@ -4,6 +4,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ## Unreleased
 
+### Added
+
+- `ghrunner` profile: one ephemeral GitHub Actions self-hosted runner in a rootless Podman container owned by an unprivileged `sortie-runner` user. Needs `GH_RUNNER_URL` and a registration token in `GH_RUNNER_TOKEN`.
+
 ### Fixed
 
 - The geekbench profile raises `vm.max_map_count` to 262144 for the run and restores it, since Geekbench 6.7.1 crashed at the kernel default. An unlicensed run, which prints only its result URL, is a result instead of an error.

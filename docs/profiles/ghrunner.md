@@ -1,0 +1,22 @@
+# GitHub Actions runner
+
+Runs one ephemeral self-hosted runner from the official `ghcr.io/actions/actions-runner` image, pinned by digest, in a rootless Podman container (crun) owned by the unprivileged `sortie-runner` user. Job code gets root inside the container (so `sudo` works) but cannot reach the login user's home, `~/.sortie`, host sudo, or Docker. The container network is slirp4netns: outbound only, no host loopback.
+
+Needs Linux x86_64 with root or passwordless sudo. The profile installs `podman`, `crun`, `uidmap`, `slirp4netns` and `fuse-overlayfs` with apt-get when missing, creates `sortie-runner`, and creates its `/run/user/UID` itself, since Grok VMs run without systemd. Without systemd there are no cgroup limits, so a job can use the whole machine.
+
+Create a registration token (valid one hour) and start the runner:
+
+```sh
+umask 077
+printf 'GH_RUNNER_URL=https://github.com/OWNER/REPO\nGH_RUNNER_TOKEN=%s\n' \
+  "$(gh api -X POST repos/OWNER/REPO/actions/runners/registration-token --jq .token)" > gh.env
+sortie run -d --env-file=gh.env ghrunner
+```
+
+For an organization, use `https://github.com/ORG` and `orgs/ORG/actions/runners/registration-token`. `GH_RUNNER_LABELS` adds labels to `self-hosted,Linux,X64,sortie`. Arguments after `--` go to the runner's `config.sh` (e.g. `--runnergroup NAME`). The token reaches the container on stdin, never an argv, and no process the job can see holds it.
+
+The runner is named `sortie-ID`, takes one job, deregisters and exits. `sortie rm` stops it gracefully; a runner stopped before it took a job stays listed offline on GitHub until you delete it there.
+
+Do not attach a runner to a public repository: a pull request from a fork can run its workflow on it.
+
+Benchmark behind the runtime choice (Grok VM, 4 vCPU, seconds): a cold `go build ./cmd/...` of sortie took 45 with crun, 49 with plain `unshare` + chroot and 61 to 65 with gVisor, whose fork/exec was about 6 times slower.

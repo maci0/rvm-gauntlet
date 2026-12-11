@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# ghrunner profile: runs one ephemeral GitHub Actions self-hosted runner in a rootless Podman
+# container (crun) owned by the unprivileged sortie-runner user, so job code reaches neither the
+# login user's files (~/.sortie, keys, env files) nor sudo. Run as `bash profile_ghrunner.sh
+# [ARGS...]` with cwd = the session dir; ARGS go to the runner's config.sh. Runs as the login user
+# with passwordless `sudo -n`, or as root. Safe to re-run.
+#
+# Env (the session's env file):
+#   GH_RUNNER_URL     required  https://github.com/OWNER/REPO, or https://github.com/ORG
+#   GH_RUNNER_TOKEN   required  registration token (valid 1 hour), e.g.
+#                               `gh api -X POST repos/OWNER/REPO/actions/runners/registration-token`.
+#                               Piped to the container's stdin, never on this machine's argv.
+#   GH_RUNNER_LABELS  optional  extra labels, comma list; `sortie` is always added
+#
+# The runner takes one job, deregisters and exits. A stop (rm's TERM, tmux's HUP) stops the
+# container; a runner stopped before its job stays registered offline until GitHub removes it.
+# Jobs get root inside the container (sudo works) but no Docker, and no cgroup limits on machines
+# without systemd. The container network is slirp4netns: outbound only, no host loopback.
+set -euo pipefail
+
+# Inputs first: a missing or malformed value exits 2 before any side effect. No value is logged.
+for k in GH_RUNNER_URL GH_RUNNER_TOKEN; do
+  if [ -z "${!k:-}" ]; then
+    echo "ghrunner profile: set $k in the env file" >&2
+    exit 2
+  fi
+done
+if ! [[ $GH_RUNNER_URL =~ ^https://github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]]; then
+  echo "ghrunner profile: GH_RUNNER_URL must be https://github.com/OWNER[/REPO]" >&2
+  exit 2
+fi
+if ! [[ $GH_RUNNER_TOKEN =~ ^[A-Za-z0-9_]+$ ]]; then
+  echo "ghrunner profile: GH_RUNNER_TOKEN has a character outside [A-Za-z0-9_]" >&2
+  exit 2
+fi
+if [ -n "${GH_RUNNER_LABELS:-}" ] && ! [[ $GH_RUNNER_LABELS =~ ^[A-Za-z0-9_.,-]+$ ]]; then
+  echo "ghrunner profile: GH_RUNNER_LABELS has a character outside [A-Za-z0-9_.,-]" >&2
+  exit 2
+fi
+
+# ghcr.io/actions/actions-runner:2.339.0, index digest from the registry (2026-12-12).
+RUNNER_IMAGE=ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+RUNNER_USER=sortie-runner
+STOP_TIMEOUT=30
+D=$PWD
+
+host_platform=$(uname -sm)
+case "$host_platform" in
+  "Linux x86_64") ;;
+  *) echo "ghrunner profile: this machine is $host_platform; only Linux x86_64 is supported" >&2; exit 1 ;;
+esac
+uid=$(id -u)
+if [ "$uid" -ne 0 ] && ! sudo -n true 2>/dev/null; then
+  echo "ghrunner profile: needs root or passwordless sudo (sudo -n)" >&2
+  exit 1
+fi
+root=()
+if [ "$uid" -ne 0 ]; then root=(sudo -n); fi
+
+if ! command -v podman >/dev/null || ! command -v crun >/dev/null; then
+  echo "ghrunner profile: installing podman with apt-get"
+  # force-confold and no stdin: fuse3's /etc/fuse.conf prompt otherwise fails the install.
+  "${root[@]}" apt-get -qq update </dev/null
+  "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -qq -o Dpkg::Options::=--force-confold \
+    install -y podman crun uidmap slirp4netns fuse-overlayfs </dev/null
+fi
+if ! id "$RUNNER_USER" >/dev/null 2>&1; then
+  "${root[@]}" useradd -m -s /usr/sbin/nologin "$RUNNER_USER" 2>/dev/null || id "$RUNNER_USER" >/dev/null
+fi
+grep -q "^$RUNNER_USER:" /etc/subuid || { echo "ghrunner profile: $RUNNER_USER has no /etc/subuid range" >&2; exit 1; }
+ruid=$(id -u "$RUNNER_USER")
+rhome=$(getent passwd "$RUNNER_USER" | cut -d: -f6)
+# Without systemd no login session creates the runtime dir rootless Podman needs.
+"${root[@]}" install -d -o "$RUNNER_USER" -m 700 "/run/user/$ruid"
+
+# A plain command, so $! is sudo, which relays signals to podman. cwd / : the session dir is not
+# the runner user's to enter.
+as_runner=("${root[@]}" runuser -u "$RUNNER_USER" -- env -C / -i "HOME=$rhome" "XDG_RUNTIME_DIR=/run/user/$ruid" PATH=/usr/sbin:/usr/bin:/sbin:/bin)
+name=sortie-${D##*/}
+labels=sortie${GH_RUNNER_LABELS:+,$GH_RUNNER_LABELS}
+
+"${as_runner[@]}" podman pull -q "$RUNNER_IMAGE" >>"$D/run.log" 2>&1
+
+# The token arrives on stdin and lives in a shell variable until exec, so run.sh and the job it
+# runs inherit neither it nor stdin.
+# shellcheck disable=SC2016 # expanded by the container's bash
+inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3; shift 3
+./config.sh --unattended --ephemeral --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
+unset t; exec ./run.sh'
+
+echo "ghrunner profile: starting runner $name"
+# A child, not exec: rm closes the log pipe, so output goes to run.log directly and a stop runs
+# `podman stop`, which sends the runner SIGINT for a graceful exit.
+stopped='' pid=''
+stop() { "${as_runner[@]}" podman stop -t "$STOP_TIMEOUT" "$name" >>"$D/run.log" 2>&1 || true; }
+trap 'stopped=1; [ -z "$pid" ] || stop' TERM HUP INT
+printf '%s\n' "$GH_RUNNER_TOKEN" | "${as_runner[@]}" podman run --rm -i --replace --init --name "$name" \
+  --runtime crun --stop-signal SIGINT "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$@" \
+  >>"$D/run.log" 2>&1 &
+pid=$!
+unset GH_RUNNER_TOKEN
+# A stop between the fork and the line above found no pid to act on.
+[ -z "$stopped" ] || stop
+rc=0
+wait "$pid" || rc=$?
+# A trapped signal returns wait early; wait again for podman itself.
+while kill -0 "$pid" 2>/dev/null; do
+  rc=0
+  wait "$pid" || rc=$?
+done
+if [ -n "$stopped" ]; then exit 0; fi
+exit "$rc"

@@ -25,6 +25,8 @@ func TestReadProfileChecksProfileEnv(t *testing.T) {
 		{remote.ProfileK0s, "K0S_TOKEN=\nK0S_TOKEN=t\n", ""}, // last assignment wins, as on the machine
 		{remote.ProfileNomad, "NOMAD_SERVERS=10.0.0.1:4647\n", ""},
 		{remote.ProfileNomad, "NOMAD_DATACENTER=dc1\n", "needs NOMAD_SERVERS"},
+		{remote.ProfileGHRunner, "GH_RUNNER_URL=https://github.com/o/r\nGH_RUNNER_TOKEN=t\n", ""},
+		{remote.ProfileGHRunner, "GH_RUNNER_URL=https://github.com/o/r\n", "needs GH_RUNNER_TOKEN"},
 		{remote.ProfileBench, "", ""},
 		{remote.ProfileBench, "GEEKBENCH=6\n", ""},
 		{remote.ProfileBench, "GEEKBENCH_LICENSE_EMAIL=a@b\nGEEKBENCH_KEY=secret-value\n", ""},

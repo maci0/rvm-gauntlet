@@ -44,9 +44,10 @@ const (
 	// Profiles that own a script reading the env file: the launcher checks their contract before a
 	// machine starts. Geekbench reads the same file through bench's script, and profileEnvs carries
 	// its pair too.
-	ProfileBench = "bench"
-	ProfileK0s   = "k0s"
-	ProfileNomad = "nomad"
+	ProfileBench    = "bench"
+	ProfileK0s      = "k0s"
+	ProfileNomad    = "nomad"
+	ProfileGHRunner = "ghrunner"
 )
 
 // ProfileScript returns the built-in script for a script profile, false for any other name.
