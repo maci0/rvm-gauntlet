@@ -2,6 +2,12 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Fixed
+
+- `rm` on a k0s session stops the worker and runs `k0s reset`, so no pod containers or k0s containerd keep running on a machine that outlives the session (an SSH server). k0s logs go straight to the run log, and an orphaned containerd can no longer hold the host lock.
+
 ## 0.18.0
 
 ### Changed

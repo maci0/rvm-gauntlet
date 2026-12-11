@@ -25,6 +25,6 @@ k0s token create --role=worker
 sortie run -d --env-file=k0s.env k0s
 ```
 
-Sortie checks for the token before provisioning and uploads it over SSH. The profile installs a pinned, SHA-256-verified k0s binary, writes the token to a mode-600 file and runs `k0s worker` under a host lock. Arguments after `--` go to the worker. Its data and kubelet directories are separate from the default installation’s.
+Sortie checks for the token before provisioning and uploads it over SSH. The profile installs a pinned, SHA-256-verified k0s binary, writes the token to a mode-600 file and runs `k0s worker` under a host lock. Arguments after `--` go to the worker. Its data and kubelet directories are separate from the default installation’s. `sortie rm` stops the worker, then runs `k0s reset` on those directories, which stops its pod containers; iptables rules kube-proxy wrote stay until the next reboot.
 
 Set `NODE_IP` (comma-separated for dual stack), `NODE_NAME` (lowercase DNS name), `NODE_LABELS` or `NODE_TAINTS` in the env file to configure registration. Use `sortie logs ID` for startup errors and `kubectl get nodes` against the controller to check readiness. The cluster supplies the CNI. [Networking on Grok](../labs/grok-tailscale-kubernetes.md)

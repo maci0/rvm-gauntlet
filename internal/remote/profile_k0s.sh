@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# k0s worker profile: joins this machine to an existing k0s controller as a worker and runs
-# `k0s worker` in the foreground. Run as `bash profile_k0s.sh [ARGS...]` with cwd = the session
-# dir; ARGS (what the user put after `--`) go to `k0s worker` unchanged. Safe to re-run.
+# k0s worker profile: joins this machine to an existing k0s controller as a worker, runs
+# `k0s worker` until stopped, then `k0s reset`. Run as `bash profile_k0s.sh [ARGS...]` with
+# cwd = the session dir; ARGS (what the user put after `--`) go to `k0s worker` unchanged.
+# Safe to re-run.
 #
 # Env (exported from the session's env file):
 #   K0S_TOKEN    required  worker join token (`k0s token create --role=worker` on the controller).
@@ -79,7 +80,9 @@ printf '%s\n' "$K0S_TOKEN" >"$token_tmp"
 mv -f "$token_tmp" "$D/k0s-token"
 unset K0S_TOKEN
 
-args=(-n -F /run/lock/sortie-k0s-worker.lock "$k0s_dir/k0s" worker "--token-file=$D/k0s-token" "--data-dir=$K0S_DATA_DIR" "--kubelet-root-dir=$K0S_KUBELET_ROOT")
+lock=/run/lock/sortie-k0s-worker.lock
+dirs=("--data-dir=$K0S_DATA_DIR" "--kubelet-root-dir=$K0S_KUBELET_ROOT")
+args=("$k0s_dir/k0s" worker "--token-file=$D/k0s-token" "${dirs[@]}")
 kubelet_args=()
 if [ -n "${NODE_IP:-}" ]; then kubelet_args+=("--node-ip=$NODE_IP"); fi
 if [ -n "${NODE_NAME:-}" ]; then kubelet_args+=("--hostname-override=$NODE_NAME"); fi
@@ -87,8 +90,33 @@ if [ "${#kubelet_args[@]}" -gt 0 ]; then args+=("--kubelet-extra-args=${kubelet_
 if [ -n "${NODE_LABELS:-}" ]; then args+=("--labels=$NODE_LABELS"); fi
 if [ -n "${NODE_TAINTS:-}" ]; then args+=("--taints=$NODE_TAINTS"); fi
 
-# Inline root test: exec cannot run a shell function.
-if [ "$uid" -eq 0 ]; then
-  exec flock "${args[@]}" "$@"
+root=()
+if [ "$uid" -ne 0 ]; then root=(sudo -n); fi
+
+# One worker per host. This shell holds the lock and k0s gets no copy (9<&-): k0s's containerd
+# would inherit it and, orphaned, keep the host locked after k0s is gone.
+[ -e "$lock" ] || "${root[@]}" touch "$lock"
+exec 9<"$lock"
+flock -n 9 || { echo "k0s profile: another k0s worker holds $lock" >&2; exit 1; }
+
+# A child, not exec: k0s leaves its pod containers running when it exits, so a stop (rm's TERM,
+# tmux's HUP) ends with `k0s reset`. k0s writes to run.log directly: rm closes the log pipe, and
+# a write to it would kill k0s with SIGPIPE mid-shutdown, orphaning containerd. A plain command,
+# not a function, so $! is sudo (or k0s), which relays the signal.
+stopped='' pid=''
+trap 'stopped=1; [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true' TERM HUP INT
+"${root[@]}" "${args[@]}" "$@" 9<&- </dev/null >>"$D/run.log" 2>&1 &
+pid=$!
+# A stop between the fork and the line above found no pid to signal.
+[ -z "$stopped" ] || kill -TERM "$pid" 2>/dev/null || true
+rc=0
+wait "$pid" || rc=$?
+# A trapped signal returns wait early; wait again for k0s itself.
+while kill -0 "$pid" 2>/dev/null; do
+  rc=0
+  wait "$pid" || rc=$?
+done
+if [ -n "$stopped" ]; then
+  "${root[@]}" "$k0s_dir/k0s" reset "${dirs[@]}" 9<&- </dev/null >>"$D/run.log" 2>&1 || true
 fi
-exec sudo -n flock "${args[@]}" "$@"
+exit "$rc"
