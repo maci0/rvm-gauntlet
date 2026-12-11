@@ -554,16 +554,18 @@ func handshake(conn net.Conn, addr string, tc tunnel, cfg *ssh.ClientConfig) (*V
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
 	v := &VM{tc: tc, ssh: ssh.NewClient(cc, chans, reqs), done: make(chan struct{}), kaDone: make(chan struct{})}
-	go v.keepalive()
+	// Cadence read before the goroutine exists: tests reassign these vars, and
+	// a read inside keepalive races that write whatever the join order.
+	go v.keepalive(keepaliveEvery, keepaliveMisses)
 	return v, nil
 }
-func (v *VM) keepalive() {
+
+// keepalive paces itself on the cadence its caller read: one cadence per
+// connection, never a per-tick read of the package vars.
+func (v *VM) keepalive(every time.Duration, maxMisses int) {
 	if v.kaDone != nil {
 		defer close(v.kaDone)
 	}
-	// Snapshot the cadence once: tests reassign these vars while this
-	// goroutine runs, so per-tick reads race. One cadence per connection.
-	every, maxMisses := keepaliveEvery, keepaliveMisses
 	var tick <-chan time.Time
 	sleepFn := dialSleepFn()
 	if sleepFn == nil {

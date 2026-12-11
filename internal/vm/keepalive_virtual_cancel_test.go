@@ -29,7 +29,7 @@ func TestKeepaliveVirtualSleepCancelled(t *testing.T) {
 		return ctx.Err()
 	})
 	defer SetDialSleep(nil)
-	go v.keepalive()
+	go v.keepalive(keepaliveEvery, keepaliveMisses)
 	deadline := time.Now().Add(2 * time.Second)
 	for inflight.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)

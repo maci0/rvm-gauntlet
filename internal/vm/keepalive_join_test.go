@@ -14,7 +14,7 @@ func TestCloseJoinsKeepalive(t *testing.T) {
 	oldEvery, oldMisses := keepaliveEvery, keepaliveMisses
 	keepaliveEvery, keepaliveMisses = 10*time.Millisecond, 1000
 	defer func() { keepaliveEvery, keepaliveMisses = oldEvery, oldMisses }()
-	go v.keepalive()
+	go v.keepalive(keepaliveEvery, keepaliveMisses)
 
 	closed := make(chan struct{})
 	go func() {

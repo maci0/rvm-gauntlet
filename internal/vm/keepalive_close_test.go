@@ -25,7 +25,7 @@ func TestKeepaliveCloseReleasesTunnel(t *testing.T) {
 	oldEvery, oldMisses := keepaliveEvery, keepaliveMisses
 	keepaliveEvery, keepaliveMisses = 20*time.Millisecond, 2
 	defer func() { keepaliveEvery, keepaliveMisses = oldEvery, oldMisses }()
-	go v.keepalive()
+	go v.keepalive(keepaliveEvery, keepaliveMisses)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if tun.closed.Load() {
