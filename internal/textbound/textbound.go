@@ -110,12 +110,6 @@ func isControl(r rune) bool {
 	return (r < 0x20 && r != '\t' && r != '\n') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
 }
 
-// newlineToSpace is SingleLine's replacer, built once: SingleLine runs per
-// streamed provider/remote line (the RPC and provider log paths), and a
-// Replacer built per call allocates its trie on every line. A Replacer is
-// safe for concurrent use.
-var newlineToSpace = strings.NewReplacer("\n", " ")
-
 // SingleLine returns s with control/bidi/format runes replaced by U+FFFD and
 // newlines collapsed to spaces, through Snippet, for single-line display.
 // Errors and shareable messages embed operator-chosen text (env paths, CLI
@@ -124,12 +118,8 @@ var newlineToSpace = strings.NewReplacer("\n", " ")
 // escape repaint the terminal. Snippet keeps newlines for callers that
 // split by line.
 func SingleLine(s string) string {
-	s = Snippet(s) // already trimmed: no edge rune is whitespace to trim later
-	if !strings.ContainsRune(s, '\n') {
-		// No newline to collapse: Replace would copy the whole line for nothing.
-		return s
-	}
-	return newlineToSpace.Replace(s)
+	// ReplaceAll returns s itself when no newline is present.
+	return strings.ReplaceAll(Snippet(s), "\n", " ")
 }
 
 // TrimEnvToken trims surrounding Unicode whitespace and invisible format

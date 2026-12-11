@@ -46,6 +46,7 @@ publish a tag with no section here.
   `xz`, the install keeps the three `tar -J` passes instead of failing.
 - `httpguard.SameHost` drops the previous-`CheckRedirect` parameter every caller passed nil, and the asset download's redirect cap is `httpguard.MaxRedirects` rather than a second `10`; `ls` fills a blank version column through `cmp.Or` instead of a helper.
 - The Grok env mark renders its 128 whitespace bits straight into a byte array, with no `%b` format and no `strings.NewReplacer` built per call, and a session path's `..` check scans for the component instead of splitting the path into a slice per load.
+- `textbound.SingleLine` collapses newlines with `strings.ReplaceAll`, which already returns its input unchanged when no newline is present, instead of a package-level `strings.NewReplacer` beside a hand-written fast path.
 
 ### Fixed
 

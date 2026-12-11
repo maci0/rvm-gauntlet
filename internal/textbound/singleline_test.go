@@ -22,22 +22,13 @@ func TestSingleLineCollapsesControlsAndNewlines(t *testing.T) {
 	if got := SingleLine("a\tb"); got != "a\tb" {
 		t.Errorf("tab = %q, want tab kept", got)
 	}
-}
-
-// TestSingleLineMatchesReplacerReference keeps the pre-fast-path composition as the reference a
-// rerun compares against, so a fast path that changes one byte of display output fails here.
-func TestSingleLineMatchesReplacerReference(t *testing.T) {
-	t.Parallel()
-	reference := func(s string) string {
-		return strings.TrimSpace(strings.NewReplacer("\n", " ").Replace(Snippet(s)))
-	}
-	for _, in := range []string{
-		"", " ", "  padded  ", "no newline", "a\tb", "\x1b[31mred\x1b[0m",
-		"one\ntwo", "\nedge\n", "cr\rhere", "sep\u2028keeps", "zwj\u200djoin",
-		"\u00a0nbsp\u00a0", "abc\ndef", "first\nFAKE\u202egnop\u202c",
+	for in, want := range map[string]string{
+		"": "", "  padded  ": "padded", "no newline": "no newline", "one\ntwo": "one two",
+		"\nedge\n": "edge", "cr\rhere": "cr\ufffdhere", "sep\u2028keeps": "sep\ufffdkeeps",
+		"zwj\u200djoin": "zwj\ufffdjoin", "\u00a0nbsp\u00a0": "nbsp", "abc\ndef": "abc def",
 	} {
-		if got, want := SingleLine(in), reference(in); got != want {
-			t.Errorf("SingleLine(%q) = %q, reference %q", in, got, want)
+		if got := SingleLine(in); got != want {
+			t.Errorf("SingleLine(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
