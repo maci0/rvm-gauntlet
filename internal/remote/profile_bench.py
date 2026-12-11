@@ -286,6 +286,22 @@ def record_cpu_window(report: dict[str, Any], start: tuple[float, float] | None,
     return window
 
 
+def curl_version() -> str:
+    """curl's own version line, or why there is none: the HTTPS rate and its time to first byte
+    are as much curl's TLS and HTTP stack as the link's, so a saved rate names the client that
+    measured it, as sha256_impl names the hash library behind the CPU rates."""
+    if shutil.which("curl") is None:
+        say("CURL missing from PATH (the HTTPS step names it); no client version in this report")
+        return "missing"
+    out = subprocess.run(["curl", "--version"], check=False, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True)
+    line = out.stdout.split("\n", 1)[0].strip()
+    if out.returncode != 0 or not line:
+        say(f"CURL --version exited {out.returncode}; no client version in this report")
+        return "unknown"
+    return line
+
+
 def system_facts(cpus: int) -> dict[str, Any]:
     with open("/proc/meminfo", encoding="utf-8") as f:
         first = f.readline().split()
@@ -303,6 +319,7 @@ def system_facts(cpus: int) -> dict[str, Any]:
         # OpenSSL's (SHA-NI), _sha256 CPython's own, and the two rank differently per chip.
         "sha256_impl": getattr(hashlib.sha256, "__module__", None) or "unknown",
         "python": sys.version.split()[0],
+        "curl": curl_version(),
         "loadavg": load_average(),
         "df": disk_facts(["/", os.getcwd(), "/var/tmp"]),
     }
@@ -312,6 +329,7 @@ def system_facts(cpus: int) -> dict[str, Any]:
     say(f"CPUS {cpus}")
     say(f"CPU_MODEL {cpu}")
     say(f"PYTHON {facts['python']} sha256={facts['sha256_impl']}")
+    say(f"CURL {facts['curl']}")
     if facts["loadavg"]:
         say(f"LOADAVG {' '.join(f'{v:.2f}' for v in facts['loadavg'])}")
     say(f"MemTotal: {facts['mem_total_kib']} kB")

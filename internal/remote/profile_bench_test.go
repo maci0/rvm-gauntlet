@@ -171,7 +171,7 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("bench profile runs only on Linux x86_64")
 	}
-	r := runProfile(t, "profile_bench.py", "", t.TempDir(),
+	r := runProfile(t, "profile_bench.py", stubDir(t, map[string]string{"curl": "echo '" + benchCurlVersion + "'\n"}), t.TempDir(),
 		[]string{"BENCH_SCALE=small", "BENCH_SKIP_NET=1"}, []string{"--extra"})
 	if !strings.Contains(r.stderr, "bench profile: ignoring arguments: --extra\n") {
 		t.Errorf("stderr lacks the ignored-arguments warning: %q", r.stderr)
@@ -189,6 +189,7 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 			CPU        string    `json:"cpu"`
 			Python     string    `json:"python"`
 			SHA256Impl string    `json:"sha256_impl"`
+			Curl       string    `json:"curl"`
 			LoadAvg    []float64 `json:"loadavg"`
 			LoadAvgEnd []float64 `json:"loadavg_end"`
 			CPUWindow  struct {
@@ -239,6 +240,11 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	if s.CPU == "" || s.Python == "" || s.SHA256Impl == "" || len(s.LoadAvg) != 3 || len(s.LoadAvgEnd) != 3 {
 		t.Errorf("machine fingerprint cpu %q python %q sha256 %q loadavg %v end %v, want all of them",
 			s.CPU, s.Python, s.SHA256Impl, s.LoadAvg, s.LoadAvgEnd)
+	}
+	// The HTTPS rows are curl's TLS and HTTP stack as much as the link's, so a saved rate names
+	// the client that measured it.
+	if s.Curl != benchCurlVersion || !strings.Contains(r.stderr, "CURL "+benchCurlVersion) {
+		t.Errorf("curl client %q (stderr names it CURL), want %q", s.Curl, benchCurlVersion)
 	}
 	if !strings.Contains(r.stderr, "LOADAVG_END ") {
 		t.Errorf("stderr lacks the end load average: %q", r.stderr)
