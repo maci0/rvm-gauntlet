@@ -1,6 +1,8 @@
 # Distributed Blender rendering with Sortie
 
-Each Sortie worker renders one inclusive frame range from a Blender scene. Assign disjoint ranges to render an animation in parallel. A single frame stays on one worker.
+Split an animation across workers by assigning each a disjoint frame range. One worker renders each frame using the scene’s render engine. Sortie starts Blender in background mode with embedded Python auto-execution disabled.
+
+For a first run, follow the [eight-frame example](#end-to-end-example-render-eight-frames). It uses two SSH workers and requires no shared filesystem.
 
 ## Where the frames go
 
@@ -20,43 +22,38 @@ flowchart LR
     out -->|read via shared mount| host
 ```
 
-Sortie starts and monitors Blender over SSH. Each Blender process writes its PNGs directly into the mounted output directory. With the same share mounted on the launching host, completed frames are visible there as files. If the launcher itself exports the directory, those files are already on its disk.
+Blender writes the main render as numbered PNGs. Sortie carries commands and logs over SSH. You supply the storage and file transfers.
 
-Without a launcher-side mount, wait for both sessions and copy the output from either worker. Both workers see the entire sequence through the shared mount:
+| Output location | How to collect the sequence |
+| --- | --- |
+| Directory exported by the launcher | Both workers write directly to the launcher's disk. |
+| Share mounted on the launcher and workers | Read completed frames from the launcher's mount. |
+| Share mounted only on workers | After both sessions finish, copy the complete sequence from either worker. |
+| Worker-local disks | Copy each worker's frames before releasing it. Identical paths can point to different disks. |
+
+To copy from a worker-mounted share:
 
 ```sh
 mkdir -p ./renders/shot
 rsync -a render-a:/shared/renders/shot/ ./renders/shot/
 ```
 
-If each worker uses local storage, matching directory names still refer to separate disks. In that setup, copy each worker's range from its own host before releasing it. Sortie does not mount storage or automatically transfer frames.
+## Render an existing scene on shared storage
 
-## Prepare the workers
-
-Install Sortie on the launching machine. Each SSH worker needs the same Blender version on its login PATH, tmux, and access to the scene and its assets. Mount the shared output directory at the same absolute path on every worker and grant the SSH user write access. Use a separate directory per job so another render cannot overwrite its frames.
-
-Verify Blender and the input scene on each host:
+Install Sortie on the launcher. Each worker needs tmux and the same Blender version on its login PATH. Mount the scene, its external assets and the output share at the same absolute paths on both workers. Give the SSH user write access to a separate output directory per job to avoid overwriting earlier frames.
 
 ```sh
 for host in render-a render-b; do
   ssh "$host" 'blender --version && command -v tmux && test -r /shared/shot.blend' || exit 1
 done
-```
 
-## Launch a render
-
-Pass four arguments after `--`: the absolute scene path, absolute output directory, first frame and last frame. Both frame numbers must be positive integers up to 1048574. One worker can render a single frame by using the same number twice.
-
-```sh
 sortie up --backend=ssh --host=render-a --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 1 50
 sortie up --backend=ssh --host=render-b --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 51 100
 ```
 
-Keep the session ID printed by each launch. The profile runs Blender in background mode with embedded Python auto-execution disabled. It uses the scene's render engine and writes the main render as a PNG sequence.
+The four arguments after `--` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. Set both numbers to the same frame to render it alone.
 
-## Check results and retry frames
-
-Run `sortie logs ID` for Blender's output and `sortie wait ID` for each worker's exit status. In the example, the shared directory should contain `frame-000001.png` through `frame-000100.png`. Check for missing or empty frames from a machine with the share mounted:
+Save the two printed session IDs. Use `sortie logs ID` for Blender output and `sortie wait ID` for each worker’s exit status. From a machine with the share mounted, check for missing or empty frames:
 
 ```sh
 for frame in $(seq 1 100); do
@@ -65,11 +62,16 @@ for frame in $(seq 1 100); do
 done
 ```
 
-After the original worker stops, rerun the launch for any range that needs rendering again. Once the output is verified, remove each session with `sortie rm ID`. Frames in the shared output directory remain available.
+After the original worker stops, rerun any missing range. Once you verify the output, use `sortie rm ID` for each session. Frames on the share survive session cleanup.
 
 ## End-to-end example: render eight frames
 
-Run the following blocks in one Bash shell on the launcher. Replace the two SSH hostnames with your own. This example uses worker-local disks and explicitly transfers the scene and frames. The launcher needs Blender, Sortie, jq, SSH and rsync. Both workers need Blender, tmux, rsync and writable `/tmp` directories. Configure SSH key authentication and verify both host keys first.
+Run all three blocks in one Bash shell. Replace `render-a` and `render-b` with two distinct SSH hosts configured for key authentication with verified host keys.
+
+| Machine | Requirements |
+| --- | --- |
+| Launcher | Sortie, Blender, Bash, jq, SSH, rsync, writable `/tmp` |
+| Each worker | Matching Blender version, tmux, rsync, writable `/tmp` |
 
 ### Create and stage the scene
 
@@ -104,7 +106,7 @@ done
 
 ### Render and collect the frames
 
-Each detached launch prints its session ID as JSON. Both workers can render while the launcher waits.
+The launcher saves each session ID, waits for both frame ranges, then checks the eight local PNGs.
 
 ```bash
 ids=()
