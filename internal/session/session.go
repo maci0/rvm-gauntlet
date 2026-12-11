@@ -819,23 +819,17 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	// that repo is the restored one. Never across repos (Repo is validated
 	// at Save/Load), and only when every Dir is gone: a live different Dir
 	// is a different repo, and the error below leaves the choice to the
-	// operator.
-	if _, err := os.Stat(filepath.Clean(repoDir)); err == nil {
+	// operator. The stat pass decides first: reading the remote costs two
+	// git processes, and a live Dir means the answer is unused.
+	if _, err := os.Stat(filepath.Clean(repoDir)); err == nil && allDirsGone(all) {
 		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
-			allGone := true
 			for _, s := range all {
-				if s.Dir != "" {
-					if _, err := os.Stat(filepath.Clean(s.Dir)); err == nil {
-						allGone = false
-						break
-					}
-				}
 				if s.Repo == repo && (newest == nil || s.Created.After(newest.Created)) {
 					newest = s
 				}
 			}
-			if allGone && newest != nil {
+			if newest != nil {
 				return newest, nil
 			}
 		}
@@ -861,6 +855,19 @@ func samePath(a, b string) bool {
 		}
 	}
 	return norm.NFC.String(ac) == norm.NFC.String(bc)
+}
+
+// allDirsGone reports whether no session records a Dir that still exists.
+func allDirsGone(all []*Session) bool {
+	for _, s := range all {
+		if s.Dir == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Clean(s.Dir)); err == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // maxVersionLen bounds a recorded version; release tags are far shorter.

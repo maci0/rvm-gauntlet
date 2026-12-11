@@ -48,6 +48,7 @@ publish a tag with no section here.
 - `httpguard.SameHost` drops the previous-`CheckRedirect` parameter every caller passed nil, and the asset download's redirect cap is `httpguard.MaxRedirects` rather than a second `10`; `ls` fills a blank version column through `cmp.Or` instead of a helper.
 - The Grok env mark renders its 128 whitespace bits straight into a byte array, with no `%b` format and no `strings.NewReplacer` built per call, and a session path's `..` check scans for the component instead of splitting the path into a slice per load.
 - `textbound.SingleLine` collapses newlines with `strings.ReplaceAll`, which already returns its input unchanged when no newline is present, instead of a package-level `strings.NewReplacer` beside a hand-written fast path.
+- A repo lookup decides the restored-session fallback from the stat pass beside it, so reading the origin remote's two `git` processes happens only when every recorded session `Dir` is gone.
 
 ### Fixed
 
