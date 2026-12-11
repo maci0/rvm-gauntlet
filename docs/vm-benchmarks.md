@@ -31,7 +31,7 @@ Three fresh Linux x86_64 VMs per provider, one pass each; arithmetic means. Each
 
 ## Reproduce
 
-The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which carries the resolved sizes (`workload`), the profile's SHA-256 (`script_sha256`), the steps it skipped (`skipped`), the steps that failed (`errors`, whose partial numbers are dropped, so every metric belongs to a step that completed) and `~`-collapsed paths, so a shared report names the code and sizes behind it without the login user, and `https_bytes` is the pinned 20,873,516:
+The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which carries the resolved sizes (`workload`), the profile's SHA-256 (`script_sha256`), the UTC time it started (`started_utc`), the steps it skipped (`skipped`), the steps that failed (`errors`, whose partial numbers are dropped, so every metric belongs to a step that completed) and `~`-collapsed paths, so a shared report names the code, sizes and date behind it without the login user, and `https_bytes` is the pinned 20,873,516:
 
 ```sh
 sortie up --profile=bench --detach
@@ -39,7 +39,7 @@ sortie logs      # follow until the JSON line, then Ctrl-C
 sortie rm        # keeps the log as logs/ID.log in the state dir
 ```
 
-`--env-file` takes `BENCH_SCALE=small` for tiny sizes (not comparable; the report's `scale` and `workload` name what ran), `BENCH_SKIP_NET=1` to skip the HTTPS download (`skipped` names it), and `GEEKBENCH=6` to add the Geekbench 6 CPU result (`geekbench.binary_sha256` names the bytes behind the score).
+`--env-file` takes `BENCH_SCALE=small` for tiny sizes (not comparable; the report's `scale` and `workload` name what ran), `BENCH_SKIP_NET=1` to skip the HTTPS download (`skipped` names it), and `GEEKBENCH=6` to add the Geekbench 6 CPU result (`geekbench.binary_sha256` names the bytes behind the score, `geekbench.cpu_window_s` the busy and stolen CPU-seconds across that run, and a run that exits non-zero keeps its error and no score).
 
 On Antigravity, where the agent refuses SSH, run `internal/remote/profile_bench.py` with `python3 -u` in the managed terminal.
 

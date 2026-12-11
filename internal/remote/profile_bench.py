@@ -5,21 +5,22 @@ Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this s
 --geekbench-only, which skips the workloads and runs only Geekbench; any other extra arguments are
 ignored with a warning. Human-readable lines go to stderr; the last stdout line is one JSON object
 with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
-made it) and every metric (name, unit, value). A timed step that raises, or returns without
-its metrics, is named in errors with the metrics it recorded before raising dropped, and the
-run exits 1. A metric that is not a positive finite number, or that rounds to zero at the
-report's six decimals, covered no work and is refused the same way, instead of being saved as an
-`Infinity`, a `NaN` or a `0.000000` a reader would take for a rate. Linux x86_64 only, Python
-3.9+, stdlib only; the HTTPS step runs curl, as the measurements did, so its numbers stay
-comparable. A download that is not HTTP 200 or not the pinned asset's exact size is reported in
-errors, never as a rate.
+made it), the UTC time it started and every metric (name, unit, value). A timed step that raises,
+or returns without its metrics, is named in errors with the metrics it recorded before raising
+dropped, and the run exits 1. A metric that is not a positive finite number, or that rounds to
+zero at the report's six decimals, covered no work and is refused the same way, instead of being
+saved as an `Infinity`, a `NaN` or a `0.000000` a reader would take for a rate. Linux x86_64
+only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the measurements did, so its numbers
+stay comparable. A download that is not HTTP 200 or not the pinned asset's exact size is
+reported in errors, never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
                            tests; numbers are not comparable)
   BENCH_SKIP_NET           1 skips the HTTPS download
   GEEKBENCH                6 also runs the Geekbench 6 CPU benchmark, whose result names
-                           the binary's SHA-256 beside the scores
+                           the binary's SHA-256 beside the scores, drops them when that run
+                           exits non-zero, and carries its busy and stolen CPU-seconds
   GEEKBENCH_LICENSE_EMAIL  with GEEKBENCH_KEY: unlock Geekbench and run with --no-upload
   GEEKBENCH_KEY
 
@@ -513,12 +514,31 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
             raise OSError(f"geekbench6 --unlock exited {unlock.returncode}")
     argv = [binary, "--cpu"] + (["--no-upload"] if licensed else [])
     lines = []
+    # A score is wall time under load, so another tenant's work during the run reads as a slow
+    # chip; the load average moves over a minute and Geekbench's own load would make a post-run
+    # reading meaningless, so the busy and stolen CPU-seconds across the run are what tell the
+    # two apart.
+    window_wall = time.perf_counter()
+    window_start = cpu_seconds()
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
         assert proc.stdout is not None
         for line in proc.stdout:
             sys.stderr.write(line)
             lines.append(line)
     result["exit_code"] = proc.returncode
+    window = cpu_window(window_start, cpu_seconds(), time.perf_counter() - window_wall)
+    if window is None:
+        say("GEEKBENCH_CPU_WINDOW unavailable (no /proc/stat reading on both sides of the run); "
+            "no busy/steal seconds beside the scores")
+    else:
+        result["cpu_window_s"] = window
+        say(f"GEEKBENCH_CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s "
+            f"wall={window['wall']:.2f}s")
+    if proc.returncode != 0:
+        # A run that exited non-zero is a step named in errors: a score or result URL it printed
+        # is a partial number of a step that did not finish, dropped as every other failed
+        # step's metrics are. Its output stays in the log.
+        return result
     text = "".join(lines)
     url = re.search(r"https://browser\.geekbench\.com/\S+", text)
     if url:
@@ -528,7 +548,7 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         if score:
             result[f"{kind.lower()}_core_score"] = int(score.group(1))
     missing = [k for k in ("single_core_score", "multi_core_score") if k not in result]
-    if proc.returncode == 0 and missing:
+    if missing:
         # Exit 0 with no score is a run that did none of the work (a refused or aborted
         # workload): reporting it as a Geekbench result saves a result with no score.
         raise OSError(f"geekbench6 --cpu exited 0 without {', '.join(missing)}")
@@ -598,6 +618,9 @@ def main() -> int:
     say("BENCH_START")
     report: dict[str, Any] = {"profile": "geekbench" if geekbench_only else "bench",
                               "script_sha256": script_sha256(),
+                              # A saved line is shared and compared with another: it names when
+                              # it ran, which its rates, load average and free space cannot.
+                              "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                               "system": system_facts(cpus)}
     metrics: list[dict[str, Any]] = []
     errors: dict[str, str] = {}
