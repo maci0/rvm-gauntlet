@@ -191,9 +191,16 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 			wg.Wait()
 		}
 		if err != nil {
+			// 255 is the status of a command that reported none, as sshd
+			// sends it. ExitCode is -1 for a signal-killed command and can
+			// exceed a byte on Windows; converting that straight to the
+			// wire's uint32 field would report 4294967295, a status no
+			// shell produces and sortie's client refuses to exit with.
 			status = 255
 			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-				status = uint32(ee.ExitCode())
+				if code := ee.ExitCode(); code >= 0 && code <= 255 {
+					status = uint32(code)
+				}
 			}
 		}
 		_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, status))
