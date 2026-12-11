@@ -50,6 +50,8 @@ RUNNER_IMAGE=ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97b
 # Tools GitHub's ubuntu-24.04 image has and this image lacks, installed in the container before
 # registering: enough for make, cgo/-race, python venvs, pipx and shellcheck jobs. Not Docker.
 RUNNER_PACKAGES="build-essential make pkg-config jq zip unzip xz-utils file python3 python3-venv python3-pip pipx shellcheck"
+# The image's PATH plus ~/.local/bin, where pipx and pip --user install, as on a hosted runner.
+JOB_PATH=/home/runner/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUNNER_USER=sortie-runner
 STOP_TIMEOUT=30
 D=$PWD
@@ -91,13 +93,29 @@ labels=sortie${GH_RUNNER_LABELS:+,$GH_RUNNER_LABELS}
 
 "${as_runner[@]}" podman pull -q "$RUNNER_IMAGE" >>"$D/run.log" 2>&1
 
+# Job-started hook: a job starts with the runner's home as registration left it, as on a hosted
+# runner, except _work (checkouts, the setup-* tool cache). A non-ephemeral runner otherwise hands
+# one job's ~/go, ~/.cache and the like to the next.
+# shellcheck disable=SC2016 # runs in the container
+"${as_runner[@]}" tee "$rhome/job-started.sh" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s dotglob nullglob
+cd "$HOME"
+for e in *; do
+  [ "$e" = _work ] || grep -qxF -- "$e" .sortie-keep || rm -rf -- "$e"
+done
+EOF
+"${as_runner[@]}" chmod 755 "$rhome/job-started.sh"
+
 # $packages is split on spaces on purpose. The token arrives on stdin and lives in a shell variable
-# until exec, so run.sh and the job it runs inherit neither.
+# until exec, so run.sh and the job it runs inherit neither. .sortie-keep lists the home entries
+# after registration, itself included.
 # shellcheck disable=SC2016 # expanded by the container's bash
 inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4; shift 4
 sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $packages >/dev/null || exit 1
 ./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
-unset t; exec ./run.sh'
+unset t; ls -A ~ >~/.sortie-keep; exec ./run.sh'
 
 echo "ghrunner profile: starting runner $name"
 # A child, not exec: rm closes the log pipe, so output goes to run.log directly and a stop runs
@@ -106,7 +124,9 @@ stopped='' pid=''
 stop() { "${as_runner[@]}" podman stop -t "$STOP_TIMEOUT" "$name" >>"$D/run.log" 2>&1 || true; }
 trap 'stopped=1; [ -z "$pid" ] || stop' TERM HUP INT
 printf '%s\n' "$GH_RUNNER_TOKEN" | "${as_runner[@]}" podman run --rm -i --replace --init --name "$name" \
-  --runtime crun --stop-signal SIGINT "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$RUNNER_PACKAGES" "${ephemeral[@]}" "$@" \
+  --runtime crun --stop-signal SIGINT -v "$rhome/job-started.sh:/opt/sortie/job-started.sh:ro" \
+  -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/sortie/job-started.sh \
+  -e PATH="$JOB_PATH" "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$RUNNER_PACKAGES" "${ephemeral[@]}" "$@" \
   >>"$D/run.log" 2>&1 &
 pid=$!
 unset GH_RUNNER_TOKEN

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,7 +45,7 @@ func ghRunnerStubs(t *testing.T) string {
 		"uname":   "echo 'Linux x86_64'\n",
 		"crun":    "exit 0\n",
 		"grep":    "exit 0\n",
-		"getent":  "echo 'sortie-runner:x:1001:1001::/home/sortie-runner:/usr/sbin/nologin'\n",
+		"getent":  "mkdir -p \"$HOME/rh\"\necho \"sortie-runner:x:1001:1001::$HOME/rh:/usr/sbin/nologin\"\n",
 		"sudo":    "[ \"$1\" = -n ] || exit 99\nshift\n[ \"$1\" = install ] && exit 0\nexec \"$@\"\n",
 		"runuser": "shift 3\nexec \"$@\"\n",
 		// env -C / -i ...: keep PATH so the podman stub is found.
@@ -108,4 +109,36 @@ func TestGHRunnerProfileEphemeral(t *testing.T) {
 		t.Errorf("exit %d stderr %q, want 2 and %q", r.code, r.stderr, want)
 	}
 	assertOnlySessionDir(t, r)
+}
+
+// The job-started hook the profile writes deletes what a job left in the runner's home and keeps
+// the entries listed at registration and _work.
+func TestGHRunnerJobStartedHook(t *testing.T) {
+	machineOnly(t)
+	home := t.TempDir()
+	if r := runProfile(t, "profile_ghrunner.sh", ghRunnerStubs(t), home, []string{ghURL, ghToken}, nil); r.code != 0 {
+		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
+	}
+	runner := t.TempDir()
+	for _, p := range []string{"bin/Runner.Listener", ".runner", "_work/r/main.go", "go/pkg/mod/x", ".cache/uv/y", ".local/bin/yamllint"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(runner, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(runner, p), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(runner, ".sortie-keep"), []byte(".runner\n.sortie-keep\nbin\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(home, "rh", "job-started.sh"))
+	cmd.Env = []string{"HOME=" + runner, "PATH=/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("hook: %v\n%s", err, out)
+	}
+	for p, want := range map[string]bool{"bin/Runner.Listener": true, ".runner": true, ".sortie-keep": true, "_work/r/main.go": true, "go": false, ".cache": false, ".local": false} {
+		if _, err := os.Stat(filepath.Join(runner, p)); (err == nil) != want {
+			t.Errorf("%s exists = %v, want %v", p, err == nil, want)
+		}
+	}
 }

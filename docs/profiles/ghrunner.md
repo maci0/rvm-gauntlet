@@ -2,7 +2,7 @@
 
 Runs one ephemeral self-hosted runner from the official `ghcr.io/actions/actions-runner` image, pinned by digest, in a rootless Podman container (crun) owned by the unprivileged `sortie-runner` user. Job code gets root inside the container (so `sudo` works) but cannot reach the login user's home, `~/.sortie`, host sudo, or Docker. The container network is slirp4netns: outbound only, no host loopback.
 
-The container installs `build-essential`, `make`, `pkg-config`, `jq`, `zip`, `unzip`, `xz-utils`, `file`, `python3` with `venv` and `pip`, `pipx` and `shellcheck` with apt before it registers, so typical `ubuntu-24.04` jobs run; jobs that need Docker fail.
+The container installs `build-essential`, `make`, `pkg-config`, `jq`, `zip`, `unzip`, `xz-utils`, `file`, `python3` with `venv` and `pip`, `pipx` and `shellcheck` with apt before it registers, so typical `ubuntu-24.04` jobs run; jobs that need Docker fail. Jobs get `~/.local/bin` on `PATH`, and each starts with the runner's home as registration left it: a job-started hook deletes everything else except `_work` (checkouts and the setup-* tool cache).
 
 Needs Linux x86_64 with root or passwordless sudo. The profile installs `podman`, `crun`, `uidmap`, `slirp4netns` and `fuse-overlayfs` with apt-get when missing, creates `sortie-runner`, and creates its `/run/user/UID` itself, since Grok VMs run without systemd. Without systemd there are no cgroup limits, so a job can use the whole machine.
 
@@ -17,7 +17,7 @@ sortie run -d --env-file=gh.env ghrunner
 
 For an organization, use `https://github.com/ORG` and `orgs/ORG/actions/runners/registration-token`. `GH_RUNNER_LABELS` adds labels to `self-hosted,Linux,X64,sortie`. Arguments after `--` go to the runner's `config.sh` (e.g. `--runnergroup NAME`). The token reaches the container on stdin, never an argv, and no process the job can see holds it.
 
-The runner is named `sortie-ID`. By default it takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm`, and files one job leaves stay for the next. `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
+The runner is named `sortie-ID`. By default it takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm`, and a job-started hook deletes what one job left in the runner's home outside `_work`. `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
 
 ```sh
 gh api -X DELETE repos/OWNER/REPO/actions/runners/$(gh api repos/OWNER/REPO/actions/runners --jq '.runners[]|select(.name=="sortie-ID").id')
