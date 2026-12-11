@@ -8,7 +8,7 @@ Releases are tagged `vX.Y.Z`; the tag, embedded version string and
 section here match, and `.github/workflows/release.yml` refuses to
 publish a tag with no section here.
 
-## Unreleased
+## 0.15.0
 
 ### Added
 
