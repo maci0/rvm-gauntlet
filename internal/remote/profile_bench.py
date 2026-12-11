@@ -6,7 +6,9 @@ Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this s
 ignored with a warning. Human-readable lines go to stderr; the last stdout line is one JSON object
 with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
 made it) and every metric (name, unit, value). A timed step that raises, or returns without
-its metrics, is named in errors and the run exits 1. Linux x86_64 only, Python 3.9+, stdlib
+its metrics, is named in errors with the metrics it recorded before raising dropped, and the
+run exits 1. A metric that is not a finite number is no measurement, and is refused the same
+way instead of saved as an `Infinity` no reader can parse. Linux x86_64 only, Python 3.9+, stdlib
 only; the HTTPS step runs curl, as the measurements did, so its numbers stay comparable. A
 download that is not HTTP 200 or not the pinned asset's exact size is reported in errors,
 never as a rate.
@@ -30,6 +32,7 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import json
+import math
 import mmap
 import os
 import random
@@ -107,6 +110,11 @@ def script_sha256() -> str:
 
 
 def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
+    """Record one metric. A value that is not a finite number comes of a timed region that
+    covered no work (a clock that did not move); `json.dumps` writes it as a bare Infinity or
+    NaN, which no reader parses as a rate, so the step is named instead of saving it."""
+    if not math.isfinite(value):
+        raise ValueError(f"{name} is {value!r}, not a finite measurement")
     metrics.append({"name": name, "unit": unit, "value": round(value, 6)})
     say(f"{label} {value:.2f}")
 
@@ -150,7 +158,13 @@ def mounts() -> list[tuple[str, str]]:
 
 
 def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
-    table = mounts()
+    try:
+        table = mounts()
+    except OSError as err:
+        # The filesystem type a df row names is not the rate's: an unreadable table reads as
+        # "unknown" with the reason said, instead of no report at all.
+        say(f"MOUNTS unreadable ({err}); no filesystem type in this report")
+        table = []
     facts = []
     for path in paths:
         real = os.path.realpath(path)
@@ -474,13 +488,19 @@ def unrecorded(errors: dict[str, str], metrics: list[dict[str, Any]],
     return out
 
 
-def run_step(errors: dict[str, str], name: str, step: Callable[[], None]) -> None:
+def run_step(errors: dict[str, str], name: str, step: Callable[[], Any],
+             metrics: list[dict[str, Any]] | None = None) -> None:
     """Run one timed step, naming a failure instead of ending the run: a report naming the steps
     that ran and the ones that did not is a refused verdict, where a traceback is no result to
-    read. BaseException (a signal) still ends the run."""
+    read. The metrics a failed step recorded before it raised are dropped, so every number in
+    the report belongs to a step `errors` does not name. BaseException (a signal) still ends the
+    run."""
+    kept = len(metrics) if metrics is not None else 0
     try:
         step()
     except Exception as err:  # each step is independent: any failure is named, not fatal
+        if metrics is not None:
+            del metrics[kept:]
         errors[name] = redact_home(str(err)) or type(err).__name__
         say(f"{name.upper()}_ERROR {errors[name]}")
 
@@ -521,9 +541,9 @@ def main() -> int:
         window_wall = time.perf_counter()
         window_start = cpu_seconds()
         steps = ["cpu", "memory", "disk", "https"]
-        run_step(errors, "cpu", lambda: bench_cpu(metrics, scale, cpus))
-        run_step(errors, "memory", lambda: bench_memory(metrics, scale))
-        run_step(errors, "disk", lambda: bench_disk(metrics, scale))
+        run_step(errors, "cpu", lambda: bench_cpu(metrics, scale, cpus), metrics)
+        run_step(errors, "memory", lambda: bench_memory(metrics, scale), metrics)
+        run_step(errors, "disk", lambda: bench_disk(metrics, scale), metrics)
         if os.environ.get("BENCH_SKIP_NET") == "1":
             steps.remove("https")
             # Named in the report too: a saved line without the HTTPS metrics must say it
@@ -531,7 +551,7 @@ def main() -> int:
             report["skipped"] = ["https"]
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
-            run_step(errors, "https", lambda: bench_https(metrics))
+            run_step(errors, "https", lambda: bench_https(metrics), metrics)
         # A step that returned without its metrics measured nothing: named here, so the
         # report cannot read as a run that did less work than the workload names.
         for step, message in unrecorded(errors, metrics, steps).items():
@@ -554,6 +574,9 @@ def main() -> int:
         try:
             report["geekbench"] = run_geekbench(email, key)
             if report["geekbench"]["exit_code"] != 0:
+                # Named in errors too, so a reader of that map alone sees the refused step.
+                errors["geekbench"] = f"geekbench6 exited {report['geekbench']['exit_code']}"
+                say(f"GEEKBENCH_ERROR {errors['geekbench']}")
                 code = 1
         except (OSError, tarfile.TarError) as err:
             errors["geekbench"] = redact_home(str(err))
