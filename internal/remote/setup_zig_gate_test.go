@@ -171,9 +171,8 @@ exit 0
 			"bin/sha256sum": okStub,
 		}
 		if xzFails {
-			// A stub shadows the real xz: the install must fall back to `tar -J`
-			// on the tarball, not refuse or read a half-written spool.
-			stubs["bin/xz"] = "#!/bin/bash\nexit 1\n"
+			// Fail the spool command while allowing GNU tar to invoke xz itself.
+			stubs["bin/xz"] = "#!/bin/sh\n[ \"$1\" = -dc ] && exit 1\nexec " + Quote(realXZ) + " \"$@\"\n"
 		}
 		if countPasses {
 			// Log every decompression and hand it to the real tool: the install
@@ -266,7 +265,7 @@ exit 0
 		_ = callLog
 	}
 	runCase(t, "good", good, true, false, true)
-	runCase(t, "good-no-xz", good, true, true, false)
+	runCase(t, "good-spool-failure", good, true, true, false)
 	runCase(t, "evil-link", evilLink, false, false, false)
 	runCase(t, "evil-path", evilPath, false, false, false)
 	runCase(t, "evil-abslink", evilAbs, false, false, false)
