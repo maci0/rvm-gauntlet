@@ -42,13 +42,14 @@ const usageHeader = "sortie: start a remote machine and run a launch profile on 
 const usage = `sortie: start a remote machine and run a launch profile on it over SSH
 
 EXAMPLES
-  sortie up -- review -r project       run gauntlet on this repo's branch, attached
-  sortie up --profile=shell            a disposable VM with a shell
-  sortie up --profile=k0s --env-file=k0s.env --detach
-                                       join a k0s cluster as a worker
+  sortie run gauntlet review -r project
+                                       run gauntlet on this repo's branch, attached
+  sortie run shell                     a disposable VM with a shell
+  sortie run -d -e K0S_TOKEN k0s       join a k0s cluster as a worker
 
 USAGE
-  sortie up [flags] [-- ARGS...]       start a machine, run a profile, attach (see up --help)
+  sortie run [OPTIONS] PROFILE [ARGS...]
+                                       start a machine, run a profile, attach (see run --help)
   sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
   sortie logs [ID]                     follow the run log
   sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
@@ -103,29 +104,33 @@ EXIT STATUS
 Docs and issues: https://github.com/maci0/sortie
 `
 
-// upUsage is up's help; its verbs are the backend names, the default backend and the profile names.
-const upUsage = `Usage: sortie up [flags] [-- ARGS...]
+// runUsage is run's help; its verbs are the backend names, the default backend and the profile names.
+const runUsage = `Usage: sortie run [OPTIONS] PROFILE [ARGS...]
 
-Start a machine, run a launch profile on it, and attach. ARGS go to the profile: gauntlet's flags
-for the gauntlet profile, or a script profile's own arguments.
+Start a machine, run PROFILE on it, and attach. OPTIONS go before PROFILE; ARGS after it go to the
+profile verbatim: gauntlet's flags, or a script profile's own arguments.
 
-  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)
+  PROFILE              %[3]s;
+                       shell opens a shell, the rest run a script. Or a path containing / to
+                       your own script (needs a #! line), like cloud-init user data
+
+  --backend=NAME       %[1]s (default: $SORTIE_BACKEND, else %[2]s)
   --host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
   --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
                        runs sortie-provider-<NAME> on PATH
   --provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
-  --profile=NAME       what runs on the machine: %s (default gauntlet);
-                       shell opens a shell, the rest run a script
-  --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
   --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,
                        nomad: NOMAD_SERVERS; bench and geekbench: GEEKBENCH_LICENSE_EMAIL and
                        GEEKBENCH_KEY, or neither)
+  -e, --env=NAME       add NAME with its value from sortie's environment to the env file
+                       (repeatable; wins over an --env-file line); NAME=VALUE is refused, so
+                       no value is on sortie's argv
   --image=REF          run the script profile in this container image (docker on the machine,
                        privileged, host network)
-  --detach             start the run but do not attach
+  -d, --detach         start the run but do not attach
   --keep               keep a cloud VM alive after the profile exits
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
@@ -138,10 +143,10 @@ const listUsageBody = "\n\nList sessions: machine state (running, finished, stop
 
 // cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line plus a
 // short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
-// text. wait, rm and update use their FlagSet usage instead, so flag defaults cannot drift; up and
+// text. wait, rm and update use their FlagSet usage instead, so flag defaults cannot drift; run and
 // doctor parse flags by hand, so their entries list them.
 var cmdUsage = map[string]string{
-	"up":      upUsage,
+	"run":     runUsage,
 	"attach":  "Usage: sortie attach [ID]\n\nID defaults to the newest session for the current repo; outside a repo, to the only session if there is just one. Needs a terminal; detach with Ctrl-b d.\n",
 	"logs":    "Usage: sortie logs [ID]\n\nFollow the run log. ID defaults as for attach.\n",
 	"status":  "Usage: sortie status [ID]\n\nMachine state and whether the profile still runs. ID defaults as for attach.\n",
@@ -155,7 +160,7 @@ var cmdUsage = map[string]string{
 	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
 
-// cmdHelp prints the global header plus cmdUsage[cmd]. up's and doctor's entries carry format
+// cmdHelp prints the global header plus cmdUsage[cmd]. run's and doctor's entries carry format
 // verbs (backend names, default, profiles).
 func (a *App) cmdHelp(cmd string) {
 	text, ok := cmdUsage[cmd]
@@ -165,7 +170,7 @@ func (a *App) cmdHelp(cmd string) {
 	}
 	fmt.Fprint(a.Out, usageHeader)
 	switch cmd {
-	case "up", "doctor":
+	case "run", "doctor":
 		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
 	default:
 		fmt.Fprint(a.Out, text)
@@ -183,6 +188,9 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 func usageErrf(format string, args ...any) error { return usageError{fmt.Sprintf(format, args...)} }
+
+// errUpRemoved answers the removed up command, which run replaced.
+var errUpRemoved = usageError{"up was replaced by run: sortie run [OPTIONS] PROFILE [ARGS...], e.g. sortie run gauntlet review -r project (see sortie run --help)"}
 
 // App holds what every command shares.
 type App struct {
@@ -374,6 +382,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
 	}
+	if cmd == "up" {
+		return errUpRemoved
+	}
 	// -o/--output is documented before the command (schema global_args): after it,
 	// name the global flag instead of calling it unknown. A command token that is
 	// no command at all (a leading "--") stays an unknown command.
@@ -386,7 +397,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// store-backed command at startup (like cacheDir's relative rule)
 	// rather than silently use the home fallback store. Help/version/update
 	// need no store (update's cache dir fails on its own); doctor must run
-	// to report this. up is checked in run() after parseRunFlags, so a
+	// to report this. run is checked in App.run after parseRunFlags, so a
 	// usage error (exit 2) or --help wins.
 	if a.storeFromEnv && storeBackedCmd(cmd) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
@@ -493,6 +504,9 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				a.help()
 				return nil
 			}
+			if rest[0] == "up" {
+				return errUpRemoved
+			}
 			if _, ok := cmdUsage[rest[0]]; ok {
 				a.cmdHelp(rest[0])
 				return nil
@@ -513,7 +527,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		return a.dispatch(ctx, append([]string{"help"}, rest...))
-	case "up":
+	case "run":
 		return a.run(ctx, rest)
 	case "":
 		a.help()
@@ -541,7 +555,7 @@ func (a *App) setUsage(fs *flag.FlagSet, line, note string) {
 // flagDescCol is the column flag descriptions start in, in every command's help.
 const flagDescCol = 23
 
-// printFlagDefaults lists fs's flags in the layout of up's and doctor's help: --name=VALUE, the
+// printFlagDefaults lists fs's flags in the layout of run's and doctor's help: --name=VALUE, the
 // description at flagDescCol, a one-letter flag whose usage is "short for --NAME" folded into
 // that flag's line, then -h, --help.
 func printFlagDefaults(fs *flag.FlagSet) {
@@ -669,7 +683,8 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	return false, nil
 }
 
-// launchProfiles are the names --profile takes: every profile but custom, which --profile-file selects.
+// launchProfiles are the names run's PROFILE and doctor's --profile take: every profile but custom,
+// which a script path selects.
 func launchProfiles() []string {
 	return slices.DeleteFunc(remote.Profiles(), func(p string) bool { return p == remote.ProfileCustom })
 }
@@ -713,7 +728,7 @@ func first(args []string) string {
 	return args[0]
 }
 
-// runFlags are up's flags; the arguments after "--" go to the profile.
+// runFlags are run's options, PROFILE and the arguments after it.
 type runFlags struct {
 	backend, host      string
 	provider           string              // external provider name for --backend=provider
@@ -723,35 +738,50 @@ type runFlags struct {
 	profile            string   // session.Profile: "" is gauntlet
 	profileFile        string   // local script for the custom profile
 	envFile            string   // local KEY=VALUE file uploaded for gauntlet or a script profile
+	env                []string // -e names, each set, non-empty and single-line in sortie's environment
 	image              string   // container image a script profile runs in
 	gauntlet           []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
 
-// parseRunFlags takes --NAME, --NAME=VALUE (or --NAME VALUE for valued flags) and help tokens in any
-// order, up to a "--" after which everything goes to the profile. Any other argument before "--" is a
-// usage error, so a mistyped flag fails before a machine starts. The backend name (env or flag) is
-// trimmed and case-folded, so "SSH" and "ssh" are one backend and the session records the canonical
-// spelling.
+// runShortFlags are run's docker-style one-letter spellings of its long flags.
+var runShortFlags = map[string]string{"-d": "detach", "-e": "env"}
+
+// parseRunFlags parses run's OPTIONS PROFILE [ARGS...]. Options are --NAME, --NAME=VALUE (or --NAME
+// VALUE for valued flags), -d, -e NAME (or -e=NAME) and help tokens, in any order; a "--" ends them.
+// The next argument is PROFILE: a launch profile, or the operator's own script when it contains a
+// path separator. Everything after PROFILE goes to the profile untouched, flags included. The
+// backend name (env or flag) is trimmed and case-folded, so "SSH" and "ssh" are one backend and the
+// session records the canonical spelling.
 func parseRunFlags(args []string) (runFlags, error) {
 	f := runFlags{backend: foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_BACKEND")))}
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
 	var rawProviderOpts []string
+	profile, haveProfile := "", false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			f.gauntlet = append(f.gauntlet, args[i+1:]...)
+		if arg == "--" || !isFlagArg(arg) {
+			if arg == "--" {
+				i++
+			}
+			if i < len(args) {
+				profile, haveProfile = args[i], true
+				f.gauntlet = append(f.gauntlet, args[i+1:]...)
+			}
 			break
 		}
 		if isHelpToken(arg) {
 			f.help = true
 			continue
 		}
+		if long, ok := runShortFlags[arg[:2]]; ok && (len(arg) == 2 || arg[2] == '=') {
+			arg = "--" + long + arg[2:]
+		}
 		name, ok := strings.CutPrefix(arg, "--")
-		if !ok || name == "" {
+		if !ok {
 			// The argument is not echoed: it may be free-form text meant for the profile.
-			return f, usageErrf("unexpected argument; profile arguments go after -- (see sortie up --help)")
+			return f, usageErrf("unknown flag; options go before PROFILE (see sortie run --help)")
 		}
 		name, val, hasVal := strings.Cut(name, "=")
 		value := func() (string, error) {
@@ -769,7 +799,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			// either end is part of the file name. Other values are tokens or
 			// text, where Unicode-space padding and a BOM (editor/Windows
 			// clipboard) trim like ASCII space.
-			if name == "profile-file" || name == "env-file" {
+			if name == "env-file" {
 				v = strings.Trim(v, " \t\r\n")
 			} else {
 				v = textbound.TrimEnvToken(v)
@@ -810,19 +840,14 @@ func parseRunFlags(args []string) (runFlags, error) {
 			}
 		case "detach":
 			err = boolean(&f.detach)
-		case "profile":
-			if f.profile, err = value(); err == nil {
-				switch {
-				case f.profile == remote.ProfileGauntlet:
-					f.profile = ""
-				case f.profile == remote.ProfileCustom || !remote.KnownProfile(f.profile):
-					err = usageErrf("unknown --profile; use one of %s, or --profile-file", strings.Join(launchProfiles(), ", "))
-				}
-			}
-		case "profile-file":
-			f.profileFile, err = value()
 		case "env-file":
 			f.envFile, err = value()
+		case "env":
+			var key string
+			if key, err = value(); err == nil {
+				err = checkEnvKey(key)
+				f.env = append(f.env, key)
+			}
 		case "image":
 			if f.image, err = value(); err == nil && !session.ValidImage(f.image) {
 				err = usageErrf("--image: not a container image reference")
@@ -830,7 +855,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 		case "keep":
 			err = boolean(&f.keep)
 		default:
-			err = usageErrf("unknown flag (see sortie up --help)") // not echoed: the name may be free-form text
+			err = usageErrf("unknown flag; options go before PROFILE (see sortie run --help)") // not echoed: the name may be free-form text
 		}
 		if err != nil {
 			return f, err
@@ -839,21 +864,27 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.help {
 		return f, nil // help wins over the cross-checks below: nothing runs
 	}
-	if f.profileFile != "" {
-		if f.profile != "" {
-			return f, usageErrf("--profile and --profile-file are exclusive")
-		}
-		f.profile = remote.ProfileCustom
+	switch {
+	case !haveProfile:
+		return f, usageErrf("run needs a PROFILE: %s, or a path to your own script (see sortie run --help)", strings.Join(launchProfiles(), ", "))
+	case strings.ContainsAny(profile, "/"+string(os.PathSeparator)):
+		f.profile, f.profileFile = remote.ProfileCustom, profile
+	case profile == remote.ProfileGauntlet:
+	case profile == remote.ProfileCustom || !remote.KnownProfile(profile):
+		// Not echoed, as for flags: the token may be free-form text.
+		return f, usageErrf("unknown profile; use one of %s, or a path to your own script (containing /)", strings.Join(launchProfiles(), ", "))
+	default:
+		f.profile = profile
 	}
 	script := f.profile != "" && f.profile != remote.ProfileShell
 	if f.profile == remote.ProfileShell && len(f.gauntlet) != 0 {
-		return f, usageErrf("--profile=shell takes no arguments")
+		return f, usageErrf("the shell profile takes no arguments")
 	}
 	if !script && f.image != "" {
 		return f, usageErrf("--image is for script profiles, not gauntlet or shell")
 	}
-	if f.profile == remote.ProfileShell && f.envFile != "" {
-		return f, usageErrf("--env-file is for gauntlet and script profiles, not shell")
+	if f.profile == remote.ProfileShell && (f.envFile != "" || len(f.env) != 0) {
+		return f, usageErrf("--env-file and -e are for gauntlet and script profiles, not shell")
 	}
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")

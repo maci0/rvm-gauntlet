@@ -80,7 +80,7 @@ var profileNames = func() []string {
 	return names
 }()
 
-// Profiles lists every profile name, sorted; custom is selected only by --profile-file.
+// Profiles lists every profile name, sorted; custom is selected only by a script path given to run.
 func Profiles() []string { return slices.Clone(profileNames) }
 
 // KnownProfile reports whether name is a profile a session may record; it reads profileNames, not

@@ -53,8 +53,8 @@ for host in render-a render-b; do
   ssh "$host" 'blender --version && command -v tmux && test -r /shared/shot.blend' || exit 1
 done
 
-sortie up --backend=ssh --host=render-a --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 1 50
-sortie up --backend=ssh --host=render-b --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 51 100
+sortie run --backend=ssh --host=render-a -d blender /shared/shot.blend /shared/renders/shot 1 50
+sortie run --backend=ssh --host=render-b -d blender /shared/shot.blend /shared/renders/shot 51 100
 ```
 
 The four arguments after `--` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. Set both numbers to the same frame to render it alone.
@@ -119,8 +119,8 @@ ids=()
 for i in 0 1; do
   first=$((4 * i + 1))
   last=$((first + 3))
-  id=$(sortie -o json up --backend=ssh --host="${hosts[i]}" \
-    --profile=blender --detach -- "$job/cube.blend" "$job/frames" "$first" "$last" |
+  id=$(sortie -o json run --backend=ssh --host="${hosts[i]}" \
+    -d blender "$job/cube.blend" "$job/frames" "$first" "$last" |
     jq -er '.id')
   ids+=("$id")
   printf '%s: frames %s–%s, session %s\n' "${hosts[i]}" "$first" "$last" "$id"

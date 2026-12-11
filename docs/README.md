@@ -4,7 +4,7 @@ A backend supplies the machine. A profile determines what runs there. For exampl
 
 ```mermaid
 flowchart LR
-    cli["sortie up"] -->|select backend| host["Provision or connect to machine"]
+    cli["sortie run"] -->|select backend| host["Provision or connect to machine"]
     host -->|launch profile| run["Shell, worker or batch job"]
     run -->|inspect session| ops["SSH, logs and status"]
     classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a

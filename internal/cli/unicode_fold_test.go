@@ -7,12 +7,12 @@ import "testing"
 // stored verbatim and later fail as unknown while "SSH" works.
 func TestBackendNameLongS(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
-	f, err := parseRunFlags([]string{"--backend=ſsh", "--host=box"})
+	f, err := parseRunFlags([]string{"--backend=ſsh", "--host=box", "gauntlet"})
 	if err != nil || f.backend != "ssh" {
 		t.Errorf("long-s ssh: %+v, %v", f, err)
 	}
 	t.Setenv("SORTIE_BACKEND", "ſSH")
-	f, err = parseRunFlags(nil)
+	f, err = parseRunFlags([]string{"gauntlet"})
 	if err != nil || f.backend != "ssh" {
 		t.Errorf("long-s env ssh: %+v, %v", f, err)
 	}

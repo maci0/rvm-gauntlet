@@ -19,7 +19,7 @@ Use a Linux x86_64 host with root or passwordless sudo. The client must reach ex
 
 ```sh
 printf '%s\n' 'NOMAD_SERVERS=10.0.0.10:4647,10.0.0.11:4647' > nomad.env
-sortie up --profile=nomad --env-file=nomad.env --detach
+sortie run -d --env-file=nomad.env nomad
 ```
 
 Replace the example addresses with your servers. Sortie checks for `NOMAD_SERVERS` before provisioning. The profile installs a pinned, SHA-256-verified Nomad binary, writes a client configuration and runs `nomad agent` as root. Arguments after `--` go to the agent.

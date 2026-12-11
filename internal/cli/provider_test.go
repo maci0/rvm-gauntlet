@@ -18,26 +18,26 @@ func TestProviderFlagValidation(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
 	t.Setenv("SORTIE_PROVIDER", "")
 
-	if _, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "--provider=foo"}); err == nil {
+	if _, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "--provider=foo", "gauntlet"}); err == nil {
 		t.Error("--provider accepted on ssh backend")
 	}
-	if _, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "--provider-opt=a=b"}); err == nil {
+	if _, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "--provider-opt=a=b", "gauntlet"}); err == nil {
 		t.Error("--provider-opt accepted on ssh backend")
 	}
-	if _, err := parseRunFlags([]string{"--backend=provider", "--provider=foo", "--message=hi"}); err == nil {
+	if _, err := parseRunFlags([]string{"--backend=provider", "--provider=foo", "--message=hi", "gauntlet"}); err == nil {
 		t.Error("--message accepted on provider backend")
 	}
-	if _, err := parseRunFlags([]string{"--backend=provider", "--provider=foo", "--host=box"}); err == nil {
+	if _, err := parseRunFlags([]string{"--backend=provider", "--provider=foo", "--host=box", "gauntlet"}); err == nil {
 		t.Error("--host accepted on provider backend")
 	}
 
 	// SORTIE_PROVIDER must not break non-provider backends.
 	t.Setenv("SORTIE_PROVIDER", "myprov")
-	f, err := parseRunFlags([]string{"--backend=ssh", "--host=box"})
+	f, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "gauntlet"})
 	if err != nil || f.provider != "" {
 		t.Errorf("ssh with SORTIE_PROVIDER: %+v, %v", f, err)
 	}
-	f, err = parseRunFlags([]string{"--backend=provider", "--provider-opt=size=large", "--provider-opt=tag=ci"})
+	f, err = parseRunFlags([]string{"--backend=provider", "--provider-opt=size=large", "--provider-opt=tag=ci", "gauntlet"})
 	if err != nil || f.provider != "myprov" || f.providerOpts["size"][0] != "large" || f.providerOpts["tag"][0] != "ci" {
 		t.Errorf("provider with SORTIE_PROVIDER: %+v, %v", f, err)
 	}
@@ -108,37 +108,37 @@ esac
 		t.Fatalf("doctor failed (code %d): out=%s err=%s", code, out, errOut)
 	}
 
-	// up --profile=shell --detach
-	out, errOut, code = run("-o", "json", "up", "--backend=provider", "--provider=fake", "--provider-opt=size=small", "--profile=shell", "--detach")
+	// run -d shell
+	out, errOut, code = run("-o", "json", "run", "--backend=provider", "--provider=fake", "--provider-opt=size=small", "-d", "shell")
 	if code != 0 {
-		t.Fatalf("up failed (code %d): out=%s err=%s", code, out, errOut)
+		t.Fatalf("run failed (code %d): out=%s err=%s", code, out, errOut)
 	}
-	var upDoc struct {
+	var runDoc struct {
 		ID      string `json:"id"`
 		Backend string `json:"backend"`
 		Profile string `json:"profile"`
 	}
-	if err := json.Unmarshal([]byte(out), &upDoc); err != nil {
-		t.Fatalf("unmarshal up output %q: %v", out, err)
+	if err := json.Unmarshal([]byte(out), &runDoc); err != nil {
+		t.Fatalf("unmarshal run output %q: %v", out, err)
 	}
-	if upDoc.Backend != "provider" || upDoc.Profile != "shell" {
-		t.Fatalf("unexpected up doc: %+v", upDoc)
+	if runDoc.Backend != "provider" || runDoc.Profile != "shell" {
+		t.Fatalf("unexpected run doc: %+v", runDoc)
 	}
 
 	// ssh one command via pinned host key
-	out, errOut, code = run("ssh", upDoc.ID, "echo hello-from-provider")
+	out, errOut, code = run("ssh", runDoc.ID, "echo hello-from-provider")
 	if code != 0 || strings.TrimSpace(out) != "hello-from-provider" {
 		t.Fatalf("ssh failed (code %d): out=%q err=%q", code, out, errOut)
 	}
 
 	// status reports running
-	out, errOut, code = run("-o", "json", "status", upDoc.ID)
+	out, errOut, code = run("-o", "json", "status", runDoc.ID)
 	if code != 0 || !strings.Contains(out, `"machine": "running"`) && !strings.Contains(out, `"machine":"running"`) {
 		t.Fatalf("status failed (code %d): out=%s err=%s", code, out, errOut)
 	}
 
 	// rm releases the VM through the provider binary
-	out, errOut, code = run("-o", "json", "rm", upDoc.ID)
+	out, errOut, code = run("-o", "json", "rm", runDoc.ID)
 	if code != 0 {
 		t.Fatalf("rm failed (code %d): out=%s err=%s", code, out, errOut)
 	}

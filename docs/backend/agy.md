@@ -18,7 +18,7 @@ flowchart LR
 ```
 
 ```sh
-sortie up --backend=agy --profile=shell
+sortie run --backend=agy shell
 ```
 
 Sign in to Antigravity and install the `agy` CLI and tmux locally. Sortie drives the remote-agent TUI in a detached local tmux session. It asks the agent to start tailcat with your public key and publish its address through ntfy. SSH setup must finish before a profile can run.

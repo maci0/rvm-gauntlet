@@ -8,16 +8,16 @@ import "testing"
 // envs keep ASCII-only trim (see vm.KeyPath).
 func TestBackendNameUnicodeSpacePadding(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "\u00a0SSH\u00a0")
-	f, err := parseRunFlags(nil)
+	f, err := parseRunFlags([]string{"gauntlet"})
 	if err != nil || f.backend != "ssh" {
 		t.Errorf("NBSP env backend: %+v, %v", f, err)
 	}
 	t.Setenv("SORTIE_BACKEND", "")
-	f, err = parseRunFlags([]string{"--backend=\ufeffGROK"})
+	f, err = parseRunFlags([]string{"--backend=\ufeffGROK", "gauntlet"})
 	if err != nil || f.backend != "grok" {
 		t.Errorf("BOM flag backend: %+v, %v", f, err)
 	}
-	f, err = parseRunFlags([]string{"--backend=ssh", "--host=\u00a0box\u00a0"})
+	f, err = parseRunFlags([]string{"--backend=ssh", "--host=\u00a0box\u00a0", "gauntlet"})
 	if err != nil || f.backend != "ssh" || f.host != "box" {
 		t.Errorf("NBSP host: %+v, %v", f, err)
 	}
@@ -28,14 +28,15 @@ func TestBackendNameUnicodeSpacePadding(t *testing.T) {
 	}
 }
 
-// Path flags get the ASCII-only trim path env vars get: an NBSP or BOM at either end is part of the
-// file name. Token flags (backend, host) still trim Unicode padding.
+// --env-file gets the ASCII-only trim path env vars get: an NBSP or BOM at either end is part of the
+// file name. A script path PROFILE is taken verbatim. Token flags (backend, host) still trim Unicode
+// padding.
 func TestPathFlagsKeepUnicodeEdges(t *testing.T) {
-	f, err := parseRunFlags([]string{"--profile-file=\u00a0p.sh ", "--env-file", "\ufeffenv\u00a0", "--host=\u00a0box\ufeff", "--backend=ssh"})
+	f, err := parseRunFlags([]string{"--env-file", "\ufeffenv\u00a0 ", "--host=\u00a0box\ufeff", "--backend=ssh", "\u00a0./p.sh "})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.profileFile != "\u00a0p.sh" || f.envFile != "\ufeffenv\u00a0" || f.host != "box" {
+	if f.profileFile != "\u00a0./p.sh " || f.envFile != "\ufeffenv\u00a0" || f.host != "box" {
 		t.Fatalf("profileFile %q envFile %q host %q; want paths with their Unicode edges, host trimmed", f.profileFile, f.envFile, f.host)
 	}
 }

@@ -8,7 +8,7 @@ import (
 // commandNames is every spelling dispatch accepts as a command token, aliases included; the
 // unknown-command suggestion searches it.
 var commandNames = []string{
-	"up", "attach", "logs", "ssh", "status", "wait", "pull", "ls", "list", "rm", "prune",
+	"attach", "logs", "ssh", "status", "wait", "pull", "ls", "list", "rm", "prune", "run",
 	"doctor", "update", "version", "schema", "help",
 }
 

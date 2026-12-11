@@ -14,7 +14,7 @@ flowchart LR
 ```
 
 ```sh
-sortie up --backend=ssh --host=user@buildbox:22 --profile=shell
+sortie run --backend=ssh --host=user@buildbox:22 shell
 ```
 
 Authorize the launcher's public key and record the verified server key in `~/.ssh/known_hosts`. Provide bash, git, tmux, curl and either sha256sum or shasum on the server. Zig projects also need jq and xz.

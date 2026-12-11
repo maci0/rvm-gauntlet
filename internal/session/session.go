@@ -787,7 +787,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		return nil, fmt.Errorf("no usable session in %s: %w (fix or delete the named file, see docs/recovery.md)", textbound.DisplayPath(st.Dir), listErr)
 	}
 	if len(all) == 0 {
-		return nil, NotFoundError{"no sessions; start one with: sortie up"}
+		return nil, NotFoundError{"no sessions; start one with: sortie run PROFILE"}
 	}
 	if repoDir == "" {
 		if len(all) == 1 {

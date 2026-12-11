@@ -13,6 +13,7 @@ import (
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/gitrepo"
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/vm"
@@ -80,16 +81,27 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	// Only the flags that change what doctor checks: the rest change a run, not its preconditions,
 	// so accepting them would claim a check that cannot reflect them. The error names no value:
 	// doctor output gets pasted into bug reports.
+	// --profile becomes run's PROFILE, after the other flags.
+	profile := remote.ProfileGauntlet
+	var runArgs []string
 	for i := 0; i < len(args); i++ {
-		name, _, hasVal := strings.Cut(args[i], "=")
+		name, val, hasVal := strings.Cut(args[i], "=")
 		if name != "--backend" && name != "--host" && name != "--provider" && name != "--profile" {
 			return usageErrf("doctor takes only --backend, --host, --provider and --profile (see sortie doctor --help)")
 		}
 		if !hasVal {
-			i++
+			if i++; i >= len(args) {
+				return usageErrf("%s needs a value", name)
+			}
+			val = args[i]
+		}
+		if name == "--profile" {
+			profile = val
+		} else {
+			runArgs = append(runArgs, name+"="+val)
 		}
 	}
-	f, err := parseRunFlags(args)
+	f, err := parseRunFlags(append(runArgs, profile))
 	if err != nil {
 		return err
 	}

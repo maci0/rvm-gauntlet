@@ -17,7 +17,7 @@ flowchart LR
 Install a provider executable on the launcher's PATH. For example, with `sortie-provider-lab` installed:
 
 ```sh
-sortie up --backend=provider --provider=lab --profile=shell --detach
+sortie run --backend=provider --provider=lab -d shell
 ```
 
 Sortie invokes the executable's `provision` command with a session ID, SSH public key and any repeated `--provider-opt=KEY=VALUE` settings. The provider returns a machine handle and TCP SSH address. Sortie records the handle, verifies the returned host key or uses known_hosts, then runs the profile over SSH.

@@ -98,27 +98,27 @@ var sessionErrors = errorsOf(kindNotFound)
 // schemaCommands is every command sortie dispatches, as the schema document describes it.
 var schemaCommands = []schemaCommand{
 	{
-		Name: "up", Description: "Start a machine, run a launch profile on it, and attach; with --detach, print the session and return.",
+		Name: "run", Description: "Start a machine, run a launch profile on it, and attach; with --detach, print the session and return.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
 			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend (default: $SORTIE_BACKEND, else grok)"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
 			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend (runs sortie-provider-<NAME>)"},
 			{Name: "--provider-opt", Type: "string[]", Description: "KEY=VALUE option passed to the external provider (repeatable)"},
-			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "what runs on the machine"},
-			{Name: "--profile-file", Type: "path", Description: "your own #! script to run"},
 			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to gauntlet or a script profile, uploaded over SSH; required keys are checked before the machine starts"},
+			{Name: "--env", Short: "-e", Type: "string[]", Description: "NAME whose value, from sortie's environment, joins the env file (repeatable; wins over --env-file); NAME=VALUE is a usage error"},
 			{Name: "--image", Type: "string", Description: "container image to run the script profile in"},
-			{Name: "--detach", Type: "boolean", Description: "start the run but do not attach"},
+			{Name: "--detach", Short: "-d", Type: "boolean", Description: "start the run but do not attach"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM after the profile exits"},
 			{Name: "--message", Type: "string", Description: "extra instructions for a cloud agent (no secrets)"},
-			{Name: "ARGS", Type: "string[]", Description: "after --: arguments for the profile"},
+			{Name: "PROFILE", Type: "string", Description: "required, after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},
+			{Name: "ARGS", Type: "string[]", Description: "after PROFILE, verbatim: arguments for the profile"},
 		},
 		OutputFields: []schemaField{str("id"), str("backend"), str("profile")},
 		Errors:       errorsOf(kindTTYRequired),
 		Extensions: map[string]any{
 			"x-idempotency": "each run starts a new machine; no request key exists because the provider APIs take none",
-			"x-attached":    "without --detach, up needs a terminal and attaches it instead of printing JSON",
+			"x-attached":    "without --detach, run needs a terminal and attaches it instead of printing JSON",
 		},
 	},
 	{
