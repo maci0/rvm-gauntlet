@@ -1,6 +1,6 @@
 # <img src="docs/logo.svg" alt="sortie" width="330">
 
-Sortie launches a machine on Grok, Antigravity, or your own SSH server. Use it for a shell, a [gauntlet](https://github.com/maci0/gauntlet) review, a k0s or Nomad worker, a benchmark, or a custom script.
+Sortie launches a machine on Grok, Antigravity, your own SSH server, or through an external provider. Use it for a shell, a [gauntlet](https://github.com/maci0/gauntlet) review, a k0s or Nomad worker, a benchmark, or a custom script.
 
 ```sh
 sortie up --profile=shell             # a fresh VM, your terminal attached to it

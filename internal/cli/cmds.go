@@ -829,7 +829,7 @@ func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Sessio
 	*s = c
 }
 
-// releaseTag turns line lineIndex of `--version` output ("gauntlet 1.55.0") into the release tag
+// releaseTag turns line `lineIndex` of `--version` output ("gauntlet 1.55.0") into the release tag
 // recorded at launch ("v1.55.0"). lineIndex must be 0 or 1 (the two `--version` lines); any
 // other is rejected. Store.Save validates the result as remote input.
 func releaseTag(out string, lineIndex int, name string) (string, bool) {

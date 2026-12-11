@@ -1,5 +1,6 @@
-// Command sortie borrows a remote machine (a Grok or Antigravity cloud VM, or an SSH server you
-// own) and runs a launch profile on it for the current git repo.
+// Command sortie borrows a remote machine (a Grok or Antigravity cloud VM, a machine an external
+// sortie-provider-<NAME> provisions, or an SSH server you own) and runs a launch profile on it for
+// the current git repo.
 package main
 
 import (
