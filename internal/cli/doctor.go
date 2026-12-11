@@ -295,9 +295,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			return err
 		}
 	} else {
+		marks := map[string]string{"ok": "ok  ", "warn": "warn", "fail": "FAIL"}
 		for _, r := range results {
-			mark := map[string]string{"ok": "ok  ", "warn": "warn", "fail": "FAIL"}[r.Status]
-			fmt.Fprintf(a.Out, "%s  %s", mark, r.Name)
+			fmt.Fprintf(a.Out, "%s  %s", marks[r.Status], r.Name)
 			if r.Message != nil {
 				fmt.Fprintf(a.Out, ": %s", *r.Message)
 			}
