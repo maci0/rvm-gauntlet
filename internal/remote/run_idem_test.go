@@ -2,7 +2,6 @@ package remote
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,27 +14,12 @@ import (
 // exit-code; the second must be a no-op that leaves that record untouched.
 func TestRunScriptRerun(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	d := filepath.Join(home, ".sortie", "id7")
-	for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	stub := "#!/bin/bash\necho ran >> \"$HOME/calls\"\nexit 0\n"
 	vars := Vars{ID: "id7", Dir: "~/.sortie/id7", Workdir: "~/work", Args: []string{"review"}}
-	for name, body := range map[string][]byte{
-		"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render(),
-	} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	home, d := sessionHome(t, vars, stub, nil)
 	run := func() {
 		t.Helper()
-		cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runRunScript(t, home, d); err != nil {
 			t.Fatalf("run.sh: %v\n%s", err, out)
 		}
 	}

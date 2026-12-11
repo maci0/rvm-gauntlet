@@ -12,30 +12,14 @@ import (
 // the exit status is recorded and a cloud VM is released.
 func TestRunScript(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	d := filepath.Join(home, ".sortie", "id1")
-	work := filepath.Join(home, "work")
-	for _, p := range []string{filepath.Join(d, "bin"), work} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\necho \"$MICROAGENT_CONFIG\" > \"$HOME/cfg\"\nexit 3\n"
 	vars := Vars{
 		ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
 		GitName: "O'Brien", GitEmail: "o@example.com", Cloud: true, Release: "~/.sortie-release",
 		Args: []string{"-r", "it's quoted", "--x=$(touch pwned)", "a b"},
 	}
-	for name, body := range map[string][]byte{
-		"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render(),
-	} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	home, d := sessionHome(t, vars, stub, nil)
+	if out, err := runRunScript(t, home, d); err != nil {
 		t.Fatalf("run.sh: %v\n%s", err, out)
 	}
 	read := func(p string) string {
@@ -56,29 +40,18 @@ func TestRunScript(t *testing.T) {
 		t.Errorf("MICROAGENT_CONFIG %q", got)
 	}
 	read(".sortie-release")
-	if _, err := os.Stat(filepath.Join(work, "pwned")); err == nil {
+	if _, err := os.Stat(filepath.Join(home, "work", "pwned")); err == nil {
 		t.Error("an argument was evaluated by the shell")
 	}
 }
 
 func TestRunScriptKeepAndOwnLog(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	d := filepath.Join(home, ".sortie", "id2")
-	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"
 	vars := Vars{ID: "id2", Dir: "~/.sortie/id2", Workdir: "~", Cloud: true, Keep: true, Release: "~/.sortie-release",
 		Args: []string{"--no-sandbox", "--log=/x"}}
-	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	home, d := sessionHome(t, vars, stub, nil)
+	if out, err := runRunScript(t, home, d); err != nil {
 		t.Fatalf("run.sh: %v\n%s", err, out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(home, "args")); string(b) != "--no-sandbox\n--log=/x\n" {
@@ -91,21 +64,10 @@ func TestRunScriptKeepAndOwnLog(t *testing.T) {
 
 func TestRunScriptSubcommand(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	d := filepath.Join(home, ".sortie", "id3")
-	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	stub := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"
 	vars := Vars{ID: "id3", Dir: "~/.sortie/id3", Workdir: "~", Release: "~/.sortie-release", Args: []string{"runs", "--json"}}
-	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	home, d := sessionHome(t, vars, stub, nil)
+	if out, err := runRunScript(t, home, d); err != nil {
 		t.Fatalf("run.sh: %v\n%s", err, out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(home, "args")); string(b) != "runs\n--json\n" {
@@ -133,32 +95,18 @@ func TestPath(t *testing.T) {
 func TestRunScriptWaitsForReady(t *testing.T) {
 	t.Parallel()
 	for _, ready := range []bool{true, false} {
-		home := t.TempDir()
-		d := filepath.Join(home, ".sortie", "id1")
-		tools := filepath.Join(home, "tools")
-		for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work"), tools} {
-			if err := os.MkdirAll(p, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
 		stub := "#!/bin/bash\ncommand -v mytool > \"$HOME/found\"\nexit 0\n"
 		vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
 			Cloud: true, Keep: true, Release: "~/.sortie-release", Ready: "~/.sortie-ready", ReadyWait: 2}
 		files := map[string][]byte{
-			".sortie/id1/bin/gauntlet": []byte(stub), ".sortie/id1/run.sh": Run(), ".sortie/id1/vars": vars.Render(),
 			"tools/mytool": []byte("#!/bin/sh\n"), ".profile": []byte("PATH=\"$HOME/tools:$PATH\"\n"),
 		}
 		if ready {
 			files[".sortie-ready"] = []byte("installed go 1.27\x1b[2J and zig\n")
 		}
-		for name, body := range files {
-			if err := os.WriteFile(filepath.Join(home, name), body, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-		cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
-		out, err := cmd.CombinedOutput()
+		home, d := sessionHome(t, vars, stub, files)
+		tools := filepath.Join(home, "tools")
+		out, err := runRunScript(t, home, d, "SHELL=/bin/true")
 		if err != nil {
 			t.Fatalf("ready=%v: run.sh: %v\n%s", ready, err, out)
 		}
@@ -180,28 +128,17 @@ func TestRunScriptWaitsForReady(t *testing.T) {
 // so every push fails. run.sh exports the checkout's command before starting gauntlet.
 func TestRunScriptExportsSSHCommand(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	d := filepath.Join(home, ".sortie", "id1")
+	stub := "#!/bin/bash\nprintf '%s' \"$GIT_SSH_COMMAND\" > \"$HOME/sshcmd\"\n"
+	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work", HaveKey: true}
+	home, d := sessionHome(t, vars, stub, nil)
 	work := filepath.Join(home, "work")
-	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	sshCmd := "ssh -i " + d + "/deploy_key -o HostName=github.com"
 	for _, args := range [][]string{{"init", "-q", work}, {"-C", work, "config", "core.sshCommand", sshCmd}} {
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	stub := "#!/bin/bash\nprintf '%s' \"$GIT_SSH_COMMAND\" > \"$HOME/sshcmd\"\n"
-	vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work", HaveKey: true}
-	for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runRunScript(t, home, d, "SHELL=/bin/true"); err != nil {
 		t.Fatalf("run.sh: %v\n%s", err, out)
 	}
 	if got, _ := os.ReadFile(filepath.Join(home, "sshcmd")); string(got) != sshCmd {
@@ -214,26 +151,14 @@ func TestRunScriptExportsSSHCommand(t *testing.T) {
 func TestRunScriptUTF8Locale(t *testing.T) {
 	t.Parallel()
 	for given, want := range map[string]string{"C": "C.UTF-8", "": "C.UTF-8", "de_DE.UTF-8": "de_DE.UTF-8"} {
-		home := t.TempDir()
-		d := filepath.Join(home, ".sortie", "id1")
-		for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
-			if err := os.MkdirAll(p, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
 		stub := "#!/bin/bash\nprintf '%s' \"${LC_ALL:-$LANG}\" > \"$HOME/locale\"\n"
 		vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work"}
-		for name, body := range map[string][]byte{"bin/gauntlet": []byte(stub), "run.sh": Run(), "vars": vars.Render()} {
-			if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-		cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=/bin/true"}
+		home, d := sessionHome(t, vars, stub, nil)
+		env := []string{"SHELL=/bin/true"}
 		if given != "" {
-			cmd.Env = append(cmd.Env, "LANG="+given)
+			env = append(env, "LANG="+given)
 		}
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runRunScript(t, home, d, env...); err != nil {
 			t.Fatalf("LANG=%q: run.sh: %v\n%s", given, err, out)
 		}
 		if got, _ := os.ReadFile(filepath.Join(home, "locale")); string(got) != want {

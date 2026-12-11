@@ -90,28 +90,11 @@ func TestLaunchScriptRerun(t *testing.T) {
 // wait blocks on an exit-code nothing will write.
 func TestRunScriptReleasesClaimWithoutWorkdir(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	d := filepath.Join(home, ".sortie", "id8")
-	for _, p := range []string{filepath.Join(d, "bin"), filepath.Join(home, "work")} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	vars := Vars{ID: "id8", Dir: "~/.sortie/id8", Workdir: "~/work", Args: []string{"review"}}
-	for name, body := range map[string][]byte{
-		"bin/gauntlet": []byte("#!/bin/bash\necho ran >> \"$HOME/calls\"\nexit 0\n"),
-		"run.sh":       Run(),
-		"vars":         vars.Render(),
-	} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	home, d := sessionHome(t, vars, "#!/bin/bash\necho ran >> \"$HOME/calls\"\nexit 0\n", nil)
 	run := func() error {
 		t.Helper()
-		cmd := exec.Command("bash", filepath.Join(d, "run.sh"))
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
-		out, err := cmd.CombinedOutput()
+		out, err := runRunScript(t, home, d)
 		if err != nil {
 			t.Logf("run.sh output: %s", out)
 		}
