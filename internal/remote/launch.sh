@@ -2,8 +2,9 @@
 # Runs on the machine at launch for a script profile (every profile but gauntlet and shell), after
 # vars, the profile and the optional env file are in ~/.sortie/<id>. With no argument it starts itself
 # in tmux session sortie-<id> and returns; safe to re-run. In tmux ("run") it runs the profile with the
-# env file exported, directly or in a container when IMAGE is set, appends its output to run.log,
-# records its exit status, and on a cloud VM releases it unless the session keeps it.
+# env file exported in a subshell, or handed to docker run through --env-file when IMAGE is set,
+# appends its output to run.log, records its exit status, and on a cloud VM releases it unless the
+# session keeps it.
 set -euo pipefail
 # shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
