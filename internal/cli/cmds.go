@@ -879,7 +879,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	a.setUsage(fs, "sortie rm [--force] [ID | AGENT | --all]", "AGENT is a Grok agent ID (bc-...) no session tracks, as doctor --backend=grok lists them; rm --force AGENT archives it.")
 	all := fs.Bool("all", false, "remove every session")
-	force := fs.Bool("force", false, "allow removal of a VM-only cloud session or a machine with unpushed work or no connection")
+	force := fs.Bool("force", false, "allow removal of a cloud shell session or a machine with unpushed work or no connection")
 	help, err := a.parseFlagsErr(fs, args)
 	if help {
 		return nil

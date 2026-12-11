@@ -176,7 +176,7 @@ var schemaCommands = []schemaCommand{
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{{Name: "ID", Type: "string", Description: "session ID, or a Grok agent ID (bc-...) no session tracks, which needs --force; defaults to the newest session for this repo, or the only session"},
 			{Name: "--all", Type: "boolean", Description: "remove every session"},
-			{Name: "--force", Type: "boolean", Description: "remove despite unpushed work, a VM-only cloud session, or no connection"}},
+			{Name: "--force", Type: "boolean", Description: "remove despite unpushed work, a cloud shell session, or no connection"}},
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
 		Errors:       sessionErrors,
 		Extensions:   map[string]any{"x-idempotency": "a removed session ID no longer resolves, so a repeat reports not_found"},
