@@ -371,12 +371,15 @@ func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
 }
 
 // TestBenchGeekbenchScorelessRunRefused seeds a geekbench6 that exits 0, as a workload that
-// refused or aborted does inside a zero exit: a run that printed no score is a Geekbench
-// error, not a saved result with none. The scored run proves the check accepts a real one.
+// refused or aborted does inside a zero exit: a licensed run that printed no score is a
+// Geekbench error, not a saved result with none. The scored run proves the check accepts a real one.
 func TestBenchGeekbenchScorelessRunRefused(t *testing.T) {
 	const probe = `import os, sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
+profile_bench.MAP_COUNT_PATH = os.path.join(os.path.expanduser("~"), "max_map_count")
+with open(profile_bench.MAP_COUNT_PATH, "w") as f:
+    f.write("262144\n")
 
 def seed(body):
     d = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
@@ -387,13 +390,13 @@ def seed(body):
     os.chmod(p, 0o755)
 
 seed('echo "Single-Core Score 1234"\necho "Multi-Core Score 5678"\n')
-got = profile_bench.run_geekbench("", "")
+got = profile_bench.run_geekbench("a@example.com", "k")
 if (got.get("single_core_score"), got.get("multi_core_score")) != (1234, 5678):
     print("scores", got)
     sys.exit(1)
 seed('echo "Geekbench 6 aborted"\n')
 try:
-    profile_bench.run_geekbench("", "")
+    profile_bench.run_geekbench("a@example.com", "k")
 except OSError as err:
     if "single_core_score" not in str(err):
         print("error message", err)

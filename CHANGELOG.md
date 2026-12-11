@@ -6,6 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ### Fixed
 
+- The geekbench profile raises `vm.max_map_count` to 262144 for the run and restores it, since Geekbench 6.7.1 crashed at the kernel default. An unlicensed run, which prints only its result URL, is a result instead of an error.
 - `rm` on a k0s session stops the worker and runs `k0s reset`, so no pod containers or k0s containerd keep running on a machine that outlives the session (an SSH server). k0s logs go straight to the run log, and an orphaned containerd can no longer hold the host lock.
 
 ## 0.18.0

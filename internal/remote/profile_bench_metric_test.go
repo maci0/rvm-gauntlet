@@ -52,6 +52,9 @@ func TestBenchGeekbenchResultNamesBinary(t *testing.T) {
 	const probe = `import hashlib, os, sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
+profile_bench.MAP_COUNT_PATH = os.path.join(os.path.expanduser("~"), "max_map_count")
+with open(profile_bench.MAP_COUNT_PATH, "w") as f:
+    f.write("262144\n")
 
 d = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
 os.makedirs(d, exist_ok=True)
@@ -60,7 +63,7 @@ body = "#!/bin/sh\necho \"Single-Core Score 1234\"\necho \"Multi-Core Score 5678
 with open(p, "w") as f:
     f.write(body)
 os.chmod(p, 0o755)
-got = profile_bench.run_geekbench("", "")
+got = profile_bench.run_geekbench("a@example.com", "k")
 want = hashlib.sha256(body.encode()).hexdigest()
 if got.get("binary_sha256") != want:
     print("binary_sha256", got.get("binary_sha256"), "want", want)

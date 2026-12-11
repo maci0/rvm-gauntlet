@@ -64,6 +64,11 @@ GEEKBENCH_VERSION = "6.7.1"
 GEEKBENCH_URL = f"https://cdn.geekbench.com/Geekbench-{GEEKBENCH_VERSION}-Linux.tar.gz"
 GEEKBENCH_SHA256 = "0ddca977deb6d9db4bd866485f9408e72e2869d0dea0737b18d4bfe472858ace"
 GEEKBENCH_TOP = f"Geekbench-{GEEKBENCH_VERSION}-Linux"
+# Geekbench 6.7.1's Object Detection exited 255 after 234,923 "munmap(): Cannot allocate
+# memory" lines on a Grok VM at the kernel default of 65530 maps (15 GB free) and passed at
+# 262144 (2026-12-11). The run raises a lower limit and restores it afterwards.
+MAP_COUNT_PATH = "/proc/sys/vm/max_map_count"
+GEEKBENCH_MIN_MAP_COUNT = 262144
 DOWNLOAD_TIMEOUT_S = 300
 # A worker that never reaches the barrier times out here instead of hanging the profile; the
 # step wrapper in main() names the broken barrier and still prints the report.
@@ -514,6 +519,42 @@ def install_geekbench() -> str:
     return binary
 
 
+def set_map_count(value: int) -> bool:
+    """Write vm.max_map_count: directly as root, else through sudo -n tee."""
+    if os.geteuid() == 0:
+        try:
+            with open(MAP_COUNT_PATH, "w", encoding="ascii") as f:
+                f.write(f"{value}\n")
+        except OSError:
+            return False
+        return True
+    try:
+        done = subprocess.run(["sudo", "-n", "tee", MAP_COUNT_PATH], input=f"{value}\n", text=True,
+                              check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:  # no sudo on PATH
+        return False
+    return done.returncode == 0
+
+
+def raise_map_count() -> int | None:
+    """Raise vm.max_map_count to GEEKBENCH_MIN_MAP_COUNT; return the old value to restore, or
+    None when it was high enough, unreadable or could not be raised (named on stderr)."""
+    try:
+        with open(MAP_COUNT_PATH, encoding="ascii") as f:
+            old = int(f.read().strip())
+    except (OSError, ValueError) as err:
+        say(f"bench profile: cannot read {MAP_COUNT_PATH} ({err}); Geekbench may run out of memory maps")
+        return None
+    if old >= GEEKBENCH_MIN_MAP_COUNT:
+        return None
+    if not set_map_count(GEEKBENCH_MIN_MAP_COUNT):
+        say(f"bench profile: vm.max_map_count is {old} and could not be raised to "
+            f"{GEEKBENCH_MIN_MAP_COUNT} (needs root or sudo -n); Geekbench may run out of memory maps")
+        return None
+    say(f"bench profile: raised vm.max_map_count from {old} to {GEEKBENCH_MIN_MAP_COUNT} for Geekbench")
+    return old
+
+
 def run_geekbench(email: str, key: str) -> dict[str, Any]:
     licensed = bool(email)
     if not licensed:
@@ -536,13 +577,18 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
     # chip; the load average moves over a minute and Geekbench's own load would make a post-run
     # reading meaningless, so the busy and stolen CPU-seconds across the run are what tell the
     # two apart.
+    restore = raise_map_count()
     window_wall = time.perf_counter()
     window_start = cpu_seconds()
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            sys.stderr.write(line)
-            lines.append(line)
+    try:
+        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                sys.stderr.write(line)
+                lines.append(line)
+    finally:
+        if restore is not None and not set_map_count(restore):
+            say(f"bench profile: could not restore vm.max_map_count to {restore}; it stays {GEEKBENCH_MIN_MAP_COUNT}")
     result["exit_code"] = proc.returncode
     window = cpu_window(window_start, cpu_seconds(), time.perf_counter() - window_wall)
     if window is None:
@@ -565,10 +611,14 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         score = re.search(rf"{kind}-Core Score\s+(\d+)", text)
         if score:
             result[f"{kind.lower()}_core_score"] = int(score.group(1))
-    missing = [k for k in ("single_core_score", "multi_core_score") if k not in result]
+    # Exit 0 with nothing to show is a run that did none of the work (a refused or aborted
+    # workload). A licensed run prints both scores; an unlicensed one prints only its result URL
+    # (seen with 6.7.1, 2026-12-11), so its scores stay absent rather than an error.
+    if licensed:
+        missing = [k for k in ("single_core_score", "multi_core_score") if k not in result]
+    else:
+        missing = [] if "result_url" in result else ["result_url"]
     if missing:
-        # Exit 0 with no score is a run that did none of the work (a refused or aborted
-        # workload): reporting it as a Geekbench result saves a result with no score.
         raise OSError(f"geekbench6 --cpu exited 0 without {', '.join(missing)}")
     return result
 

@@ -32,11 +32,11 @@ For a detached session, run the polling script on a host you control, replacing 
 scripts/grok-keepalive.sh ID
 ```
 
-It calls `sortie status` every 600 seconds by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with `sleep 3500`; the poll is the safety net for a turn that ended early.
+It calls `sortie status` every 600 seconds by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with `sleep 3500`; the poll is the safety net for a turn that ended early. In an experiment a managed VM went SSH-down 12-15 minutes after its composer went idle, and a follow-up brought SSH back about 2-3 minutes later, so 600 s stays under the idle window.
 
 The login sortie uses is the `cursor::session` token in `~/.grok/auth.json`, a 60-day JWT that sortie reads on every RPC and never refreshes. After it expires, `sortie status` and `up` fail with 401 until the `grok`/`cursor-agent` CLI refreshes the file or `grok login` runs. A 60-day lifetime needs no refresh code for normal use.
 
-A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a short turn and refreshes the idle timer; the provider recycles an idle VM on lifecycle timers (self-hosted workers default to a 3600 s idle release). The tokens visible in a running VM (`exec-daemon --trace-auth-token`, `--auth-token`) are OTLP and local-daemon credentials, not composer logins.
+A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a turn and refreshes the idle timer; the agent may re-enter its `sleep 3500` loop. Poking every 30 minutes left a hibernation gap; 5-10 minutes keeps SSH reachable. The tokens visible in a running VM (`exec-daemon --trace-auth-token`, `--auth-token`) are OTLP and local-daemon credentials, not composer logins.
 
 Reauthenticate with `grok login` if the login expires. Explicit `sortie rm` releases the VM and permanently deletes its conversation. Cloud shell removal needs `--force`.
 

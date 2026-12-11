@@ -47,6 +47,11 @@ func TestBenchGeekbenchFailedRunKeepsNoScore(t *testing.T) {
 sys.path.insert(0, sys.argv[1])
 import profile_bench
 
+# A temp file stands in for the sysctl: the run must never change this host's.
+profile_bench.MAP_COUNT_PATH = os.path.join(os.path.expanduser("~"), "max_map_count")
+with open(profile_bench.MAP_COUNT_PATH, "w") as f:
+    f.write("262144\n")
+
 d = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
 os.makedirs(d, exist_ok=True)
 p = os.path.join(d, "geekbench6")
@@ -86,4 +91,68 @@ url = "https://cdn.geekbench.com/file"
 assert handler.redirect_request(req, None, 302, "Found", {}, url).full_url == url
 `
 	probePython(t, "Geekbench redirect", nil, probe)
+}
+
+// Geekbench 6.7.1 crashes in Object Detection at the kernel default of 65530 memory maps. The
+// run raises a lower vm.max_map_count for its duration and restores it. An unlicensed run
+// prints only its result URL, which is a result; a licensed run must print both scores.
+func TestBenchGeekbenchMapCountAndScores(t *testing.T) {
+	const probe = `import os, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+home = os.path.expanduser("~")
+mapfile = os.path.join(home, "max_map_count")
+seen = os.path.join(home, "seen")
+profile_bench.MAP_COUNT_PATH = mapfile
+profile_bench.os.geteuid = lambda: 0  # root path: a direct write to the stand-in file
+d = os.path.join(home, ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
+os.makedirs(d, exist_ok=True)
+binary = os.path.join(d, "geekbench6")
+
+def fake(body):
+    with open(binary, "w") as f:
+        f.write("#!/bin/sh\n[ \"$1\" = --unlock ] && exit 0\ncat " + mapfile + " > " + seen + "\n" + body)
+    os.chmod(binary, 0o755)
+
+def mapcount(path):
+    with open(path) as f:
+        return f.read().strip()
+
+url = "https://browser.geekbench.com/v6/cpu/1"
+with open(mapfile, "w") as f:
+    f.write("65530\n")
+fake("echo 'Upload succeeded.'\necho '  " + url + "'\n")
+got = profile_bench.run_geekbench("", "")
+assert mapcount(seen) == "262144", ("run saw", mapcount(seen))
+assert mapcount(mapfile) == "65530", ("not restored", mapcount(mapfile))
+assert got.get("result_url") == url and not [k for k in got if k.endswith("_score")], got
+
+# A higher limit is left alone.
+with open(mapfile, "w") as f:
+    f.write("1000000\n")
+profile_bench.run_geekbench("", "")
+assert mapcount(seen) == "1000000" and mapcount(mapfile) == "1000000"
+
+# Licensed: a URL is not a score.
+try:
+    profile_bench.run_geekbench("a@example.com", "k")
+except OSError as err:
+    assert "single_core_score, multi_core_score" in str(err), err
+else:
+    raise AssertionError("licensed run without scores passed")
+fake("echo 'Single-Core Score 1234'\necho 'Multi-Core Score 5678'\n")
+got = profile_bench.run_geekbench("a@example.com", "k")
+assert got["single_core_score"] == 1234 and got["multi_core_score"] == 5678, got
+
+# Unlicensed with neither a URL nor scores did none of the work.
+fake("echo done\n")
+try:
+    profile_bench.run_geekbench("", "")
+except OSError as err:
+    assert "without result_url" in str(err), err
+else:
+    raise AssertionError("unlicensed run with no URL passed")
+`
+	probePython(t, "geekbench map count and scores", []string{"HOME=" + t.TempDir()}, probe)
 }
