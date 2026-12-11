@@ -9,6 +9,10 @@ flowchart LR
     A -->|upload over SSH| B
     B -->|execute with arguments| C
     C -->|capture output| D
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A localTool
+    class B,C,D machine
 ```
 
 Create a script with a shebang for an interpreter installed on the worker:

@@ -7,6 +7,10 @@ flowchart LR
     C["Profile"]
     A -->|verify host key and connect| B
     B -->|run as login user| C
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A localTool
+    class B,C machine
 ```
 
 ```sh

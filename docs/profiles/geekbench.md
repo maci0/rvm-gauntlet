@@ -5,6 +5,10 @@ flowchart LR
     run["Geekbench CPU suite"] --> log["Scores in session log"]
     run -->|Unlicensed| web["Public Geekbench Browser result"]
     run -->|Licensed| local["Local result · upload disabled"]
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class web service
+    class run,log,local machine
 ```
 
 An unlicensed run uploads its result publicly to Geekbench Browser. To run with a license, put both `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` in a private env file:

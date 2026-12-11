@@ -9,6 +9,12 @@ flowchart LR
     A -->|start in tmux| B
     B -->|request VM| C
     C -->|requires tailcat setup| D
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A,B localTool
+    class C service
+    class D machine
 ```
 
 ```sh

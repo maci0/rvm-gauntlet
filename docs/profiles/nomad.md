@@ -7,6 +7,12 @@ flowchart LR
     C["Nomad servers"]
     A -->|write client config| B
     B -->|register over private RPC| C
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A localTool
+    class C service
+    class B machine
 ```
 
 Use a Linux x86_64 host with root or passwordless sudo. The client must reach existing Nomad servers over a private network. The generated configuration uses plaintext server RPC and binds the client HTTP API to loopback.
