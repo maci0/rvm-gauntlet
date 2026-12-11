@@ -2,32 +2,38 @@ package remote
 
 import "testing"
 
-// TestBenchMetricRefusesNonFinite: a rate or latency that is not a finite number comes of a
-// timed region that covered no work, and json.dumps writes it as a bare Infinity or NaN that no
-// reader parses as a measurement, so the step is named instead of the value saved. A finite
-// value still lands rounded to six decimals.
-func TestBenchMetricRefusesNonFinite(t *testing.T) {
+// TestBenchMetricRefusesUnmeasurable: a rate that is not a finite number (json.dumps would write
+// it as a bare Infinity or NaN no reader parses), or of zero or below the report's six decimals
+// (a timed region that covered no work), is named instead of saved; a positive value lands
+// rounded to six decimals.
+func TestBenchMetricRefusesUnmeasurable(t *testing.T) {
 	const probe = `import math, sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
 
-metrics = []
-for bad in (math.inf, -math.inf, math.nan):
+for bad, want in ((math.inf, "finite"), (-math.inf, "finite"), (math.nan, "finite"),
+                  (0.0, "precision"), (-1.0, "precision"), (1e-9, "precision")):
+    metrics = []
     try:
         profile_bench.metric(metrics, "memory_copy", "MiB/s", bad, "MEM_COPY_MiBps")
     except ValueError as err:
-        if "memory_copy" not in str(err) or "finite" not in str(err):
+        if "memory_copy" not in str(err) or want not in str(err):
             print("error message", err)
             sys.exit(1)
     else:
         print("an unmeasurable rate was recorded", bad)
         sys.exit(1)
-if metrics:
-    print("a refused metric was saved", metrics)
+    if metrics:
+        print("a refused metric was saved", metrics)
+        sys.exit(1)
+metrics = []
+profile_bench.metric(metrics, "memory_copy", "MiB/s", 1.5, "MEM_COPY_MiBps")
+if metrics != [{"name": "memory_copy", "unit": "MiB/s", "value": 1.5}]:
+    print("recorded metric", metrics)
     sys.exit(1)
 profile_bench.metric(metrics, "memory_copy", "MiB/s", 15465.0654321, "MEM_COPY_MiBps")
-if metrics != [{"name": "memory_copy", "unit": "MiB/s", "value": 15465.065432}]:
-    print("recorded metric", metrics)
+if metrics[-1] != {"name": "memory_copy", "unit": "MiB/s", "value": 15465.065432}:
+    print("rounded metric", metrics[-1])
     sys.exit(1)
 `
 	probePython(t, "metric", nil, probe)

@@ -140,30 +140,6 @@ for start, end in (((3.0, 0.5), (1.0, 0.75)), (None, (3.25, 0.75)), ((1.0, 0.5),
 	probePython(t, "record_cpu_window", nil, probe)
 }
 
-// TestBenchMetricRefusesNoWork: a rate or a time of zero, or one below the report's six
-// decimals, is a timed region that covered no work; saving it would read as a measurement. A
-// positive value is still recorded at that precision.
-func TestBenchMetricRefusesNoWork(t *testing.T) {
-	const probe = `import sys
-sys.path.insert(0, sys.argv[1])
-import profile_bench
-
-for v in (0.0, -1.0, 1e-9):
-    try:
-        profile_bench.metric([], "x", "MiB/s", v, "X")
-    except ValueError:
-        continue
-    print("accepted a no-work value", v)
-    sys.exit(1)
-m = []
-profile_bench.metric(m, "x", "MiB/s", 1.5, "X")
-if m != [{"name": "x", "unit": "MiB/s", "value": 1.5}]:
-    print("recorded", m)
-    sys.exit(1)
-`
-	probePython(t, "metric no-work refusal", nil, probe)
-}
-
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
 // skipped (curl is guarded) and checks the last stdout line is the JSON report; the disk
 // step writes and removes a 4 MiB file under /var/tmp, as the real profile does.
