@@ -3,8 +3,9 @@ package remote
 import "testing"
 
 // TestBenchLoadAverageFinite: a load average spelling "nan" or "inf" parses through float()
-// and would reach the saved report as a bare NaN/Infinity, which is not JSON; the reading is
-// named on stderr and left out instead.
+// and would reach the saved report as a bare NaN/Infinity, which is not JSON, and a line with
+// fewer than three numbers would put the 5- and 15-minute values in the 1- and 5-minute
+// positions; either reading is named on stderr and left out instead.
 func TestBenchLoadAverageFinite(t *testing.T) {
 	const probe = `import contextlib, io, os, sys, tempfile
 sys.path.insert(0, sys.argv[1])
@@ -22,8 +23,19 @@ with tempfile.TemporaryDirectory() as d:
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
         got = profile_bench.load_average(bad)
-    if got != [] or "LOADAVG not a finite number" not in buf.getvalue():
+    if got != [] or "LOADAVG not three finite numbers" not in buf.getvalue():
         print("bad", got, repr(buf.getvalue()))
+        sys.exit(1)
+    # The three positions are the 1/5/15-minute windows: a line with fewer numbers would be
+    # saved with the 5-minute value read as the 1-minute one.
+    short = os.path.join(d, "short")
+    with open(short, "w", encoding="utf-8") as f:
+        f.write("0.52 0.58\n")
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        got = profile_bench.load_average(short)
+    if got != [] or "LOADAVG not three finite numbers" not in buf.getvalue():
+        print("short", got, repr(buf.getvalue()))
         sys.exit(1)
 `
 	probePython(t, "load_average", nil, probe)

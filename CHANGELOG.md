@@ -55,7 +55,7 @@ publish a tag with no section here.
 - The `bench` profile names a Geekbench step that fails with any error in its `errors` like any other step, so the CPU, memory, disk and HTTPS numbers measured before it still print instead of a traceback with no report line.
 - A `bench` Geekbench run that exits non-zero keeps no score: a score it printed is a partial
   number of a step that did not finish, dropped as every other failed step's metrics are.
-- The `bench` profile names a `/proc/loadavg` reading of `nan` or `inf` and leaves it out, so the saved report holds no bare `NaN`/`Infinity`, which no JSON reader accepts.
+- The `bench` profile names a `/proc/loadavg` reading of `nan` or `inf` and leaves it out, so the saved report holds no bare `NaN`/`Infinity`, which no JSON reader accepts, and leaves out a line with fewer than three numbers instead of saving the 5- and 15-minute values in the 1- and 5-minute positions.
 - The `bench` profile's busy and stolen CPU-seconds are refused when `/proc/stat`'s counters restarted between its two readings even though busy and steal both rose, so a reboot inside the timed steps no longer reads as another tenant's work in the saved numbers.
 - A trust-lock stale break holds a `<lock>.break` claim as an OS file lock, released by the kernel if the breaker dies, so two waiters can no longer remove each other's fresh lock and leave two holders writing one Grok environment or trust file.
 - `rm`'s work check queries a SHA-256 repository's 64-digit commit and tree ids like 40-digit ones, so work `pull` already fetched no longer reads as machine-only and plain `rm` removes the session.
