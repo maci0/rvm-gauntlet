@@ -127,3 +127,13 @@ func TestValidGrokAgentID(t *testing.T) {
 		}
 	}
 }
+
+func TestGrokAgentStatesUsesPartialPage(t *testing.T) {
+	calls := fakeGrokRPC(t, func(method, body string) string {
+		return `{"hasMore":true,"composers":[{"bcId":"first","status":"BACKGROUND_COMPOSER_STATUS_RUNNING"},{"bcId":"second","isArchived":true}]}`
+	})
+	states, err := GrokAgentStates(t.Context())
+	if err != nil || states["first"] != Running || states["second"] != Stopped || len(*calls) != 1 {
+		t.Fatalf("snapshot = %v, %v; calls %v", states, err, *calls)
+	}
+}

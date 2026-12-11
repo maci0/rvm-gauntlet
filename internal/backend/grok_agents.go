@@ -38,20 +38,41 @@ type GrokAgent struct {
 	Paused   bool // Status is Stopped, yet the agent still needs an archive
 }
 
+type grokAgentList struct {
+	Composers []struct {
+		ID         string `json:"bcId"`
+		Name       string `json:"name"`
+		Status     string `json:"status"`
+		IsArchived bool   `json:"isArchived"`
+	} `json:"composers"`
+	HasMore bool `json:"hasMore"`
+}
+
+func listGrokAgents(ctx context.Context) (grokAgentList, error) {
+	var list grokAgentList
+	err := rpc(ctx, "ListBackgroundComposers", map[string]int{"n": maxGrokAgents}, &list)
+	return list, err
+}
+
+// GrokAgentStates reads the account snapshot. Older agents may be absent from the page.
+func GrokAgentStates(ctx context.Context) (map[string]Status, error) {
+	list, err := listGrokAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]Status, len(list.Composers))
+	for _, c := range list.Composers {
+		states[c.ID], _, _ = grokStatusOf(c.ID, c.Status, c.IsArchived)
+	}
+	return states, nil
+}
+
 // GrokSortieAgents lists the account's GrokAgents that sortie launched, newest first: titled by
 // nameAgent and prompted with promptMark. An agent lost before nameAgent ran keeps Grok's own
 // title and is not listed; its prompt releases the VM when no machine connects.
 func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
-	var list struct {
-		Composers []struct {
-			ID         string `json:"bcId"`
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			IsArchived bool   `json:"isArchived"`
-		} `json:"composers"`
-		HasMore bool `json:"hasMore"`
-	}
-	if err := rpc(ctx, "ListBackgroundComposers", map[string]int{"n": maxGrokAgents}, &list); err != nil {
+	list, err := listGrokAgents(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if list.HasMore {

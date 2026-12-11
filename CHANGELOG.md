@@ -8,6 +8,12 @@ Releases are tagged `vX.Y.Z`; the tag, embedded version string and
 section here match, and `.github/workflows/release.yml` refuses to
 publish a tag with no section here.
 
+## 0.15.1
+
+### Fixed
+
+- `ls` reads one Grok status snapshot for fleets larger than eight sessions. Missing statuses appear as `unknown`.
+
 ## 0.15.0
 
 ### Added

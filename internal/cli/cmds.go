@@ -676,6 +676,21 @@ func (a *App) list(ctx context.Context) error {
 	for i := range states {
 		states[i] = backend.Unknown
 	}
+	var grokStates map[string]backend.Status
+	var grokCount int
+	for _, s := range all {
+		if s.Backend == "grok" {
+			grokCount++
+		}
+	}
+	if grokCount > listProbes {
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		grokStates, err = backend.GrokAgentStates(pctx)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
+		}
+	}
 	// Fixed worker pool: a goroutine per session would grow without bound
 	// as the store accumulates sessions.
 	jobs := make(chan int)
@@ -685,6 +700,15 @@ func (a *App) list(ctx context.Context) error {
 		wg.Go(func() {
 			for i := range jobs {
 				if ctx.Err() != nil {
+					continue
+				}
+				if grokCount > listProbes && all[i].Backend == "grok" {
+					if state, ok := grokStates[all[i].Agent]; ok {
+						states[i] = state
+						if state == backend.Running {
+							a.refreshVersions(ctx, all[i])
+						}
+					}
 					continue
 				}
 				b, err := backendFor(all[i])
