@@ -171,6 +171,11 @@ Write a short summary of what installed and what failed to %s, then continue to 
 		purpose = "a general-purpose VM that I can use over SSH"
 		step2 = "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
 	}
+	// One Duration, two renderings: the check compares whole seconds, so the minutes the
+	// prompt describes it in round up rather than truncate (as run.sh's ready-wait line
+	// does), or the prompt names a shorter wait than the shell waits.
+	orphanSecs := int(orphanAfter / time.Second)
+	orphanMins := (orphanSecs + 59) / 60
 	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[10]s. Keep your turn open until step 3 releases the VM.
 1. Run the SSH bootstrap below. If a startup terminal already ran it, the block reuses that server. It verifies tailcat v%[2]s, accepts only my public key for SSH, and sends the address to my private ntfy.sh topic. Run this shell block as written:
 %[3]s
@@ -178,7 +183,7 @@ Write a short summary of what installed and what failed to %s, then continue to 
 3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[5]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[6]s || { test ! -e %[7]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[8]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[9]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
 		purpose, tailcatVersion, block, step2, waitS, ReleaseFile, ConnectedFile,
-		int(orphanAfter.Seconds()), int(orphanAfter.Minutes()), promptMark), nil
+		orphanSecs, orphanMins, promptMark), nil
 }
 
 // tailcatBlock is the shell that starts tailcat on a cloud VM and posts its address to topic. Rerunning
