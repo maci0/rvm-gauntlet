@@ -76,9 +76,26 @@ jobs:
           # Explicit, so a changed action default cannot drop the module cache.
           cache: true
           cache-dependency-path: go.sum
+      # Pinned like the linux leg below, so the gate's shellcheck version only
+      # changes deliberately. Homebrew ships no versioned shellcheck formula, so
+      # fetch upstream's signed-off release tarball and verify its SHA-256.
       - name: Install shellcheck (macos)
         if: runner.os == 'macOS'
-        run: command -v shellcheck >/dev/null || brew install shellcheck
+        run: |
+          command -v shellcheck >/dev/null && exit 0
+          arch=$(uname -m)
+          case "$arch" in
+            arm64) asset=shellcheck-v0.10.0.darwin.aarch64.tar.xz; sha=bbd2f14826328eee7679da7221f2bc3afb011f6a928b848c80c321f6046ddf81 ;;
+            x86_64) asset=shellcheck-v0.10.0.darwin.x86_64.tar.xz; sha=ef27684f23279d112d8ad84e0823642e43f838993bbb8c0963db9b58a90464c2 ;;
+            *) echo "unknown macos arch: $arch" >&2; exit 1 ;;
+          esac
+          tmp=$(mktemp -d)
+          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 \
+            -o "$tmp/$asset" "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/$asset"
+          printf '%s  %s\n' "$sha" "$tmp/$asset" | shasum -a 256 -c -
+          tar -xJf "$tmp/$asset" -C "$tmp"
+          mkdir -p "$HOME/.local/bin"
+          install -m 755 "$tmp/shellcheck-v0.10.0/shellcheck" "$HOME/.local/bin/shellcheck"
       # ubuntu-24.04 ships shellcheck; the guarded install covers a future image
       # without it. Pinned to the noble candidate so the gate's version only
       # changes deliberately.
