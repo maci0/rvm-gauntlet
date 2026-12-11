@@ -17,7 +17,8 @@ Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
                            tests; numbers are not comparable)
   BENCH_SKIP_NET           1 skips the HTTPS download
-  GEEKBENCH                6 also runs the Geekbench 6 CPU benchmark
+  GEEKBENCH                6 also runs the Geekbench 6 CPU benchmark, whose result names
+                           the binary's SHA-256 beside the scores
   GEEKBENCH_LICENSE_EMAIL  with GEEKBENCH_KEY: unlock Geekbench and run with --no-upload
   GEEKBENCH_KEY
 
@@ -103,10 +104,18 @@ def fail(message: str, code: int) -> None:
     sys.exit(code)
 
 
+def file_sha256(path: str) -> str:
+    """SHA-256 of a file's bytes in blocks, so a saved report names the code that made it."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(HASH_BLOCK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def script_sha256() -> str:
     """SHA-256 of the profile running, so a saved report names the workload code that made it."""
-    with open(os.path.abspath(__file__), "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
+    return file_sha256(os.path.abspath(__file__))
 
 
 def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
@@ -390,11 +399,13 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
         raise OSError(f"curl exited {out.returncode}")
     fields = curl_fields(out.stdout)
     # curl measures the whole fetch over the body, so this rate covers connect, TLS and the
-    # body: it reads a fetch, not the link's bandwidth.
-    metrics.append({"name": "https_download", "unit": "bytes/s", "value": float(fields["Bps"])})
-    metrics.append({"name": "https_time_to_first_byte", "unit": "s", "value": float(fields["first_byte_s"])})
-    metrics.append({"name": "https_total_time", "unit": "s", "value": float(fields["total_s"])})
-    metrics.append({"name": "https_bytes", "unit": "bytes", "value": int(fields["bytes"])})
+    # body: it reads a fetch, not the link's bandwidth. Recorded through metric() like every
+    # other number, so a non-finite field (a zero-time fetch) is refused here too instead of
+    # written as NaN, which no reader parses.
+    metric(metrics, "https_download", "bytes/s", float(fields["Bps"]), "HTTPS_Bps")
+    metric(metrics, "https_time_to_first_byte", "s", float(fields["first_byte_s"]), "HTTPS_TTFB_s")
+    metric(metrics, "https_total_time", "s", float(fields["total_s"]), "HTTPS_TOTAL_s")
+    metric(metrics, "https_bytes", "bytes", int(fields["bytes"]), "HTTPS_BYTES")
 
 
 def install_geekbench() -> str:
@@ -441,7 +452,10 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         say("bench profile: WARNING: unlicensed Geekbench uploads results publicly to browser.geekbench.com")
     say(f"bench profile: installing Geekbench {GEEKBENCH_VERSION}")
     binary = install_geekbench()
-    result: dict[str, Any] = {"version": GEEKBENCH_VERSION, "uploaded": not licensed}
+    # The cached binary is trusted once its tarball verified, so the score names the exact bytes
+    # that produced it instead of the version directory they sit in.
+    result: dict[str, Any] = {"version": GEEKBENCH_VERSION, "binary_sha256": file_sha256(binary),
+                              "uploaded": not licensed}
     if licensed:
         # Output is discarded: it can repeat the license email.
         unlock = subprocess.run([binary, "--unlock", email, key], check=False,
