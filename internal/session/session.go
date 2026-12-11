@@ -602,13 +602,11 @@ func (st Store) Save(s *Session) error {
 // its file. Later saves for a claimed session use Save.
 func (st Store) SaveNew(s *Session) error {
 	return st.save(s, func(tmp string) error {
-		if err := os.Link(tmp, st.path(s.ID)); err != nil {
-			if errors.Is(err, os.ErrExist) {
-				return ErrExists
-			}
-			return err
+		err := os.Link(tmp, st.path(s.ID))
+		if errors.Is(err, os.ErrExist) {
+			return ErrExists
 		}
-		return nil
+		return err
 	})
 }
 
@@ -617,17 +615,19 @@ func (st Store) Remove(id string) error {
 	if err := checkID(id); err != nil {
 		return err
 	}
-	if err := os.Remove(st.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("session %s remove: %w", id, textbound.RedactFSErr(err))
-	} else if err == nil {
-		// The removal must be durable.
-		if err := syncDir(st.Dir); err != nil {
-			return fmt.Errorf("session %s: %w", id, err)
-		}
+	err := os.Remove(st.path(id))
+	if errors.Is(err, os.ErrNotExist) {
+		// Missing file or never-created store dir: nothing removed, nothing to
+		// sync (and the dir must not be created here).
 		return nil
 	}
-	// Missing file or never-created store dir: nothing removed, nothing to
-	// sync (and the dir must not be created here).
+	if err != nil {
+		return fmt.Errorf("session %s remove: %w", id, textbound.RedactFSErr(err))
+	}
+	// The removal must be durable.
+	if err := syncDir(st.Dir); err != nil {
+		return fmt.Errorf("session %s: %w", id, err)
+	}
 	return nil
 }
 
@@ -796,8 +796,11 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		return nil, fmt.Errorf("%d sessions and no repo to pick by; give an ID (sortie ls)", len(all))
 	}
 	// SameFile pass with repoDir stat'd once; samePath (which stats both
-	// sides) below then covers gone paths.
+	// sides) below then covers gone paths, and the restore fallback reuses
+	// this stat's answer.
+	repoExists := false
 	if fi, err := os.Stat(filepath.Clean(repoDir)); err == nil {
+		repoExists = true
 		for _, s := range all {
 			if s.Dir == "" {
 				continue
@@ -821,7 +824,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	// is a different repo, and the error below leaves the choice to the
 	// operator. The stat pass decides first: reading the remote costs two
 	// git processes, and a live Dir means the answer is unused.
-	if _, err := os.Stat(filepath.Clean(repoDir)); err == nil && allDirsGone(all) {
+	if repoExists && allDirsGone(all) {
 		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
 			for _, s := range all {
