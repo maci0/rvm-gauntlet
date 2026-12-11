@@ -24,11 +24,20 @@ type Server struct {
 	Addr  string // 127.0.0.1:port
 	Home  string // HOME for the commands it runs
 	conns atomic.Int64
+	mu    sync.Mutex
+	cmds  []string
 }
 
 // Conns reports accepted SSH connections so far, to pin dial counts (one
 // probe must not become two dials).
 func (s *Server) Conns() int64 { return s.conns.Load() }
+
+// Commands returns every exec command line received so far, in arrival order.
+func (s *Server) Commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.cmds...)
+}
 
 // Start serves until the test ends. The client key it accepts is written to clientHome/.ssh/id_ed25519
 // and the server's host key to clientHome/.ssh/known_hosts.
@@ -139,6 +148,9 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, hangup <-chan
 			continue
 		}
 		cmdline := string(req.Payload[4:])
+		s.mu.Lock()
+		s.cmds = append(s.cmds, cmdline)
+		s.mu.Unlock()
 		_ = req.Reply(true, nil)
 		cmd := exec.Command("bash", "-c", cmdline)
 		cmd.Dir = s.Home

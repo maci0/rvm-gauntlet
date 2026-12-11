@@ -65,7 +65,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   starts, and the message does not echo the flag name or argument (`parseRunFlags`; pinned by
   `internal/cli/help_test.go` `TestLaunchNeedsUpAndDashDash`). `--profile` takes only the names
   from `remote.Profiles` minus `custom`; `--profile` and `--profile-file` are exclusive;
-  `--env-file` and `--image` are refused for `gauntlet` and `shell`; `--profile=shell` takes no
+  `--image` is refused for `gauntlet` and `shell`, `--env-file` for `shell`; `--profile=shell` takes no
   arguments (`internal/cli/profile_test.go` `TestProfileFlagErrors`). `--provider-opt` takes
   `KEY=VALUE` with no control characters and no whitespace in the key; values are unconstrained and
   are where a vendor token would go (T15).
@@ -237,7 +237,7 @@ are idempotency guards, not isolation.
 | Grok session key | `~/.grok/auth.json` (`grokToken`) | Local process memory | `Authorization` header to `api2.cursor.sh` only |
 | microagent config | `MICROAGENT_CONFIG` or `~/.microagent/config.toml` | Uploaded 0600 to `~/.sortie/<id>/microagent.toml` (gauntlet profile) | Wiped by `rm` or non-cloud rollback; on cloud, gone when the VM is recycled |
 | Deploy private key | Generated per session (`newDeployKey`, `crypto/rand`) | Uploaded 0600 to `~/.sortie/<id>/deploy_key`; public key registered on GitHub, ID in the session file | File wiped with the session dir; GitHub key deleted by `rm` or rollback |
-| Env file values (join tokens, license keys) | `--env-file` | Uploaded 0600 to `~/.sortie/<id>/env`; exported to the profile's environment; k0s copies its token to a 0600 token file in the session dir | Wiped with the session dir. sortie puts no value on argv, in the prompt, or in an error message (`checkEnvFile` names only line numbers); what a profile does with a value is the profile's choice (T14) |
+| Env file values (join tokens, license keys) | `--env-file` | Uploaded 0600 to `~/.sortie/<id>/env`; exported to gauntlet's or the profile's environment; k0s copies its token to a 0600 token file in the session dir | Wiped with the session dir. sortie puts no value on argv, in the prompt, or in an error message (`checkEnvFile` names only line numbers); what a profile does with a value is the profile's choice (T14) |
 | ntfy topic | `NewTopicFrom` per cloud launch | Session file (0600) until the address is recorded; prompt; Grok boot terminal until restored; ntfy.sh | Not reused after the address is recorded |
 | tailcat address | ntfy message | Session file `Addr` | Session file removed by `rm` |
 | Provider options (`--provider-opt`) | `up` argv | Process memory; handed to the provider on `provision` stdin | Not written to the session file, the prompt, or the machine; visible to same-user processes through the sortie argv (T15) |

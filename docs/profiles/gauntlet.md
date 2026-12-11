@@ -22,6 +22,6 @@ sortie doctor --profile=gauntlet
 sortie up --profile=gauntlet --keep --detach
 ```
 
-Gauntlet is the default profile. Sortie prepares a remote checkout of your branch, uploads the microagent configuration and deploy key over SSH, and runs Gauntlet in tmux. Arguments after `--` go to Gauntlet. The launcher needs a GitHub token, Git author identity and microagent configuration. [Local setup](../../README.md#install)
+Gauntlet is the default profile. Sortie prepares a remote checkout of your branch, uploads the microagent configuration, deploy key and any `--env-file` over SSH, and runs Gauntlet in tmux with the env file's `NAME=VALUE` lines (such as `OTEL_EXPORTER_OTLP_ENDPOINT`) in its environment. Arguments after `--` go to Gauntlet. The launcher needs a GitHub token, Git author identity and microagent configuration. [Local setup](../../README.md#install)
 
 Use the printed session ID with `sortie logs ID` and `sortie wait ID`. With `--keep`, the cloud VM stays available for `sortie pull ID` to fetch commits and uncommitted work. Inspect the fetched refs before removing the session with `sortie rm ID`.
