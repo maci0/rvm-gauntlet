@@ -7,11 +7,12 @@ ignored with a warning. Human-readable lines go to stderr; the last stdout line 
 with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
 made it) and every metric (name, unit, value). A timed step that raises, or returns without
 its metrics, is named in errors with the metrics it recorded before raising dropped, and the
-run exits 1. A metric that is not a finite number is no measurement, and is refused the same
-way instead of saved as an `Infinity` no reader can parse. Linux x86_64 only, Python 3.9+, stdlib
-only; the HTTPS step runs curl, as the measurements did, so its numbers stay comparable. A
-download that is not HTTP 200 or not the pinned asset's exact size is reported in errors,
-never as a rate.
+run exits 1. A metric that is not a positive finite number, or that rounds to zero at the
+report's six decimals, covered no work and is refused the same way, instead of being saved as an
+`Infinity`, a `NaN` or a `0.000000` a reader would take for a rate. Linux x86_64 only, Python
+3.9+, stdlib only; the HTTPS step runs curl, as the measurements did, so its numbers stay
+comparable. A download that is not HTTP 200 or not the pinned asset's exact size is reported in
+errors, never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
@@ -280,8 +281,9 @@ def cpu_window(start: tuple[float, float] | None, end: tuple[float, float] | Non
 
 def record_cpu_window(report: dict[str, Any], start: tuple[float, float] | None,
                       end: tuple[float, float] | None, wall: float) -> dict[str, float] | None:
-    """Save the busy and stolen CPU-seconds of the timed steps, or name the report as having
-    none: a saved line without them must not read as one written before the fields existed."""
+    """Save the busy and stolen CPU-seconds of the timed steps, or say on stderr why the report
+    has none: the JSON line carries no marker, so the log is what tells it from a line written
+    before the field existed."""
     window = cpu_window(start, end, wall)
     if window is None:
         say("CPU_WINDOW unavailable (no /proc/stat reading on both sides of the timed steps, or "
