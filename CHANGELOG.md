@@ -17,6 +17,7 @@ publish a tag with no section here.
 
 ### Changed
 
+- `up` reads `git status --porcelain=v2` up to the first path entry once the branch headers are in, instead of walking every entry of a large dirty tree.
 - `doctor`'s probes that leave the machine (GitHub token, git repo and identity, the Grok agent list, the SSH server probe) run concurrently with its local checks, so it waits for the slowest probe instead of their sum.
 - A session record whose `host_key` names any backend but `provider` is refused at load: only the provider backend writes one, and a pin replaces the `~/.ssh/known_hosts` check.
 - `prune` probes stored sessions through the same bounded worker pool as `ls`, and `doctor` reads the prompts of sortie's live Grok agents concurrently, so neither adds one provider round trip per session or agent to its run time.

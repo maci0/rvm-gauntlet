@@ -452,6 +452,15 @@ func readStatus(ctx context.Context, top string) (status, error) {
 			}
 		default:
 			st.dirty = true // a path entry ("1 ", "2 ", "u ", "? ", "! ")
+			// Every header precedes the path entries, so once branch and
+			// upstream are read, the remaining entries can only repeat a
+			// dirty flag already set: a huge tree's listing (tens of
+			// thousands of lines) is not walked past the first entry.
+			// Without both headers the scan continues, so a listing that
+			// ordered them differently still reads them.
+			if st.upstreamRef && st.branch != "" {
+				return st, nil
+			}
 		}
 	}
 	return st, nil

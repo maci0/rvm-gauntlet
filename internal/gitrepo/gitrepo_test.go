@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -162,6 +163,39 @@ func TestCheck(t *testing.T) {
 		inRepo(t, local)
 		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "uncommitted") {
 			t.Errorf("dirty Check err = %v, want uncommitted refusal", err)
+		}
+	})
+	// A listing with many path entries is read up to the first one: the dirty
+	// refusal still wins over the unpushed count parsed from the headers above
+	// it, and that count survives for the check that follows.
+	t.Run("long dirty listing keeps branch state", func(t *testing.T) {
+		local := newRepo(t, "git@github.com:maci0/zos.git", "unpushed")
+		inRepo(t, local)
+		dir := filepath.Join(local, "many")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 300 {
+			if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)), []byte("v1"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gitRun(t, local, "add", "-A")
+		gitRun(t, local, "commit", "-qm", "many")
+		for i := range 300 {
+			if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)), []byte("v2"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out := gitRun(t, local, "status", "--porcelain=v2", "--branch"); strings.Count(out, "\n1 ") != 300 {
+			t.Fatalf("status lists %d modified entries, want 300", strings.Count(out, "\n1 "))
+		}
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "uncommitted") {
+			t.Errorf("dirty Check err = %v, want uncommitted refusal", err)
+		}
+		gitRun(t, local, "restore", ".")
+		if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "unpushed") {
+			t.Errorf("clean Check err = %v, want unpushed refusal", err)
 		}
 	})
 	t.Run("unpushed commits refused", func(t *testing.T) {
