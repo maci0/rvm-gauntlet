@@ -4,6 +4,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ## Unreleased
 
+### Breaking
+
+- `up` is replaced by `run [OPTIONS] PROFILE [ARGS...]`: the profile is a required positional argument, options go before it and arguments after it go to the profile. `sortie up` exits with a usage error naming the new form. `-e NAME` copies `NAME` from your environment into the env file.
+
 ### Added
 
 - `ls -o json` items carry `dir`, the local checkout `pull` writes into, and `host`, the machine's `host:port` when sortie reaches it over SSH (`null` for a tailcat relay, whose address is a credential), so a dashboard can group machines by host and show where work lands.
