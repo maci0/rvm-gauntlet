@@ -25,6 +25,7 @@ type fixture struct {
 	s        *session.Session
 	local    string // local repo
 	remoteD  string // ~/.sortie/ID on the server
+	srv      *sshtest.Server
 }
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -91,7 +92,7 @@ func newFixture(t *testing.T) *fixture {
 		Repo: "o/repo", Dir: local, Branch: "main", Base: base, Workdir: "~/.sortie/" + id + "/repo",
 		Args: []string{"--once"}, Created: time.Now(),
 	}
-	f := &fixture{out: &bytes.Buffer{}, err: &bytes.Buffer{}, s: s, local: local, remoteD: remoteD}
+	f := &fixture{out: &bytes.Buffer{}, err: &bytes.Buffer{}, s: s, local: local, remoteD: remoteD, srv: srv}
 	f.app = &App{Version: "test", Out: f.out, Err: f.err, Store: session.Store{Dir: filepath.Join(client, "state")}}
 	if err := f.app.Store.Save(s); err != nil {
 		t.Fatal(err)

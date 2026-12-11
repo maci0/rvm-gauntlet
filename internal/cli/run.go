@@ -48,7 +48,7 @@ type launch struct {
 	gauntletSum, mSum string
 	gauntletTag, mTag string
 	profileScript     []byte // script profiles: the script launch.sh runs
-	envFile           []byte // script profiles: the validated --env-file, nil when none
+	envFile           []byte // the validated --env-file, nil when none
 }
 
 func (a *App) run(ctx context.Context, args []string) error {
@@ -161,6 +161,9 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	}
 	if f.profile != "" {
 		return l, l.readProfile()
+	}
+	if err := l.readEnvFile(); err != nil {
+		return nil, err
 	}
 	if l.microagentConfig, err = microagentConfig(); err != nil {
 		return nil, err
@@ -420,6 +423,9 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	}
 	if keyPEM != nil {
 		files = append(files, upload{d + "/deploy_key", 0o600, keyPEM})
+	}
+	if l.envFile != nil {
+		files = append(files, upload{d + "/env", 0o600, l.envFile})
 	}
 	// Opens (not ReadFile) so the config streams within UploadCtx's byte budget, never
 	// buffered whole.

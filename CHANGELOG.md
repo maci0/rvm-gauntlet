@@ -9,6 +9,12 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 - Update the Go toolchain to 1.27.5, `golang.org/x/net` to v0.64.0 and `github.com/pkg/sftp` to v1.13.13 for security fixes.
 - The Nomad profile omits env-file values from validation errors and the startup log.
 
+## Unreleased
+
+### Added
+
+- `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`; gauntlet runs by its absolute path, so a `PATH` key cannot swap in another binary.
+
 ## 0.16.0
 
 ### Added

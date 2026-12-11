@@ -119,7 +119,8 @@ func TestProfileFlagErrors(t *testing.T) {
 		{[]string{"--profile=custom"}, "unknown --profile"},
 		{[]string{"--profile=k0s", "--profile-file=x"}, "exclusive"},
 		{[]string{"--profile=shell", "--", "x"}, "takes no arguments"},
-		{[]string{"--env-file=e"}, "for script profiles"},
+		{[]string{"--profile=shell", "--env-file=e"}, "not shell"},
+		{[]string{"--image=alpine"}, "for script profiles"},
 		{[]string{"--profile=shell", "--image=alpine"}, "for script profiles"},
 		{[]string{"--profile=k0s", "--image=-v/:/x"}, "container image"},
 	} {

@@ -118,7 +118,7 @@ for the gauntlet profile, or a script profile's own arguments.
   --profile=NAME       what runs on the machine: %s (default gauntlet);
                        shell opens a shell, the rest run a script
   --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
-  --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH
+  --env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,
                        nomad: NOMAD_SERVERS; bench and geekbench: GEEKBENCH_LICENSE_EMAIL and
@@ -718,7 +718,7 @@ type runFlags struct {
 	detach, keep, help bool
 	profile            string   // session.Profile: "" is gauntlet
 	profileFile        string   // local script for the custom profile
-	envFile            string   // local KEY=VALUE file uploaded for a script profile
+	envFile            string   // local KEY=VALUE file uploaded for gauntlet or a script profile
 	image              string   // container image a script profile runs in
 	gauntlet           []string // arguments for the profile: gauntlet flags, or a script profile's args
 }
@@ -845,8 +845,11 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.profile == remote.ProfileShell && len(f.gauntlet) != 0 {
 		return f, usageErrf("--profile=shell takes no arguments")
 	}
-	if !script && (f.envFile != "" || f.image != "") {
-		return f, usageErrf("--env-file and --image are for script profiles, not gauntlet or shell")
+	if !script && f.image != "" {
+		return f, usageErrf("--image is for script profiles, not gauntlet or shell")
+	}
+	if f.profile == remote.ProfileShell && f.envFile != "" {
+		return f, usageErrf("--env-file is for gauntlet and script profiles, not shell")
 	}
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")
