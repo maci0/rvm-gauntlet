@@ -648,9 +648,10 @@ def main() -> int:
                 errors["geekbench"] = f"geekbench6 exited {report['geekbench']['exit_code']}"
                 say(f"GEEKBENCH_ERROR {errors['geekbench']}")
                 code = 1
-        except (OSError, tarfile.TarError) as err:
-            errors["geekbench"] = redact_home(str(err))
-            say(f"GEEKBENCH_ERROR {redact_home(str(err))}")
+        except Exception as err:  # Geekbench is its own step: any failure is named, and the
+            # workload metrics already measured still print. BaseException (a signal) ends the run.
+            errors["geekbench"] = redact_home(str(err)) or type(err).__name__
+            say(f"GEEKBENCH_ERROR {errors['geekbench']}")
             code = 1
     say("BENCH_END")
     report["metrics"] = metrics
