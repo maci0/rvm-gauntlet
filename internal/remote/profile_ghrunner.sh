@@ -48,8 +48,8 @@ fi
 # ghcr.io/actions/actions-runner:2.339.0, index digest from the registry (2026-12-12).
 RUNNER_IMAGE=ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
 # Tools GitHub's ubuntu-24.04 image has and this image lacks, installed in the container before
-# registering: enough for make, cgo/-race, python venvs, pipx, shellcheck and rustup jobs. Not Docker.
-RUNNER_PACKAGES="build-essential make pkg-config jq zip unzip xz-utils file python3 python3-venv python3-pip pipx shellcheck rustup"
+# registering: enough for make, cgo/-race, python venvs, pipx, shellcheck, yamllint and rustup jobs. No Docker.
+RUNNER_PACKAGES="build-essential make pkg-config jq zip unzip xz-utils file python3 python3-venv python3-pip pipx shellcheck yamllint rustup"
 # Node from nodejs.org, as Ubuntu's 18 cannot run .mts files. SHA-256 from
 # https://nodejs.org/dist/v26.15.0/SHASUMS256.txt (its signature not checked).
 NODE_URL=https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz
