@@ -30,7 +30,7 @@ func TestAppClockInjection(t *testing.T) {
 	}
 	// nil Now is near wall time.
 	def := &App{}
-	if d := def.now().Sub(time.Now()); d < -time.Minute || d > time.Minute {
+	if d := time.Until(def.now()); d < -time.Minute || d > time.Minute {
 		t.Errorf("default now skew = %s, want ~0", d)
 	}
 	// ls age column uses the injected clock, not time.Since.

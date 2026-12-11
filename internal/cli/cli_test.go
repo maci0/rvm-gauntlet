@@ -57,11 +57,7 @@ func TestNewDeployKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("deploy key does not parse: %v", err)
 	}
-	pk, ok := signer.PublicKey().(ssh.PublicKey)
-	if !ok {
-		t.Fatalf("deploy key public key type %T", signer.PublicKey())
-	}
-	if got := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk))); got != strings.TrimSpace(pub) {
+	if got := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))); got != strings.TrimSpace(pub) {
 		t.Errorf("deploy key pair mismatch: private key public half %q, pub %q", got, pub)
 	}
 	_, pub2, err := newDeployKey("1207-150000")

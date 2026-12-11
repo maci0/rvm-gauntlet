@@ -21,7 +21,7 @@ func TestTrustLockNoIdentityKeyShape(t *testing.T) {
 		t.Fatal("zero dev+ino key reports identity; the no-identity stale branch would be unreachable")
 	}
 	// mtime-age arithmetic would read this fixture as stale.
-	if d := time.Now().Sub(aged.mtime); d <= staleAfter {
+	if d := time.Since(aged.mtime); d <= staleAfter {
 		t.Fatalf("fixture mtime age %v must exceed staleAfter %v", d, staleAfter)
 	}
 	if _, err := os.Stat(filepath.Join(t.TempDir(), "missing.lock")); err == nil {

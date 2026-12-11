@@ -53,7 +53,7 @@ func TestRPCNowTime(t *testing.T) {
 	old := rpcNow
 	defer func() { rpcNow = old }()
 	rpcNow = nil
-	if d := rpcNowTime().Sub(time.Now()); d < -time.Minute || d > time.Minute {
+	if d := time.Until(rpcNowTime()); d < -time.Minute || d > time.Minute {
 		t.Errorf("default rpcNowTime skew = %s, want ~0", d)
 	}
 	fixed := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
