@@ -172,6 +172,7 @@ func checkEnvFile(b []byte) error {
 func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l *launch) error {
 	d := sessionDirPath(s)
 	args := s.Args
+	// Geekbench reuses bench's script: --geekbench-only selects the CPU-only run.
 	if s.Profile == remote.ProfileGeekbench {
 		args = append([]string{"--geekbench-only"}, args...)
 	}

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """bench launch profile: the docs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
 
-Run with cwd = the session dir ~/.sortie/<id>. Extra arguments are ignored with a warning.
-Human-readable lines go to stderr (same names as the documented recipe); the last stdout
-line is one JSON object with system facts, the workload sizes, this script's SHA-256 (so a
-saved run names the code that made it) and every metric (name, unit, value).
-Linux x86_64 only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the documented
-recipe does, so its numbers stay comparable. A download that is not HTTP 200 or not the
-pinned asset's exact size is reported in errors, never as a rate.
+Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this same script with
+--geekbench-only, which skips the workloads and runs only Geekbench; any other extra arguments are
+ignored with a warning. Human-readable lines go to stderr; the last stdout line is one JSON object
+with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
+made it) and every metric (name, unit, value). Linux x86_64 only, Python 3.9+, stdlib only; the
+HTTPS step runs curl, as the measurements did, so its numbers stay comparable. A download that is
+not HTTP 200 or not the pinned asset's exact size is reported in errors, never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for

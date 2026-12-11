@@ -27,6 +27,7 @@ import (
 	"github.com/maci0/sortie/internal/textbound"
 )
 
+// Session is one remote run, stored as one JSON file per ID in the store.
 type Session struct {
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
@@ -361,6 +362,7 @@ func ValidID(id string) bool {
 	return err == nil
 }
 
+// Store is a directory of session files, one <id>.json each.
 type Store struct{ Dir string }
 
 // DefaultStore is $XDG_STATE_HOME/sortie, else ~/.local/state/sortie. A

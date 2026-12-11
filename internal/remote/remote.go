@@ -34,15 +34,16 @@ func Run() []byte { return append([]byte(nil), run...) }
 // Launch is the launch.sh script that starts a script profile in tmux on the machine.
 func Launch() []byte { return append([]byte(nil), launch...) }
 
-// The profiles with no script: gauntlet runs setup.sh and run.sh, shell runs nothing, and custom runs
-// the user's own file.
+// Profile names. gauntlet runs setup.sh and run.sh, shell runs nothing, custom runs the user's own
+// file, and geekbench runs bench's script (ProfileScript) with --geekbench-only.
 const (
 	ProfileGauntlet  = "gauntlet"
 	ProfileShell     = "shell"
 	ProfileCustom    = "custom"
 	ProfileGeekbench = "geekbench"
-	// Profiles whose script reads the env file: the launcher checks their contract before a
-	// machine starts.
+	// Profiles that own a script reading the env file: the launcher checks their contract before a
+	// machine starts. Geekbench reads the same file through bench's script, and profileEnvs carries
+	// its pair too.
 	ProfileBench = "bench"
 	ProfileK0s   = "k0s"
 	ProfileNomad = "nomad"
@@ -79,10 +80,11 @@ var profileNames = func() []string {
 	return names
 }()
 
-// Profiles lists every profile name a launch accepts, sorted.
+// Profiles lists every profile name, sorted; custom is selected only by --profile-file.
 func Profiles() []string { return slices.Clone(profileNames) }
 
-// KnownProfile reports whether name is a profile a session may record.
+// KnownProfile reports whether name is in Profiles. Gauntlet is the default: it is known, but a
+// session records it as an empty Profile.
 func KnownProfile(name string) bool { return slices.Contains(Profiles(), name) }
 
 // SessionDir holds one session's files on the machine: scripts, binaries, keys, log, exit status.
@@ -101,7 +103,8 @@ type Vars struct {
 	Args                           []string
 }
 
-// Render returns Vars as bash assignments. Every value is quoted; a leading ~/ becomes "$HOME"/.
+// Render returns Vars as bash assignments: strings are quoted and a leading ~/ becomes "$HOME"/,
+// bools as 1 or an empty string, READY_WAIT as an integer, and Args as an array.
 func (v Vars) Render() []byte {
 	var b strings.Builder
 	line := func(k, val string) { fmt.Fprintf(&b, "%s=%s\n", k, val) }
