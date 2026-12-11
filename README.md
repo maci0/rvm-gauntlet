@@ -21,7 +21,7 @@ sortie doctor
 
 Sortie runs locally on Linux and macOS, amd64 and arm64, and provisions Linux x86_64 machines only. Windows is compile-only: the binary is cross-compiled and vetted in CI, `update` refuses there, and a new version needs another `go install`.
 
-Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default; the `ssh` and `provider` backends also accept ssh-agent keys. The gauntlet profile also needs a clean, pushed GitHub branch, a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), and microagent config at `~/.microagent/config.toml`. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
+Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default; the `ssh` and `provider` backends also accept ssh-agent keys. A `grok` launch and the gauntlet profile need a clean, pushed GitHub branch; the gauntlet profile also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), microagent config at `~/.microagent/config.toml`, and `git config user.name` and `user.email` set. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
 
 ## Usage
 

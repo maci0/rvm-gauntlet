@@ -134,7 +134,6 @@ if [ -n "$zig_v" ]; then
   z=$HOME/.sortie/zig/$zig_v
   if [ ! -x "$z/zig" ]; then
     command -v jq >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs jq" >&2; exit 1; }
-    command -v xz >/dev/null || { echo "build.zig.zon wants Zig $zig_v; installing it needs xz" >&2; exit 1; }
     # No redirects off ziglang.org: the index supplies the tarball URL and
     # shasum, so an attacker host would defeat the checks below.
     idx=$(curl -fsS --proto '=https' --tlsv1.2 -m 60 https://ziglang.org/download/index.json)
@@ -187,7 +186,8 @@ if [ -n "$zig_v" ]; then
     # One xz pass serves both listing gates and the extraction: -J on each would un-xz
     # the whole tree three times. The spool sits beside $zig_tmpdir, on the filesystem
     # that holds the install. Without a working xz, tar -J reads the tarball on each
-    # pass, as it did before, instead of failing an install that used to work.
+    # pass, as it did before, instead of failing an install that used to work. xz is
+    # optional: absent from PATH or failing, tar -J reads the tarball directly.
     zig_src=$zig_tar
     zig_j=J
     if command -v xz >/dev/null; then
