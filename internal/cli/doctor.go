@@ -225,8 +225,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		var derived string
 		if derivedErr != nil {
 			pubErr = derivedErr
-		} else if derived, pubErr = backend.ValidatePubKey(derivedPub, keyPath); pubErr != nil {
-			// derived stays ""; the sibling check below is skipped.
+		} else {
+			derived, pubErr = backend.ValidatePubKey(derivedPub, keyPath)
 		}
 		checks = append(checks, check{name: "public key (derived from " + textbound.DisplayPath(keyPath) + ")", err: pubErr})
 		// A mismatched sibling .pub warns, never fails: prepare ignores it,

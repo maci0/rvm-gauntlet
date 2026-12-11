@@ -438,10 +438,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 	case len(allowed) < len(p):
 		w.err = ErrOverflow
 	}
-	if w.err != nil {
-		return n, w.err
-	}
-	return n, nil
+	return n, w.err
 }
 
 // stripControls drops C0/C1 controls except tab, and bidi/format runes that

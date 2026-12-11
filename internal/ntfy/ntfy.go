@@ -263,9 +263,9 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 		return "", pe
 	}
 	var addr string
-	// One byte past the cap tells an oversized body.
-	cr := &countingReader{r: io.LimitReader(resp.Body, maxPollBytes+1)}
-	sc := bufio.NewScanner(cr)
+	// One byte past the cap tells an oversized body: N is what is left of it.
+	lr := &io.LimitedReader{R: resp.Body, N: maxPollBytes + 1}
+	sc := bufio.NewScanner(lr)
 	// Raise the 64KiB line cap: an oversized line must not end the scan before a later
 	// genuine message while an earlier fake one wins.
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -296,7 +296,7 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 	if err := sc.Err(); err != nil {
 		return "", err
 	}
-	if cr.n > maxPollBytes {
+	if lr.N <= 0 {
 		// No drain: reading an oversized body to reuse the connection would
 		// let an unauthenticated peer make every poll pay for all of it.
 		return "", fmt.Errorf("ntfy: poll body exceeds %d bytes", maxPollBytes)
@@ -317,15 +317,4 @@ func pollClient(base *http.Client) *http.Client {
 	hc := *base
 	hc.CheckRedirect = httpguard.SameHost("poll", nil)
 	return &hc
-}
-
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
 }

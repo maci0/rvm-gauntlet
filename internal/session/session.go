@@ -118,22 +118,10 @@ func hasLoneSurrogateEscape(b []byte) bool {
 	return false
 }
 
-// hasDotDotComponent reports whether path contains a ".." component between
-// '/'s or at either end, scanning without allocating (List validates every
-// session file).
+// hasDotDotComponent reports whether path has a ".." component between
+// '/'s or at either end.
 func hasDotDotComponent(path string) bool {
-	if path == ".." {
-		return true
-	}
-	if strings.HasPrefix(path, "../") || strings.HasSuffix(path, "/..") {
-		return true
-	}
-	for i := 0; i+3 < len(path); i++ {
-		if path[i] == '/' && path[i+1] == '.' && path[i+2] == '.' && path[i+3] == '/' {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(path, "/"), "..")
 }
 
 // validate checks every field a later command acts on. Empty fields stay
