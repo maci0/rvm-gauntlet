@@ -182,7 +182,6 @@ type usageError struct{ msg string }
 
 func (e usageError) Error() string { return e.msg }
 
-// usageErrf builds a usageError.
 func usageErrf(format string, args ...any) error { return usageError{fmt.Sprintf(format, args...)} }
 
 // App holds what every command shares.

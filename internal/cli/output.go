@@ -52,7 +52,6 @@ type kindError struct {
 func (e kindError) Error() string { return e.err.Error() }
 func (e kindError) Unwrap() error { return e.err }
 
-// withKind tags err with kind.
 func withKind(kind string, err error) error { return kindError{kind, err} }
 
 // errorKindOf classifies an error Main reports and returns its kind and exit code.

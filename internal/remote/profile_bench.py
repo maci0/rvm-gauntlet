@@ -204,16 +204,11 @@ def parse_cpu_seconds(text: str) -> tuple[float, float] | None:
 
 
 def cpu_seconds() -> tuple[float, float] | None:
-    """parse_cpu_seconds on the live /proc/stat."""
-    with open("/proc/stat", encoding="utf-8") as f:
-        return parse_cpu_seconds(f.read())
-
-
-def cpu_seconds_or_none() -> tuple[float, float] | None:
-    """cpu_seconds, or None when the reading is unavailable; the rates stay valid without it."""
+    """The live /proc/stat reading, or None with the reason said: the rates stay valid without it."""
     try:
-        got = cpu_seconds()
-    except (OSError, RuntimeError, ValueError) as err:
+        with open("/proc/stat", encoding="utf-8") as f:
+            got = parse_cpu_seconds(f.read())
+    except OSError as err:
         say(f"CPU_WINDOW unreadable ({err}); no busy/steal seconds in this report")
         return None
     if got is None:
@@ -268,14 +263,14 @@ def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
     block = b"\xa5" * HASH_BLOCK
     per_thread_mib = scale.hash_blocks * HASH_BLOCK / MiB
 
-    def hash_blocks(_: int) -> bytes:
+    def hash_blocks() -> bytes:
         digest = hashlib.sha256()
         for _ in range(scale.hash_blocks):
             digest.update(block)
         return digest.digest()
 
     t = time.perf_counter()
-    hash_blocks(0)
+    hash_blocks()
     metric(metrics, "cpu_sha256_1_thread", "MiB/s", per_thread_mib / (time.perf_counter() - t), "CPU_1_MiBps")
     # Each worker times its own hashing and all hash at once, so the rate covers the work:
     # pool construction, thread start-up, the join at shutdown and the submitting thread's
@@ -283,16 +278,16 @@ def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
     running = threading.Barrier(cpus + 1)
     go = threading.Event()
 
-    def timed(_: int) -> tuple[float, float]:
+    def timed() -> tuple[float, float]:
         running.wait()
         go.wait()
         t0 = time.perf_counter()
-        hash_blocks(0)
+        hash_blocks()
         return t0, time.perf_counter()
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=cpus)
     try:
-        futures = [pool.submit(timed, i) for i in range(cpus)]
+        futures = [pool.submit(timed) for _ in range(cpus)]
         running.wait(timeout=POOL_START_TIMEOUT_S)
         go.set()
         spans = [f.result() for f in futures]
@@ -484,7 +479,7 @@ def main() -> int:
         # minute-long load average cannot. A machine another tenant's work took then says so
         # beside the rates instead of reading as a slow chip.
         window_wall = time.perf_counter()
-        window_start = cpu_seconds_or_none()
+        window_start = cpu_seconds()
         bench_cpu(metrics, scale, cpus)
         bench_memory(metrics, scale)
         try:
@@ -507,7 +502,7 @@ def main() -> int:
         # another tenant's work arrived while they ran. The load average moves over a minute,
         # far slower than these steps, so the CPU window names the busy and stolen seconds
         # inside them. Read before the Geekbench step, whose own load would be a high value.
-        window = cpu_window(window_start, cpu_seconds_or_none(), time.perf_counter() - window_wall)
+        window = cpu_window(window_start, cpu_seconds(), time.perf_counter() - window_wall)
         if window:
             report["system"]["cpu_window_s"] = window
             say(f"CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s wall={window['wall']:.2f}s")
