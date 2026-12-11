@@ -21,7 +21,10 @@ import (
 // ../ member, an escaping symlink, or an absolute symlink target are
 // refused before extraction and nothing escapes the staging dir. The installed
 // tree is compared entry by entry against an independent extraction of the same
-// archive, with a working xz and with a failing one (the -J fallback).
+// archive, with a working xz and with a failing one (the -J fallback). With a
+// working xz it also counts the decompression: one `xz -dc` and no tar pass
+// carrying -J, which a build that reads the .tar.xz on every pass fails while
+// still installing the same tree.
 func TestSetupZigTarGate(t *testing.T) {
 	machineOnly(t)
 	if runtime.GOOS == "windows" {
@@ -31,6 +34,16 @@ func TestSetupZigTarGate(t *testing.T) {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not on PATH", tool)
 		}
+	}
+	// Resolved before setup.sh runs with a PATH of stubs: the counting wrappers
+	// below hand the work to the real tools.
+	realXZ, err := exec.LookPath("xz")
+	if err != nil {
+		t.Skipf("xz not on PATH: %v", err)
+	}
+	realTar, err := exec.LookPath("tar")
+	if err != nil {
+		t.Skipf("tar not on PATH: %v", err)
 	}
 	type member struct {
 		name string
@@ -110,7 +123,7 @@ func TestSetupZigTarGate(t *testing.T) {
 		sum := sha256.Sum256(b)
 		return tarPath, plain, hex.EncodeToString(sum[:])
 	}
-	runCase := func(t *testing.T, name string, members []member, wantOK, xzFails bool) {
+	runCase := func(t *testing.T, name string, members []member, wantOK, xzFails, countPasses bool) {
 		t.Helper()
 		tarPath, plain, sha := buildXZ(t, members)
 		home := t.TempDir()
@@ -161,6 +174,13 @@ exit 0
 			// A stub shadows the real xz: the install must fall back to `tar -J`
 			// on the tarball, not refuse or read a half-written spool.
 			stubs["bin/xz"] = "#!/bin/bash\nexit 1\n"
+		}
+		if countPasses {
+			// Log every decompression and hand it to the real tool: the install
+			// may un-xz the tarball once and must not leave tar to decompress it
+			// again on each of its three passes.
+			stubs["bin/xz"] = fmt.Sprintf("#!/bin/bash\necho \"$*\" >> \"$HOME/xz-calls\"\nexec %q \"$@\"\n", realXZ)
+			stubs["bin/tar"] = fmt.Sprintf("#!/bin/bash\necho \"$*\" >> \"$HOME/tar-calls\"\nexec %q \"$@\"\n", realTar)
 		}
 		for fileName, body := range stubs {
 			if err := os.WriteFile(filepath.Join(d, fileName), []byte(body), 0o755); err != nil {
@@ -217,6 +237,21 @@ exit 0
 			if xzFails && !strings.Contains(string(out), "unpacking the Zig tarball with tar -J") {
 				t.Errorf("%s: the failing xz stub did not reach the -J fallback:\n%s", name, out)
 			}
+			if countPasses {
+				// Counting the work: the archive is un-xz'd once and each tar pass
+				// reads the plain file. A build that leaves tar to decompress
+				// installs the same tree and fails nothing else.
+				xzCalls := callLines(t, filepath.Join(home, "xz-calls"))
+				if len(xzCalls) != 1 || !strings.HasPrefix(xzCalls[0], "-dc") {
+					t.Errorf("%s: xz ran %q, want one -dc pass over the tarball", name, xzCalls)
+				}
+				for _, call := range callLines(t, filepath.Join(home, "tar-calls")) {
+					flags, _, _ := strings.Cut(call, " ")
+					if strings.Contains(flags, "J") {
+						t.Errorf("%s: tar pass %q decompresses the tarball again", name, call)
+					}
+				}
+			}
 			return
 		}
 		if err == nil {
@@ -230,11 +265,25 @@ exit 0
 		}
 		_ = callLog
 	}
-	runCase(t, "good", good, true, false)
-	runCase(t, "good-no-xz", good, true, true)
-	runCase(t, "evil-link", evilLink, false, false)
-	runCase(t, "evil-path", evilPath, false, false)
-	runCase(t, "evil-abslink", evilAbs, false, false)
+	runCase(t, "good", good, true, false, true)
+	runCase(t, "good-no-xz", good, true, true, false)
+	runCase(t, "evil-link", evilLink, false, false, false)
+	runCase(t, "evil-path", evilPath, false, false, false)
+	runCase(t, "evil-abslink", evilAbs, false, false, false)
+}
+
+// callLines is what a counting stub logged, one entry per invocation. A missing
+// log means the tool never ran, which is the count's business, not a read error.
+func callLines(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 }
 
 // treeDiff compares two extracted trees by relative path: the same entries, the same bytes
