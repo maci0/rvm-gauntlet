@@ -1,4 +1,9 @@
-# <img src="docs/logo.svg" alt="sortie" width="330">
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="sortie" width="330">
+  </picture>
+</h1>
 
 Sortie launches a machine on Grok, Antigravity, your own SSH server, or through an external provider. Use it for a shell, a [gauntlet](https://github.com/maci0/gauntlet) review, a k0s or Nomad worker, a benchmark, or a custom script.
 

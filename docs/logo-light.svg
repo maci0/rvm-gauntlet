@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 104" width="360" height="104" role="img" aria-label="sortie">
+  <title>sortie</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#1e40af"/>
+      <stop offset="100%" stop-color="#0b1224"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="6" width="92" height="92" rx="22" fill="url(#tile)" stroke="#60a5fa" stroke-opacity="0.28" stroke-width="1.5"/>
+  <path d="M27 72 C47 71 66 59 75 36" fill="none" stroke="url(#arc)" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M60 37 L79 25 L80 47 L72 39 Z" fill="#67d4ff"/>
+  <path d="M23 33 L43 51 L23 69" fill="none" stroke="#f8fafc" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="118" y="72" font-family="system-ui, -apple-system, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
+        font-size="60" font-weight="750" letter-spacing="-1.5" fill="#0f172a">sortie</text>
+</svg>
