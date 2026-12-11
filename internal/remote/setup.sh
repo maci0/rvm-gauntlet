@@ -69,20 +69,29 @@ if [ ! -d "$WORKDIR/.git" ]; then
   # Publish only if still absent: a racer that won keeps its checkout (same
   # repo/branch) and ours is discarded. Claim $WORKDIR with mkdir (atomic:
   # one racer wins) and move the clone's top-level entries in, .git first
-  # so a racing reader converges on the winner as soon as it lands. A plain
-  # mv onto an existing $WORKDIR would exit 0 while burying our clone at
-  # $WORKDIR/repo/.git (junk the winner's run could commit), and rm -rf
-  # before it could delete a winner's fresh checkout. The loser polls ~1s
-  # for the winner's .git; only a still-absent .git means debris from a
-  # clone killed halfway, cleared for one retry of the claim.
+  # so a racing reader converges on the winner as soon as it lands. mv -T
+  # treats the destination as a file, never a directory to move into: a
+  # racer that broke a stale claim and published first would otherwise see
+  # our tree nested at $WORKDIR/.git/.git and $WORKDIR/<dir>/<dir> (junk
+  # its run could commit). The marker inside .git is ours alone, so a
+  # replacement checkout stops our entry moves instead of mixing trees.
+  # The loser polls ~1s for the winner's .git; only a still-absent .git
+  # means debris from a clone killed halfway, cleared for one retry of
+  # the claim.
   if [ ! -d "$WORKDIR/.git" ]; then
     mkdir -p "$(dirname "$WORKDIR")"
     publish_clone() {
-      mv "$clone_tmp/repo/.git" "$WORKDIR/.git" 2>/dev/null || [ -d "$WORKDIR/.git" ]
+      local marker="sortie-publish-$$"
+      : > "$clone_tmp/repo/.git/$marker"
+      mv -T "$clone_tmp/repo/.git" "$WORKDIR/.git" 2>/dev/null || return 0
+      [ -e "$WORKDIR/.git/$marker" ] || return 0
       for entry in "$clone_tmp"/repo/* "$clone_tmp"/repo/.[!.]* "$clone_tmp"/repo/..?*; do
         [ -e "$entry" ] || continue
-        mv "$entry" "$WORKDIR/" 2>/dev/null || [ -e "$WORKDIR/$(basename "$entry")" ]
+        [ -e "$WORKDIR/.git/$marker" ] || return 0
+        dest="$WORKDIR/$(basename "$entry")"
+        mv -T "$entry" "$dest" 2>/dev/null || [ -e "$dest" ]
       done
+      rm -f "$WORKDIR/.git/$marker"
     }
     if mkdir "$WORKDIR" 2>/dev/null; then
       publish_clone
