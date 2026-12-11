@@ -407,19 +407,20 @@ type Info struct {
 const detachedHead = "(detached)"
 
 // status is what CheckCtx needs from one `git status --porcelain=v2 --branch`
-// run: the branch, its upstream, how far ahead of it the branch is, and
-// whether the worktree is dirty.
+// run: the branch, how far ahead of its upstream it is, and whether the worktree
+// is dirty.
 type status struct {
-	branch, upstream string // upstream "" when the branch has none
-	ahead            int
-	dirty            bool
+	branch      string
+	upstreamRef bool // branch.ab was reported: the upstream ref exists, so the ahead count is known
+	ahead       int
+	dirty       bool
 }
 
 // readStatus reads the branch state and the dirty flag in one git process,
 // where rev-parse --abbrev-ref HEAD, rev-parse @{u} and rev-list @{u}..HEAD
 // would be three more (each a process start plus ref resolution). Porcelain
-// v2 always reports branch.ab: status.aheadBehind only affects the long
-// format.
+// v2 always reports branch.ab (status.aheadBehind only affects the long
+// format) except for a gone upstream ref, which rev-parse @{u} fails on.
 func readStatus(ctx context.Context, top string) (status, error) {
 	// Submodule work trees are not scanned: their own config drivers are not
 	// in the listing driverOverrides pins. A moved submodule commit still shows.
@@ -435,12 +436,13 @@ func readStatus(ctx context.Context, top string) (status, error) {
 			switch key, val, _ := strings.Cut(strings.TrimPrefix(line, "# branch."), " "); key {
 			case "head":
 				st.branch = val
-			case "upstream":
-				st.upstream = val
 			case "ab":
-				// "+N -M": commits ahead of and behind the upstream.
+				// "+N -M": commits ahead of and behind the upstream. Absent when the
+				// upstream ref is gone, so the ahead count is unknown there rather
+				// than zero.
 				ahead, _, _ := strings.Cut(strings.TrimPrefix(val, "+"), " ")
 				st.ahead, _ = strconv.Atoi(ahead)
+				st.upstreamRef = true
 			}
 		default:
 			st.dirty = true // a path entry ("1 ", "2 ", "u ", "? ", "! ")
@@ -478,7 +480,7 @@ func CheckCtx(ctx context.Context) (Info, error) {
 	if !ValidBranch(r.Branch) {
 		return r, fmt.Errorf("bad branch name %q", r.Branch)
 	}
-	if st.upstream == "" {
+	if !st.upstreamRef {
 		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
 	}
 	if st.ahead > 0 {
