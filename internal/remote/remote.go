@@ -64,8 +64,11 @@ func ProfileScript(name string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// Profiles lists every profile name a launch accepts, sorted.
-func Profiles() []string {
+// profileNames is Profiles' list, built once at init: Profiles runs per loaded
+// session (KnownProfile in session.validate), and rebuilding the ReadDir plus
+// sort on every call is work the embedded set never changes. Profiles clones it,
+// so callers may still edit what they get.
+var profileNames = func() []string {
 	names := []string{ProfileGauntlet, ProfileShell, ProfileCustom, ProfileGeekbench}
 	entries, _ := profiles.ReadDir(".") // embedded: cannot fail
 	for _, e := range entries {
@@ -74,7 +77,10 @@ func Profiles() []string {
 	}
 	slices.Sort(names)
 	return names
-}
+}()
+
+// Profiles lists every profile name a launch accepts, sorted.
+func Profiles() []string { return slices.Clone(profileNames) }
 
 // KnownProfile reports whether name is a profile a session may record.
 func KnownProfile(name string) bool { return slices.Contains(Profiles(), name) }

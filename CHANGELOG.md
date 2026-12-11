@@ -19,6 +19,10 @@ publish a tag with no section here.
 
 - A session record whose `host_key` names any backend but `provider` is refused at load: only the provider backend writes one, and a pin replaces the `~/.ssh/known_hosts` check.
 - `prune` probes stored sessions through the same bounded worker pool as `ls`, and `doctor` reads the prompts of sortie's live Grok agents concurrently, so neither adds one provider round trip per session or agent to its run time.
+- A script profile's uploads run concurrently like `install`'s, a pull whose machine has nothing
+  new deletes the whole `refs/remotes/sortie-ID` namespace in one `git update-ref --stdin`
+  transaction instead of a process per ref, and the profile list is built once instead of on
+  every loaded session.
 
 ### Fixed
 

@@ -366,21 +366,25 @@ func (a *App) wait(ctx context.Context, args []string) error {
 }
 
 // dropPulledRefs deletes s's refs/remotes/sortie-ID/* when the machine has nothing past the base:
-// --prune cannot, since git refuses to write the empty bundle that would carry no refs.
+// --prune cannot, since git refuses to write the empty bundle that would carry no refs. One
+// `update-ref --stdin` transaction deletes them all: the namespace holds one ref per branch the
+// machine has, and a process per ref costs a spawn and a refs write apiece.
 func dropPulledRefs(ctx context.Context, s *session.Session) error {
 	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname)", "refs/remotes/sortie-"+s.ID)
 	if err != nil {
 		return err
 	}
+	var in strings.Builder
 	for ref := range strings.SplitSeq(refs, "\n") {
-		if ref == "" {
-			continue
-		}
-		if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "update-ref", "-d", ref); err != nil {
-			return err
+		if ref != "" {
+			in.WriteString("delete " + ref + "\n")
 		}
 	}
-	return nil
+	if in.Len() == 0 {
+		return nil
+	}
+	_, err = gitrepo.GitStdinCtx(ctx, strings.NewReader(in.String()), "-C", s.Dir, "update-ref", "--stdin")
+	return err
 }
 
 // pull copies the commits made on the machine since the run started (plus any

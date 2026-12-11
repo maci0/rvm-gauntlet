@@ -228,7 +228,16 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 // a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
-func GitCtx(ctx context.Context, args ...string) (string, error) {
+func GitCtx(ctx context.Context, args ...string) (string, error) { return gitCmd(ctx, nil, args...) }
+
+// GitStdinCtx is GitCtx with stdin fed from r, for git's --stdin batch modes
+// (update-ref, cat-file --batch-check): one process answers every item, where
+// a per-item run would spawn a process per item.
+func GitStdinCtx(ctx context.Context, r io.Reader, args ...string) (string, error) {
+	return gitCmd(ctx, r, args...)
+}
+
+func gitCmd(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	var out, errb bytes.Buffer
@@ -247,7 +256,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 		}
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
-	c.Stdout, c.Stderr = outW, errW
+	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
 	c.Env = append(sanitizedGitEnv(), envPins...)
 	// Never echo argv ("-C <repo>", refspecs): the repo path names the
 	// user (as in ls/doctor, no free-form values in shareable errors). Show

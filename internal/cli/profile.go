@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/remote"
@@ -186,10 +187,16 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 	if l.envFile != nil {
 		uploads = append(uploads, upload{d + "/env", 0o600, l.envFile})
 	}
-	for _, u := range uploads {
-		if err := v.UploadCtx(ctx, u.path, u.mode, bytes.NewReader(u.data)); err != nil {
-			return err
-		}
+	// Uploads are independent (distinct paths, one shared SSH connection), so they run
+	// concurrently, as in install: a round trip apiece would wait out the one before it.
+	errs := make([]error, len(uploads))
+	var wg sync.WaitGroup
+	for i, u := range uploads {
+		wg.Go(func() { errs[i] = v.UploadCtx(ctx, u.path, u.mode, bytes.NewReader(u.data)) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
 	}
 	a.step("starting profile %s", s.Profile)
 	launchCtx, cancel := context.WithTimeout(ctx, setupTimeout)
