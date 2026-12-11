@@ -3,6 +3,7 @@ package backend
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,5 +75,63 @@ func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
 		l.release()
 	case <-time.After(5 * time.Second):
 		t.Fatal("waiter never acquired after the claim was released")
+	}
+}
+
+// A breaker that died leaves the claim file behind; the OS lock dies with it, so the next waiter
+// takes the claim without any wall-clock reclaim, and release keeps the file for the same reason.
+func TestTrustLockBreakClaimSurvivesCrashedBreaker(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "settings.json") + ".lock"
+	claim := strings.TrimSuffix(lockPath, ".lock") + ".break"
+	if err := os.WriteFile(claim, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(claim, time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	release, ok := claimBreak(lockPath)
+	if !ok {
+		t.Fatal("claimBreak refused a claim no process holds")
+	}
+	release()
+	if _, err := os.Stat(claim); err != nil {
+		t.Fatalf("release removed the claim file: %v", err)
+	}
+	release, ok = claimBreak(lockPath)
+	if !ok {
+		t.Fatal("claimBreak could not re-take the kept claim file")
+	}
+	release()
+}
+
+// Exactly one of many simultaneous breakers may hold the claim; the held claim is what keeps two
+// waiters from removing one stale lock in turn.
+func TestTrustLockBreakClaimHasOneWinner(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "settings.json") + ".lock"
+	const waiters = 8
+	start := make(chan struct{})
+	release := make(chan struct{})
+	got := make(chan bool, waiters)
+	for range waiters {
+		go func() {
+			<-start
+			unlock, ok := claimBreak(lockPath)
+			got <- ok
+			if ok {
+				<-release
+				unlock()
+			}
+		}()
+	}
+	close(start)
+	winners := 0
+	for range waiters {
+		if <-got {
+			winners++
+		}
+	}
+	close(release)
+	if winners != 1 {
+		t.Fatalf("claim winners = %d, want 1", winners)
 	}
 }

@@ -182,29 +182,17 @@ func acquireTrustLock(target string) (*trustLock, error) {
 // claimBreak takes the break claim beside lockPath, or reports false when
 // another waiter holds it. Only the claim holder removes a stale lock, so
 // two waiters cannot remove in turn and leave a successor's fresh lock gone.
-// A claim stranded by a crashed breaker is reclaimed once the wall clock
-// shows it older than staleAfter: a late reclaim only delays a break, an
-// early one is the unclaimed behavior this replaces.
+// The claim is an OS file lock held until release: the kernel drops it if the
+// breaker dies, so no stale claim has to be reclaimed by racing waiters.
+// The claim file itself stays (empty, 0600): removing it while another waiter
+// holds it open would let a third acquire a fresh inode alongside.
 func claimBreak(lockPath string) (release func(), ok bool) {
 	claim := strings.TrimSuffix(lockPath, ".lock") + ".break"
-	for range 2 {
-		f, err := os.OpenFile(claim, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			return func() {
-				_ = f.Close()
-				_ = os.Remove(claim)
-			}, true
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, false
-		}
-		st, serr := os.Stat(claim)
-		if serr != nil || time.Since(st.ModTime()) < staleAfter {
-			return nil, false
-		}
-		_ = os.Remove(claim) // a breaker crashed mid-break
+	f, ok := openBreakClaim(claim)
+	if !ok {
+		return nil, false
 	}
-	return nil, false
+	return func() { _ = f.Close() }, true
 }
 
 // bound limits network work done under the lock to half of staleAfter: a waiter breaks a lock it
