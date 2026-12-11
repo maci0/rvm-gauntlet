@@ -111,13 +111,14 @@ EOF
 "${as_runner[@]}" chmod 755 "$rhome/job-started.sh"
 
 # $packages is split on spaces on purpose. The token arrives on stdin and lives in a shell variable
-# until exec, so run.sh and the job it runs inherit neither. .sortie-keep lists the home entries
+# until exec, so run.sh and the job it runs inherit neither. The runner's .env fills workflow
+# ${{ env.PATH }} and ${{ env.HOME }}, as on a hosted runner. .sortie-keep lists the home entries
 # after registration, itself included.
 # shellcheck disable=SC2016 # expanded by the container's bash
 inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4; shift 4
 sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $packages >/dev/null || exit 1
 ./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
-unset t; ls -A ~ >~/.sortie-keep; exec ./run.sh'
+unset t; printf "PATH=%s\nHOME=%s\n" "$PATH" "$HOME" >~/.env; ls -A ~ >~/.sortie-keep; exec ./run.sh'
 
 echo "ghrunner profile: starting runner $name"
 # A child, not exec: rm closes the log pipe, so output goes to run.log directly and a stop runs
