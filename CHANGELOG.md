@@ -32,7 +32,7 @@ publish a tag with no section here.
   stolen CPU-seconds inside its timed steps, which a minute-long load average cannot show.
 - `up` and `doctor` read the branch, its upstream, the commits ahead of it and whether the tree is
   dirty from one `git status --porcelain=v2` process, in place of three more `rev-parse`/`rev-list`
-  runs.
+  runs; a `branch.ab` ahead count it cannot parse refuses the run instead of reading as up to date.
 - A session file's no-follow open reuses `textbound.OpenNoFollowRegular`, `rm`'s two unverified-removal arms share one `.dropped` writer, and the cloud prompt's base-URL rejection is one error value.
 - `make release` builds the four `dist/` binaries concurrently, as `make cross` does, so a tag's
   pipeline waits for the slowest target instead of their sum; a failed or killed target still

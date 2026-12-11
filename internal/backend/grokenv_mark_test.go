@@ -4,6 +4,7 @@ package backend
 
 import (
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,38 @@ func TestGrokEnvMarkAlwaysNew(t *testing.T) {
 			t.Fatalf("mark %q repeated", m)
 		}
 		seen[m] = true
+	}
+}
+
+// Byte-array rendering is the fast path over %b plus a per-call replacer, so
+// the old composition stays the reference a rerun compares against: a
+// differing bit spells another mark, or drops the digit-delimiting space.
+func TestGrokEnvMarkMatchesStringReference(t *testing.T) {
+	reference := func(n uint64, b [8]byte) string {
+		bits := fmt.Sprintf("%064b%032b%032b", n, binary.BigEndian.Uint32(b[:4]), binary.BigEndian.Uint32(b[4:]))
+		return strings.NewReplacer("0", " ", "1", "\t").Replace(bits)
+	}
+	pair := func(hi, lo uint32) [8]byte {
+		var b [8]byte
+		binary.BigEndian.PutUint32(b[:4], hi)
+		binary.BigEndian.PutUint32(b[4:], lo)
+		return b
+	}
+	for _, c := range []struct {
+		n uint64
+		b [8]byte
+	}{
+		{0, [8]byte{}},
+		{1, pair(0, 2)},
+		{2, pair(1, 0)},
+		{^uint64(0), [8]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}},
+		{1 << 63, pair(0x80000000, 1)},
+		{0xdeadbeef, pair(0xdeadbeef, 0xfeedface)},
+		{42, [8]byte{0, 1, 2, 3, 4, 5, 6, 7}},
+	} {
+		if got, want := markLine(c.n, c.b), reference(c.n, c.b); got != want {
+			t.Errorf("markLine(%d, %x) = %q, reference %q", c.n, c.b, got, want)
+		}
 	}
 }
 

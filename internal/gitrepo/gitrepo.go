@@ -441,7 +441,13 @@ func readStatus(ctx context.Context, top string) (status, error) {
 				// upstream ref is gone, so the ahead count is unknown there rather
 				// than zero.
 				ahead, _, _ := strings.Cut(strings.TrimPrefix(val, "+"), " ")
-				st.ahead, _ = strconv.Atoi(ahead)
+				n, err := strconv.Atoi(ahead)
+				if err != nil {
+					// An unreadable count is not "up to date": that would pass a
+					// branch the machine's clone is missing commits from.
+					return status{}, fmt.Errorf("status branch.ab %q: %w", val, err)
+				}
+				st.ahead = n
 				st.upstreamRef = true
 			}
 		default:
