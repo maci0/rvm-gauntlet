@@ -124,13 +124,12 @@ var newlineToSpace = strings.NewReplacer("\n", " ")
 // escape repaint the terminal. Snippet keeps newlines for callers that
 // split by line.
 func SingleLine(s string) string {
-	s = Snippet(s)
+	s = Snippet(s) // already trimmed: no edge rune is whitespace to trim later
 	if !strings.ContainsRune(s, '\n') {
 		// No newline to collapse: Replace would copy the whole line for nothing.
-		return strings.TrimSpace(s)
+		return s
 	}
-	// Trim again so an edge newline does not become a stray space.
-	return strings.TrimSpace(newlineToSpace.Replace(s))
+	return newlineToSpace.Replace(s)
 }
 
 // TrimEnvToken trims surrounding Unicode whitespace and invisible format
