@@ -106,8 +106,42 @@ for start, end, wall, want in [
 	probePython(t, "parse_cpu_seconds", nil, probe)
 }
 
+// TestBenchCPUStealWindowNamed: the report's busy and stolen CPU-seconds are saved when
+// /proc/stat read on both sides of the timed steps; an absent window is named on stderr, so a
+// reader cannot take it for a line written before the fields existed.
+func TestBenchCPUStealWindowNamed(t *testing.T) {
+	const probe = `import contextlib, io, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+report = {"system": {}}
+buf = io.StringIO()
+with contextlib.redirect_stderr(buf):
+    got = profile_bench.record_cpu_window(report, (1.0, 0.5), (3.25, 0.75), 2.0)
+if got != {"busy": 2.25, "steal": 0.25, "wall": 2.0} or report["system"]["cpu_window_s"] != got:
+    print("window", got, report)
+    sys.exit(1)
+if "CPU_WINDOW busy=2.25s steal=0.25s wall=2.00s" not in buf.getvalue():
+    print("stderr", repr(buf.getvalue()))
+    sys.exit(1)
+
+for start, end in (((3.0, 0.5), (1.0, 0.75)), (None, (3.25, 0.75)), ((1.0, 0.5), None)):
+    report = {"system": {}}
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        got = profile_bench.record_cpu_window(report, start, end, 2.0)
+    if got is not None or report["system"]:
+        print("an absent window was saved", start, end, got, report)
+        sys.exit(1)
+    if "CPU_WINDOW unavailable" not in buf.getvalue():
+        print("stderr for", start, end, repr(buf.getvalue()))
+        sys.exit(1)
+`
+	probePython(t, "record_cpu_window", nil, probe)
+}
+
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
-// skipped (curl is guarded) and checks the last stdout line is the JSON report. The disk
+// skipped (curl is guarded) and checks the last stdout line is the JSON report; the disk
 // step writes and removes a 4 MiB file under /var/tmp, as the real profile does.
 func TestBenchProfileSmallJSON(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

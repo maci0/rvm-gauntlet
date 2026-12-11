@@ -268,6 +268,20 @@ def cpu_window(start: tuple[float, float] | None, end: tuple[float, float] | Non
             "wall": round(wall, 3)}
 
 
+def record_cpu_window(report: dict[str, Any], start: tuple[float, float] | None,
+                      end: tuple[float, float] | None, wall: float) -> dict[str, float] | None:
+    """Save the busy and stolen CPU-seconds of the timed steps, or name the report as having
+    none: a saved line without them must not read as one written before the fields existed."""
+    window = cpu_window(start, end, wall)
+    if window is None:
+        say("CPU_WINDOW unavailable (no /proc/stat reading on both sides of the timed steps, or "
+            "its counters went backwards); no busy/steal seconds in this report")
+        return None
+    report["system"]["cpu_window_s"] = window
+    say(f"CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s wall={window['wall']:.2f}s")
+    return window
+
+
 def system_facts(cpus: int) -> dict[str, Any]:
     with open("/proc/meminfo", encoding="utf-8") as f:
         first = f.readline().split()
@@ -580,10 +594,7 @@ def main() -> int:
         # another tenant's work arrived while they ran. The load average moves over a minute,
         # far slower than these steps, so the CPU window names the busy and stolen seconds
         # inside them. Read before the Geekbench step, whose own load would be a high value.
-        window = cpu_window(window_start, cpu_seconds(), time.perf_counter() - window_wall)
-        if window:
-            report["system"]["cpu_window_s"] = window
-            say(f"CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s wall={window['wall']:.2f}s")
+        record_cpu_window(report, window_start, cpu_seconds(), time.perf_counter() - window_wall)
         end_load = load_average()
         if end_load:
             report["system"]["loadavg_end"] = end_load
