@@ -168,6 +168,7 @@ var schemaCommands = []schemaCommand{
 		OutputFields: []schemaField{{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: []schemaField{
 			str("id"), str("backend"), str("machine"), optStr("repo"), optStr("branch"), str("profile"), str("created"),
 			boolean("deploy_key"), optStr("sortie_version"), optStr("gauntlet_version"), optStr("microagent_version"),
+			str("dir"), optStr("host"),
 		}}}},
 		Errors: errorsOf(),
 	},
