@@ -150,12 +150,10 @@ esac
 		t.Errorf("unexpected provision request: %+v", gotReq)
 	}
 
-	// Status
 	if st, err := StatusErrOf(context.Background(), b, s); err != nil || st != Running {
 		t.Errorf("StatusErrOf = (%q, %v), want (running, nil)", st, err)
 	}
 
-	// Release
 	if err := b.Release(context.Background(), s); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
