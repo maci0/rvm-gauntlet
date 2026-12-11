@@ -89,11 +89,22 @@ func TestPruneProbesEverySessionAndOrdersErrors(t *testing.T) {
 	t.Cleanup(func() { prunable = old })
 	var mu sync.Mutex
 	probed := map[string]bool{}
+	// The newest session's probe finishes last: a pool that appended results as they arrive
+	// would report the oldest failure first, the reverse of the store order.
+	oldestProbed := make(chan struct{})
 	prunable = func(_ context.Context, _ backend.Backend, s *session.Session) (bool, error) {
 		mu.Lock()
 		probed[s.ID] = true
 		mu.Unlock()
-		if s.ID == "20261209-100000" || s.ID == "20261209-120000" {
+		switch s.ID {
+		case "20261209-100000":
+			defer close(oldestProbed)
+			return false, errors.New("provider unreadable")
+		case "20261209-120000":
+			select {
+			case <-oldestProbed:
+			case <-time.After(5 * time.Second): // one probe worker would otherwise block here
+			}
 			return false, errors.New("provider unreadable")
 		}
 		return false, nil
