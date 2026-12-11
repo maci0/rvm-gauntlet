@@ -502,11 +502,12 @@ func (a *App) pull(ctx context.Context, s *session.Session) error {
 // pack walk covers objects/pack whole.
 func syncFetchedRefs(gitDir, ns string) error {
 	var files []string
+	packDir := filepath.Join(gitDir, "objects", "pack")
+	objDir := filepath.Join(gitDir, "objects")
 	dirs := map[string]bool{
-		filepath.Join(gitDir, "objects", "pack"): true, filepath.Join(gitDir, "objects"): true,
+		packDir: true, objDir: true,
 		filepath.Join(gitDir, "refs"): true, gitDir: true,
 	}
-	packDir := filepath.Join(gitDir, "objects", "pack")
 	if ents, err := os.ReadDir(packDir); err == nil {
 		for _, e := range ents {
 			// tmp_* is a pack still staging (renamed to pack-*.pack
@@ -523,7 +524,6 @@ func syncFetchedRefs(gitDir, ns string) error {
 	// fetch can land loose (transfer.fsckObjects / fetch.negotiationAlgorithm
 	// variants, a future git), so walk objects/??/*. Re-syncing pre-existing
 	// ones is harmless.
-	objDir := filepath.Join(gitDir, "objects")
 	if ents, err := os.ReadDir(objDir); err == nil {
 		for _, e := range ents {
 			if !e.IsDir() || len(e.Name()) != 2 {
