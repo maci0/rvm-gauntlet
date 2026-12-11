@@ -169,14 +169,67 @@ def parse_cpu_model(text: str) -> str:
 
 def load_average() -> list[float]:
     """1/5/15-minute load average, read before the timed steps and again after them: every rate
-    here is wall time, so another tenant's work reads as this machine being slower, and a
-    reading taken only at the start cannot show work arriving mid-run. Left out when
-    unreadable, which leaves the rates valid; nothing else keeps the reading."""
+    here is wall time, so another tenant's work reads as this machine being slower. Its own
+    averaging window is far longer than the run, so the CPU window below is what shows work
+    arriving mid-run. Unreadable is named, so a saved report is not read as an older one."""
     try:
         with open("/proc/loadavg", encoding="utf-8") as f:
             return [float(x) for x in f.read().split()[:3]]
-    except (OSError, ValueError):
+    except (OSError, ValueError) as err:
+        say(f"LOADAVG unreadable ({err}); no load average in this report")
         return []
+
+
+# /proc/stat counts jiffies in USER_HZ, fixed at 100 on every Linux ABI the profile runs on.
+CPU_JIFFY_HZ = 100
+
+
+def parse_cpu_seconds(text: str) -> tuple[float, float] | None:
+    """(busy, steal) CPU-seconds from /proc/stat's aggregate 'cpu' line, or None when it is not
+    the eight fields expected: user nice system idle iowait irq softirq steal. busy is every
+    field but idle and iowait; steal is time this machine wanted a vCPU the hypervisor ran
+    another guest on, which is another tenant's work reading as this machine being slower."""
+    for line in text.split("\n"):
+        fields = line.split()
+        if fields[:1] != ["cpu"]:
+            continue
+        try:
+            n = [int(x) for x in fields[1:9]]
+        except ValueError:
+            return None
+        if len(n) != 8:
+            return None
+        return (sum(n) - n[3] - n[4]) / CPU_JIFFY_HZ, n[7] / CPU_JIFFY_HZ
+    return None
+
+
+def cpu_seconds() -> tuple[float, float] | None:
+    """parse_cpu_seconds on the live /proc/stat."""
+    with open("/proc/stat", encoding="utf-8") as f:
+        return parse_cpu_seconds(f.read())
+
+
+def cpu_seconds_or_none() -> tuple[float, float] | None:
+    """cpu_seconds, or None when the reading is unavailable; the rates stay valid without it."""
+    try:
+        got = cpu_seconds()
+    except (OSError, RuntimeError, ValueError) as err:
+        say(f"CPU_WINDOW unreadable ({err}); no busy/steal seconds in this report")
+        return None
+    if got is None:
+        say("CPU_WINDOW is not in /proc/stat's cpu line; no busy/steal seconds in this report")
+    return got
+
+
+def cpu_window(start: tuple[float, float] | None, end: tuple[float, float] | None,
+               wall: float) -> dict[str, float] | None:
+    """Busy and steal CPU-seconds between two readings, with the wall seconds they cover: busy
+    well above wall times the vCPUs is another tenant's work, not this chip's cost."""
+    if start is None or end is None:
+        return None
+    return {"busy": round(end[0] - start[0], 3),
+            "steal": round(end[1] - start[1], 3),
+            "wall": round(wall, 3)}
 
 
 def system_facts(cpus: int) -> dict[str, Any]:
@@ -427,6 +480,11 @@ def main() -> int:
         scale = SCALES[scale_name]
         report["scale"] = scale_name
         report["workload"] = scale._asdict()
+        # Read around the timed steps: the deltas cover the window the rates do, which the
+        # minute-long load average cannot. A machine another tenant's work took then says so
+        # beside the rates instead of reading as a slow chip.
+        window_wall = time.perf_counter()
+        window_start = cpu_seconds_or_none()
         bench_cpu(metrics, scale, cpus)
         bench_memory(metrics, scale)
         try:
@@ -445,9 +503,14 @@ def main() -> int:
             except (OSError, KeyError, ValueError) as err:
                 errors["https"] = redact_home(str(err))
                 say(f"HTTPS_ERROR {redact_home(str(err))}")
-        # The timed steps are done: the same reading again, so a saved rate can say whether
-        # another tenant's work arrived while they ran. Read before the Geekbench step, whose
-        # own load would otherwise be the high value here.
+        # The timed steps are done: the same readings again, so a saved rate can say whether
+        # another tenant's work arrived while they ran. The load average moves over a minute,
+        # far slower than these steps, so the CPU window names the busy and stolen seconds
+        # inside them. Read before the Geekbench step, whose own load would be a high value.
+        window = cpu_window(window_start, cpu_seconds_or_none(), time.perf_counter() - window_wall)
+        if window:
+            report["system"]["cpu_window_s"] = window
+            say(f"CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s wall={window['wall']:.2f}s")
         end_load = load_average()
         if end_load:
             report["system"]["loadavg_end"] = end_load

@@ -104,8 +104,54 @@ for got, want in [
 	}
 }
 
+// TestBenchParseCPUSeconds: the busy and steal CPU-seconds a saved rate is read against come
+// from /proc/stat's aggregate line (user nice system idle iowait irq softirq steal, USER_HZ), so
+// busy excludes idle and iowait, steal is its own field, and a line with other fields yields no
+// reading rather than a wrong one.
+func TestBenchParseCPUSeconds(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+for text, want in [
+    # 100+100+800+50+25 = 1075 jiffies; busy drops idle (800) and iowait (50) = 225, steal 25.
+    ("cpu  100 0 100 800 50 0 0 25 0 0\ncpu0 1 0 1 8 0 0 0 0 0 0\n", (2.25, 0.25)),
+    ("cpu 0 0 0 0 0 0 0 0 0 0\n", (0.0, 0.0)),
+    ("", None),
+    ("cpu 1 2 3\n", None),
+    ("cpu a b c d e f g h\n", None),
+    ("intr 1 2 3\n", None),
+]:
+    got = profile_bench.parse_cpu_seconds(text)
+    if got != want:
+        print(repr(got), "want", repr(want), "for", repr(text))
+        sys.exit(1)
+for start, end, wall, want in [
+    ((1.0, 0.5), (3.25, 0.75), 2.0, {"busy": 2.25, "steal": 0.25, "wall": 2.0}),
+    (None, (3.25, 0.75), 2.0, None),
+    ((1.0, 0.5), None, 2.0, None),
+]:
+    got = profile_bench.cpu_window(start, end, wall)
+    if got != want:
+        print("cpu_window", repr(got), "want", repr(want))
+        sys.exit(1)
+`
+	cmd := exec.Command(py, "-c", probe, dir)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("parse_cpu_seconds: %v: %s", err, out)
+	}
+}
+
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
-// skipped (curl is guarded), checks the last stdout line is the JSON report. The disk
+// skipped (curl is guarded) and checks the last stdout line is the JSON report. The disk
 // step writes and removes a 4 MiB file under /var/tmp, as the real profile does.
 func TestBenchProfileSmallJSON(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -128,14 +174,19 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 		Scale   string   `json:"scale"`
 		Skipped []string `json:"skipped"`
 		System  struct {
-			VCPUs       int       `json:"vcpus"`
-			CPU         string    `json:"cpu"`
-			Python      string    `json:"python"`
-			SHA256Impl  string    `json:"sha256_impl"`
-			LoadAvg     []float64 `json:"loadavg"`
-			LoadAvgEnd  []float64 `json:"loadavg_end"`
-			MemTotalKiB int       `json:"mem_total_kib"`
-			Uname       string    `json:"uname"`
+			VCPUs      int       `json:"vcpus"`
+			CPU        string    `json:"cpu"`
+			Python     string    `json:"python"`
+			SHA256Impl string    `json:"sha256_impl"`
+			LoadAvg    []float64 `json:"loadavg"`
+			LoadAvgEnd []float64 `json:"loadavg_end"`
+			CPUWindow  struct {
+				Busy  float64 `json:"busy"`
+				Steal float64 `json:"steal"`
+				Wall  float64 `json:"wall"`
+			} `json:"cpu_window_s"`
+			MemTotalKiB int    `json:"mem_total_kib"`
+			Uname       string `json:"uname"`
 			DF          []struct {
 				Path       string `json:"path"`
 				Type       string `json:"type"`
@@ -174,6 +225,13 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	}
 	if !strings.Contains(r.stderr, "LOADAVG_END ") {
 		t.Errorf("stderr lacks the end load average: %q", r.stderr)
+	}
+	// The load average moves over a minute, so a run slower or faster than another VM's tenant
+	// needs the busy and stolen CPU-seconds inside its own timed steps: a report without them
+	// cannot say whether another tenant's work is what made this machine look slow.
+	if s.CPUWindow.Wall <= 0 || !strings.Contains(r.stderr, "CPU_WINDOW busy=") {
+		t.Errorf("cpu window %+v (stderr names it CPU_WINDOW), want the busy/steal seconds of the timed steps",
+			s.CPUWindow)
 	}
 	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[1].Path != "~/.sortie/sess1" || s.DF[2].Path != "/var/tmp" {
 		t.Errorf("df %+v, want /, ~/.sortie/sess1, /var/tmp", s.DF)
