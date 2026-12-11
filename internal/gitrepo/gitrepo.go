@@ -428,8 +428,15 @@ func readStatus(ctx context.Context, top string) (status, error) {
 	if err != nil {
 		return status{}, err
 	}
+	return parseStatusListing(out)
+}
+
+// parseStatusListing reads one `git status --porcelain=v2 --branch` listing. Every header
+// precedes the path entries, so a listing that put an entry first falls back to walking all of
+// it; statusFull in the tests is the every-line reference it must equal.
+func parseStatusListing(listing string) (status, error) {
 	var st status
-	for line := range strings.SplitSeq(out, "\n") {
+	for line := range strings.SplitSeq(listing, "\n") {
 		switch {
 		case line == "" || line[0] == '#':
 			// Header lines: "# branch.<key> <value>".

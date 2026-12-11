@@ -15,7 +15,8 @@ import (
 // the (re-cloned) repo at its new path (matched by GitHub repo identity,
 // newest first), while a different repo's session is never picked.
 // A live (existing) Dir that differs blocks the fallback: that is a real
-// different repo, not a restore.
+// different repo, not a restore, so the stat pass Resolve makes before
+// reading the remote must still see it.
 func TestResolveRestoredMovedRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
@@ -52,7 +53,19 @@ func TestResolveRestoredMovedRepo(t *testing.T) {
 	if got.ID != old.ID {
 		t.Errorf("Resolve(moved repo) picked %s (repo %s), want restored %s", got.ID, got.Repo, old.ID)
 	}
-	// Cross-repo guard: a repo with no matching session must not pick.
+	// A session of the same repo whose Dir still exists is a live checkout elsewhere,
+	// not a restored one: the fallback must not pick it.
+	live := filepath.Join(base, "live")
+	if err := os.MkdirAll(live, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(&Session{ID: NewID(t0.Add(2 * time.Hour)), Backend: "ssh", Repo: "o/a", Dir: live, Created: t0.Add(2 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := st.Resolve("", newRepo); err == nil {
+		t.Errorf("Resolve(moved repo) = %v with a live Dir recorded, want no-session error", s)
+	}
+	// Cross-repo guard, second half: a repo with no matching session picks none.
 	notRepo := filepath.Join(base, "notrepo")
 	if err := os.MkdirAll(notRepo, 0o755); err != nil {
 		t.Fatal(err)
