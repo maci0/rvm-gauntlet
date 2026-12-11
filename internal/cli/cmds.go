@@ -940,6 +940,39 @@ var prunable = func(ctx context.Context, b backend.Backend, s *session.Session) 
 	return check.Prunable(ctx, s)
 }
 
+// probeStore asks every stored session's provider for terminal state, through
+// listProbes workers: one network round trip per session, and a store
+// accumulates sessions until pruned, so sequentially the command's latency
+// grows with the store (each probe may wait up to probeTimeout). The results
+// keep session order, and probing is read-only, so the caller's removals stay
+// sequential.
+func probeStore(ctx context.Context, sessions []*session.Session) (stopped []bool, errs []error) {
+	stopped = make([]bool, len(sessions))
+	errs = make([]error, len(sessions))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(listProbes, len(sessions)) {
+		wg.Go(func() {
+			for i := range jobs {
+				b, err := backendFor(sessions[i])
+				if err != nil {
+					errs[i] = err
+					continue
+				}
+				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+				stopped[i], errs[i] = prunable(pctx, b, sessions[i])
+				cancel()
+			}
+		})
+	}
+	for i := range sessions {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return stopped, errs
+}
+
 // prune never contacts the guest or issues a release. Only a provider that
 // can confirm terminal state is eligible.
 func (a *App) prune(ctx context.Context) error {
@@ -947,20 +980,14 @@ func (a *App) prune(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	stopped, probeErrs := probeStore(ctx, sessions)
 	removed := []string{}
 	var errs []error
 	var gh *github.Client
 	var ghErr error
-	for _, s := range sessions {
-		b, err := backendFor(s)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
-			continue
-		}
-		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		stopped, err := prunable(pctx, b, s)
-		cancel()
-		if err == nil && stopped {
+	for i, s := range sessions {
+		err := probeErrs[i]
+		if err == nil && stopped[i] {
 			if s.Gauntlet() && gh == nil && ghErr == nil {
 				var token string
 				token, ghErr = github.TokenCtx(ctx)

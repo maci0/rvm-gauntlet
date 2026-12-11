@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/maci0/sortie/internal/session"
 )
@@ -13,6 +14,11 @@ import (
 // field tried (pageOffset, offset, nextPageOffset), and n=500 returned a whole 203-agent account
 // with no hasMore; a list that still reports hasMore fails rather than reads as complete.
 const maxGrokAgents = 1000
+
+// grokPromptReads caps concurrent prompt reads in GrokSortieAgents: one
+// conversation RPC per candidate agent, so sequentially the caller waits for
+// their sum (a round trip each) before it can report.
+const grokPromptReads = 4
 
 var (
 	grokAgentID = regexp.MustCompile(`^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -51,20 +57,46 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 	if list.HasMore {
 		return nil, fmt.Errorf("grok lists more than %d agents; the rest cannot be read", maxGrokAgents)
 	}
-	var agents []GrokAgent
+	var candidates []GrokAgent
 	for _, c := range list.Composers {
 		st, paused, _ := grokStatusOf(c.ID, c.Status, c.IsArchived) // an unrecognized status is Unknown, listed
 		if c.IsArchived || st == Stopped && !paused || !sortieAgentName.MatchString(c.Name) {
 			continue
 		}
-		conv, err := grokConversation(ctx, c.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read the prompt of agent %s: %w", c.ID, err)
+		candidates = append(candidates, GrokAgent{ID: c.ID, Name: c.Name, Status: st, Paused: paused})
+	}
+	// Read the prompts through grokPromptReads workers, keeping candidate
+	// order in the results: only the title says nothing about who launched
+	// the agent (rvm-gauntlet titled its runs the same way).
+	ours := make([]bool, len(candidates))
+	errs := make([]error, len(candidates))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(grokPromptReads, len(candidates)) {
+		wg.Go(func() {
+			for i := range jobs {
+				conv, err := grokConversation(ctx, candidates[i].ID)
+				if err != nil {
+					errs[i] = err
+					continue
+				}
+				ours[i] = len(conv) > 0 && conv[0].Type == "MESSAGE_TYPE_HUMAN" && strings.Contains(conv[0].Text, promptMark)
+			}
+		})
+	}
+	for i := range candidates {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	var agents []GrokAgent
+	for i, ag := range candidates {
+		if errs[i] != nil { // the first in list order, as a sequential read would report
+			return nil, fmt.Errorf("read the prompt of agent %s: %w", ag.ID, errs[i])
 		}
-		if len(conv) == 0 || conv[0].Type != "MESSAGE_TYPE_HUMAN" || !strings.Contains(conv[0].Text, promptMark) {
-			continue
+		if ours[i] {
+			agents = append(agents, ag)
 		}
-		agents = append(agents, GrokAgent{ID: c.ID, Name: c.Name, Status: st, Paused: paused})
 	}
 	return agents, nil
 }

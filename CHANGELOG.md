@@ -18,6 +18,7 @@ publish a tag with no section here.
 ### Changed
 
 - A session record whose `host_key` names any backend but `provider` is refused at load: only the provider backend writes one, and a pin replaces the `~/.ssh/known_hosts` check.
+- `prune` probes stored sessions through the same bounded worker pool as `ls`, and `doctor` reads the prompts of sortie's live Grok agents concurrently, so neither adds one provider round trip per session or agent to its run time.
 
 ### Fixed
 

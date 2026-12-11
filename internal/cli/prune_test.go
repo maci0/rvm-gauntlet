@@ -3,10 +3,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/session"
@@ -65,5 +68,45 @@ func TestPruneForgetsOnlyConfirmedStoppedSessions(t *testing.T) {
 		if st.Exists(id) != want {
 			t.Errorf("session %s kept = %t, want %t", id, st.Exists(id), want)
 		}
+	}
+}
+
+// prune probes every stored session through the worker pool and reports the
+// failures in store order (newest first), whatever order the probes finish in.
+func TestPruneProbesEverySessionAndOrdersErrors(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	for _, id := range []string{"20261209-100000", "20261209-110000", "20261209-120000"} {
+		created, cerr := time.Parse("20060102-150405", id)
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		s := &session.Session{ID: id, Backend: "grok", Agent: "bc-" + id, Dir: "/tmp", Repo: "o/r", Profile: "k0s", Created: created}
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := prunable
+	t.Cleanup(func() { prunable = old })
+	var mu sync.Mutex
+	probed := map[string]bool{}
+	prunable = func(_ context.Context, _ backend.Backend, s *session.Session) (bool, error) {
+		mu.Lock()
+		probed[s.ID] = true
+		mu.Unlock()
+		if s.ID == "20261209-100000" || s.ID == "20261209-120000" {
+			return false, errors.New("provider unreadable")
+		}
+		return false, nil
+	}
+	_, errOut, code := runJSON(t, st, "-o", "json", "prune")
+	if code == 0 {
+		t.Errorf("prune exit 0, want an error for the unreadable sessions")
+	}
+	if len(probed) != 3 {
+		t.Errorf("probed %d sessions %v, want all 3", len(probed), probed)
+	}
+	newest, oldest := strings.Index(errOut, "20261209-120000"), strings.Index(errOut, "20261209-100000")
+	if newest < 0 || oldest < 0 || newest > oldest {
+		t.Errorf("stderr = %q, want the newest failure first", errOut)
 	}
 }
