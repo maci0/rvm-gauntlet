@@ -41,7 +41,7 @@ const (
 	waitInterval = time.Minute
 	// waitMisses is how many polls in a row may fail before wait gives up on the machine.
 	waitMisses = 5
-	// resumeEvery is how often attach checks that a cloud agent still holds its VM.
+	// resumeEvery is how often interactive attach and ssh check that a cloud agent still holds its VM.
 	resumeEvery = 2 * time.Minute
 	// listProbes caps concurrent Status probes (and probe workers) in ls.
 	listProbes = 8
@@ -1501,8 +1501,8 @@ type resumer interface {
 	Resume(context.Context, *session.Session) (bool, error)
 }
 
-// resumeWhile starts the background agent-hold loop attach runs in raw
-// mode and returns the join func (defer it): every resumeEvery it asks a
+// resumeWhile starts the background agent-hold loop interactive attach and
+// ssh run and returns the join func (defer it): every resumeEvery it asks a
 // resumable backend's agent to keep holding its VM while the interactive
 // session goes. No loop for other backends; the join is still safe.
 func (a *App) resumeWhile(ctx context.Context, s *session.Session) func() {
