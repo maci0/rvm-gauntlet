@@ -51,20 +51,15 @@ func FuzzGrokStatusErr(f *testing.F) {
 			_, _ = w.Write(body)
 		}))
 		defer srv.Close()
-		oldTok, oldEP, oldHC, oldSleep, oldBackoff := rpcToken, rpcEndpoint, rpcHTTPClient, rpcSleep, rpcBackoffBase
-		rpcToken = func() (string, error) { return "tok", nil }
-		rpcEndpoint = srv.URL + "/"
-		rpcHTTPClient = srv.Client()
+		stubRPC(t, srv)
 		// rpc retries the read-only GetBackgroundComposerInfo
 		// (retry.Network: 5 attempts, 2s+ backoff); zero the backoff so
 		// a malformed body burns no seconds per seed (the mapping is
 		// per-response).
+		oldSleep, oldBackoff := rpcSleep, rpcBackoffBase
 		rpcBackoffBase = 0
 		rpcSleep = func(ctx context.Context, d time.Duration) error { return nil }
-		t.Cleanup(func() {
-			rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC
-			rpcSleep, rpcBackoffBase = oldSleep, oldBackoff
-		})
+		t.Cleanup(func() { rpcSleep, rpcBackoffBase = oldSleep, oldBackoff })
 
 		got, err := (grok{}).StatusErr(context.Background(), &session.Session{Agent: "bc-1"})
 

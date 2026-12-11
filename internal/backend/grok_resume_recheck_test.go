@@ -32,11 +32,7 @@ func TestGrokResumeRecheckErrorPropagates(t *testing.T) {
 		fmt.Fprint(w, `{"runId":"run-1"}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 	got, err := (grok{}).Resume(context.Background(), &session.Session{Agent: "bc-1"})
 	if got || err == nil {
 		t.Fatalf("Resume = %v, %v; want false with the recheck cause", got, err)

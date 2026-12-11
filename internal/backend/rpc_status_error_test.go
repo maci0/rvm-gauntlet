@@ -20,11 +20,7 @@ func TestRPCErrorCarriesCode(t *testing.T) {
 		fmt.Fprint(w, `{"message":"gone"}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 
 	err := rpc(context.Background(), "ArchiveBackgroundComposer", map[string]string{"bcId": "a"}, nil)
 	if err == nil {

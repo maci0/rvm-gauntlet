@@ -37,11 +37,7 @@ func TestGrokStatusErrCarriesCause(t *testing.T) {
 			w.Write([]byte(`{"composer":{"composer":{"status":"SOME_FUTURE_LIVE_STATE"}}}`))
 		}))
 		defer srv.Close()
-		oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-		rpcToken = func() (string, error) { return "tok", nil }
-		rpcEndpoint = srv.URL + "/"
-		rpcHTTPClient = srv.Client()
-		t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+		stubRPC(t, srv)
 		st, err := (grok{}).StatusErr(context.Background(), &session.Session{Agent: "bc-1"})
 		if st != Unknown || err == nil || !strings.Contains(err.Error(), "SOME_FUTURE_LIVE_STATE") {
 			t.Fatalf("StatusErr = %v, %v; want Unknown naming the status", st, err)
@@ -52,11 +48,7 @@ func TestGrokStatusErrCarriesCause(t *testing.T) {
 			w.Write([]byte(`{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_RUNNING"}}}`))
 		}))
 		defer srv.Close()
-		oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-		rpcToken = func() (string, error) { return "tok", nil }
-		rpcEndpoint = srv.URL + "/"
-		rpcHTTPClient = srv.Client()
-		t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+		stubRPC(t, srv)
 		st, err := (grok{}).StatusErr(context.Background(), &session.Session{Agent: "bc-1"})
 		if st != Running || err != nil {
 			t.Fatalf("StatusErr = %v, %v; want Running, nil", st, err)

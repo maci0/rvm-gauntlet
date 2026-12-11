@@ -133,11 +133,7 @@ func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 
 	t.Setenv("HOME", t.TempDir())
 	return log

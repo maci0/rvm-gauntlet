@@ -40,11 +40,7 @@ func TestGrokStatusUnknownProviderStatus(t *testing.T) {
 				fmt.Fprintf(w, `{"composer":{"composer":{"status":%q,"isArchived":false}}}`, tc.status)
 			}))
 			defer srv.Close()
-			oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-			rpcToken = func() (string, error) { return "tok", nil }
-			rpcEndpoint = srv.URL + "/"
-			rpcHTTPClient = srv.Client()
-			t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+			stubRPC(t, srv)
 			if got := (grok{}).Status(context.Background(), &session.Session{Agent: "a"}); got != tc.want {
 				t.Errorf("Status(%q) = %v, want %v", tc.status, got, tc.want)
 			}
@@ -71,11 +67,7 @@ func testGrokReleaseArchives(t *testing.T, status string) {
 		fmt.Fprintf(w, `{"composer":{"composer":{"status":%q}}}`, status)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 	if err := (grok{}).Release(context.Background(), &session.Session{Agent: "a"}); err != nil {
 		t.Fatalf("Release = %v", err)
 	}
@@ -114,11 +106,7 @@ func TestGrokResumeOnlyFinished(t *testing.T) {
 				fmt.Fprintf(w, `{"composer":{"composer":{"status":%q}}}`, tc.status)
 			}))
 			defer srv.Close()
-			oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-			rpcToken = func() (string, error) { return "tok", nil }
-			rpcEndpoint = srv.URL + "/"
-			rpcHTTPClient = srv.Client()
-			t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+			stubRPC(t, srv)
 			got, err := (grok{}).Resume(context.Background(), &session.Session{Agent: "bc-1"})
 			if err != nil || got != tc.want {
 				t.Fatalf("Resume = %v, %v; want %v, nil", got, err, tc.want)
@@ -149,11 +137,7 @@ func TestGrokResumeFollowupFails(t *testing.T) {
 		fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 	if got, err := (grok{}).Resume(context.Background(), &session.Session{Agent: "bc-1"}); err == nil || got {
 		t.Fatalf("Resume = %v, %v; want false and an error", got, err)
 	}
@@ -179,11 +163,7 @@ func TestGrokPrunableKeepsPausedAndFinished(t *testing.T) {
 				fmt.Fprintf(w, `{"composer":{"composer":{"status":%q,"isArchived":%t}}}`, tc.status, tc.archived)
 			}))
 			defer srv.Close()
-			oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-			rpcToken = func() (string, error) { return "tok", nil }
-			rpcEndpoint = srv.URL + "/"
-			rpcHTTPClient = srv.Client()
-			t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+			stubRPC(t, srv)
 			if got, err := (grok{}).Prunable(context.Background(), &session.Session{Agent: "a"}); err != nil || got != tc.want {
 				t.Fatalf("Prunable = %t, %v; want %t", got, err, tc.want)
 			}

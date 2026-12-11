@@ -39,11 +39,7 @@ func TestGrokResumeLostResponseAdoptsOnce(t *testing.T) {
 		fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 
 	s := &session.Session{ID: "20261208-120100", Agent: "bc-1"}
 	resumed, err := (grok{}).Resume(context.Background(), s)
@@ -78,11 +74,7 @@ func TestGrokResumeSendFailureStillErrors(t *testing.T) {
 		fmt.Fprint(w, `{"composer":{"composer":{"status":"BACKGROUND_COMPOSER_STATUS_FINISHED"}}}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 
 	s := &session.Session{ID: "20261208-120200", Agent: "bc-1"}
 	resumed, err := (grok{}).Resume(context.Background(), s)

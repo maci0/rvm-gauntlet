@@ -23,13 +23,11 @@ func TestRPCSleepSeam(t *testing.T) {
 		fmt.Fprint(w, `{"composer":{"composer":{"status":"COMPOSER_STATUS_RUNNING","isArchived":false}}}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC, oldBase, oldSleep, oldNow := rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase, rpcSleep, rpcNow
+	stubRPC(t, srv)
+	oldBase, oldSleep, oldNow := rpcBackoffBase, rpcSleep, rpcNow
 	defer func() {
-		rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase, rpcSleep, rpcNow = oldTok, oldEP, oldHC, oldBase, oldSleep, oldNow
+		rpcBackoffBase, rpcSleep, rpcNow = oldBase, oldSleep, oldNow
 	}()
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
 	rpcBackoffBase = time.Hour // real timer would burn the hour; ctx bounds it
 	var waits []time.Duration
 	SetRPCSleep(func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil })

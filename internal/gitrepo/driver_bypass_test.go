@@ -15,6 +15,11 @@ import (
 // The filter is not configured; the caller plants it where the case needs.
 // It returns the repo dir, the filter script and the file the filter touches.
 func evilRepo(t *testing.T) (dir, script, sentinel string) {
+	return evilRepoAttrs(t, "* filter=evil\n")
+}
+
+// evilRepoAttrs is evilRepo with the given .gitattributes content.
+func evilRepoAttrs(t *testing.T, attrs string) (dir, script, sentinel string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
@@ -28,7 +33,7 @@ func evilRepo(t *testing.T) (dir, script, sentinel string) {
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "config", "user.email", "t@e.c")
 	gitIn(t, dir, "config", "user.name", "t")
-	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("* filter=evil\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(attrs), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("aaaa\n"), 0o644); err != nil {

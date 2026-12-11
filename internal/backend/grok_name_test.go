@@ -20,11 +20,7 @@ func TestNameAgent(t *testing.T) {
 		_, _ = w.Write([]byte("{}"))
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 
 	s := &session.Session{ID: "20261207-135709", Agent: "bc-1", Repo: "maci0/guild-rebrew", Branch: "main"}
 	if err := nameAgent(context.Background(), s); err != nil {
