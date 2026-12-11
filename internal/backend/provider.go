@@ -393,7 +393,7 @@ func providerStderrSummary(s string) string {
 	for _, line := range slices.Backward(lines) {
 		clean := strings.TrimSpace(textbound.SingleLine(textbound.RedactHome(line)))
 		if clean != "" {
-			return string(textbound.TruncateBytes([]byte(clean), 240))
+			return textbound.TruncateBytes([]byte(clean), 240)
 		}
 	}
 	return ""

@@ -575,7 +575,7 @@ func (v *VM) keepalive() {
 	// goroutine exits: helpers raced against done are abandoned mid-sleep,
 	// and on a Background ctx each would stay parked until its virtual wait
 	// fires, leaking one per Close in a simulator stepping many connections.
-	var sleepCtx context.Context = context.Background()
+	sleepCtx := context.Background()
 	if sleepFn != nil {
 		var cancel context.CancelFunc
 		sleepCtx, cancel = context.WithCancel(sleepCtx)
