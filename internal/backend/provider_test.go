@@ -137,7 +137,6 @@ esac
 		t.Errorf("progress log missing provider stderr: %q", logBuf.String())
 	}
 
-	// Verify stdin JSON passed to provider.
 	rawReq, err := os.ReadFile(reqCapture)
 	if err != nil {
 		t.Fatal(err)

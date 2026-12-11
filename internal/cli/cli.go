@@ -417,7 +417,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return a.withSession(ctx, rest, func(s *session.Session) error { return a.pull(ctx, s) })
 		}
 	case "ssh":
-		if !hasDoubleDash(rest) && isHelpArg(rest) {
+		if isHelpArg(rest) {
 			a.cmdHelp("ssh")
 			return nil
 		}

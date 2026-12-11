@@ -29,8 +29,7 @@ _NON_IDENT = re.compile(r"[^A-Za-z0-9_]")
 
 
 def _qualified(pkg: str, name: str) -> str:
-    # Every non-identifier byte of the package path becomes a dot, so the
-    # go list form and the nm symbol form agree after the same
+    # The go list form and the nm symbol form agree after the same
     # normalization in `_collected`. Never key by bare name: one package's
     # collected test (FuzzReleaseTag is in internal/github and internal/cli)
     # would mask another's uncollected declaration.
@@ -118,7 +117,7 @@ def _admitted(constraints: list[str], goos: str) -> bool:
             groups = m.group(1).split()
             if groups:
                 exprs.append(" || ".join(f"({g.replace(',', ' && ')})" for g in groups))
-    return all(_eval_expr(e, goos) for e in exprs) if exprs else True
+    return all(_eval_expr(e, goos) for e in exprs)
 
 
 def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
@@ -130,7 +129,7 @@ def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
     stem = os.path.basename(path)
     for suffix in ("_windows", "_linux", "_darwin", "_unix"):
         if stem.endswith(suffix + "_test.go"):
-            constraints.append(f"//go:build {'windows' if suffix == '_windows' else 'unix' if suffix == '_unix' else suffix[1:]}")
+            constraints.append(f"//go:build {suffix[1:]}")
     return constraints, _DECL.findall(text)
 
 
