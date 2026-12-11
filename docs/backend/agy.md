@@ -17,4 +17,4 @@ sortie up --backend=agy --profile=shell
 
 Sign in to Antigravity and install the `agy` CLI and tmux locally. Sortie drives the remote-agent TUI in a detached local tmux session. It asks the agent to start tailcat with your public key and publish its address through ntfy. SSH setup must finish before a profile can run.
 
-In the recorded trial, Antigravity provisioned the VM but the agent declined SSH setup. Inspect the agent's reply with `/resume`. Release closes the local CLI. The remote agent ends its turn when it sees the release marker or its orphan timeout. To end a held conversation manually, use `/resume` and F4. [Trial results and terminal access](../antigravity-kubernetes.md)
+In the recorded trial, Antigravity provisioned the VM but the agent declined SSH setup. Inspect the agent's reply with `/resume`. Release closes the local CLI. The remote agent ends its turn when it sees the release marker or its orphan timeout. To end a held conversation manually, use `/resume` and F4. [Trial results and terminal access](../labs/antigravity-kubernetes.md)

@@ -29,9 +29,9 @@ flowchart LR
 
 ## Measurements and deployment notes
 
-- [VM limits and benchmarks](vm-benchmarks.md)
-- [k0s over Tailscale on Grok](grok-tailscale-kubernetes.md)
-- [Grok CNI performance](grok-cni-performance.md)
-- [Grok relay and userspace networking](grok-relay-and-userspace.md)
-- [Antigravity Kubernetes trial](antigravity-kubernetes.md)
+- [VM limits and benchmarks](labs/vm-benchmarks.md)
+- [k0s over Tailscale on Grok](labs/grok-tailscale-kubernetes.md)
+- [Grok CNI performance](labs/grok-cni-performance.md)
+- [Grok relay and userspace networking](labs/grok-relay-and-userspace.md)
+- [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
 - [Evidence and provenance](provenance.md)

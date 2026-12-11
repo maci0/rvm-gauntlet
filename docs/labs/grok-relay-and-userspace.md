@@ -8,7 +8,7 @@ Eight TCP connects per worker and endpoint gave indistinguishable medians of 0.6
 
 ## Regional EC2 peer relay
 
-Headscale stays on the local control host. The relay VM in AWS `us-east-1` runs Tailscale and exposes UDP 40000 on a static public IPv4 address. A systemd service on the relay runs [the Headscale TCP forward](../scripts/grok-headscale-forward.sh) through Tailcat for control traffic. Worker packets go over UDP through EC2 and stay encrypted between the workers. Direct local-host links remain available. [Tailscale Peer Relays](https://tailscale.com/docs/features/peer-relay)
+Headscale stays on the local control host. The relay VM in AWS `us-east-1` runs Tailscale and exposes UDP 40000 on a static public IPv4 address. A systemd service on the relay runs [the Headscale TCP forward](../../scripts/grok-headscale-forward.sh) through Tailcat for control traffic. Worker packets go over UDP through EC2 and stay encrypted between the workers. Direct local-host links remain available. [Tailscale Peer Relays](https://tailscale.com/docs/features/peer-relay)
 
 The lab started Headscale 0.29.8 on a copy of the 0.28 database and verified all four approved pod routes before switching the local listener; the original container and volume are the rollback point. Enroll the EC2 device with the relay tag and add a worker-scoped grant for `tailscale.com/cap/relay`. On the relay, run `tailscale set --relay-server-port=40000 --relay-server-static-endpoints=PUBLIC_IP:40000`. Check `tailscale ping` and `tailscale status` on both workers for `peer-relay`. Public DERP remains the fallback. [Headscale upgrade notes](https://headscale.net/stable/setup/upgrade/)
 

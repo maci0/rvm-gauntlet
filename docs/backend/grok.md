@@ -26,4 +26,4 @@ scripts/grok-keepalive.sh ID
 
 It calls `sortie status` every 600 seconds by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. Sortie can reopen a finished turn while the VM is needed. Reauthenticate with `grok login` if the login expires. Explicit `sortie rm` releases the VM and permanently deletes its conversation. Cloud shell removal needs `--force`.
 
-[Observed capacity](../vm-benchmarks.md) · [Keepalive service](../grok-tailscale-kubernetes.md#keep-grok-sessions-active)
+[Observed capacity](../labs/vm-benchmarks.md) · [Keepalive service](../labs/grok-tailscale-kubernetes.md#keep-grok-sessions-active)

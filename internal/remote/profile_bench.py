@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench launch profile: the docs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
+"""bench launch profile: the docs/labs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
 
 Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this same script with
 --geekbench-only, which skips the workloads and runs only Geekbench; any other extra arguments are
@@ -55,7 +55,7 @@ HASH_BLOCK = 4 * MiB
 DOWNLOAD_URL = "https://github.com/maci0/sortie/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
 CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
 CURL_TIMEOUT_S = 45
-# The pinned asset is 20,873,516 bytes (docs/vm-benchmarks.md). Any other size is a
+# The pinned asset is 20,873,516 bytes (docs/labs/vm-benchmarks.md). Any other size is a
 # different body (an error page, a cut transfer), so it is refused instead of reported as a
 # download rate: a rate over another body is not the measurement the table names.
 DOWNLOAD_BYTES = 20873516

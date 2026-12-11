@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="docs/logo-light.svg" alt="sortie" width="330">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="sortie" width="330">
   </picture>
 </h1>
 
@@ -91,7 +91,7 @@ sortie schema status
 | [`nomad`](docs/profiles/nomad.md) | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
 | [`blender`](docs/profiles/blender.md) | renders an inclusive animation frame range to numbered PNGs | none |
 | [`geekbench`](docs/profiles/geekbench.md) | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
-| [`bench`](docs/profiles/bench.md) | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
+| [`bench`](docs/profiles/bench.md) | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/labs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
 | [Custom script](docs/profiles/custom.md) | uploads and executes a local script with `--profile-file=PATH` | optional `NAME=VALUE` pairs |
 
 Script profiles run in tmux. Use `sortie logs ID` for output and `sortie wait ID` for the exit status. Sortie uploads env files over SSH and checks required keys before provisioning. With `--image=REF`, Docker runs the script in privileged mode with host networking.
@@ -100,7 +100,7 @@ Script profiles run in tmux. Use `sortie logs ID` for output and `sortie wait ID
 
 | Backend | Needs | Observed capacity |
 | --- | --- | --- |
-| [`grok`](docs/backend/grok.md) | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/vm-benchmarks.md) |
+| [`grok`](docs/backend/grok.md) | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/labs/vm-benchmarks.md) |
 | [`agy`](docs/backend/agy.md) | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
@@ -115,7 +115,7 @@ The k0s lab verifies the network and worker setup separately. Live joins via the
 
 ## Docs
 
-[Documentation index](docs/README.md) · [Roadmap](roadmap.md) · [Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/vm-benchmarks.md) · [k0s on Grok VMs](docs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
+[Documentation index](docs/README.md) · [Roadmap](roadmap.md) · [Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/labs/vm-benchmarks.md) · [k0s on Grok VMs](docs/labs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
 
 Inspect an untrusted checkout with [sortie-git-safe.sh](scripts/sortie-git-safe.sh) instead of plain git.
 

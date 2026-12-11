@@ -136,7 +136,7 @@ flowchart TD
   class R danger
 ```
 
-For the k0s deployment, see the [worker architecture and network paths](grok-tailscale-kubernetes.md#architecture).
+For the k0s deployment, see the [worker architecture and network paths](labs/grok-tailscale-kubernetes.md#architecture).
 
 ## On the machine
 
