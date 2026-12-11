@@ -388,7 +388,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	// need no store (update's cache dir fails on its own); doctor must run
 	// to report this. up is checked in run() after parseRunFlags, so a
 	// usage error (exit 2) or --help wins.
-	if a.storeFromEnv && storeBackedCmd(cmd) && !isHelpArg(rest) && !anyHelpArg(rest) {
+	if a.storeFromEnv && storeBackedCmd(cmd) && !anyHelpArg(rest) {
 		if err := session.StateDirErr(); err != nil {
 			return err
 		}
@@ -678,15 +678,14 @@ func (a *App) help() {
 	fmt.Fprint(a.Out, usage)
 }
 
-// withSession resolves the one optional ID argument a command takes.
+// withSession resolves the one optional ID argument a command takes; dispatch
+// refuses a second one.
 func (a *App) withSession(ctx context.Context, args []string, fn func(*session.Session) error) error {
-	if len(args) > 1 {
-		return usageErrf("expected at most one session ID")
-	}
-	if id := first(args); id != "" && !session.ValidID(id) {
+	id := first(args)
+	if id != "" && !session.ValidID(id) {
 		return usageErrf("invalid session id")
 	}
-	s, err := a.resolve(ctx, first(args))
+	s, err := a.resolve(ctx, id)
 	if err != nil {
 		return err
 	}
