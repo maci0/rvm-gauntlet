@@ -66,3 +66,75 @@ done
 ```
 
 After the original worker stops, rerun the launch for any range that needs rendering again. Once the output is verified, remove each session with `sortie rm ID`. Frames in the shared output directory remain available.
+
+## End-to-end example: render eight frames
+
+Run the following blocks in one Bash shell on the launcher. Replace the two SSH hostnames with your own. This example uses worker-local disks and explicitly transfers the scene and frames. The launcher needs Blender, Sortie, jq, SSH and rsync. Both workers need Blender, tmux, rsync and writable `/tmp` directories. Configure SSH key authentication and verify both host keys first.
+
+### Create and stage the scene
+
+```bash
+set -euo pipefail
+hosts=(render-a render-b)
+job=$(mktemp -d /tmp/sortie-blender.XXXXXXXX)
+mkdir "$job/frames"
+printf 'Local job directory: %s\n' "$job"
+
+blender --background --factory-startup --python-exit-code 1 --python-expr "
+import bpy
+from math import radians
+scene = bpy.context.scene
+scene.render.engine = 'CYCLES'
+scene.cycles.samples = 4
+scene.render.resolution_x = 320
+scene.render.resolution_y = 180
+scene.render.resolution_percentage = 100
+cube = bpy.data.objects['Cube']
+cube.keyframe_insert(data_path='rotation_euler', frame=1)
+cube.rotation_euler.z = radians(90)
+cube.keyframe_insert(data_path='rotation_euler', frame=8)
+bpy.ops.wm.save_as_mainfile(filepath='$job/cube.blend')
+"
+
+for host in "${hosts[@]}"; do
+  ssh "$host" "mkdir -m 700 '$job' && mkdir '$job/frames'"
+  rsync -a "$job/cube.blend" "$host:$job/"
+done
+```
+
+### Render and collect the frames
+
+Each detached launch prints its session ID as JSON. Both workers can render while the launcher waits.
+
+```bash
+ids=()
+for i in 0 1; do
+  first=$((4 * i + 1))
+  last=$((first + 3))
+  id=$(sortie -o json up --backend=ssh --host="${hosts[i]}" \
+    --profile=blender --detach -- "$job/cube.blend" "$job/frames" "$first" "$last" |
+    jq -er '.id')
+  ids+=("$id")
+  printf '%s: frames %s–%s, session %s\n' "${hosts[i]}" "$first" "$last" "$id"
+done
+
+for i in 0 1; do
+  sortie wait "${ids[i]}"
+  rsync -a "${hosts[i]}:$job/frames/" "$job/frames/"
+done
+
+for frame in {1..8}; do
+  printf -v path '%s/frames/frame-%06d.png' "$job" "$frame"
+  [[ -s "$path" ]] || { printf 'Missing or empty: %s\n' "$path" >&2; exit 1; }
+done
+printf 'Eight rendered frames are in %s/frames\n' "$job"
+```
+
+If a job fails, inspect `sortie logs ID`. After verifying the local files, remove the sessions and the staging directories created above. The local scene and frames stay in `$job`.
+
+```bash
+for i in 0 1; do
+  sortie rm "${ids[i]}"
+  ssh "${hosts[i]}" "rm -r -- '$job'"
+done
+```
