@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/github"
@@ -121,10 +122,41 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 		return exists(filepath.Join(home, rel))
 	}
-	// Built first so the SSH-key check matches the backend, as prepare does (it fails exactly
+	// Built before the key check so it matches the backend, as prepare does (it fails exactly
 	// when a launch would): a cloud VM accepts only the key file (FileKeyPubAndErr), an ssh server
 	// also ssh-agent keys (HasUsableKey).
 	b, berr := backend.New(f.backend, f.options())
+	// The checks that leave the machine (gh token, git repo and identity, the Grok agent list, an
+	// SSH probe) are independent, so they run while the local checks below are built: doctor then
+	// costs its slowest probe, not their sum.
+	var wg sync.WaitGroup
+	var terr error
+	if gauntlet {
+		wg.Go(func() { _, terr = github.TokenCtx(ctx) })
+	}
+	var rerr, cfgErr error
+	var cfg string
+	if needRepo {
+		wg.Go(func() {
+			if _, rerr = gitrepo.CheckCtx(ctx); rerr != nil || !gauntlet {
+				return
+			}
+			// One git call answers both identity rows (as in prepare).
+			cfg, cfgErr = gitrepo.GitCtx(ctx, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
+		})
+	}
+	var grokLoginErr error
+	var grokChecks []check
+	if f.backend == "grok" {
+		grokLoginErr = homeFile(".grok/auth.json")
+		if grokLoginErr == nil {
+			wg.Go(func() { grokChecks = a.grokAgentChecks(ctx) })
+		}
+	}
+	var serverCheck check
+	if f.backend == "ssh" && berr == nil {
+		wg.Go(func() { serverCheck = a.probeServer(ctx, b) })
+	}
 	// Cloud skips HasUsableKey's agent dial; one signer load serves both
 	// the SSH-key and derived-public-key checks.
 	var keyErr error
@@ -183,25 +215,21 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	} else {
 		checks = append(checks, check{name: "session state dir " + textbound.DisplayPath(a.Store.Dir)})
 	}
+	wg.Wait()
 	if gauntlet {
-		_, terr := github.TokenCtx(ctx)
 		checks = append(checks, check{name: "GitHub token", err: terr})
 	}
-	var rerr error
 	if needRepo {
-		_, rerr = gitrepo.CheckCtx(ctx)
 		checks = append(checks, check{name: "current dir is a clean, pushed GitHub repo", err: rerr})
 	}
 	if gauntlet && rerr == nil {
-		// One git call answers both rows (as in prepare); its failure fails
-		// both.
-		cfg, cerr := gitrepo.GitCtx(ctx, "config", "--get-regexp", "-z", `^user\.(name|email)$`)
 		name, email := "", ""
-		if cerr == nil {
+		if cfgErr == nil {
 			name, email = parseGitIdentity(cfg)
 		}
-		if cerr != nil {
-			checks = append(checks, check{name: "git user.name", err: cerr}, check{name: "git user.email", err: cerr})
+		// Its failure fails both rows.
+		if cfgErr != nil {
+			checks = append(checks, check{name: "git user.name", err: cfgErr}, check{name: "git user.email", err: cfgErr})
 		} else {
 			if name == "" {
 				checks = append(checks, check{name: "git user.name", err: errors.New("git user.name is not set")})
@@ -242,10 +270,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	switch f.backend {
 	case "grok":
-		loginErr := homeFile(".grok/auth.json")
-		checks = append(checks, check{name: "grok login", err: loginErr})
-		if loginErr == nil {
-			checks = append(checks, a.grokAgentChecks(ctx)...)
+		checks = append(checks, check{name: "grok login", err: grokLoginErr})
+		if grokLoginErr == nil {
+			checks = append(checks, grokChecks...)
 		}
 	case "agy":
 		settingsErr := homeFile(".gemini/antigravity-cli/settings.json")
@@ -260,7 +287,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	case "ssh":
 		if berr == nil {
-			checks = append(checks, a.probeServer(ctx, b))
+			checks = append(checks, serverCheck)
 		}
 	}
 
