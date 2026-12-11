@@ -37,6 +37,9 @@ publish a tag with no section here.
 - `make release` builds the four `dist/` binaries concurrently, as `make cross` does, so a tag's
   pipeline waits for the slowest target instead of their sum; a failed or killed target still
   stops the run before `LICENSE` and the SBOM are copied.
+- The Zig install un-xz's the tarball once into a temp file beside the extract directory, and both
+  listing gates and the extraction read that, so a ~300 MB tree is decompressed once instead of
+  three times (`tar -tJf` 228 ms against `tar -tf` 33 ms on a 29 MB archive).
 
 ### Fixed
 

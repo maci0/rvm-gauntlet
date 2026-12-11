@@ -59,7 +59,7 @@ func TestSetupZigTarGate(t *testing.T) {
 		{top + "/zig", tar.TypeReg, "", "x\n"},
 		{top + "/abs", tar.TypeSymlink, "/etc", ""},
 	}
-	// The gate shells out to tar -tJf/-tvJf/-xJf, so the tarball must be xz.
+	// setup.sh un-xz's the tarball once with `xz -dc`, so it must be xz.
 	// github.com/klauspost/compress is not a dependency and python3 xz would
 	// couple CI to it, so use the system xz binary (skipped above if absent).
 	buildXZ := func(t *testing.T, members []member) (tarPath, sha string) {
