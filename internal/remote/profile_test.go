@@ -158,3 +158,22 @@ func seedBinary(t *testing.T, home, tool, version string) {
 		t.Fatal(err)
 	}
 }
+
+func TestBlenderFrameRange(t *testing.T) {
+	home := t.TempDir()
+	scene := filepath.Join(home, "my shot.blend")
+	if err := os.WriteFile(scene, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stub := stubDir(t, map[string]string{"blender": `printf '%s\n' "$@"`})
+	args := []string{scene, filepath.Join(home, "my frames"), "3", "5"}
+	r := runProfile(t, "profile_blender.sh", stub, home, nil, args)
+	want := strings.Join([]string{"--background", "--disable-autoexec", scene, "-o", filepath.Join(args[1], "frame-######"), "-F", "PNG", "-x", "1", "-f", "3..5", ""}, "\n")
+	if r.code != 0 || r.stdout != want {
+		t.Fatalf("render = %d, %q, %s", r.code, r.stdout, r.stderr)
+	}
+	args[3] = "2"
+	if r := runProfile(t, "profile_blender.sh", stub, home, nil, args); r.code != 2 {
+		t.Fatalf("reversed range exited %d", r.code)
+	}
+}

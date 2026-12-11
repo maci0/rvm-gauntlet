@@ -10,6 +10,10 @@ publish a tag with no section here.
 
 ## Unreleased
 
+### Added
+
+- The `blender` profile renders a frame range on each worker to a shared PNG sequence.
+
 ### Breaking
 
 - `rm` permanently deletes Grok conversations after releasing their VMs.

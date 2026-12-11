@@ -59,7 +59,7 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
                      runs sortie-provider-<NAME> on PATH
 --provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
---profile=NAME       what runs on the machine: bench, gauntlet, geekbench, k0s, nomad, shell (default gauntlet)
+--profile=NAME       what runs on the machine: bench, blender, gauntlet, geekbench, k0s, nomad, shell (default gauntlet)
 --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
 --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH (mode 600)
 --image=REF          run the script profile in this container image (privileged, host network)
@@ -89,8 +89,18 @@ sortie schema status
 | `shell` | nothing; reconnect with `sortie ssh ID` | none |
 | `k0s` | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
 | `nomad` | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
+| `blender` | renders an inclusive animation frame range to numbered PNGs | none |
 | `geekbench` | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
 | `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
+
+For distributed Blender rendering, install the same Blender version on each worker and mount the scene, its assets and a shared output directory at the same absolute paths. Assign each worker a disjoint positive frame range. For example, render frames 1–100 on two SSH hosts:
+
+```sh
+sortie up --backend=ssh --host=render-a --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 1 50
+sortie up --backend=ssh --host=render-b --profile=blender --detach -- /shared/shot.blend /shared/renders/shot 51 100
+```
+
+Run `sortie wait ID` for each session. Frames appear as `frame-000001.png` through `frame-000100.png` in the shared output directory. Use a separate directory per job.
 
 Create a worker token on the controller with `k0s token create --role=worker`. Store it as `K0S_TOKEN=VALUE` in a local `k0s.env` file with mode 600. Optional labels and taints go in the same file.
 
