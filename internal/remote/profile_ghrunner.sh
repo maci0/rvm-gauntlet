@@ -48,10 +48,15 @@ fi
 # ghcr.io/actions/actions-runner:2.339.0, index digest from the registry (2026-12-12).
 RUNNER_IMAGE=ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
 # Tools GitHub's ubuntu-24.04 image has and this image lacks, installed in the container before
-# registering: enough for make, cgo/-race, python venvs, pipx, shellcheck and node jobs. Not Docker.
-RUNNER_PACKAGES="build-essential make pkg-config jq zip unzip xz-utils file python3 python3-venv python3-pip pipx shellcheck nodejs npm"
-# The image's PATH plus ~/.local/bin, where pipx and pip --user install, as on a hosted runner.
-JOB_PATH=/home/runner/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# registering: enough for make, cgo/-race, python venvs, pipx, shellcheck and rustup jobs. Not Docker.
+RUNNER_PACKAGES="build-essential make pkg-config jq zip unzip xz-utils file python3 python3-venv python3-pip pipx shellcheck rustup"
+# Node from nodejs.org, as Ubuntu's 18 cannot run .mts files. SHA-256 from
+# https://nodejs.org/dist/v26.15.0/SHASUMS256.txt (its signature not checked).
+NODE_URL=https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz
+NODE_SHA256=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
+# The image's PATH plus ~/.local/bin (pipx, pip --user) and ~/.cargo/bin (rustup), as on a hosted
+# runner.
+JOB_PATH=/home/runner/.local/bin:/home/runner/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUNNER_USER=sortie-runner
 STOP_TIMEOUT=30
 D=$PWD
@@ -114,8 +119,9 @@ EOF
 # until exec, so run.sh and the job it runs inherit neither. .sortie-keep lists the home entries
 # after registration, itself included.
 # shellcheck disable=SC2016 # expanded by the container's bash
-inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4; shift 4
+inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4 node_url=$5 node_sha=$6; shift 6
 sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $packages >/dev/null || exit 1
+curl -fsSL --proto =https --tlsv1.2 -m 300 -o /tmp/node.tar.xz "$node_url" && echo "$node_sha  /tmp/node.tar.xz" | sha256sum -c - >/dev/null && sudo tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 && rm /tmp/node.tar.xz || exit 1
 ./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
 unset t; ls -A ~ >~/.sortie-keep; exec ./run.sh'
 
@@ -128,7 +134,7 @@ trap 'stopped=1; [ -z "$pid" ] || stop' TERM HUP INT
 printf '%s\n' "$GH_RUNNER_TOKEN" | "${as_runner[@]}" podman run --rm -i --replace --init --name "$name" \
   --runtime crun --stop-signal SIGINT -v "$rhome/job-started.sh:/opt/sortie/job-started.sh:ro" \
   -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/sortie/job-started.sh \
-  -e PATH="$JOB_PATH" "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$RUNNER_PACKAGES" "${ephemeral[@]}" "$@" \
+  -e PATH="$JOB_PATH" "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$RUNNER_PACKAGES" "$NODE_URL" "$NODE_SHA256" "${ephemeral[@]}" "$@" \
   >>"$D/run.log" 2>&1 &
 pid=$!
 unset GH_RUNNER_TOKEN
