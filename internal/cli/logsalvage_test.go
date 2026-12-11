@@ -62,11 +62,7 @@ func TestRemoveForceUnreachableRecordsEvidence(t *testing.T) {
 	if f.app.Store.Exists(f.s.ID) {
 		t.Error("rm --force kept the session")
 	}
-	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
-	if err != nil {
-		t.Fatalf("dropped-work evidence: %v", err)
-	}
-	if !strings.Contains(string(b), "unreachable") {
+	if b := f.droppedEvidence(t); !strings.Contains(b, "unreachable") {
 		t.Errorf("evidence = %q, want an unreachable note", b)
 	}
 	fi, err := os.Stat(filepath.Join(f.app.Store.Dir, "logs"))
@@ -93,11 +89,7 @@ func TestRemoveForceUncheckedRecordsEvidence(t *testing.T) {
 	if err := f.run("rm", "--force", f.s.ID); err != nil {
 		t.Fatalf("rm --force unchecked: %v", err)
 	}
-	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
-	if err != nil {
-		t.Fatalf("dropped-work evidence: %v", err)
-	}
-	if !strings.Contains(string(b), "unchecked") {
+	if b := f.droppedEvidence(t); !strings.Contains(b, "unchecked") {
 		t.Errorf("evidence = %q, want an unchecked note", b)
 	}
 	if _, err := os.Stat(f.remoteD); err == nil {
@@ -127,11 +119,7 @@ func TestRemoveForceUnreachableCloudRecordsEvidence(t *testing.T) {
 	if f.app.Store.Exists(f.s.ID) {
 		t.Error("rm --force kept the session")
 	}
-	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
-	if err != nil {
-		t.Fatalf("dropped-work evidence: %v", err)
-	}
-	if !strings.Contains(string(b), "unreachable") {
+	if b := f.droppedEvidence(t); !strings.Contains(b, "unreachable") {
 		t.Errorf("evidence = %q, want an unreachable note", b)
 	}
 }

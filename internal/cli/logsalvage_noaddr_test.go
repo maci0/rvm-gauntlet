@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,11 +29,7 @@ func TestRemoveForceNoAddressCloudRecordsEvidence(t *testing.T) {
 	if err != nil && !f.app.Store.Exists(f.s.ID) {
 		t.Errorf("rm --force no-address failed (%v) yet forgot the session", err)
 	}
-	b, rerr := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
-	if rerr != nil {
-		t.Fatalf("dropped-work evidence: %v (rm err: %v)", rerr, err)
-	}
-	if !strings.Contains(string(b), "unreachable") || !strings.Contains(string(b), "no address") {
-		t.Errorf("evidence = %q, want an unreachable no-address note", b)
+	if b := f.droppedEvidence(t); !strings.Contains(b, "unreachable") || !strings.Contains(b, "no address") {
+		t.Errorf("evidence = %q (rm err: %v), want an unreachable no-address note", b, err)
 	}
 }

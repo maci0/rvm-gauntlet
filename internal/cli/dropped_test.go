@@ -21,11 +21,7 @@ func TestRemoveForceRecordsDroppedWork(t *testing.T) {
 	if _, err := os.Stat(f.remoteD); err == nil {
 		t.Error("rm --force left the session directory on the server")
 	}
-	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
-	if err != nil {
-		t.Fatalf("dropped-work evidence: %v", err)
-	}
-	if !strings.Contains(string(b), "made on the machine") {
+	if b := f.droppedEvidence(t); !strings.Contains(b, "made on the machine") {
 		t.Errorf("dropped evidence = %q, want the machine commit subject", b)
 	}
 	if !strings.Contains(f.err.String(), "dropping work") {

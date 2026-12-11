@@ -100,6 +100,16 @@ func (f *fixture) run(args ...string) error {
 	return f.app.dispatch(context.Background(), args)
 }
 
+// droppedEvidence is the .dropped file rm --force saves beside the run log.
+func (f *fixture) droppedEvidence(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
+	if err != nil {
+		t.Fatalf("dropped-work evidence: %v", err)
+	}
+	return string(b)
+}
+
 func TestStatusWaitSSHList(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("status", f.s.ID); err != nil || !strings.Contains(f.out.String(), "run      exited 3") ||

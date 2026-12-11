@@ -162,11 +162,10 @@ func TrimEnvToken(s string) string {
 // U+E0020..U+E007F): invisible in identifiers and error text, and dropped by
 // IDNA mapping, so a host or user carrying one aliases onto the spelling
 // without it. Mongolian free variation selectors (U+180B..U+180D, U+180F,
-// Mn) are included for
-// the same reason: IDNA drops them ("bo\u180bcher" maps to
-// "bocher.example"), collapsing two spellings onto one A-label. HasControl
-// exempts only FE00..FE0F/E0100..E01EF for emoji, so it refuses the
-// Mongolian selectors; no legit emoji sequence uses them.
+// Mn) are included for the same reason: IDNA drops them ("bo\u180bcher"
+// maps to "bocher.example"), collapsing two spellings onto one A-label.
+// HasControl exempts only FE00..FE0F/E0100..E01EF for emoji, so it refuses
+// the Mongolian selectors; no legit emoji sequence uses them.
 func isFormat(r rune) bool {
 	return r == 0xad || r == 0x061c || r == 0x034f || r == 0x115f || r == 0x1160 ||
 		r == 0x17b4 || r == 0x17b5 || r == 0x180e ||

@@ -53,11 +53,7 @@ func TestRemoveOversizedWorkCheckFailsClosed(t *testing.T) {
 	if err := f.run("rm", "--force", f.s.ID); err != nil {
 		t.Fatalf("rm --force oversized check: %v\n%s%s", err, f.out, f.err)
 	}
-	b, err := os.ReadFile(filepath.Join(f.app.Store.Dir, "logs", f.s.ID+".dropped"))
-	if err != nil {
-		t.Fatalf("dropped evidence: %v", err)
-	}
-	if !strings.HasPrefix(string(b), "unchecked:") || !strings.Contains(string(b), "more than") {
+	if b := f.droppedEvidence(t); !strings.HasPrefix(b, "unchecked:") || !strings.Contains(b, "more than") {
 		t.Errorf("dropped evidence = %q, want unchecked over-cap line", b)
 	}
 	if _, err := os.Stat(f.remoteD); err == nil {

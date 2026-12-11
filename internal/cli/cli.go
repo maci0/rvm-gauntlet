@@ -196,14 +196,13 @@ type App struct {
 	// pass a.Err for both), and resumeWhile's goroutine writes Err while
 	// Interactive/vm.Attach write the same terminal. Production Out is a
 	// OnceWriter (own mutex) and Err is os.Stderr (atomic per Write on
-	// regular files/pipes), but a
-	// bytes.Buffer sink in tests/simulators is not, so every concurrent
-	// sink goes through errWriter and this lock guards any injected
-	// writer. Sequential Fprintf(a.Out/a.Err) sites stay unlocked (one
-	// goroutine owns them). step/reconnecting/Log lock too: soleLaunch
-	// (from Provision via Env.BootTailcat) and backend Env.Log can write
-	// while a step holds the lock, and the reconnect notice fires while
-	// resumeWhile writes from its loop goroutine.
+	// regular files/pipes), but a bytes.Buffer sink in tests/simulators is
+	// not, so every concurrent sink goes through errWriter and this lock
+	// guards any injected writer. Sequential Fprintf(a.Out/a.Err) sites stay
+	// unlocked (one goroutine owns them). step/reconnecting/Log lock too:
+	// soleLaunch (from Provision via Env.BootTailcat) and backend Env.Log
+	// can write while a step holds the lock, and the reconnect notice fires
+	// while resumeWhile writes from its loop goroutine.
 	writeMu sync.Mutex
 	Store   session.Store
 	// storeFromEnv marks Store as session.DefaultStore() (production
