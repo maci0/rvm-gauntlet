@@ -40,7 +40,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 MiB = 1024 * 1024
 HASH_BLOCK = 4 * MiB
@@ -59,8 +59,8 @@ GEEKBENCH_URL = f"https://cdn.geekbench.com/Geekbench-{GEEKBENCH_VERSION}-Linux.
 GEEKBENCH_SHA256 = "0ddca977deb6d9db4bd866485f9408e72e2869d0dea0737b18d4bfe472858ace"
 GEEKBENCH_TOP = f"Geekbench-{GEEKBENCH_VERSION}-Linux"
 DOWNLOAD_TIMEOUT_S = 300
-# A worker that never reaches the barrier is named as a broken barrier after this long instead
-# of hanging the profile with no JSON line.
+# A worker that never reaches the barrier times out here instead of hanging the profile; the
+# step wrapper in main() names the broken barrier and still prints the report.
 POOL_START_TIMEOUT_S = 60
 
 
@@ -445,6 +445,17 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
     return result
 
 
+def run_step(errors: dict[str, str], name: str, step: Callable[[], None]) -> None:
+    """Run one timed step, naming a failure instead of ending the run: a report naming the steps
+    that ran and the ones that did not is a refused verdict, where a traceback is no result to
+    read. BaseException (a signal) still ends the run."""
+    try:
+        step()
+    except Exception as err:  # each step is independent: any failure is named, not fatal
+        errors[name] = redact_home(str(err)) or type(err).__name__
+        say(f"{name.upper()}_ERROR {errors[name]}")
+
+
 def main() -> int:
     geekbench_only = sys.argv[1:2] == ["--geekbench-only"]
     scale_name = os.environ.get("BENCH_SCALE") or "full"
@@ -480,24 +491,16 @@ def main() -> int:
         # beside the rates instead of reading as a slow chip.
         window_wall = time.perf_counter()
         window_start = cpu_seconds()
-        bench_cpu(metrics, scale, cpus)
-        bench_memory(metrics, scale)
-        try:
-            bench_disk(metrics, scale)
-        except OSError as err:
-            errors["disk"] = redact_home(str(err))
-            say(f"DISK_ERROR {redact_home(str(err))}")
+        run_step(errors, "cpu", lambda: bench_cpu(metrics, scale, cpus))
+        run_step(errors, "memory", lambda: bench_memory(metrics, scale))
+        run_step(errors, "disk", lambda: bench_disk(metrics, scale))
         if os.environ.get("BENCH_SKIP_NET") == "1":
             # Named in the report too: a saved line without the HTTPS metrics must say it
             # skipped them, not read as a run that measured fewer steps.
             report["skipped"] = ["https"]
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
-            try:
-                bench_https(metrics)
-            except (OSError, KeyError, ValueError) as err:
-                errors["https"] = redact_home(str(err))
-                say(f"HTTPS_ERROR {redact_home(str(err))}")
+            run_step(errors, "https", lambda: bench_https(metrics))
         # The timed steps are done: the same readings again, so a saved rate can say whether
         # another tenant's work arrived while they ran. The load average moves over a minute,
         # far slower than these steps, so the CPU window names the busy and stolen seconds

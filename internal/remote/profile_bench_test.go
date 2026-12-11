@@ -356,6 +356,47 @@ else:
 	probePython(t, "geekbench score check", []string{"HOME=" + t.TempDir()}, probe)
 }
 
+// TestBenchStepFailureIsNamed: a timed step that fails is named in the report's errors and the
+// other steps still run, so one broken step is a refused verdict rather than a run with no report
+// at all; a signal (BaseException) still ends the run instead of being recorded as a step error.
+func TestBenchStepFailureIsNamed(t *testing.T) {
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+ran = []
+errors = {}
+profile_bench.run_step(errors, "cpu", lambda: ran.append("cpu"))
+if errors or ran != ["cpu"]:
+    print("a clean step was recorded as a failure", ran, errors)
+    sys.exit(1)
+
+def boom():
+    raise OSError("sample on fire in /home/janeq/.sortie")
+
+errors = {}
+profile_bench.run_step(errors, "disk", boom)
+if errors.get("disk") != "sample on fire in ~/.sortie":
+    print("step error", errors, "want the redacted message")
+    sys.exit(1)
+
+errors = {}
+profile_bench.run_step(errors, "memory", lambda: (_ for _ in ()).throw(MemoryError()))
+if "memory" not in errors:
+    print("step error", errors, "want memory named")
+    sys.exit(1)
+
+try:
+    profile_bench.run_step({}, "cpu", lambda: (_ for _ in ()).throw(KeyboardInterrupt()))
+except KeyboardInterrupt:
+    pass
+else:
+    print("run_step swallowed a signal")
+    sys.exit(1)
+`
+	probePython(t, "run_step", []string{"HOME=/home/janeq"}, probe)
+}
+
 func TestBenchProfileRejectsEnv(t *testing.T) {
 	for _, c := range []struct {
 		env  []string
