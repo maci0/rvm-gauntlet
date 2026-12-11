@@ -16,7 +16,7 @@ flowchart LR
 ```
 
 ```sh
-sortie up --profile=bench --detach
+sortie run -d bench
 ```
 
 On Linux x86_64 with Python 3.9+ and curl, the worker measures CPU hashing, memory copies, disk I/O and an HTTPS download. Sortie captures progress and the final JSON report in the run log. Use `sortie wait ID` for the exit status and `sortie logs ID` for results. Failed steps populate `errors` and cause a nonzero exit.

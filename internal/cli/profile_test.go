@@ -14,7 +14,7 @@ import (
 )
 
 // TestScriptProfileSSH launches a custom profile on the ssh backend and drives it through wait and
-// rm: arguments after -- and the env file reach the script, its output lands in run.log, its exit
+// rm: arguments after PROFILE and the env file reach the script, its output lands in run.log, its exit
 // status is wait's, and rm saves the log and wipes the session directory.
 func TestScriptProfileSSH(t *testing.T) {
 	if runtime.GOOS != "linux" {
@@ -43,7 +43,7 @@ func TestScriptProfileSSH(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "env"), []byte("# join\nGREETING=hi there=x\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.run("up", "--profile-file=join.sh", "--env-file=env", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "--", "a b", "c"); err != nil {
+	if err := f.run("run", "--env-file=env", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "./join.sh", "a b", "c"); err != nil {
 		t.Fatalf("launch: %v\n%s", err, f.err)
 	}
 	all, err := f.app.Store.List()
@@ -110,33 +110,7 @@ func TestCheckEnvFile(t *testing.T) {
 	}
 }
 
-func TestProfileFlagErrors(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"--profile=nope"}, "unknown --profile"},
-		{[]string{"--profile=custom"}, "unknown --profile"},
-		{[]string{"--profile=k0s", "--profile-file=x"}, "exclusive"},
-		{[]string{"--profile=shell", "--", "x"}, "takes no arguments"},
-		{[]string{"--profile=shell", "--env-file=e"}, "not shell"},
-		{[]string{"--image=alpine"}, "for script profiles"},
-		{[]string{"--profile=shell", "--image=alpine"}, "for script profiles"},
-		{[]string{"--profile=k0s", "--image=-v/:/x"}, "container image"},
-	} {
-		_, err := parseRunFlags(tc.args)
-		var uerr usageError
-		if !errors.As(err, &uerr) || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("parseRunFlags(%q) = %v, want usage error with %q", tc.args, err, tc.want)
-		}
-	}
-	f, err := parseRunFlags([]string{"--profile=gauntlet"})
-	if err != nil || f.profile != "" {
-		t.Errorf("--profile=gauntlet: %+v, %v", f, err)
-	}
-}
-
-// --profile=geekbench uploads the bench script and runs it with --geekbench-only ahead of the
+// The geekbench profile uploads the bench script and runs it with --geekbench-only ahead of the
 // user's arguments; without that flag the script would run the full benchmark and no Geekbench.
 func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 	f := newFixture(t)
@@ -151,7 +125,7 @@ func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := f.run("up", "--profile=geekbench", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "--", "x y"); err != nil {
+	if err := f.run("run", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "geekbench", "x y"); err != nil {
 		t.Fatalf("launch: %v\n%s", err, f.err)
 	}
 	all, err := f.app.Store.List()

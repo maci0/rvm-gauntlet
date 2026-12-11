@@ -21,7 +21,7 @@ flowchart LR
 
 ```sh
 grok login
-sortie up --backend=grok --profile=shell --detach
+sortie run --backend=grok -d shell
 ```
 
 Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses the local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.

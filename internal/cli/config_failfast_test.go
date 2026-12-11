@@ -18,7 +18,7 @@ import (
 func TestRunRejectsUnknownBackendBeforeTerminalCheck(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "bogus")
 	app := &App{Out: os.Stdout, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-	err := app.run(context.Background(), nil)
+	err := app.run(context.Background(), []string{"gauntlet"})
 	if err == nil || !strings.Contains(err.Error(), "unknown backend") || !strings.Contains(err.Error(), `"bogus"`) {
 		t.Errorf("run with bogus SORTIE_BACKEND = %v, want unknown-backend naming the value", err)
 	}
@@ -137,23 +137,23 @@ func TestStateDirRelativeFailsDispatchAndDoctorReports(t *testing.T) {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
 	// The launch path's help and usage errors need no store: --help shows
-	// help, and an up usage error (a value on a boolean flag) reports
+	// help, and a run usage error (a value on a boolean flag) reports
 	// exit-2 wording, not the state refusal. A valid launch still refuses
 	// at the state gate (run checks it after parseRunFlags/backend
 	// validation).
 	if err := app.dispatch(context.Background(), []string{"--help"}); err != nil {
 		t.Errorf("dispatch --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
-	if err := app.dispatch(context.Background(), []string{"up", "--backend=ssh", "--help"}); err != nil {
+	if err := app.dispatch(context.Background(), []string{"run", "--backend=ssh", "--help"}); err != nil {
 		t.Errorf("dispatch --backend=ssh --help with relative XDG_STATE_HOME = %v, want nil", err)
 	}
-	if err := app.dispatch(context.Background(), []string{"up", "--detach=x"}); err == nil || !strings.Contains(err.Error(), "takes no value") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
-		t.Errorf("dispatch up --detach=x with relative XDG_STATE_HOME = %v, want usage error", err)
+	if err := app.dispatch(context.Background(), []string{"run", "--detach=x", "shell"}); err == nil || !strings.Contains(err.Error(), "takes no value") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
+		t.Errorf("dispatch run --detach=x with relative XDG_STATE_HOME = %v, want usage error", err)
 	}
-	if err := app.dispatch(context.Background(), []string{"up", "--backend=bogus"}); err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
+	if err := app.dispatch(context.Background(), []string{"run", "--backend=bogus", "shell"}); err == nil || !strings.Contains(err.Error(), "unknown backend") || strings.Contains(err.Error(), "XDG_STATE_HOME") {
 		t.Errorf("dispatch --backend=bogus with relative XDG_STATE_HOME = %v, want unknown-backend usage error", err)
 	}
-	if err := app.dispatch(context.Background(), []string{"up", "--backend=ssh", "--host=localhost", "--detach"}); err == nil || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
+	if err := app.dispatch(context.Background(), []string{"run", "--backend=ssh", "--host=localhost", "--detach", "shell"}); err == nil || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
 		t.Errorf("dispatch valid launch with relative XDG_STATE_HOME = %v, want state refusal", err)
 	}
 	// update reads no session state (only the cache dir, checked inside

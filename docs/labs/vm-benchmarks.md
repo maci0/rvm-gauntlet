@@ -42,7 +42,7 @@ Storage caches, location and load can affect results. These samples predate CPU 
 The `bench` profile runs the same workloads and sizes and ends with one JSON line of results, which carries the resolved sizes (`workload`), the profile's SHA-256 (`script_sha256`), the UTC time it started (`started_utc`), the steps it skipped (`skipped`), the steps that failed (`errors`, whose partial numbers are dropped, so every metric belongs to a step that completed) and `~`-collapsed paths, so a shared report names the code, sizes and date behind it without the login user, and `https_bytes` is the pinned 20,873,516:
 
 ```sh
-sortie up --profile=bench --detach
+sortie run -d bench
 sortie logs      # follow until the JSON line, then Ctrl-C
 sortie rm        # keeps the log as logs/ID.log in the state dir
 ```

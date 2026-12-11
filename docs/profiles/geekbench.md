@@ -14,7 +14,7 @@ flowchart LR
 Unlicensed runs publish results to Geekbench Browser. For licensed runs, put both `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` in a private env file:
 
 ```sh
-sortie up --profile=geekbench --env-file=geekbench.env --detach
+sortie run -d --env-file=geekbench.env geekbench
 ```
 
 For a public run, omit the env file. The profile needs Linux x86_64 and Python 3.9+. It uses the bench script's Geekbench-only mode, downloads and verifies the pinned Geekbench archive, and runs the CPU suite. A licensed run unlocks Geekbench and passes `--no-upload`. The unlock command briefly exposes the license in the worker's process list.

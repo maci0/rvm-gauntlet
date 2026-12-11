@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/maci0/sortie/internal/backend"
@@ -18,11 +19,29 @@ import (
 	"github.com/maci0/sortie/internal/vm"
 )
 
-// maxProfileFileBytes caps a --profile-file or --env-file read: each is uploaded whole.
+// maxProfileFileBytes caps a profile script or --env-file read: each is uploaded whole.
 const maxProfileFileBytes = 1 << 20
 
 // envKeyPattern is a shell variable name: launch.sh exports each key, and docker --env-file reads it.
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// checkEnvKey refuses a -e NAME whose value cannot become one env file line: a NAME=VALUE (secrets
+// never go on sortie's argv), a non-variable name, an unset or empty variable, or a value with a line
+// break. No value appears in an error.
+func checkEnvKey(key string) error {
+	v := os.Getenv(key)
+	switch {
+	case strings.Contains(key, "="):
+		return usageErrf("-e takes a variable name, not NAME=VALUE, so no value is on sortie's argv: use -e NAME or --env-file")
+	case !envKeyPattern.MatchString(key):
+		return usageErrf("-e: not a variable name")
+	case v == "":
+		return usageErrf("-e %s: %s is unset or empty in sortie's environment", key, key)
+	case strings.ContainsAny(v, "\n\r"):
+		return usageErrf("-e %s: the value has a line break, which the env file cannot carry", key)
+	}
+	return nil
+}
 
 // profileEnv is a script profile's env-file contract, mirrored from its script (profile_k0s.sh,
 // profile_nomad.sh, profile_bench.py): the keys it exits 2 without, and the two it needs both or
@@ -71,7 +90,7 @@ func checkProfileEnv(profile string, vals map[string]string) error {
 	}
 	for _, key := range want.required {
 		if vals[key] == "" {
-			return fmt.Errorf("the %s profile needs %s in its env file (--env-file: NAME=VALUE lines)", profile, key)
+			return fmt.Errorf("the %s profile needs %s in its env file (an --env-file NAME=VALUE line, or -e %s)", profile, key, key)
 		}
 	}
 	if len(want.paired) == 2 {
@@ -116,10 +135,10 @@ func (l *launch) readProfile() error {
 	case remote.ProfileCustom:
 		b, err := readLocalFile(f.profileFile)
 		if err != nil {
-			return fmt.Errorf("--profile-file: %w", err)
+			return fmt.Errorf("profile script: %w", err)
 		}
 		if !bytes.HasPrefix(b, []byte("#!")) {
-			return fmt.Errorf("--profile-file %s: no #! line; the machine runs it through its interpreter", textbound.DisplayPath(f.profileFile))
+			return fmt.Errorf("profile script %s: no #! line; the machine runs it through its interpreter", textbound.DisplayPath(f.profileFile))
 		}
 		l.profileScript = b
 	default:
@@ -132,24 +151,34 @@ func (l *launch) readProfile() error {
 	return l.readEnvFile()
 }
 
-// readEnvFile loads and validates --env-file before any machine starts.
+// readEnvFile loads and validates --env-file, then appends a NAME=VALUE line per -e from sortie's
+// environment, before any machine starts. The -e lines come last, so they win on a duplicate key:
+// the machine applies lines in order.
 func (l *launch) readEnvFile() error {
 	f := l.flags
-	if f.envFile == "" {
-		return checkProfileEnv(f.profile, nil)
+	var b []byte
+	vals := map[string]string{}
+	if f.envFile != "" {
+		var err error
+		if b, err = readLocalFile(f.envFile); err != nil {
+			return fmt.Errorf("--env-file: %w", err)
+		}
+		// Drop one leading UTF-8 BOM (Windows editors): it is not part of the
+		// first key, and docker --env-file reads the bytes uploaded here, so the
+		// strip must reach both the check and the upload (as in
+		// backend.validPubkey and github.checksumFor), not just the check.
+		b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
+		if vals, err = parseEnvFile(b); err != nil {
+			return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
+		}
+		if len(b) > 0 && b[len(b)-1] != '\n' {
+			b = append(b, '\n')
+		}
 	}
-	b, err := readLocalFile(f.envFile)
-	if err != nil {
-		return fmt.Errorf("--env-file: %w", err)
-	}
-	// Drop one leading UTF-8 BOM (Windows editors): it is not part of the
-	// first key, and docker --env-file reads the bytes uploaded here, so the
-	// strip must reach both the check and the upload (as in
-	// backend.validPubkey and github.checksumFor), not just the check.
-	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
-	vals, err := parseEnvFile(b)
-	if err != nil {
-		return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
+	for _, key := range f.env {
+		v := os.Getenv(key) // checkEnvKey refused an unset, empty or multi-line value at parse time
+		vals[key] = v
+		b = append(b, key+"="+v+"\n"...)
 	}
 	if err := checkProfileEnv(f.profile, vals); err != nil {
 		return err

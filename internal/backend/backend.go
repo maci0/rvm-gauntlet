@@ -82,7 +82,7 @@ type Backend interface {
 	Release(ctx context.Context, s *session.Session) error
 }
 
-// Factory builds a backend from its up options.
+// Factory builds a backend from its run options.
 type Factory func(opts map[string]string) (Backend, error)
 
 var registry = map[string]Factory{}

@@ -12,32 +12,32 @@ import (
 
 func TestParseRunFlags(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
-	f, err := parseRunFlags([]string{"--backend", "ssh", "--host=me@box", "--detach", "--keep", "--", "-j", "10", "--push"})
+	f, err := parseRunFlags([]string{"--backend", "ssh", "--host=me@box", "--detach", "--keep", "gauntlet", "-j", "10", "--push"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.backend != "ssh" || f.host != "me@box" || !f.detach || !f.keep || strings.Join(f.gauntlet, " ") != "-j 10 --push" {
 		t.Errorf("parsed %+v", f)
 	}
-	f, err = parseRunFlags([]string{"--detach", "--", "-r", "project", "--keep"})
+	f, err = parseRunFlags([]string{"--detach", "gauntlet", "-r", "project", "--keep"})
 	if err != nil || !f.detach || f.keep || strings.Join(f.gauntlet, " ") != "-r project --keep" {
-		t.Errorf("after --: %+v, %v", f, err)
+		t.Errorf("after PROFILE: %+v, %v", f, err)
 	}
-	if f, _ := parseRunFlags(nil); f.backend != defaultBackend {
+	if f, _ := parseRunFlags([]string{"gauntlet"}); f.backend != defaultBackend {
 		t.Errorf("default backend %q", f.backend)
 	}
 	t.Setenv("SORTIE_BACKEND", "agy")
-	if f, _ := parseRunFlags(nil); f.backend != "agy" {
+	if f, _ := parseRunFlags([]string{"gauntlet"}); f.backend != "agy" {
 		t.Errorf("SORTIE_BACKEND ignored: %q", f.backend)
 	}
 	t.Setenv("SORTIE_BACKEND", " agy ")
-	if f, _ := parseRunFlags(nil); f.backend != "agy" {
+	if f, _ := parseRunFlags([]string{"gauntlet"}); f.backend != "agy" {
 		t.Errorf("padded SORTIE_BACKEND not trimmed: %q", f.backend)
 	}
 	// An explicit empty value is a mistake, not "use the default".
 	for _, bad := range [][]string{
-		{"--bogus"}, {"--backend"}, {"--detach=yes"}, {"--host=box"}, // host needs ssh
-		{"--backend="}, {"--backend", " "}, {"--host="},
+		{"--bogus", "gauntlet"}, {"--backend"}, {"--detach=yes", "gauntlet"}, {"--host=box", "gauntlet"}, // host needs ssh
+		{"--backend=", "gauntlet"}, {"--backend", " ", "gauntlet"}, {"--host=", "gauntlet"},
 	} {
 		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%q) succeeded", bad)
@@ -87,12 +87,12 @@ func TestExtraArgsRejected(t *testing.T) {
 
 func TestParseRunFlagsMessage(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
-	f, err := parseRunFlags([]string{"--message", "install wine\nuse python 3.12", "--", "-j", "4"})
+	f, err := parseRunFlags([]string{"--message", "install wine\nuse python 3.12", "gauntlet", "-j", "4"})
 	if err != nil || f.message != "install wine\nuse python 3.12" || strings.Join(f.gauntlet, " ") != "-j 4" {
 		t.Fatalf("parsed %+v, %v", f, err)
 	}
 	for _, bad := range [][]string{
-		{"--backend=ssh", "--host=box", "--message=hi"}, // no agent to read it
+		{"--backend=ssh", "--host=box", "--message=hi", "gauntlet"}, // no agent to read it
 		{"--message=\x1b[2Jclear"},
 		{"--message="},
 		{"--message=" + strings.Repeat("x", 4001)},

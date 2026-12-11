@@ -22,7 +22,7 @@ k0s token create --role=worker
 ```
 
 ```sh
-sortie up --profile=k0s --env-file=k0s.env --detach
+sortie run -d --env-file=k0s.env k0s
 ```
 
 Sortie checks for the token before provisioning and uploads it over SSH. The profile installs a pinned, SHA-256-verified k0s binary, writes the token to a mode-600 file and runs `k0s worker` under a host lock. Arguments after `--` go to the worker. Its data and kubelet directories are separate from the default installation’s.

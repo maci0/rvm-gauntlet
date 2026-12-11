@@ -17,7 +17,7 @@ import (
 
 func TestParseRunFlagsEdges(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", "")
-	f, err := parseRunFlags([]string{"--host", "me@box", "--backend=ssh"})
+	f, err := parseRunFlags([]string{"--host", "me@box", "--backend=ssh", "gauntlet"})
 	if err != nil || f.host != "me@box" || f.backend != "ssh" {
 		t.Errorf("space-valued flags: %+v, %v", f, err)
 	}
@@ -28,11 +28,11 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	// Empty/blank --backend= and --host= are usage errors, as are missing values;
 	// TestParseRunFlags also pins --backend=.
 	for _, bad := range [][]string{
-		{"--host"},     // missing value at end
-		{"--keep=x"},   // boolean with value
-		{"--backend="}, // blank value is an error, never the default; only an empty env value is unset
-		{"--host="},    // blank value is an error, never falls back to the default
-		{"--host=box", "--backend=agy"},
+		{"--host"},               // missing value at end
+		{"--keep=x", "gauntlet"}, // boolean with value
+		{"--backend="},           // blank value is an error, never the default; only an empty env value is unset
+		{"--host="},              // blank value is an error, never falls back to the default
+		{"--host=box", "--backend=agy", "gauntlet"},
 	} {
 		if _, err := parseRunFlags(bad); err == nil {
 			t.Errorf("parseRunFlags(%q) succeeded", bad)
@@ -202,9 +202,9 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 	}
 }
 
-// doctor checks what up needs for the chosen profile: only gauntlet needs
+// doctor checks what run needs for the chosen profile: only gauntlet needs
 // the GitHub token, microagent config and git identity, and it fails
-// outside a clean repo as up does.
+// outside a clean repo as run does.
 func TestDoctorFollowsProfile(t *testing.T) {
 	noGhStub(t)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

@@ -1,0 +1,130 @@
+package cli
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+)
+
+// run takes OPTIONS, then PROFILE, then the profile's arguments verbatim: a token after PROFILE that
+// looks like a sortie flag, or a "--", belongs to the profile.
+func TestRunPositionalProfile(t *testing.T) {
+	t.Setenv("SORTIE_BACKEND", "")
+	for _, tc := range []struct {
+		args        []string
+		profile     string // session.Profile: "" is gauntlet
+		profileFile string
+		rest        []string
+	}{
+		{[]string{"gauntlet"}, "", "", nil},
+		{[]string{"shell"}, remote.ProfileShell, "", nil},
+		{[]string{"--backend=ssh", "--host=box", "k0s", "a", "b"}, remote.ProfileK0s, "", []string{"a", "b"}},
+		{[]string{"gauntlet", "--backend", "x", "--detach", "-d", "--help"}, "", "", []string{"--backend", "x", "--detach", "-d", "--help"}},
+		{[]string{"gauntlet", "--", "-r", "project"}, "", "", []string{"--", "-r", "project"}},
+		{[]string{"--", "nomad", "x"}, remote.ProfileNomad, "", []string{"x"}},
+		{[]string{"./join.sh", "a b", "-o", "json"}, remote.ProfileCustom, "./join.sh", []string{"a b", "-o", "json"}},
+		{[]string{"/abs/path/run"}, remote.ProfileCustom, "/abs/path/run", nil},
+	} {
+		f, err := parseRunFlags(tc.args)
+		if err != nil {
+			t.Errorf("parseRunFlags(%q): %v", tc.args, err)
+			continue
+		}
+		if f.profile != tc.profile || f.profileFile != tc.profileFile || !slices.Equal(f.gauntlet, tc.rest) || f.detach || f.help {
+			t.Errorf("parseRunFlags(%q) = profile %q file %q args %q detach %v help %v; want %q %q %q", tc.args,
+				f.profile, f.profileFile, f.gauntlet, f.detach, f.help, tc.profile, tc.profileFile, tc.rest)
+		}
+	}
+	if f, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "gauntlet"}); err != nil || f.backend != "ssh" || f.host != "box" {
+		t.Errorf("options before PROFILE: %+v, %v", f, err)
+	}
+}
+
+func TestRunDetachShort(t *testing.T) {
+	for _, args := range [][]string{{"-d", "shell"}, {"--detach", "shell"}} {
+		if f, err := parseRunFlags(args); err != nil || !f.detach {
+			t.Errorf("parseRunFlags(%q) = detach %v, %v", args, f.detach, err)
+		}
+	}
+	if _, err := parseRunFlags([]string{"-d=yes", "shell"}); err == nil || !strings.Contains(err.Error(), "takes no value") {
+		t.Errorf("-d=yes: %v, want takes no value", err)
+	}
+}
+
+// -e KEY copies KEY from sortie's environment; a value on argv, an unset or empty KEY, and a value
+// the env file cannot carry are usage errors that never echo a value.
+func TestRunEnvKey(t *testing.T) {
+	t.Setenv("SORTIE_TEST_TOKEN", "tok")
+	t.Setenv("SORTIE_TEST_EMPTY", "")
+	t.Setenv("SORTIE_TEST_NL", "a\nb")
+	f, err := parseRunFlags([]string{"-e", "SORTIE_TEST_TOKEN", "-e=SORTIE_TEST_TOKEN", "--env", "PATH", "k0s"})
+	if err != nil || !slices.Equal(f.env, []string{"SORTIE_TEST_TOKEN", "SORTIE_TEST_TOKEN", "PATH"}) {
+		t.Fatalf("-e: %q, %v", f.env, err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-e", "SORTIE_TEST_TOKEN=hunter2", "k0s"}, "use -e NAME or --env-file"},
+		{[]string{"-e=SORTIE_TEST_TOKEN=hunter2", "k0s"}, "use -e NAME or --env-file"},
+		{[]string{"-e", "SORTIE_TEST_UNSET", "k0s"}, "SORTIE_TEST_UNSET is unset or empty"},
+		{[]string{"-e", "SORTIE_TEST_EMPTY", "k0s"}, "SORTIE_TEST_EMPTY is unset or empty"},
+		{[]string{"-e", "SORTIE_TEST_NL", "k0s"}, "line break"},
+		{[]string{"-e", "1BAD", "k0s"}, "not a variable name"},
+		{[]string{"-e"}, "needs a value"},
+		{[]string{"-e", "SORTIE_TEST_TOKEN", "shell"}, "not shell"},
+	} {
+		_, err := parseRunFlags(tc.args)
+		if _, ok := errors.AsType[usageError](err); !ok || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("parseRunFlags(%q) = %v, want a usage error with %q", tc.args, err, tc.want)
+		}
+		if err != nil && (strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "tok")) {
+			t.Errorf("parseRunFlags(%q) error carries a value: %v", tc.args, err)
+		}
+	}
+}
+
+func TestRunProfileErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "run needs a PROFILE"},
+		{[]string{"--detach"}, "run needs a PROFILE"},
+		{[]string{"--"}, "run needs a PROFILE"},
+		{[]string{"nope"}, "unknown profile"},
+		{[]string{"custom"}, "unknown profile"},
+		{[]string{""}, "unknown profile"},
+		{[]string{"--profile=k0s"}, "unknown flag"},
+		{[]string{"--profile-file=x.sh"}, "unknown flag"},
+		{[]string{"-x", "shell"}, "unknown flag"},
+		{[]string{"shell", "x"}, "takes no arguments"},
+		{[]string{"--env-file=e", "shell"}, "not shell"},
+		{[]string{"--image=alpine", "gauntlet"}, "for script profiles"},
+		{[]string{"--image=alpine", "shell"}, "for script profiles"},
+		{[]string{"--image=-v/:/x", "k0s"}, "container image"},
+	} {
+		_, err := parseRunFlags(tc.args)
+		if _, ok := errors.AsType[usageError](err); !ok || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("parseRunFlags(%q) = %v, want a usage error with %q", tc.args, err, tc.want)
+		}
+	}
+	if f, err := parseRunFlags([]string{"--help"}); err != nil || !f.help {
+		t.Errorf("run --help without PROFILE: %+v, %v", f, err)
+	}
+}
+
+// up is gone: any spelling exits 2 naming run and its shape, before anything else is checked.
+func TestUpRemoved(t *testing.T) {
+	st := session.Store{Dir: t.TempDir()}
+	for _, args := range [][]string{{"up"}, {"up", "--profile=shell"}, {"up", "--help"}, {"up", "--detach", "-o", "json"}, {"help", "up"}} {
+		out, errOut, code := runJSON(t, st, args...)
+		if code != 2 || out != "" || !strings.Contains(errOut, "sortie run [OPTIONS] PROFILE [ARGS...]") {
+			t.Errorf("%q: exit %d stdout %q stderr %q, want exit 2 naming run", args, code, out, errOut)
+		}
+	}
+}

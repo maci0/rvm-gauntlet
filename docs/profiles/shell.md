@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-    A["sortie up"]
+    A["sortie run shell"]
     B["Machine"]
     C["Interactive shell"]
     A -->|select backend| B
@@ -14,9 +14,9 @@ flowchart LR
 ```
 
 ```sh
-sortie up --profile=shell
+sortie run shell
 ```
 
-Sortie opens an SSH shell on the selected backend’s machine. The profile starts no background workload and produces no run log or exit marker. Use `--detach` to provision without attaching, then `sortie ssh ID` to reconnect or `sortie ssh ID hostname` to run one command.
+Sortie opens an SSH shell on the selected backend’s machine. The profile starts no background workload and produces no run log or exit marker. Use `-d` (`--detach`) to provision without attaching, then `sortie ssh ID` to reconnect or `sortie ssh ID hostname` to run one command.
 
 Exiting the shell leaves the session available. For a detached Grok VM, use the [keepalive](../backend/grok.md). Copy out needed files before releasing a cloud shell with `sortie rm --force ID`.

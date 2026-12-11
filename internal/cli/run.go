@@ -57,7 +57,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return err
 	}
 	if f.help {
-		a.cmdHelp("up")
+		a.cmdHelp("run")
 		return nil
 	}
 	// Validate the backend name (one map lookup) before the terminal check,
@@ -67,7 +67,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 	if _, err := backend.New(f.backend, f.options()); err != nil {
 		return usageErrf("%s", err.Error())
 	}
-	// start saves a session, so up gets dispatch's relative XDG_STATE_HOME
+	// start saves a session, so run gets dispatch's relative XDG_STATE_HOME
 	// gate here, after the usage checks, so usage errors (exit 2) and --help
 	// win as they do for the store commands.
 	if a.storeFromEnv {

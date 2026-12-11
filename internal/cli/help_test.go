@@ -12,7 +12,7 @@ import (
 
 // Commands whose help prints to stdout and returns nil, not an error.
 func TestSubcommandHelp(t *testing.T) {
-	for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "version", "wait", "rm", "update", "up", "doctor"} {
+	for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "version", "wait", "rm", "update", "run", "doctor"} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), []string{cmd, "--help"}); err != nil {
 			t.Errorf("%s --help: %v", cmd, err)
@@ -141,7 +141,7 @@ func TestFlagParseErrorPrintedOnce(t *testing.T) {
 
 // Every per-command help path prints the same header and a Usage line on stdout.
 func TestPerCommandHelpConsistent(t *testing.T) {
-	cmds := []string{"attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "doctor", "update", "up", "version"}
+	cmds := []string{"attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "doctor", "update", "run", "version"}
 	for _, cmd := range cmds {
 		for _, args := range [][]string{{cmd, "--help"}, {cmd, "-h"}, {"help", cmd}} {
 			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
@@ -203,7 +203,7 @@ func TestFlagHelpDoubleDash(t *testing.T) {
 func TestHelpColumnsAlign(t *testing.T) {
 	app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 	app.help()
-	app.cmdHelp("up")
+	app.cmdHelp("run")
 	for _, cmd := range []string{"wait", "rm", "update"} {
 		if err := app.dispatch(context.Background(), []string{cmd, "--help"}); err != nil {
 			t.Fatalf("%s --help: %v", cmd, err)
@@ -245,9 +245,9 @@ func TestHelpColumnsAlign(t *testing.T) {
 	}
 }
 
-// Nothing launches without up, and up forwards only what follows "--": a mistyped command or flag
-// fails before a machine starts instead of reaching the profile.
-func TestLaunchNeedsUpAndDashDash(t *testing.T) {
+// Nothing launches without run, and run forwards only what follows PROFILE: a mistyped command, flag
+// or profile fails before a machine starts instead of reaching the profile.
+func TestLaunchNeedsRun(t *testing.T) {
 	for _, args := range [][]string{{"--rm", "20261207-132529"}, {"-r", "doc"}, {"review"}, {"upgrade"}} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		var ue usageError
@@ -258,12 +258,12 @@ func TestLaunchNeedsUpAndDashDash(t *testing.T) {
 	for _, args := range [][]string{{"--revm-message=install foo"}, {"-r", "doc"}, {"--push"}, {"review", "--", "x"}} {
 		var ue usageError
 		if _, err := parseRunFlags(args); !errors.As(err, &ue) {
-			t.Errorf("up %q: got %v, want a usage error", args, err)
+			t.Errorf("run %q: got %v, want a usage error", args, err)
 		}
 	}
-	f, err := parseRunFlags([]string{"--detach", "--", "-r", "doc", "--keep"})
+	f, err := parseRunFlags([]string{"--detach", "gauntlet", "-r", "doc", "--keep"})
 	if err != nil || !f.detach || f.keep || strings.Join(f.gauntlet, " ") != "-r doc --keep" {
-		t.Errorf("--detach -- -r doc --keep: %+v, %v", f, err)
+		t.Errorf("--detach gauntlet -r doc --keep: %+v, %v", f, err)
 	}
 }
 
@@ -275,7 +275,7 @@ func TestLaunchNeedsUpAndDashDash(t *testing.T) {
 // help.
 func TestHelpSpellingsUniform(t *testing.T) {
 	for _, tok := range []string{"-h", "--h", "-help", "--help", "-h=x", "--h=x", "-help=x", "--help=x"} {
-		for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "doctor", "version", "wait", "rm", "update", "up"} {
+		for _, cmd := range []string{"attach", "logs", "status", "pull", "ssh", "ls", "list", "doctor", "version", "wait", "rm", "update", "run"} {
 			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 			if err := app.dispatch(context.Background(), []string{cmd, tok}); err != nil {
 				t.Errorf("%s %s: err = %v, want help (nil)", cmd, tok, err)

@@ -338,7 +338,7 @@ func TestNoGauntletSSH(t *testing.T) {
 	f := newFixture(t)
 	t.Chdir(t.TempDir())
 	t.Setenv("MICROAGENT_CONFIG", "unused-relative-config")
-	if err := f.run("up", "--profile=shell", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr); err != nil {
+	if err := f.run("run", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "shell"); err != nil {
 		t.Fatal(err)
 	}
 	all, err := f.app.Store.List()

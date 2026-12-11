@@ -4,22 +4,17 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ## Unreleased
 
+### Added
+
+- `ls -o json` items carry `dir`, the local checkout `pull` writes into, and `host`, the machine's `host:port` when sortie reaches it over SSH (`null` for a tailcat relay, whose address is a credential), so a dashboard can group machines by host and show where work lands.
+- `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`; gauntlet runs by its absolute path, so a `PATH` key cannot swap in another binary.
+
+### Changed
+
 - Clarify self-update messages on Windows and when the running build is ahead of the latest release.
 - Check every Geekbench download redirect before contacting its destination.
 - Update the Go toolchain to 1.27.5, `golang.org/x/net` to v0.64.0 and `github.com/pkg/sftp` to v1.13.13 for security fixes.
 - The Nomad profile omits env-file values from validation errors and the startup log.
-
-## Unreleased
-
-### Added
-
-- `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`; gauntlet runs by its absolute path, so a `PATH` key cannot swap in another binary.
-
-## Unreleased
-
-### Added
-
-- `ls -o json` items carry `dir`, the local checkout `pull` writes into, and `host`, the machine's `host:port` when sortie reaches it over SSH (`null` for a tailcat relay, whose address is a credential), so a dashboard can group machines by host and show where work lands.
 
 ## 0.16.0
 
@@ -46,6 +41,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ### Changed
 
+- Clarify self-update messages on Windows and when the running build is ahead of the latest release.
 - `up` reads `git status --porcelain=v2` up to the first path entry once the branch headers are in, instead of walking every entry of a large dirty tree.
 - `doctor`'s probes that leave the machine (GitHub token, git repo and identity, the Grok agent list, the SSH server probe) run concurrently with its local checks, so it waits for the slowest probe instead of their sum.
 - A session record whose `host_key` names any backend but `provider` is refused at load: only the provider backend writes one, and a pin replaces the `~/.ssh/known_hosts` check.
@@ -144,6 +140,7 @@ First release under the sortie name. Releases through 0.12.0 used the previous n
 
 ### Changed
 
+- Clarify self-update messages on Windows and when the running build is ahead of the latest release.
 - `rm` refuses to release a cloud machine it cannot reach, or one with no recorded address, since it cannot check the run or the checkout for unpushed work; `rm --force` releases it anyway.
 - `pull` drops `refs/remotes/sortie-<id>/*` refs for branches deleted on the machine.
 - `doctor --profile=NAME` checks what `up` needs for that profile; the git, microagent, token and identity checks apply to gauntlet, and a missing repository is a failed check (was a warning).

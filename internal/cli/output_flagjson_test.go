@@ -39,7 +39,7 @@ func TestFlagParseErrorJSONEnvelope(t *testing.T) {
 }
 
 // A global -o/--output after the command names itself and where it goes, on every command it is
-// misplaced on; where it is operand data (ssh's remote words, up's profile arguments) it stays data.
+// misplaced on; where it is operand data (ssh's remote words, run's profile arguments) it stays data.
 func TestMisplacedGlobalOutput(t *testing.T) {
 	st := session.Store{Dir: t.TempDir()}
 	for _, args := range [][]string{
@@ -53,7 +53,7 @@ func TestMisplacedGlobalOutput(t *testing.T) {
 		{"wait", "--interval", "1m", "-o", "json"},
 		{"status", "0101-000000", "-o", "json"},
 		{"update", "-c", "-o", "json"},
-		{"up", "--detach", "-o", "json"},
+		{"run", "--detach", "-o", "json"},
 		{"doctor", "-o", "json"},
 		{"version", "-o", "json"},
 		{"schema", "-o", "json"},
@@ -67,10 +67,11 @@ func TestMisplacedGlobalOutput(t *testing.T) {
 			t.Errorf("%v: exit %d stdout %q stderr %q, want a usage error naming the misplaced global flag", args, code, out, errOut)
 		}
 	}
-	// Data positions: ssh passes everything after the ID to the machine, up everything after --.
+	// Data positions: ssh passes everything after the ID to the machine, run everything after PROFILE.
 	for _, args := range [][]string{
 		{"ssh", "0101-000000", "-o", "json"},
-		{"up", "--detach", "--", "-o", "json"},
+		{"run", "--detach", "gauntlet", "-o", "json"},
+		{"run", "--detach", "--", "gauntlet", "-o", "json"},
 	} {
 		_, errOut, _ := runJSON(t, st, args...)
 		if strings.Contains(errOut, "is a global flag") {

@@ -15,16 +15,16 @@ import (
 // (and pass the --host pairing check), not fail as unknown or "host is for ssh, not SSH".
 func TestBackendNameCaseInsensitive(t *testing.T) {
 	t.Setenv("SORTIE_BACKEND", " SSH ")
-	f, err := parseRunFlags(nil)
+	f, err := parseRunFlags([]string{"gauntlet"})
 	if err != nil || f.backend != "ssh" {
 		t.Errorf("env SSH: %+v, %v", f, err)
 	}
 	t.Setenv("SORTIE_BACKEND", "")
-	f, err = parseRunFlags([]string{"--backend=GROK"})
+	f, err = parseRunFlags([]string{"--backend=GROK", "gauntlet"})
 	if err != nil || f.backend != "grok" {
 		t.Errorf("flag GROK: %+v, %v", f, err)
 	}
-	f, err = parseRunFlags([]string{"--backend=SSH", "--host=box"})
+	f, err = parseRunFlags([]string{"--backend=SSH", "--host=box", "gauntlet"})
 	if err != nil || f.backend != "ssh" || f.host != "box" {
 		t.Errorf("SSH+host: %+v, %v", f, err)
 	}
@@ -69,7 +69,7 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 	t.Setenv("SORTIE_SSH_KEY", filepath.Join(home, "missing-key"))
 	t.Setenv("SORTIE_BACKEND", "")
 	app := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: filepath.Join(home, "state")}}
-	f, err := parseRunFlags([]string{"--backend=ssh", "--host=box"})
+	f, err := parseRunFlags([]string{"--backend=ssh", "--host=box", "gauntlet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestPrepareValidatesSSHKey(t *testing.T) {
 
 	// Cloud backend: the key file is the only credential, so a missing private
 	// key fails before the .pub is read.
-	f, err = parseRunFlags([]string{"--backend=grok"})
+	f, err = parseRunFlags([]string{"--backend=grok", "gauntlet"})
 	if err != nil {
 		t.Fatal(err)
 	}
