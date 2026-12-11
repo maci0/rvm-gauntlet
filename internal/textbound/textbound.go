@@ -57,7 +57,7 @@ func Snippet(s string) string { return strings.TrimSpace(stripControlsString(s))
 // separately.
 func HasControl(s string) bool {
 	for _, r := range s {
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !(r >= 0xfe00 && r <= 0xfe0f) && !(r >= 0xe0100 && r <= 0xe01ef) {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormat(r) && !isVariationSelector(r) {
 			return true
 		}
 	}
@@ -192,7 +192,6 @@ func isFormat(r rune) bool {
 // which neither the stdlib nor x/text exposes, and waits for an
 // authoritative source rather than a hand-copied table.
 func isGraphemeTailRune(r rune) bool {
-	// Hangul vowel/trailing jamo, emoji skin-tone modifiers.
 	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) ||
 		(r >= 0x1160 && r <= 0x11ff) || (r >= 0x1f3fb && r <= 0x1f3ff)
 }
@@ -478,16 +477,15 @@ func dropRune(r rune) bool {
 	return (r < 0x20 && r != '\t') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
 }
 
+// isVariationSelector reports the emoji variation selector ranges: HasControl
+// lets them through, and HasVariationSelector refuses them.
+func isVariationSelector(r rune) bool {
+	return (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef)
+}
+
 // HasVariationSelector reports whether s carries a variation selector
 // (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
 // distinct code point, so "bo" + U+FE0F is not the login "bo". HasControl
 // allows them for emoji, so a caller that refuses them (a login user or agent
 // name, a provider handle) asks here.
-func HasVariationSelector(s string) bool {
-	for _, r := range s {
-		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
-			return true
-		}
-	}
-	return false
-}
+func HasVariationSelector(s string) bool { return strings.ContainsFunc(s, isVariationSelector) }
