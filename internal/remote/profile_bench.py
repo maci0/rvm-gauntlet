@@ -189,13 +189,21 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
             default=("", "unknown"),
         )[1]
         st = os.statvfs(real)
+        unit = fs_block_size(st)
         facts.append({
             "path": redact_home(path),
             "type": fstype,
-            "total_bytes": st.f_blocks * st.f_frsize,
-            "free_bytes": st.f_bavail * st.f_frsize,
+            "total_bytes": st.f_blocks * unit,
+            "free_bytes": st.f_bavail * unit,
         })
     return facts
+
+
+def fs_block_size(st: os.statvfs_result) -> int:
+    """Bytes per filesystem block: st.f_frsize, else st.f_bsize. Some FUSE and network mounts
+    report f_frsize 0, and blocks times it would save a real disk as total 0 bytes; df falls
+    back the same way."""
+    return st.f_frsize or st.f_bsize
 
 
 def parse_cpu_model(text: str) -> str:

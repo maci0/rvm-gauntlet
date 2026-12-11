@@ -52,6 +52,7 @@ publish a tag with no section here.
 
 ### Fixed
 
+- The `bench` profile's `df` facts fall back to `f_bsize` when a mount reports `f_frsize` 0, so a `/var/tmp` on such a filesystem no longer saves a real disk as 0 total and 0 free bytes.
 - The `bench` profile names a Geekbench step that fails with any error in its `errors` like any other step, so the CPU, memory, disk and HTTPS numbers measured before it still print instead of a traceback with no report line.
 - A `bench` Geekbench run that exits non-zero keeps no score: a score it printed is a partial
   number of a step that did not finish, dropped as every other failed step's metrics are.
