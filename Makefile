@@ -316,6 +316,7 @@ check:
 # targets killed before recording a result, dump their buffered logs. Release
 # LDFLAGS expose -ldflags or stripped-symbol errors before tagging; VERSION stays dev.
 cross:
+	@command -v python3 >/dev/null || { echo "make cross: python3 not found on PATH; the per-target timing summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.cross.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
 	pids=""; \
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \

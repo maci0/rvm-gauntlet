@@ -8,6 +8,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 - The geekbench profile raises `vm.max_map_count` to 262144 for the run and restores it, since Geekbench 6.7.1 crashed at the kernel default. An unlicensed run, which prints only its result URL, is a result instead of an error.
 - `rm` on a k0s session stops the worker and runs `k0s reset`, so no pod containers or k0s containerd keep running on a machine that outlives the session (an SSH server). k0s logs go straight to the run log, and an orphaned containerd can no longer hold the host lock.
+- `make cross` without `python3` on PATH now names the missing prerequisite up front, like `make test`, `make race` and `make check`, instead of five `python3: not found` lines from the per-target timing summaries.
 
 ## 0.18.0
 
