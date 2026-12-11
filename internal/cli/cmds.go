@@ -33,7 +33,7 @@ import (
 )
 
 const (
-	// probeTimeout bounds one reachability or state check in ls, status, wait, rm and doctor.
+	// probeTimeout bounds one reachability or state check in ls, status, wait, prune, rm and doctor.
 	probeTimeout = time.Minute
 	// pullTimeout bounds pull's bundle stream, so a stalled machine cannot pin it.
 	pullTimeout = 15 * time.Minute
