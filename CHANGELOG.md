@@ -45,6 +45,8 @@ publish a tag with no section here.
 
 ### Fixed
 
+- `rm`'s work check queries a SHA-256 repository's 64-digit commit and tree ids like 40-digit ones, so work `pull` already fetched no longer reads as machine-only and plain `rm` removes the session.
+- An upload interrupted by cancellation or a dropped connection no longer leaves its staged `.sortie-upload-*` temp in the session directory: the remote shell's EXIT trap removes it, where the local cleanup needed the connection cancellation had just closed.
 - `rm`'s work check counts commits, not the `<tree> uncommitted changes` marker line beside them, so a machine with exactly 4096 not-on-remote commits and uncommitted changes is listed, refused for its work and its SHAs recorded under `--force`, instead of read as over the cap and recorded as `unchecked:`.
 - Under `-o json`, a flag-parse error from `wait`, `rm` or `update` prints only the error envelope, naming the bad flag, instead of the flag package's usage prose before it; `-o`/`--output` after the command names itself a global flag and its place (`sortie -o json ls`) instead of failing as unknown.
 - `sortie schema` declares `io` and the kinds every command reports (`usage`, `io`, `interrupted`, `internal`); `sortie schema list` prints `ls`'s entry.

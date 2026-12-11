@@ -65,7 +65,7 @@ func HasControl(s string) bool {
 }
 
 // IsHex reports whether s is nonempty and all hex digits (shared by
-// session.Base, 7..64 digits, and cmds' SHA filter, exactly 40).
+// session.Base, 7..64 digits, and cmds' full 40/64-digit object ids).
 func IsHex(s string) bool {
 	if s == "" {
 		return false
@@ -124,8 +124,13 @@ var newlineToSpace = strings.NewReplacer("\n", " ")
 // escape repaint the terminal. Snippet keeps newlines for callers that
 // split by line.
 func SingleLine(s string) string {
+	s = Snippet(s)
+	if !strings.ContainsRune(s, '\n') {
+		// No newline to collapse: Replace would copy the whole line for nothing.
+		return strings.TrimSpace(s)
+	}
 	// Trim again so an edge newline does not become a stray space.
-	return strings.TrimSpace(newlineToSpace.Replace(Snippet(s)))
+	return strings.TrimSpace(newlineToSpace.Replace(s))
 }
 
 // TrimEnvToken trims surrounding Unicode whitespace and invisible format

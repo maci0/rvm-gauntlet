@@ -847,7 +847,15 @@ func uploadCmd(q, tmp string, mode os.FileMode) string {
 	// reject a file operand: sync FILE, whole-system sync, python3 fsync,
 	// perl IO::Handle sync. The directory target comes from dirname of the
 	// already-quoted path, never spliced.
-	return fmt.Sprintf(`umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && `+
+	//
+	// The EXIT trap removes the staged temp when a step fails and when the
+	// connection dies mid-upload: cancelling ctx closes it (RunCtx), so
+	// sshd SIGHUPs this shell before upload logic can remove the temp, and
+	// the caller's cleanup run needs that same dead connection. tmp reaches
+	// the trap through $SORTIE_UPLOAD_TMP, never spliced into the trap
+	// string: it is quoted remote.Path output, so nesting it breaks the
+	// quoting. On success the temp is gone and the rm is a no-op.
+	return fmt.Sprintf(`SORTIE_UPLOAD_TMP=%[2]s && trap 'rm -f "$SORTIE_UPLOAD_TMP"' EXIT && umask 077 && mkdir -p "$(dirname %[1]s)" && cat > %[2]s && chmod %[3]o %[2]s && `+
 		`(sync %[2]s 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" %[2]s || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' %[2]s) && `+
 		`{ mv -f %[2]s %[1]s 2>/dev/null || cp %[2]s %[1]s; } && `+
 		`(sync "$(dirname %[1]s)" 2>/dev/null || sync 2>/dev/null || python3 -c "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)" "$(dirname %[1]s)" || perl -e 'open(F, $ARGV[0]) or exit 1; F->sync()' "$(dirname %[1]s)")`, q, tmp, mode)

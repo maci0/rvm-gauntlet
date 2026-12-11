@@ -62,7 +62,7 @@ func TestUploadFailsWithoutSync(t *testing.T) {
 // command must fail, not fall through to the cp fallback and ack.
 func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 	bin := t.TempDir()
-	for _, tool := range []string{"sh", "cat", "mkdir", "dirname", "mv", "cp", "sync"} {
+	for _, tool := range []string{"sh", "cat", "mkdir", "dirname", "mv", "cp", "rm", "sync"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("%s not installed", tool)
@@ -84,5 +84,11 @@ func TestUploadStepFailureDoesNotPublish(t *testing.T) {
 	}
 	if _, err := os.Stat(dst); err == nil {
 		t.Error("upload with failing chmod published the destination")
+	}
+	// The remote shell's EXIT trap removes the staged temp: a cancelled
+	// upload cannot rely on UploadCtx's cleanup run, which needs the same
+	// connection cancellation closed.
+	if _, err := os.Stat(tmp); err == nil {
+		t.Error("upload with failing chmod left the staged temp behind")
 	}
 }

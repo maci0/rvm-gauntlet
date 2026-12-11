@@ -65,10 +65,10 @@ func ProfileScript(name string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// profileNames is Profiles' list, built once at init: Profiles runs per loaded
-// session (KnownProfile in session.validate), and rebuilding the ReadDir plus
-// sort on every call is work the embedded set never changes. Profiles clones it,
-// so callers may still edit what they get.
+// profileNames is Profiles' list, built once at init: KnownProfile runs per loaded
+// session (session.validate), and rebuilding the ReadDir plus sort on every call
+// is work the embedded set never changes. Profiles clones it, so callers may
+// still edit what they get.
 var profileNames = func() []string {
 	names := []string{ProfileGauntlet, ProfileShell, ProfileCustom, ProfileGeekbench}
 	entries, _ := profiles.ReadDir(".") // embedded: cannot fail
