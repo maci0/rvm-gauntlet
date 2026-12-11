@@ -92,8 +92,9 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 		t.Fatalf("stdout has %d lines, want only the JSON report: %q", len(lines), r.stdout)
 	}
 	var report struct {
-		Profile string `json:"profile"`
-		Scale   string `json:"scale"`
+		Profile string   `json:"profile"`
+		Scale   string   `json:"scale"`
+		Skipped []string `json:"skipped"`
 		System  struct {
 			VCPUs       int    `json:"vcpus"`
 			MemTotalKiB int    `json:"mem_total_kib"`
@@ -116,6 +117,11 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	}
 	if report.Profile != "bench" || report.Scale != "small" {
 		t.Errorf("profile %q scale %q", report.Profile, report.Scale)
+	}
+	// BENCH_SKIP_NET=1: the saved line must name the step it skipped, so a report with no
+	// HTTPS metrics is not read as a run that measured fewer steps.
+	if len(report.Skipped) != 1 || report.Skipped[0] != "https" {
+		t.Errorf("skipped %v, want [https]", report.Skipped)
 	}
 	s := report.System
 	if s.VCPUs < 1 || s.MemTotalKiB < 1 || s.Uname != "Linux x86_64" {
@@ -238,7 +244,8 @@ func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
 		name, line, want string
 	}{
 		{"status", "code=503 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "HTTP 503, want 200"},
-		{"short", "code=200 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "1048576-byte asset floor"},
+		{"short", "code=200 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "want the pinned 20873516-byte asset"},
+		{"other-body", "code=200 bytes=30000000 Bps=0 first_byte_s=0.01 total_s=0.02", "want the pinned 20873516-byte asset"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			stub := stubDir(t, map[string]string{"curl": "echo '" + c.line + "'\n"})
@@ -253,6 +260,53 @@ func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
 				t.Errorf("a refused download was reported as a rate: %q", r.stdout)
 			}
 		})
+	}
+}
+
+// TestBenchGeekbenchScorelessRunRefused seeds a geekbench6 that exits 0, as a workload that
+// refused or aborted does inside a zero exit: a run that printed no score is a Geekbench
+// error, not a saved result with none. The scored run proves the check accepts a real one.
+func TestBenchGeekbenchScorelessRunRefused(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const probe = `import os, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+def seed(body):
+    d = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, "geekbench6")
+    with open(p, "w") as f:
+        f.write("#!/bin/sh\n" + body)
+    os.chmod(p, 0o755)
+
+seed('echo "Single-Core Score 1234"\necho "Multi-Core Score 5678"\n')
+got = profile_bench.run_geekbench("", "")
+if (got.get("single_core_score"), got.get("multi_core_score")) != (1234, 5678):
+    print("scores", got)
+    sys.exit(1)
+seed('echo "Geekbench 6 aborted"\n')
+try:
+    profile_bench.run_geekbench("", "")
+except OSError as err:
+    if "single_core_score" not in str(err):
+        print("error message", err)
+        sys.exit(1)
+else:
+    print("a run with no score was accepted")
+    sys.exit(1)
+`
+	cmd := exec.Command(py, "-c", probe, dir)
+	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("geekbench score check: %v: %s", err, out)
 	}
 }
 

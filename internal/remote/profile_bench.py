@@ -6,8 +6,8 @@ Human-readable lines go to stderr (same names as the documented recipe); the las
 line is one JSON object with system facts, the workload sizes, this script's SHA-256 (so a
 saved run names the code that made it) and every metric (name, unit, value).
 Linux x86_64 only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the documented
-recipe does, so its numbers stay comparable. A download that is not HTTP 200 or is under
-1 MiB is reported in errors, never as a rate.
+recipe does, so its numbers stay comparable. A download that is not HTTP 200 or not the
+pinned asset's exact size is reported in errors, never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
@@ -46,9 +46,10 @@ HASH_BLOCK = 4 * MiB
 DOWNLOAD_URL = "https://github.com/maci0/sortie/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
 CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
 CURL_TIMEOUT_S = 45
-# The pinned asset is 20,873,516 bytes (docs/vm-benchmarks.md). A response far under that is
-# an error page or a cut transfer, so it is refused instead of reported as a download rate.
-DOWNLOAD_MIN_BYTES = 1 << 20
+# The pinned asset is 20,873,516 bytes (docs/vm-benchmarks.md). Any other size is a
+# different body (an error page, a cut transfer), so it is refused instead of reported as a
+# download rate: a rate over another body is not the measurement the table names.
+DOWNLOAD_BYTES = 20873516
 
 # Geekbench 6.7.1 Linux tarball from Primate Labs' CDN. SHA-256 pinned at first download on
 # 2026-12-09, not vendor-published (Primate Labs publishes no checksum).
@@ -236,8 +237,8 @@ def curl_fields(report: str) -> dict[str, str]:
     nbytes = int(fields["bytes"])
     if code != 200:
         raise OSError(f"HTTP {code}, want 200")
-    if nbytes < DOWNLOAD_MIN_BYTES:
-        raise OSError(f"downloaded {nbytes} bytes, under the {DOWNLOAD_MIN_BYTES}-byte asset floor")
+    if nbytes != DOWNLOAD_BYTES:
+        raise OSError(f"downloaded {nbytes} bytes, want the pinned {DOWNLOAD_BYTES}-byte asset")
     return fields
 
 
@@ -245,7 +246,8 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
     if shutil.which("curl") is None:
         raise OSError("curl is not on PATH")
     out = subprocess.run(
-        ["curl", "-qfsSL", "--max-time", str(CURL_TIMEOUT_S), "-o", "/dev/null", "-w", CURL_FORMAT, DOWNLOAD_URL],
+        ["curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2",
+         "--max-time", str(CURL_TIMEOUT_S), "-o", "/dev/null", "-w", CURL_FORMAT, DOWNLOAD_URL],
         check=False, stdout=subprocess.PIPE, text=True,
     )
     say(f"HTTPS {out.stdout.strip()}")
@@ -325,6 +327,11 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         score = re.search(rf"{kind}-Core Score\s+(\d+)", text)
         if score:
             result[f"{kind.lower()}_core_score"] = int(score.group(1))
+    missing = [k for k in ("single_core_score", "multi_core_score") if k not in result]
+    if proc.returncode == 0 and missing:
+        # Exit 0 with no score is a run that did none of the work (a refused or aborted
+        # workload): reporting it as a Geekbench result saves a result with no score.
+        raise OSError(f"geekbench6 --cpu exited 0 without {', '.join(missing)}")
     return result
 
 
@@ -366,6 +373,9 @@ def main() -> int:
             errors["disk"] = redact_home(str(err))
             say(f"DISK_ERROR {redact_home(str(err))}")
         if os.environ.get("BENCH_SKIP_NET") == "1":
+            # Named in the report too: a saved line without the HTTPS metrics must say it
+            # skipped them, not read as a run that measured fewer steps.
+            report["skipped"] = ["https"]
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
             try:
