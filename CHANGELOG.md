@@ -8,6 +8,12 @@ Releases are tagged `vX.Y.Z`; the tag, embedded version string and
 section here match, and `.github/workflows/release.yml` refuses to
 publish a tag with no section here.
 
+## Unreleased
+
+### Changed
+
+- `ls` no longer dials each running cloud machine to re-read its installed versions; it shows the versions recorded at launch. The ssh backend still refreshes them over the status connection it already opens. On a Grok fleet this drops `ls` from one relay SSH dial per running machine (~4 s each) to the status calls alone.
+
 ## 0.16.0
 
 ### Added
