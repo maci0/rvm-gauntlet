@@ -16,7 +16,8 @@ import (
 // real clone (local path) with a delay to widen the race window.
 func TestSetupCloneRaceConverges(t *testing.T) {
 	machineOnly(t)
-	if _, err := exec.LookPath("git"); err != nil {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
 		t.Skip("git needed for the clone race")
 	}
 	home := t.TempDir()
@@ -39,47 +40,23 @@ func TestSetupCloneRaceConverges(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	realGit, _ := exec.LookPath("git")
 	stub := "#!/bin/bash\n" +
 		"if [ \"$1\" = clone ]; then sleep 0.3; exec " + realGit + " clone -q --branch main " + src + " \"${@: -1}\"; fi\n" +
 		"if [ \"$1\" = remote ]; then echo \"https://github.com/o/r.git\"; exit 0; fi\n" +
 		"exit 0\n"
-	for _, name := range []string{"git", "tmux", "curl", "sha256sum"} {
-		body := []byte(stub)
-		if name == "tmux" {
-			body = []byte("#!/bin/bash\nif [ \"$1\" = has-session ]; then exit 1; fi\nexit 0\n")
-		} else if name != "git" {
-			body = []byte("#!/bin/bash\nexit 0\n")
-		}
-		if err := os.WriteFile(filepath.Join(bin, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	d := filepath.Join(home, ".sortie", "id9")
-	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	work := filepath.Join(home, ".sortie", "id9", "r")
-	for name, body := range map[string][]byte{
-		"setup.sh": Setup(),
-		"vars": Vars{ID: "id9", Dir: d, Repo: "o/r", Branch: "main",
-			Workdir: "~/.sortie/id9/r"}.Render(),
+	for name, body := range map[string]string{
+		"git": stub, "tmux": "#!/bin/bash\nif [ \"$1\" = has-session ]; then exit 1; fi\nexit 0\n",
+		"curl": "#!/bin/bash\nexit 0\n", "sha256sum": "#!/bin/bash\nexit 0\n",
 	} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	setup := func() error {
-		cmd := exec.Command("bash", filepath.Join(d, "setup.sh"))
-		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
-		_, err := cmd.CombinedOutput()
-		return err
-	}
-	errs := make(chan error, 2)
-	go func() { errs <- setup() }()
-	go func() { errs <- setup() }()
-	for range 2 {
-		if err := <-errs; err != nil {
+	d, setup := setupSession(t, home, bin, "id9", Vars{Repo: "o/r", Branch: "main",
+		Workdir: "~/.sortie/id9/r"})
+	work := filepath.Join(d, "r")
+	for _, err := range racing(setup) {
+		if err != nil {
 			t.Fatalf("racing setup.sh: %v (loser must converge, not fail on the winner's checkout)", err)
 		}
 	}

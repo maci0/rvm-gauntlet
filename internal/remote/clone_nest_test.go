@@ -66,31 +66,11 @@ func TestSetupCloneStaleBreakDoesNotNest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d := filepath.Join(home, ".sortie", "idn")
-	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	d, setup := setupSession(t, home, bin, "idn", Vars{Repo: "o/r", Branch: "main",
+		Workdir: "~/.sortie/idn/r"})
 	work := filepath.Join(d, "r")
-	for name, body := range map[string][]byte{
-		"setup.sh": Setup(),
-		"vars": Vars{ID: "idn", Dir: d, Repo: "o/r", Branch: "main",
-			Workdir: "~/.sortie/idn/r"}.Render(),
-	} {
-		if err := os.WriteFile(filepath.Join(d, name), body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	setup := func() error {
-		cmd := exec.Command("bash", filepath.Join(d, "setup.sh"))
-		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
-		_, err := cmd.CombinedOutput()
-		return err
-	}
-	errs := make(chan error, 2)
-	go func() { errs <- setup() }()
-	go func() { errs <- setup() }()
-	for range 2 {
-		if err := <-errs; err != nil {
+	for _, err := range racing(setup) {
+		if err != nil {
 			t.Fatalf("racing setup.sh: %v (both must converge on one checkout)", err)
 		}
 	}
