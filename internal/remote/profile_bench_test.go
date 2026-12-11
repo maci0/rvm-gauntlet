@@ -508,6 +508,73 @@ if report["metrics"]:
 	probePython(t, "empty steps", []string{"HOME=" + t.TempDir()}, probe)
 }
 
+// TestBenchIncompleteStepDropsItsMetrics runs the report path with the CPU step returning after
+// one of its two metrics: the step is named in errors, and the number it did record is dropped,
+// so a reader taking the metrics list alone never reads a failed step's partial result as the
+// workload's.
+func TestBenchIncompleteStepDropsItsMetrics(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	const probe = `import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+def half_cpu(metrics, scale, cpus):
+    profile_bench.metric(metrics, "cpu_sha256_1_thread", "MiB/s", 1806.46, "CPU_1_MiBps")
+
+profile_bench.bench_cpu = half_cpu
+for name in ("bench_memory", "bench_disk"):
+    setattr(profile_bench, name, lambda *a, **k: None)
+os.environ["BENCH_SCALE"] = "small"
+os.environ["BENCH_SKIP_NET"] = "1"
+os.environ.pop("GEEKBENCH", None)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+    profile_bench.main()
+report = json.loads(buf.getvalue().strip().splitlines()[-1])
+if report["errors"].get("cpu") != "recorded no cpu_sha256_all_vcpus":
+    print("cpu error", report["errors"])
+    sys.exit(1)
+if [m["name"] for m in report["metrics"]]:
+    print("a half-recorded step kept its metric", report["metrics"])
+    sys.exit(1)
+`
+	probePython(t, "half-recorded step", []string{"HOME=" + t.TempDir()}, probe)
+}
+
+// TestBenchUnreadableEndLoadAverageNamed runs the report path with the load average unreadable on
+// both sides: the reading is saved empty rather than left out, so a report whose second reading
+// failed is not read as one written before the field existed, and the stderr line names the
+// reason.
+func TestBenchUnreadableEndLoadAverageNamed(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	const probe = `import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+profile_bench.load_average = lambda *a, **k: []
+for name in ("bench_cpu", "bench_memory", "bench_disk"):
+    setattr(profile_bench, name, lambda *a, **k: None)
+os.environ["BENCH_SCALE"] = "small"
+os.environ["BENCH_SKIP_NET"] = "1"
+os.environ.pop("GEEKBENCH", None)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+    profile_bench.main()
+system = json.loads(buf.getvalue().strip().splitlines()[-1])["system"]
+if system.get("loadavg_end", "left out") != []:
+    print("loadavg_end", system.get("loadavg_end", "<left out>"))
+    sys.exit(1)
+if system.get("loadavg", "left out") != []:
+    print("loadavg", system.get("loadavg", "<left out>"))
+    sys.exit(1)
+`
+	probePython(t, "unreadable end load average", []string{"HOME=" + t.TempDir()}, probe)
+}
+
 func TestBenchProfileRejectsEnv(t *testing.T) {
 	for _, c := range []struct {
 		env  []string

@@ -551,6 +551,13 @@ def unrecorded(errors: dict[str, str], metrics: list[dict[str, Any]],
     return out
 
 
+def drop_step_metrics(metrics: list[dict[str, Any]], step: str) -> None:
+    """Remove a step's metrics, as run_step does for one that raised: a step named in errors
+    leaves no number behind, so every metric in the report belongs to a step that completed."""
+    names = set(STEP_METRICS[step])
+    metrics[:] = [m for m in metrics if m["name"] not in names]
+
+
 def run_step(errors: dict[str, str], name: str, step: Callable[[], Any],
              metrics: list[dict[str, Any]] | None = None) -> None:
     """Run one timed step, naming a failure instead of ending the run: a report naming the steps
@@ -620,14 +627,17 @@ def main() -> int:
         for step, message in unrecorded(errors, metrics, steps).items():
             errors[step] = message
             say(f"{step.upper()}_ERROR {message}")
+            drop_step_metrics(metrics, step)
         # The timed steps are done: the same readings again, so a saved rate can say whether
         # another tenant's work arrived while they ran. The load average moves over a minute,
         # far slower than these steps, so the CPU window names the busy and stolen seconds
         # inside them. Read before the Geekbench step, whose own load would be a high value.
         record_cpu_window(report, window_start, cpu_seconds(), time.perf_counter() - window_wall)
         end_load = load_average()
+        # Saved even when the reading failed, empty: load_average names the reason on stderr,
+        # and a report without the field reads as one written before it existed.
+        report["system"]["loadavg_end"] = end_load
         if end_load:
-            report["system"]["loadavg_end"] = end_load
             say(f"LOADAVG_END {' '.join(f'{v:.2f}' for v in end_load)}")
     code = 0
     if geekbench:
