@@ -654,6 +654,9 @@ func syncFile(path string) error {
 	return textbound.RedactFSErr(cerr)
 }
 
+// grokAgentStates reads every listed Grok agent's state in one call; tests swap it.
+var grokAgentStates = backend.GrokAgentStates
+
 func (a *App) list(ctx context.Context) error {
 	all, err := a.Store.List()
 	if err != nil {
@@ -676,20 +679,27 @@ func (a *App) list(ctx context.Context) error {
 	for i := range states {
 		states[i] = backend.Unknown
 	}
-	var grokStates map[string]backend.Status
 	var grokCount int
 	for _, s := range all {
 		if s.Backend == "grok" {
 			grokCount++
 		}
 	}
-	if grokCount > listProbes {
-		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		grokStates, err = backend.GrokAgentStates(pctx)
-		cancel()
-		if err != nil {
-			fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
-		}
+	// Two or more Grok sessions share one account listing, read beside the
+	// pool: Grok RPC latency swings by seconds, so N parallel per-agent reads
+	// wait for the slowest of N.
+	var grokStates map[string]backend.Status
+	var grokErr error
+	grokDone := make(chan struct{})
+	if grokCount > 1 {
+		go func() {
+			defer close(grokDone)
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			defer cancel()
+			grokStates, grokErr = grokAgentStates(pctx)
+		}()
+	} else {
+		close(grokDone)
 	}
 	// Fixed worker pool: a goroutine per session would grow without bound
 	// as the store accumulates sessions.
@@ -700,15 +710,6 @@ func (a *App) list(ctx context.Context) error {
 		wg.Go(func() {
 			for i := range jobs {
 				if ctx.Err() != nil {
-					continue
-				}
-				if grokCount > listProbes && all[i].Backend == "grok" {
-					if state, ok := grokStates[all[i].Agent]; ok {
-						states[i] = state
-						if state == backend.Running {
-							a.refreshVersions(ctx, all[i])
-						}
-					}
 					continue
 				}
 				b, err := backendFor(all[i])
@@ -741,10 +742,54 @@ func (a *App) list(ctx context.Context) error {
 					v.Close()
 					continue
 				}
-				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-				states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
-				cancel()
-				if states[i] == backend.Running {
+				// A cloud machine's state comes from the provider API, so its
+				// version dial runs beside that read while it is pending. Not
+				// provider or ssh sessions: their machines may answer SSH
+				// while stopped.
+				listed := all[i].Backend == "grok" && grokCount > 1
+				ahead := b.Cloud() && all[i].Gauntlet()
+				if listed {
+					select {
+					case <-grokDone:
+						ahead = false
+					default:
+					}
+				}
+				var dialed <-chan *vm.VM
+				var stopDial context.CancelFunc
+				if ahead {
+					dialed, stopDial = dialAhead(ctx, all[i])
+				}
+				read := true
+				if listed {
+					<-grokDone
+					st, ok := grokStates[all[i].Agent]
+					// Over listProbes the listing is the only read. Otherwise
+					// an agent it lacks (archived agents are not listed) or
+					// reports Unknown is read alone, which names the cause.
+					if ok && st != backend.Unknown || grokCount > listProbes {
+						read = false
+						if ok {
+							states[i] = st
+						}
+					}
+				}
+				if read {
+					pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+					states[i], probeErrs[i] = backend.StatusErrOf(pctx, b, all[i])
+					cancel()
+				}
+				switch {
+				case dialed != nil && states[i] == backend.Running:
+					a.refreshVersionsDialed(ctx, dialed, stopDial, all[i])
+				case dialed != nil:
+					stopDial()
+					go func() {
+						if v := <-dialed; v != nil {
+							v.Close()
+						}
+					}()
+				case states[i] == backend.Running:
 					a.refreshVersions(ctx, all[i])
 				}
 			}
@@ -760,6 +805,10 @@ feed:
 	}
 	close(jobs)
 	wg.Wait()
+	<-grokDone
+	if grokErr != nil && grokCount > listProbes {
+		fmt.Fprintln(a.Err, "warning: Grok fleet status unavailable; reporting unknown")
+	}
 	// One warning per failed probe, after the join so lines do not
 	// interleave. A cancelled ctx explains Unknown rows itself.
 	if ctx.Err() == nil {
@@ -813,6 +862,36 @@ func (a *App) refreshVersions(ctx context.Context, s *session.Session) {
 	defer cancel()
 	v, err := vm.Dial(ctx, connOf(s))
 	if err != nil {
+		return
+	}
+	defer v.Close()
+	a.refreshVersionsOn(ctx, v, s)
+}
+
+// dialAhead starts refreshVersions' dial before the machine state is known.
+// The caller passes both results to refreshVersionsDialed, or calls stop and
+// closes the VM it receives (nil when the dial failed).
+func dialAhead(ctx context.Context, s *session.Session) (<-chan *vm.VM, context.CancelFunc) {
+	dctx, stop := context.WithCancel(ctx)
+	dialed := make(chan *vm.VM, 1)
+	go func() {
+		v, err := vm.Dial(dctx, connOf(s))
+		if err != nil {
+			v = nil
+		}
+		dialed <- v
+	}()
+	return dialed, stop
+}
+
+// refreshVersionsDialed is refreshVersions over dialAhead's connection, with
+// the same versionProbeTimeout budget counted from the state read.
+func (a *App) refreshVersionsDialed(ctx context.Context, dialed <-chan *vm.VM, stop context.CancelFunc, s *session.Session) {
+	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
+	defer cancel()
+	context.AfterFunc(ctx, stop)
+	v := <-dialed
+	if v == nil {
 		return
 	}
 	defer v.Close()
