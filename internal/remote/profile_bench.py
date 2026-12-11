@@ -207,17 +207,23 @@ def parse_cpu_model(text: str) -> str:
     return "unknown"
 
 
-def load_average() -> list[float]:
+def load_average(path: str = "/proc/loadavg") -> list[float]:
     """1/5/15-minute load average, read before the timed steps and again after them: every rate
     here is wall time, so another tenant's work reads as this machine being slower. Its own
     averaging window is far longer than the run, so the CPU window below is what shows work
-    arriving mid-run. Unreadable is named, so a saved report is not read as an older one."""
+    arriving mid-run. Unreadable or not a finite number is named, so a saved report holds no
+    bare NaN/Infinity (not JSON) and is not read as an older one."""
     try:
-        with open("/proc/loadavg", encoding="utf-8") as f:
-            return [float(x) for x in f.read().split()[:3]]
+        with open(path, encoding="utf-8") as f:
+            vals = [float(x) for x in f.read().split()[:3]]
     except (OSError, ValueError) as err:
         say(f"LOADAVG unreadable ({err}); no load average in this report")
         return []
+    # float() accepts "nan" and "inf"; json.dumps then writes them bare.
+    if not all(math.isfinite(v) for v in vals):
+        say("LOADAVG not a finite number; no load average in this report")
+        return []
+    return vals
 
 
 # /proc/stat counts jiffies in USER_HZ, fixed at 100 on every Linux ABI the profile runs on.
