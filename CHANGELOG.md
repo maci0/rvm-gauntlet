@@ -8,6 +8,12 @@ Releases are tagged `vX.Y.Z`; the tag, embedded version string and
 section here match, and `.github/workflows/release.yml` refuses to
 publish a tag with no section here.
 
+## Unreleased
+
+### Added
+
+- `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
 ## 0.16.0
 
 ### Added

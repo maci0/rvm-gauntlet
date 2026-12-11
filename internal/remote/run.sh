@@ -78,7 +78,18 @@ for a in "${ARGS[@]}"; do
     *) ;;
   esac
 done
-gauntlet "${ARGS[@]}" "${extra[@]}" "${log[@]}"
+# The --env-file is exported as launch.sh does: in a subshell, after the command is fixed, values
+# never on argv.
+(
+  set -- gauntlet "${ARGS[@]}" "${extra[@]}" "${log[@]}"
+  if [ -r "$D/env" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      case $line in "" | "#"*) continue ;; *) ;; esac
+      export "${line%%=*}=${line#*=}"
+    done < "$D/env"
+  fi
+  exec "$@"
+)
 code=$?
 # exit-code is how `wait` learns the result: a failed write is loud (the run
 # counts as not-exited), never a silent missing file `wait` reports as "gone".

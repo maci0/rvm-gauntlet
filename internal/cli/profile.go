@@ -129,6 +129,12 @@ func (l *launch) readProfile() error {
 		}
 		l.profileScript = b
 	}
+	return l.readEnvFile()
+}
+
+// readEnvFile loads and validates --env-file before any machine starts.
+func (l *launch) readEnvFile() error {
+	f := l.flags
 	if f.envFile == "" {
 		return checkProfileEnv(f.profile, nil)
 	}

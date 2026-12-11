@@ -61,7 +61,7 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 --provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
 --profile=NAME       what runs on the machine: bench, blender, gauntlet, geekbench, k0s, nomad, shell (default gauntlet)
 --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
---env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH (mode 600)
+--env-file=PATH      NAME=VALUE lines exported to gauntlet or a script profile; uploaded over SSH (mode 600)
 --image=REF          run the script profile in this container image (privileged, host network)
 --detach             start the run but do not attach
 --keep               keep a cloud VM alive after the profile exits
