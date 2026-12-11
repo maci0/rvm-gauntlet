@@ -64,19 +64,24 @@ func RedactHome(s string) string {
 	if err != nil || home == "" {
 		return s
 	}
-	// Clean folds a trailing-separator $HOME (padded env) that a literal
-	// match would miss.
-	nh := filepath.Clean(norm.NFC.String(home))
 	ns := norm.NFC.String(s)
-	if !strings.Contains(ns, nh) {
-		return s
+	h := norm.NFC.String(home)
+	// Both spellings: $HOME as given, which a path built from it carries
+	// (padded env, or one holding "//"), and filepath.Clean of it, which a
+	// tool that cleaned its path reports. Either alone misses the other.
+	// As given first: a padded spelling swallows its own separator.
+	for _, nh := range []string{h, filepath.Clean(h)} {
+		if nh == "" || !strings.Contains(ns, nh) {
+			continue
+		}
+		// Redact the NFC text: a peer tool may report home in NFD (macOS)
+		// while $HOME is NFC, and a byte match on either spelling misses the
+		// other (as in DisplayPath). redactHomeOnce keeps $HOME2 siblings. NFC
+		// is identity on NFC text, so the common case changes only the
+		// collapse.
+		return redactHomeOnce(ns, nh)
 	}
-	// Redact the NFC text: a peer tool may report home in NFD (macOS)
-	// while $HOME is NFC, and a byte match on either spelling misses the
-	// other (as in DisplayPath). redactHomeOnce keeps $HOME2 siblings. NFC
-	// is identity on NFC text, so the common case changes only the
-	// collapse.
-	return redactHomeOnce(ns, nh)
+	return s
 }
 
 // HomeDir returns the user's home directory, treating an empty result as an
@@ -154,10 +159,18 @@ func redactHomeOnce(s, h string) string {
 			return b.String()
 		}
 		rest := s[i+len(h):]
-		if rest == "" || strings.HasPrefix(rest, sep) {
+		// h's own trailing separator is a boundary too: a padded $HOME
+		// already ends the component.
+		if rest == "" || strings.HasPrefix(rest, sep) || strings.HasSuffix(h, sep) {
 			b.WriteString(s[:i])
 			b.WriteByte('~')
-			s = rest
+			// Exactly one separator, as DisplayPath renders it: $HOME
+			// concatenated with "/x" leaves "//" after a padded $HOME, and a
+			// padded match already ends with one.
+			s = strings.TrimLeft(rest, sep)
+			if s != "" {
+				b.WriteString(sep)
+			}
 			continue
 		}
 		// Sibling prefix: keep through the match untouched, search on.

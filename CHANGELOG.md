@@ -70,6 +70,7 @@ publish a tag with no section here.
 - `grok-keepalive.sh` accepts the legacy `MMDD-HHMMSS` session ID stored sessions still carry and names a `SORTIE_KEEPALIVE_BIN` missing from `PATH` before the loop; the headscale-forward, tailscale-CNI and pod-route helpers name a missing tool and exit before any side effect.
 - `rm`'s work check sizes its `git cat-file` capture from the widest reply (`<64-hex id> missing`, not 64 bytes a query), so a full 4096-commit batch of objects this checkout lacks no longer overflows it and reports local commits as machine-only work.
 - The `bench` report names the CPU window it could not take: a run with no `/proc/stat` reading on both sides of its timed steps, or counters that went backwards across them, says so instead of leaving `cpu_window_s` out where a reader cannot tell it from a report written before the field existed.
+- `textbound.RedactHome` matches `$HOME` as given beside its cleaned spelling and renders one separator, so a padded `$HOME`, or one holding `//`, no longer leaves the username-bearing path unredacted in a shareable snippet nor renders it as `~//proj`.
 
 ## 0.14.0
 
