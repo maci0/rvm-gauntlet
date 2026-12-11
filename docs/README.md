@@ -1,0 +1,37 @@
+# Sortie documentation
+
+A backend supplies the machine. A profile determines what runs there. For example, use the [SSH backend](backend/ssh.md) with the [Blender profile](profiles/blender.md) to render on existing workers.
+
+```mermaid
+flowchart LR
+    cli["sortie up"] -->|select backend| host["Provision or connect to machine"]
+    host -->|launch profile| run["Shell, worker or batch job"]
+    run -->|inspect session| ops["SSH, logs and status"]
+```
+
+## Backends · where it runs
+
+[Grok](backend/grok.md) · [Antigravity](backend/agy.md) · [SSH](backend/ssh.md) · [External provider](backend/provider.md)
+
+## Profiles · what it runs
+
+- **Review or inspect:** [Gauntlet](profiles/gauntlet.md) · [Shell](profiles/shell.md)
+- **Join a cluster:** [k0s](profiles/k0s.md) · [Nomad](profiles/nomad.md)
+- **Run a job:** [Blender](profiles/blender.md) · [Custom script](profiles/custom.md)
+- **Measure a machine:** [Bench](profiles/bench.md) · [Geekbench](profiles/geekbench.md)
+
+## Operate and troubleshoot
+
+- [CLI usage and prerequisites](../README.md#usage)
+- [Recovery and failure handling](recovery.md)
+- [Architecture and provider protocol](architecture.md)
+- [Threat model](THREAT_MODEL.md) and [security reporting](../SECURITY.md)
+
+## Measurements and deployment notes
+
+- [VM limits and benchmarks](vm-benchmarks.md)
+- [k0s over Tailscale on Grok](grok-tailscale-kubernetes.md)
+- [Grok CNI performance](grok-cni-performance.md)
+- [Grok relay and userspace networking](grok-relay-and-userspace.md)
+- [Antigravity Kubernetes trial](antigravity-kubernetes.md)
+- [Evidence and provenance](provenance.md)

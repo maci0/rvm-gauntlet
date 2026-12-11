@@ -1,0 +1,23 @@
+# Gauntlet review
+
+```mermaid
+flowchart LR
+    A["Local branch and config"]
+    B["Remote checkout"]
+    C["Gauntlet review"]
+    D["Fetched changes"]
+    A -->|prepare over SSH| B
+    B -->|run in tmux| C
+    C -->|sortie pull| D
+```
+
+From a clean, pushed GitHub branch, run:
+
+```sh
+sortie doctor --profile=gauntlet
+sortie up --profile=gauntlet --keep --detach
+```
+
+Gauntlet is the default profile. Sortie prepares a remote checkout of your branch, uploads the microagent configuration and deploy key over SSH, and runs Gauntlet in tmux. Arguments after `--` go to Gauntlet. The launcher needs a GitHub token, Git author identity and microagent configuration. [Local setup](../../README.md#install)
+
+Use the printed session ID with `sortie logs ID` and `sortie wait ID`. With `--keep`, the cloud VM stays available for `sortie pull ID` to fetch commits and uncommitted work. Inspect the fetched refs before removing the session with `sortie rm ID`.

@@ -85,41 +85,27 @@ sortie schema status
 
 | Profile | Runs | Env file |
 | --- | --- | --- |
-| `gauntlet` (default) | clones your branch and runs gauntlet with the ARGS | none |
-| `shell` | nothing; reconnect with `sortie ssh ID` | none |
-| `k0s` | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
-| `nomad` | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
-| [`blender`](docs/blender/README.md) | renders an inclusive animation frame range to numbered PNGs | none |
-| `geekbench` | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
-| `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
+| [`gauntlet`](docs/profiles/gauntlet.md) (default) | clones your branch and runs gauntlet with the ARGS | none |
+| [`shell`](docs/profiles/shell.md) | nothing; reconnect with `sortie ssh ID` | none |
+| [`k0s`](docs/profiles/k0s.md) | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
+| [`nomad`](docs/profiles/nomad.md) | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
+| [`blender`](docs/profiles/blender.md) | renders an inclusive animation frame range to numbered PNGs | none |
+| [`geekbench`](docs/profiles/geekbench.md) | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
+| [`bench`](docs/profiles/bench.md) | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
+| [Custom script](docs/profiles/custom.md) | uploads and executes a local script with `--profile-file=PATH` | optional `NAME=VALUE` pairs |
 
-Create a worker token on the controller with `k0s token create --role=worker`. Store it as `K0S_TOKEN=VALUE` in a local `k0s.env` file with mode 600. Optional labels and taints go in the same file.
-
-```sh
-sortie up --profile=k0s --env-file=k0s.env --detach
-sortie logs
-```
-
-Script profiles run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet; `k0s` and `nomad` install a pinned, SHA-256-checked binary first. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. Sortie checks a profile's required keys (`K0S_TOKEN`, `NOMAD_SERVERS`) and the Geekbench license pair before starting a machine, so those fail locally instead of after the VM is provisioned; `bench` and `geekbench` also need `python3` 3.9+ on the machine. Run one Sortie k0s worker per host. A worker needs a reachable control plane; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
+Script profiles run in tmux. Use `sortie logs ID` for output and `sortie wait ID` for the exit status. Sortie uploads env files over SSH and checks required keys before provisioning. With `--image=REF`, Docker runs the script in privileged mode with host networking.
 
 ## Backends
 
 | Backend | Needs | Observed capacity |
 | --- | --- | --- |
-| `grok` | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/vm-benchmarks.md) |
-| `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
-| `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
-| `provider` | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
+| [`grok`](docs/backend/grok.md) | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/vm-benchmarks.md) |
+| [`agy`](docs/backend/agy.md) | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
+| [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
+| [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
-On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and interactive `ssh` or `attach` ask Grok to hold the VM again. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
-
-```sh
-scripts/grok-keepalive.sh "$id"   # 10 minutes between checks by default
-```
-
-Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. See [Keep Grok sessions active](docs/grok-tailscale-kubernetes.md#keep-grok-sessions-active) for a polling service. Reauthenticate with `grok login` if the session expires. To end a held Antigravity conversation, use `/resume` and F4.
-
-When the profile exits, the VM is released unless `--keep` was set. On Grok, `rm` permanently deletes the agent conversation. If Sortie cannot inspect a VM over SSH, `rm` requires `--force`. Copy out any files you need before forcing removal.
+A cloud profile releases its VM on exit unless launched with `--keep`. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
 
 ## Status
 
@@ -129,7 +115,7 @@ The k0s lab verifies the network and worker setup separately. Live joins via the
 
 ## Docs
 
-[Roadmap](roadmap.md) · [Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/vm-benchmarks.md) · [k0s on Grok VMs](docs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
+[Documentation index](docs/README.md) · [Roadmap](roadmap.md) · [Architecture](docs/architecture.md) · [Recovery](docs/recovery.md) · [Threat model](docs/THREAT_MODEL.md) · [VM benchmarks](docs/vm-benchmarks.md) · [k0s on Grok VMs](docs/grok-tailscale-kubernetes.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Provenance](docs/provenance.md)
 
 Inspect an untrusted checkout with [sortie-git-safe.sh](scripts/sortie-git-safe.sh) instead of plain git.
 
