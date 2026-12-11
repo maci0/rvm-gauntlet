@@ -83,6 +83,23 @@ type upload struct {
 	data []byte
 }
 
+// uploadAll sends uploads and extra jobs concurrently over the one shared SSH connection: a round
+// trip apiece would wait out the one before it. Every failure is reported.
+func uploadAll(ctx context.Context, v *vm.VM, uploads []upload, jobs ...func() error) error {
+	all := make([]func() error, 0, len(uploads)+len(jobs))
+	for _, u := range uploads {
+		all = append(all, func() error { return v.UploadCtx(ctx, u.path, u.mode, bytes.NewReader(u.data)) })
+	}
+	all = append(all, jobs...)
+	errs := make([]error, len(all))
+	var wg sync.WaitGroup
+	for i, job := range all {
+		wg.Go(func() { errs[i] = job() })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
 // readProfile loads the script a script profile runs and its env file, before any machine starts.
 func (l *launch) readProfile() error {
 	f := l.flags
@@ -188,15 +205,7 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 	if l.envFile != nil {
 		uploads = append(uploads, upload{d + "/env", 0o600, l.envFile})
 	}
-	// Uploads are independent (distinct paths, one shared SSH connection), so they run
-	// concurrently, as in install: a round trip apiece would wait out the one before it.
-	errs := make([]error, len(uploads))
-	var wg sync.WaitGroup
-	for i, u := range uploads {
-		wg.Go(func() { errs[i] = v.UploadCtx(ctx, u.path, u.mode, bytes.NewReader(u.data)) })
-	}
-	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
+	if err := uploadAll(ctx, v, uploads); err != nil {
 		return err
 	}
 	a.step("starting profile %s", s.Profile)

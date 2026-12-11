@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -422,14 +421,8 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 	if keyPEM != nil {
 		files = append(files, upload{d + "/deploy_key", 0o600, keyPEM})
 	}
-	// Uploads are independent (distinct paths, one shared SSH connection), so they run
-	// concurrently. Each job opens its own file: jobs sharing an *os.File would split its
-	// bytes (shared offset). Opening (not ReadFile) streams the config within UploadCtx's
-	// byte budget, so a runaway config is never buffered or sent whole.
-	jobs := make([]func() error, 0, len(files)+3)
-	for _, f := range files {
-		jobs = append(jobs, func() error { return v.UploadCtx(ctx, f.path, f.mode, bytes.NewReader(f.data)) })
-	}
+	// Opens (not ReadFile) so the config streams within UploadCtx's byte budget, never
+	// buffered whole.
 	uploadCfg := func() error {
 		// No-follow: the config carries secrets, so a symlinked
 		// MICROAGENT_CONFIG must not substitute a planted file
@@ -441,18 +434,11 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 		defer cf.Close()
 		return v.UploadCtx(ctx, d+"/microagent.toml", 0o600, cf)
 	}
-	jobs = append(jobs,
+	return uploadAll(ctx, v, files,
 		func() error { return v.UploadVerifiedCtx(ctx, l.gauntlet, d+"/bin/gauntlet", 0o755, l.gauntletSum) },
 		func() error { return v.UploadVerifiedCtx(ctx, l.micro, d+"/bin/microagent", 0o755, l.mSum) },
 		uploadCfg,
 	)
-	var wg sync.WaitGroup
-	errs := make([]error, len(jobs))
-	for i, job := range jobs {
-		wg.Go(func() { errs[i] = job() })
-	}
-	wg.Wait()
-	return errors.Join(errs...)
 }
 
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
