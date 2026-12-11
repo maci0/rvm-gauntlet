@@ -28,4 +28,9 @@ func TestParseRetryAfterOverflowCaps(t *testing.T) {
 	if got := ParseRetryAfter(http.Header{"Retry-After": {"-99999999999999999999"}}, now); got != 0 {
 		t.Errorf("ParseRetryAfter(negative overflow) = %v, want 0", got)
 	}
+	// In range but past int32: the value itself, not the cap (Atoi on a
+	// 32-bit int overflows here and would report the cap instead).
+	if got := ParseRetryAfter(http.Header{"Retry-After": {"3000000000"}}, now); got != 3000000000*time.Second {
+		t.Errorf("ParseRetryAfter(3000000000) = %v, want 3000000000s", got)
+	}
 }

@@ -23,12 +23,15 @@ func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 		if negative {
 			return 0
 		}
-		secs, err := strconv.Atoi(v)
-		if err == nil && int64(secs) <= maxSecs {
+		// int64, not Atoi's platform int: 3000000000 is a legal
+		// delta-seconds value under maxSecs, and on a 32-bit int it must
+		// not read as an overflow and cap.
+		secs, err := strconv.ParseInt(v, 10, 64)
+		if err == nil && secs <= maxSecs {
 			return time.Duration(secs) * time.Second
 		}
-		// Past int range (Atoi ErrRange): cap, since 0 would read as "no
-		// hint" and retry sooner than asked.
+		// Past maxSecs, or past int64 (ParseInt ErrRange): cap, since 0
+		// would read as "no hint" and retry sooner than asked.
 		return time.Duration(maxSecs) * time.Second
 	}
 	if t, err := http.ParseTime(v); err == nil {
