@@ -10,7 +10,7 @@ import (
 
 type fakeTunnel struct{ closed atomic.Bool }
 
-func (f *fakeTunnel) Close() { f.closed.Store(true) }
+func (f *fakeTunnel) Close() error { f.closed.Store(true); return nil }
 
 // TestKeepaliveCloseReleasesTunnel pins the keepalive teardown: after repeated
 // unanswered keepalives the full Close (SSH + tunnel) runs, not a bare ssh.Close

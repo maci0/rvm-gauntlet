@@ -63,12 +63,15 @@ func TestReadProfileChecksProfileEnv(t *testing.T) {
 // TestEnvValuesLastWins pins the env-file read to what launch.sh exports: a repeated key keeps the
 // last assignment, so the check and the machine agree on the value.
 func TestEnvValuesLastWins(t *testing.T) {
-	got := envValues([]byte("# c\nA=1\nB=\nA=2\n"))
-	if got["A"] != "2" || got["B"] != "" || len(got) != 2 {
-		t.Errorf("envValues = %q, want A=2, B empty", got)
+	got, err := parseEnvFile([]byte("# c\nA=1\nB=\nA=2\n"))
+	if err != nil {
+		t.Fatalf("parseEnvFile: %v", err)
 	}
-	if len(envValues(nil)) != 0 {
-		t.Error("envValues(nil) is not empty")
+	if got["A"] != "2" || got["B"] != "" || len(got) != 2 {
+		t.Errorf("parseEnvFile = %q, want A=2, B empty", got)
+	}
+	if got, err := parseEnvFile(nil); err != nil || len(got) != 0 {
+		t.Errorf("parseEnvFile(nil) = %q, %v; want empty", got, err)
 	}
 }
 

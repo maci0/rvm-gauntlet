@@ -100,12 +100,12 @@ func TestCheckEnvFile(t *testing.T) {
 		"A-B=x\n":               false,
 		"A=x\x00\n":             false,
 	} {
-		err := checkEnvFile([]byte(in))
+		_, err := parseEnvFile([]byte(in))
 		if (err == nil) != ok {
-			t.Errorf("checkEnvFile(%q) = %v", in, err)
+			t.Errorf("parseEnvFile(%q) = %v", in, err)
 		}
 		if err != nil && strings.Contains(err.Error(), "x") && strings.Contains(in, "=x") {
-			t.Errorf("checkEnvFile(%q) error leaks a value: %v", in, err)
+			t.Errorf("parseEnvFile(%q) error leaks a value: %v", in, err)
 		}
 	}
 }

@@ -40,19 +40,26 @@ var profileEnvs = map[string]profileEnv{
 	remote.ProfileGeekbench: {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
 }
 
-// envValues returns the effective pairs of a validated env file: the last assignment of a key wins,
-// as in launch.sh's export loop and docker's --env-file. A nil file has no pairs.
-func envValues(b []byte) map[string]string {
+// parseEnvFile accepts the format both launch.sh and docker run --env-file read the
+// same way: LF lines, each empty, a # comment, or NAME=VALUE with a shell variable name.
+// It returns the effective pairs, the last assignment of a key winning. Values never
+// appear in an error: they are secrets.
+func parseEnvFile(b []byte) (map[string]string, error) {
+	if bytes.ContainsAny(b, "\x00\r") {
+		return nil, errors.New("contains NUL or CR; use LF line endings")
+	}
 	vals := make(map[string]string, bytes.Count(b, []byte("\n"))+1)
-	for line := range bytes.SplitSeq(b, []byte("\n")) {
+	for i, line := range bytes.Split(b, []byte("\n")) {
 		if len(line) == 0 || line[0] == '#' {
 			continue
 		}
-		if key, val, ok := bytes.Cut(line, []byte("=")); ok {
-			vals[string(key)] = string(val)
+		key, val, ok := bytes.Cut(line, []byte("="))
+		if !ok || !envKeyPattern.Match(key) {
+			return nil, fmt.Errorf("line %d is not NAME=VALUE", i+1)
 		}
+		vals[string(key)] = string(val)
 	}
-	return vals
+	return vals, nil
 }
 
 // checkProfileEnv applies profileEnvs, so a missing or half-set key fails here instead of as exit 2
@@ -134,10 +141,11 @@ func (l *launch) readProfile() error {
 	// strip must reach both the check and the upload (as in
 	// backend.validPubkey and github.checksumFor), not just the check.
 	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
-	if err := checkEnvFile(b); err != nil {
+	vals, err := parseEnvFile(b)
+	if err != nil {
 		return fmt.Errorf("--env-file %s: %w", textbound.DisplayPath(f.envFile), err)
 	}
-	if err := checkProfileEnv(f.profile, envValues(b)); err != nil {
+	if err := checkProfileEnv(f.profile, vals); err != nil {
 		return err
 	}
 	l.envFile = b
@@ -164,25 +172,6 @@ func readLocalFile(p string) ([]byte, error) {
 		return nil, fmt.Errorf("%s is over %d bytes", textbound.DisplayPath(abs), maxProfileFileBytes)
 	}
 	return b, nil
-}
-
-// checkEnvFile accepts the format both launch.sh and docker run --env-file read the same way: LF
-// lines, each empty, a # comment, or NAME=VALUE with a shell variable name. Values never appear in
-// an error: they are secrets.
-func checkEnvFile(b []byte) error {
-	if bytes.ContainsAny(b, "\x00\r") {
-		return errors.New("contains NUL or CR; use LF line endings")
-	}
-	for i, line := range bytes.Split(b, []byte("\n")) {
-		if len(line) == 0 || line[0] == '#' {
-			continue
-		}
-		key, _, ok := bytes.Cut(line, []byte("="))
-		if !ok || !envKeyPattern.Match(key) {
-			return fmt.Errorf("line %d is not NAME=VALUE", i+1)
-		}
-	}
-	return nil
 }
 
 // launchProfile uploads a script profile's files and starts it in tmux on the machine.

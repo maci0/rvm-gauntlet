@@ -369,14 +369,9 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	}, algos, nil
 }
 
-// tunnel is the part of a tailcat client a VM owns and must release with the connection.
-type tunnel interface {
-	Close()
-}
-
 // VM is a live SSH connection to a session's machine. Close is safe to call concurrently and repeatedly.
 type VM struct {
-	tc   tunnel // nil for TransportSSH
+	tc   io.Closer // the tailcat client the connection is carried in; nil for TransportSSH
 	ssh  *ssh.Client
 	done chan struct{}
 	// kaDone closes when the keepalive goroutine exits; nil on hand-built
@@ -508,40 +503,30 @@ func dialSSH(ctx context.Context, s Conn, am ssh.AuthMethod, hk ssh.HostKeyCallb
 	})
 }
 
-type tailTunnel struct {
-	c interface {
-		Close() error
-		DialTCPPort(ctx context.Context, port uint16) (net.Conn, error)
-	}
-}
-
-func (t tailTunnel) Close() { _ = t.c.Close() }
-
 func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, error) {
 	c := tailcat.NewClient(tailcat.Addr(addr))
 	c.Logf = func(string, ...any) {} // the tunnel's debug log is noise here
-	tc, dialer := tunnel(tailTunnel{c}), c
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	conn, err := dialer.DialTCPPort(dctx, 22)
+	conn, err := c.DialTCPPort(dctx, 22)
 	if err != nil {
-		tc.Close()
+		_ = c.Close()
 		return nil, err
 	}
 	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address, so
 	// the SSH host key adds nothing; tailcat's own ssh client does the same.
-	return handshake(conn, "tailcat", tc, &ssh.ClientConfig{
+	return handshake(conn, "tailcat", c, &ssh.ClientConfig{
 		KeyExchanges: sshKeyExchanges,
 		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
 	})
 }
 
-func handshake(conn net.Conn, addr string, tc tunnel, cfg *ssh.ClientConfig) (*VM, error) {
+func handshake(conn net.Conn, addr string, tc io.Closer, cfg *ssh.ClientConfig) (*VM, error) {
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		conn.Close()
 		if tc != nil {
-			tc.Close()
+			_ = tc.Close()
 		}
 		// x/crypto/ssh may flatten the callback error into text, so match both ways
 		if errors.Is(err, errHostKey) || strings.Contains(err.Error(), errHostKey.Error()) {
@@ -673,7 +658,7 @@ func (v *VM) teardown() {
 	close(v.done)
 	v.ssh.Close()
 	if v.tc != nil {
-		v.tc.Close()
+		_ = v.tc.Close()
 	}
 }
 
