@@ -39,6 +39,8 @@ sortie logs      # follow until the JSON line, then Ctrl-C
 sortie rm        # keeps the log as logs/ID.log in the state dir
 ```
 
+`--env-file` takes `BENCH_SCALE=small` for tiny sizes (not comparable; the report's `scale` and `workload` name what ran), `BENCH_SKIP_NET=1` to skip the HTTPS download (`skipped` names it), and `GEEKBENCH=6` to add the Geekbench 6 CPU result.
+
 On Antigravity, where the agent refuses SSH, run `internal/remote/profile_bench.py` with `python3 -u` in the managed terminal.
 
 See [k0s on Grok VMs](grok-tailscale-kubernetes.md) for private networking.

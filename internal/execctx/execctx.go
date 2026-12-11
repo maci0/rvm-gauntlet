@@ -1,7 +1,8 @@
-// Package execctx runs local subprocesses (git, gh, grok) whose context
-// cancellation leaves no helper holding the captured-output pipes past the
-// caller's deadline: process-group cancellation on unix, plain
-// exec.CommandContext on Windows (execctx_unix.go, execctx_windows.go).
+// Package execctx runs local subprocesses (git, gh, tmux, the external
+// provider) whose context cancellation leaves no helper holding the
+// captured-output pipes past the caller's deadline: process-group
+// cancellation on unix, plain exec.CommandContext on Windows
+// (execctx_unix.go, execctx_windows.go).
 package execctx
 
 import "time"
