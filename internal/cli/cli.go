@@ -121,7 +121,8 @@ for the gauntlet profile, or a script profile's own arguments.
   --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH
                        (mode 600), so join tokens never reach the agent prompt or argv;
                        required keys are checked before the machine starts (k0s: K0S_TOKEN,
-                       nomad: NOMAD_SERVERS)
+                       nomad: NOMAD_SERVERS; bench and geekbench: GEEKBENCH_LICENSE_EMAIL and
+                       GEEKBENCH_KEY, or neither)
   --image=REF          run the script profile in this container image (docker on the machine,
                        privileged, host network)
   --detach             start the run but do not attach

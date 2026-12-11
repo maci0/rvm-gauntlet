@@ -77,8 +77,8 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		a.cmdHelp("doctor")
 		return nil
 	}
-	// Only the flags that select a backend: launch flags change a run, not its preconditions, so
-	// accepting them would claim a check that cannot reflect them. The error names no value:
+	// Only the flags that change what doctor checks: the rest change a run, not its preconditions,
+	// so accepting them would claim a check that cannot reflect them. The error names no value:
 	// doctor output gets pasted into bug reports.
 	for i := 0; i < len(args); i++ {
 		name, _, hasVal := strings.Cut(args[i], "=")
