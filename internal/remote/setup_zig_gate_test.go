@@ -142,7 +142,6 @@ func TestSetupZigTarGate(t *testing.T) {
 		if err := os.MkdirAll(work, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		callLog := filepath.Join(home, "calls")
 		gitStub := "#!/bin/bash\necho \"git $*\" >> \"$HOME/calls\"\ncase \"$1\" in\n remote) if [ \"$2\" = get-url ]; then echo \"https://github.com/o/r.git\"; fi ;;\nesac\nexit 0\n"
 		tmuxStub := "#!/bin/bash\necho \"tmux $*\" >> \"$HOME/calls\"\nif [ \"$1\" = has-session ]; then exit 1; fi\nexit 0\n"
 		// curl stub: index fetch prints JSON naming the crafted tarball;
@@ -262,7 +261,6 @@ exit 0
 		if !strings.Contains(string(out), "unsafe entry") && !strings.Contains(string(out), "escaping link") {
 			t.Errorf("%s: refusal did not name the gate:\n%s", name, out)
 		}
-		_ = callLog
 	}
 	runCase(t, "good", good, true, false, true)
 	runCase(t, "good-spool-failure", good, true, true, false)
