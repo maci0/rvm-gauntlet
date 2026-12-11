@@ -12,14 +12,6 @@ import (
 // TestBenchRedactHome: the JSON report and its DF/error lines are saved and shared, so an
 // absolute path under $HOME collapses to ~ instead of naming the login user.
 func TestBenchRedactHome(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
@@ -36,11 +28,7 @@ for got, want in [
         bad = 1
 sys.exit(bad)
 `
-	cmd := exec.Command(py, "-c", probe, dir)
-	cmd.Env = []string{"HOME=/home/janeq", "PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("redact_home: %v: %s", err, out)
-	}
+	probePython(t, "redact_home", []string{"HOME=/home/janeq"}, probe)
 }
 
 // TestBenchParseMountsKeepsMountNames: a mount point is filesystem bytes, so a
@@ -48,14 +36,6 @@ sys.exit(bad)
 // into fields; the parsed form is compared with realpath output, which uses
 // surrogateescape.
 func TestBenchParseMountsKeepsMountNames(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
@@ -65,25 +45,13 @@ if got != want:
     print(repr(got), "want", repr(want))
     sys.exit(1)
 `
-	cmd := exec.Command(py, "-c", probe, dir)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("parse_mounts: %v: %s", err, out)
-	}
+	probePython(t, "parse_mounts", nil, probe)
 }
 
 // TestBenchParseCPUModel: the CPU and memory rates are one chip's numbers, so the report names
 // that chip; a /proc/cpuinfo with a core that names no model reads "unknown" rather than an
 // empty field or a neighbour's chip.
 func TestBenchParseCPUModel(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
@@ -97,11 +65,7 @@ for got, want in [
         print(repr(got), "want", repr(want))
         sys.exit(1)
 `
-	cmd := exec.Command(py, "-c", probe, dir)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("parse_cpu_model: %v: %s", err, out)
-	}
+	probePython(t, "parse_cpu_model", nil, probe)
 }
 
 // TestBenchParseCPUSeconds: the busy and steal CPU-seconds a saved rate is read against come
@@ -109,14 +73,6 @@ for got, want in [
 // busy excludes idle and iowait, steal is its own field, and a line with other fields yields no
 // reading rather than a wrong one.
 func TestBenchParseCPUSeconds(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	const probe = `import sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
@@ -143,11 +99,7 @@ for start, end, wall, want in [
         print("cpu_window", repr(got), "want", repr(want))
         sys.exit(1)
 `
-	cmd := exec.Command(py, "-c", probe, dir)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("parse_cpu_seconds: %v: %s", err, out)
-	}
+	probePython(t, "parse_cpu_seconds", nil, probe)
 }
 
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
@@ -373,14 +325,6 @@ func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
 // refused or aborted does inside a zero exit: a run that printed no score is a Geekbench
 // error, not a saved result with none. The scored run proves the check accepts a real one.
 func TestBenchGeekbenchScorelessRunRefused(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	const probe = `import os, sys
 sys.path.insert(0, sys.argv[1])
 import profile_bench
@@ -409,11 +353,7 @@ else:
     print("a run with no score was accepted")
     sys.exit(1)
 `
-	cmd := exec.Command(py, "-c", probe, dir)
-	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("geekbench score check: %v: %s", err, out)
-	}
+	probePython(t, "geekbench score check", []string{"HOME=" + t.TempDir()}, probe)
 }
 
 func TestBenchProfileRejectsEnv(t *testing.T) {
@@ -433,5 +373,25 @@ func TestBenchProfileRejectsEnv(t *testing.T) {
 			}
 			assertOnlySessionDir(t, r)
 		})
+	}
+}
+
+// probePython runs src under python3 with this package's directory on sys.path, so a probe
+// imports profile_bench. env is added to a PATH and no-bytecode base, and anything the probe
+// reports goes into the failure, named for the function under test.
+func probePython(t *testing.T, name string, env []string, src string) {
+	t.Helper()
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(py, "-c", src, dir)
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}, env...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v: %s", name, err, out)
 	}
 }

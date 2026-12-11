@@ -20,17 +20,9 @@ func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 		t.Skip("git not on PATH")
 	}
 	dir := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q")
-	git("config", "filter.EvilDrv.clean", "evil-cmd")
-	git("config", "diff.MyDiff.textconv", "evil-cmd")
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "config", "filter.EvilDrv.clean", "evil-cmd")
+	gitIn(t, dir, "config", "diff.MyDiff.textconv", "evil-cmd")
 	overrides, _, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	joined := strings.Join(overrides, " ")
 	if !strings.Contains(joined, "filter.EvilDrv.clean=cat") {
@@ -51,18 +43,18 @@ func TestDriverOverridesPreserveSubsectionCase(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+sentinel+"\ncat\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	git("config", "user.email", "t@e.c")
-	git("config", "user.name", "t")
+	gitIn(t, dir, "config", "user.email", "t@e.c")
+	gitIn(t, dir, "config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("* filter=EvilDrv\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("aaaa\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", ".")
-	git("commit", "-qm", "init")
-	git("config", "filter.EvilDrv.clean", script)
-	git("config", "filter.EvilDrv.smudge", script)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "init")
+	gitIn(t, dir, "config", "filter.EvilDrv.clean", script)
+	gitIn(t, dir, "config", "filter.EvilDrv.smudge", script)
 	if _, err := GitCtx(context.Background(), "-C", dir, "status", "--porcelain"); err != nil {
 		t.Fatalf("GitCtx status: %v", err)
 	}
