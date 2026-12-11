@@ -158,9 +158,12 @@ exit 0
 			"bin/sha256sum": okStub,
 		}
 		if xzFails {
-			// A stub shadows the real xz: the install must fall back to `tar -J`
-			// on the tarball, not refuse or read a half-written spool.
-			stubs["bin/xz"] = "#!/bin/bash\nexit 1\n"
+			// Fail the spool command while allowing GNU tar to invoke xz itself.
+			xz, err := exec.LookPath("xz")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stubs["bin/xz"] = "#!/bin/sh\n[ \"$1\" = -dc ] && exit 1\nexec " + Quote(xz) + " \"$@\"\n"
 		}
 		for fileName, body := range stubs {
 			if err := os.WriteFile(filepath.Join(d, fileName), []byte(body), 0o755); err != nil {
@@ -231,7 +234,7 @@ exit 0
 		_ = callLog
 	}
 	runCase(t, "good", good, true, false)
-	runCase(t, "good-no-xz", good, true, true)
+	runCase(t, "good-spool-failure", good, true, true)
 	runCase(t, "evil-link", evilLink, false, false)
 	runCase(t, "evil-path", evilPath, false, false)
 	runCase(t, "evil-abslink", evilAbs, false, false)
