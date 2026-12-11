@@ -119,12 +119,16 @@ def script_sha256() -> str:
 
 
 def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
-    """Record one metric. A value that is not a finite number comes of a timed region that
-    covered no work (a clock that did not move); `json.dumps` writes it as a bare Infinity or
-    NaN, which no reader parses as a rate, so the step is named instead of saving it."""
+    """Record one metric. A value that is not a positive finite number, or that rounds to zero
+    at the report's six decimals, comes of a timed region that covered no work (a clock that did
+    not move); `json.dumps` writes a non-finite one as a bare Infinity or NaN, and a zero rate
+    reads as a measurement, so the step is named instead of saving it."""
     if not math.isfinite(value):
         raise ValueError(f"{name} is {value!r}, not a finite measurement")
-    metrics.append({"name": name, "unit": unit, "value": round(value, 6)})
+    rounded = round(value, 6)
+    if rounded <= 0:
+        raise ValueError(f"{name} is {value!r}, below the report's 1e-6 precision")
+    metrics.append({"name": name, "unit": unit, "value": rounded})
     say(f"{label} {value:.2f}")
 
 
