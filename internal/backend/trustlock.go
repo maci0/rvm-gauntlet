@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -155,11 +156,16 @@ func acquireTrustLock(target string) (*trustLock, error) {
 				firstSeenKey = key
 			} else if lockNowTime().Sub(firstSeen) > staleAfter {
 				firstSeen = time.Time{}
-				// Re-stat and remove only the same file version: a
-				// successor may have re-created the path since.
-				if st, serr := os.Stat(lockPath); serr == nil && lockFileKey(st) == key {
-					_ = os.Remove(lockPath) // crashed holder; retry the create
-					broken = true
+				// Remove only under the break claim, and re-stat under it:
+				// two waiters that saw one stale key could otherwise both
+				// stat it, and one's Remove could land after the other had
+				// created its fresh lock, leaving two holders.
+				if release, ok := claimBreak(lockPath); ok {
+					if st, serr := os.Stat(lockPath); serr == nil && lockFileKey(st) == key {
+						_ = os.Remove(lockPath) // crashed holder; retry the create
+						broken = true
+					}
+					release()
 				}
 			}
 		}
@@ -171,6 +177,34 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		}
 		lockSleepFor(lockPoll)
 	}
+}
+
+// claimBreak takes the break claim beside lockPath, or reports false when
+// another waiter holds it. Only the claim holder removes a stale lock, so
+// two waiters cannot remove in turn and leave a successor's fresh lock gone.
+// A claim stranded by a crashed breaker is reclaimed once the wall clock
+// shows it older than staleAfter: a late reclaim only delays a break, an
+// early one is the unclaimed behavior this replaces.
+func claimBreak(lockPath string) (release func(), ok bool) {
+	claim := strings.TrimSuffix(lockPath, ".lock") + ".break"
+	for range 2 {
+		f, err := os.OpenFile(claim, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			return func() {
+				_ = f.Close()
+				_ = os.Remove(claim)
+			}, true
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, false
+		}
+		st, serr := os.Stat(claim)
+		if serr != nil || time.Since(st.ModTime()) < staleAfter {
+			return nil, false
+		}
+		_ = os.Remove(claim) // a breaker crashed mid-break
+	}
+	return nil, false
 }
 
 // bound limits network work done under the lock to half of staleAfter: a waiter breaks a lock it

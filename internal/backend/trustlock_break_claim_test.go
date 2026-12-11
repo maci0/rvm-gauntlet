@@ -1,0 +1,78 @@
+package backend
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// A waiter may remove a stale lock only while it holds the break claim:
+// unlocked, two waiters that observed the same stale key could both remove
+// it, and the later Remove could land on the fresh lock the first created,
+// leaving two holders writing one trust file.
+func TestTrustLockBreakClaimSerializesWaiters(t *testing.T) {
+	oldTimeout, oldNow, oldSleep := lockTimeout, lockNow, lockSleep
+	t.Cleanup(func() { lockTimeout, lockNow, lockSleep = oldTimeout, oldNow, oldSleep })
+	// Virtual polls burn the deadline fast (5ms of clock per real
+	// microsecond), so keep it far above the observation window.
+	lockTimeout = time.Hour
+
+	target := filepath.Join(t.TempDir(), "settings.json")
+	if _, err := acquireTrustLock(target); err != nil {
+		t.Fatal(err)
+	} // a crashed holder: never released
+	lockPath := target + ".lock"
+	before, err := os.Stat(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Stand in for a waiter mid-break.
+	release, ok := claimBreak(lockPath)
+	if !ok {
+		t.Fatal("claimBreak refused a free claim")
+	}
+	if _, ok := claimBreak(lockPath); ok {
+		t.Fatal("claimBreak took a claim another waiter holds")
+	}
+
+	// A virtual clock: the waiter observes the stale lock for far more than
+	// staleAfter long before real time passes.
+	now := time.Now()
+	lockNow = func() time.Time { return now }
+	lockSleep = func(d time.Duration) { now = now.Add(d) }
+	done := make(chan *trustLock, 1)
+	go func() {
+		l, err := acquireTrustLock(target)
+		if err != nil {
+			done <- nil
+			return
+		}
+		done <- l
+	}()
+	time.Sleep(150 * time.Millisecond) // real time: the waiter polls past the stale window
+	select {
+	case l := <-done:
+		if l != nil {
+			l.release()
+		}
+		t.Fatal("waiter acquired the lock while another holds the break claim")
+	default:
+	}
+	after, err := os.Stat(lockPath)
+	if err != nil || lockFileKey(after) != lockFileKey(before) {
+		t.Fatalf("waiter replaced the stale lock another waiter is breaking (%v)", err)
+	}
+
+	release()
+	select {
+	case l := <-done:
+		if l == nil {
+			t.Fatal("waiter failed to acquire the crashed holder's lock after the claim was released")
+		}
+		l.release()
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter never acquired after the claim was released")
+	}
+}
