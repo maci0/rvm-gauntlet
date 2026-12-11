@@ -178,16 +178,29 @@ if [ -n "$zig_v" ]; then
     # the one removed.
     zig_tar=$(mktemp "$D/zig-XXXXXX")
     zig_tmpdir=$(mktemp -d "$HOME/.sortie/zig/.install-XXXXXX")
-    zig_raw=$(mktemp "$HOME/.sortie/zig/.raw-XXXXXX")
-    trap 'rm -rf "$zig_tmpdir" "$zig_tar" "$zig_raw"' EXIT
+    zig_raw=""
+    trap 'rm -rf "$zig_tmpdir" "$zig_tar" ${zig_raw:+"$zig_raw"}' EXIT
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 -o "$zig_tar" "$url"
     # sha256sum and shasum share the "<hash>  <file>" format. No --quiet: BSD shasum -c
     # rejects unknown options.
     echo "$sha  $zig_tar" | sha256 -c -
-    # One decompression serves both listing gates and the extraction: -J on each would
-    # un-xz the whole tree three times. The spool sits beside $zig_tmpdir, on the filesystem
-    # that holds the install.
-    xz -dc "$zig_tar" >"$zig_raw"
+    # One xz pass serves both listing gates and the extraction: -J on each would un-xz
+    # the whole tree three times. The spool sits beside $zig_tmpdir, on the filesystem
+    # that holds the install. Without a working xz, tar -J reads the tarball on each
+    # pass, as it did before, instead of failing an install that used to work.
+    zig_src=$zig_tar
+    zig_j=J
+    if command -v xz >/dev/null; then
+      zig_raw=$(mktemp "$HOME/.sortie/zig/.raw-XXXXXX")
+      if xz -dc "$zig_tar" >"$zig_raw"; then
+        zig_src=$zig_raw
+        zig_j=""
+      else
+        rm -f "$zig_raw"
+        zig_raw=""
+        echo "xz -dc failed; unpacking the Zig tarball with tar -J on each pass" >&2
+      fi
+    fi
     # Listing gate before extraction: a poisoned index entry naming another
     # ziglang.org object passes the checksum yet could carry absolute/parent
     # members or a link whose target escapes $zig_tmpdir (tar without GNU's
@@ -196,7 +209,7 @@ if [ -n "$zig_v" ]; then
     # shows them as plain paths). --strip-components=1 maps pkg/a/b to a/b,
     # so a target resolves against pkg/a and anything reaching pkg/.. escapes.
     bad_entry=""
-    zig_listing=$(tar -tf "$zig_raw")
+    zig_listing=$(tar -t"$zig_j"f "$zig_src")
     while IFS= read -r entry; do
       case $entry in
         /*|../*|*/../*|*/..) bad_entry=$entry; break ;;
@@ -226,20 +239,20 @@ EOF
       ups=$(printf '%s' "$link_target" | tr '/' '\n' | grep -c '^\.\.$' || true)
       if [ "$ups" -gt "$depth" ]; then bad_entry=$ventry; break; fi
     done <<EOF
-$(tar -tvf "$zig_raw" || true)
+$(tar -tv"$zig_j"f "$zig_src" || true)
 EOF
     if [ -n "$bad_entry" ]; then
       echo "ziglang.org tarball for $zig_v lists escaping link: $bad_entry" >&2
       exit 1
     fi
-    tar -xf "$zig_raw" -C "$zig_tmpdir" --strip-components=1 --no-same-owner --no-same-permissions
+    tar -x"$zig_j"f "$zig_src" -C "$zig_tmpdir" --strip-components=1 --no-same-owner --no-same-permissions
     rm -f "$zig_raw"
     # Publish only if still absent; a losing racer keeps the winner's
     # (identical, verified) install. mv -T refuses to nest inside it.
     if [ ! -x "$z/zig" ]; then
       mv -T "$zig_tmpdir" "$z" 2>/dev/null || [ -x "$z/zig" ] || { echo "failed to install Zig $zig_v into $z" >&2; exit 1; }
     fi
-    rm -rf "$zig_tmpdir" "$zig_tar" "$zig_raw"
+    rm -rf "$zig_tmpdir" "$zig_tar" ${zig_raw:+"$zig_raw"}
     trap - EXIT
   fi
   ln -sf "$z/zig" "$D/bin/zig"
