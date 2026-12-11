@@ -148,23 +148,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		// .pub would provision a VM no dial can authenticate to, failing only
 		// after agent launch and VM boot. ValidatePubKey gates the line for
 		// prompt embedding.
-		pub, err := vm.FileKeyPubAndErr()
-		if err != nil {
+		if l.pubKey, err = authorizedPubKey(vm.FileKeyPubAndErr); err != nil {
 			return nil, err
 		}
-		if _, err := backend.ValidatePubKey(pub, vm.KeyPath()); err != nil {
-			return nil, err
-		}
-		l.pubKey = []byte(pub)
 	} else if f.backend == "provider" {
-		pub, err := vm.UsablePubKey()
-		if err != nil {
+		if l.pubKey, err = authorizedPubKey(vm.UsablePubKey); err != nil {
 			return nil, err
 		}
-		if _, err := backend.ValidatePubKey(pub, vm.KeyPath()); err != nil {
-			return nil, err
-		}
-		l.pubKey = []byte(pub)
 	} else if err := vm.HasUsableKey(); err != nil {
 		// The ssh backend offers the key file plus ssh-agent keys: require at least one before
 		// downloads and machine work, not at the first dial.
@@ -215,6 +205,19 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// authorizedPubKey returns pub's public half, checked by ValidatePubKey, for the machine to
+// authorize.
+func authorizedPubKey(pub func() (string, error)) ([]byte, error) {
+	key, err := pub()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := backend.ValidatePubKey(key, vm.KeyPath()); err != nil {
+		return nil, err
+	}
+	return []byte(key), nil
 }
 
 // gitConfigNoMatch reports whether err is git's exit-1 "no entries matched"

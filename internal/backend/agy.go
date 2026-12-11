@@ -41,8 +41,8 @@ const (
 	// agyWaitS is a 9-minute sleep, the longest single wait measured to work on Antigravity.
 	agyWaitS = 540
 	agyModel = "gemini-4-neon-low"
-	// maxTmuxOutputBytes caps one tmux call's stdout, with headroom over
-	// the largest output (capture-pane -S -200).
+	// maxTmuxOutputBytes caps one tmux call's discarded output, so a runaway
+	// tmux fails the call instead of growing memory.
 	maxTmuxOutputBytes = 1 << 20
 	// tmuxWaitDelay bounds Run's pipe wait after the tmux client exits or
 	// ctx cancels, so a helper inheriting the pipes cannot hold status/ls
@@ -189,7 +189,7 @@ func (agy) launch(ctx context.Context, s *session.Session, prompt string) error 
 func adoptLaunchedSession(ctx context.Context, s *session.Session) bool {
 	for range 3 {
 		actx, cancel := context.WithTimeout(ctx, tmuxTimeout)
-		_, err := tmux(actx, "has-session", "-t", "="+s.Agent)
+		err := tmux(actx, "has-session", "-t", "="+s.Agent)
 		cancel()
 		if err == nil {
 			return true
@@ -319,25 +319,21 @@ func trustAgyWorkspace(dir string) error {
 
 // tmux runs the local tmux CLI, which has no other interface. ctx bounds
 // the call, plus tmuxTimeout, so a deadline-free ctx cannot hang status or
-// ls on a stuck tmux.
-func tmux(ctx context.Context, args ...string) ([]byte, error) {
+// ls on a stuck tmux; the output is discarded, capped by maxTmuxOutputBytes.
+func tmux(ctx context.Context, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
-	// Capped so a runaway tmux cannot OOM.
-	var out bytes.Buffer
 	c := execctx.Command(ctx, "tmux", args...)
 	c.WaitDelay = tmuxWaitDelay
-	c.Stdout = textbound.NewBoundedWriter(&out, maxTmuxOutputBytes)
+	w := textbound.NewBoundedWriter(io.Discard, maxTmuxOutputBytes)
+	c.Stdout = w
 	if err := c.Run(); err != nil {
-		if werr := c.Stdout.(*textbound.Writer).Err(); werr != nil {
-			err = errors.Join(err, werr)
+		if werr := w.Err(); werr != nil {
+			return errors.Join(err, werr)
 		}
-		return nil, err
+		return err
 	}
-	if w := c.Stdout.(*textbound.Writer); w.Err() != nil {
-		return nil, w.Err()
-	}
-	return out.Bytes(), nil
+	return w.Err()
 }
 
 // tmuxAbsent reports whether err is tmux's own "no such session" answer:
@@ -360,7 +356,7 @@ func (agy) Status(ctx context.Context, s *session.Session) Status {
 // StatusErr is Status with the cause on Unknown (tmux unreadable, log
 // missing), so ls can name it instead of a bare "unknown".
 func (agy) StatusErr(ctx context.Context, s *session.Session) (Status, error) {
-	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
+	if err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if tmuxAbsent(err) {
 			return Stopped, nil
 		}
@@ -414,11 +410,11 @@ func agyLogTail(s *session.Session) ([]byte, error) {
 // failed release (broken tmux) as Unknown with the refusal record gone. A
 // stale log from a failed release is harmless: Status checks has-session first.
 func (agy) Release(ctx context.Context, s *session.Session) error {
-	if _, err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
+	if err := tmux(ctx, "has-session", "-t", "="+tmuxName(s)); err != nil {
 		if !tmuxAbsent(err) {
 			return fmt.Errorf("check tmux session %s before release: %w", tmuxName(s), err)
 		}
-	} else if _, err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
+	} else if err := tmux(ctx, "kill-session", "-t", "="+tmuxName(s)); err != nil {
 		return fmt.Errorf("kill tmux session %s: %w", tmuxName(s), err)
 	}
 	logPath, err := agyLog(s)

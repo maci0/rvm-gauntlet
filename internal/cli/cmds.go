@@ -857,6 +857,29 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 	return max(now.Sub(created), 0).Round(time.Minute)
 }
 
+// ghLazy creates the sweep's GitHub client on the first gauntlet session: one credential
+// failure must not strand the sessions that need no token.
+type ghLazy struct {
+	app   *App
+	cli   *github.Client
+	cause error
+	tried bool
+}
+
+// forSession returns the client, creating it once for a gauntlet session.
+func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Client {
+	if !s.Gauntlet() || g.tried {
+		return g.cli
+	}
+	g.tried = true
+	var token string
+	token, g.cause = github.TokenCtx(ctx)
+	if g.cause == nil {
+		g.cli = github.New(token).WithNow(g.app.Now).WithSleep(g.app.Sleep)
+	}
+	return g.cli
+}
+
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	a.setUsage(fs, "sortie rm [--force] [ID | AGENT | --all]", "AGENT is a Grok agent ID (bc-...) no session tracks, as doctor --backend=grok lists them; rm --force AGENT archives it.")
@@ -899,23 +922,16 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		}
 		targets = []*session.Session{s}
 	}
-	var gh *github.Client
-	var ghErr error // one credential failure must not strand the other sessions in --all
+	gh := ghLazy{app: a}
 	var errs []error
 	removed := []string{}
 	for _, s := range targets {
-		if s.Gauntlet() && gh == nil && ghErr == nil {
-			var token string
-			token, ghErr = github.TokenCtx(ctx)
-			if ghErr == nil {
-				gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
-			}
-		}
-		if s.DeployKeyID != 0 && gh == nil {
-			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, ghErr))
+		client := gh.forSession(ctx, s)
+		if s.DeployKeyID != 0 && client == nil {
+			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, gh.cause))
 			continue
 		}
-		if err := a.removeOne(ctx, s, gh, *force); err != nil {
+		if err := a.removeOne(ctx, s, client, *force); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
 		} else {
 			removed = append(removed, s.ID)
@@ -987,22 +1003,15 @@ func (a *App) prune(ctx context.Context) error {
 	stopped, probeErrs := probeStore(ctx, sessions)
 	removed := []string{}
 	var errs []error
-	var gh *github.Client
-	var ghErr error
+	gh := ghLazy{app: a}
 	for i, s := range sessions {
 		err := probeErrs[i]
 		if err == nil && stopped[i] {
-			if s.Gauntlet() && gh == nil && ghErr == nil {
-				var token string
-				token, ghErr = github.TokenCtx(ctx)
-				if ghErr == nil {
-					gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
-				}
-			}
-			if s.DeployKeyID != 0 && gh == nil {
-				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", ghErr)
+			client := gh.forSession(ctx, s)
+			if s.DeployKeyID != 0 && client == nil {
+				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", gh.cause)
 			} else {
-				err = a.forgetSession(ctx, s, gh)
+				err = a.forgetSession(ctx, s, client)
 			}
 			if err == nil {
 				removed = append(removed, s.ID)

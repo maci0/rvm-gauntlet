@@ -29,7 +29,7 @@ func genTestPubKey(t *testing.T) string {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp)))
 }
 
-func writeStubProvider(t *testing.T, name, script string) string {
+func writeStubProvider(t *testing.T, name, script string) {
 	t.Helper()
 	dir := t.TempDir()
 	p := filepath.Join(dir, ProviderBinary(name))
@@ -37,7 +37,6 @@ func writeStubProvider(t *testing.T, name, script string) string {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return dir
 }
 
 func TestProviderOptionsAndRegistration(t *testing.T) {

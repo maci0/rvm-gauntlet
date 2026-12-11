@@ -88,10 +88,10 @@ func TestWithBootTerminal(t *testing.T) {
 	}
 }
 
-// fakeGrok serves the environment RPCs from envJSON (ignoring writes when frozen and, like Grok,
-// any write whose text it has held before) and puts a grok for agent creation. The log keeps
-// the order of environment writes and starts.
-func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
+// fakeGrok serves the environment RPCs from envJSON (ignoring, like Grok, any write whose text it
+// has held before) and puts a grok for agent creation. The log keeps the order of environment
+// writes and starts.
+func fakeGrok(t *testing.T, envJSON string) (log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "log")
@@ -121,7 +121,7 @@ func fakeGrok(t *testing.T, envJSON string, frozen bool) (log string) {
 			_, _ = w.Write(appendProtoBytes(nil, 1, appendProtoBytes(nil, 1, []byte("bc-test"))))
 		case strings.HasSuffix(r.URL.Path, "/SetPersonalEnvironmentJson"):
 			logf("set " + body["environmentJson"])
-			if !frozen && !seen[body["environmentJson"]] {
+			if !seen[body["environmentJson"]] {
 				envJSON = body["environmentJson"]
 				seen[envJSON] = true
 			}
@@ -156,7 +156,7 @@ func provisionNoAddress(t *testing.T, s *session.Session, boot bool) (Env, error
 // Provision with BootTailcat writes the boot terminal before launching the agent and restores the
 // user's environment afterwards, here after the address wait timed out.
 func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
-	log := fakeGrok(t, `{"install":"make deps"}`, false)
+	log := fakeGrok(t, `{"install":"make deps"}`)
 	s := &session.Session{ID: "20261208-010203", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 	env, err := provisionNoAddress(t, s, true)
 	if err == nil {
@@ -221,7 +221,7 @@ func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
 
 // Without BootTailcat the environment is not touched.
 func TestGrokProvisionWithoutBootLeavesEnvironment(t *testing.T) {
-	log := fakeGrok(t, "{}", false)
+	log := fakeGrok(t, "{}")
 	s := &session.Session{ID: "20261208-010204", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 	_, _ = provisionNoAddress(t, s, false)
 	b, _ := os.ReadFile(log)
@@ -231,7 +231,7 @@ func TestGrokProvisionWithoutBootLeavesEnvironment(t *testing.T) {
 }
 
 func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
-	fakeGrok(t, `{"install":"make deps"}`, false)
+	fakeGrok(t, `{"install":"make deps"}`)
 	for i, id := range []string{"20261208-010206", "20261208-010207"} {
 		s := &session.Session{ID: id, Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 		env, _ := provisionNoAddress(t, s, true)
@@ -251,7 +251,7 @@ func TestGrokProvisionRestoresEveryLaunch(t *testing.T) {
 // peer's topic. The peer's agent still starts tailcat.
 func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
 	peer, _ := withBootTerminal(`{"install":"make deps"}`, "echo cGVlcg== | base64 -d | bash")
-	log := fakeGrok(t, peer, false)
+	log := fakeGrok(t, peer)
 	s := &session.Session{ID: "20261208-010205", Backend: "grok", Repo: "o/r", Dir: t.TempDir()}
 	_, _ = provisionNoAddress(t, s, false)
 	b, err := os.ReadFile(log)
