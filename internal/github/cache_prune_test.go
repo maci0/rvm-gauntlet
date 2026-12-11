@@ -2,9 +2,6 @@ package github
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,26 +12,9 @@ import (
 // of the current tag only keepCacheTags tag dirs per repo survive.
 func TestFetchLatestPrunesStaleCacheTags(t *testing.T) {
 	content := []byte("fake-binary")
-	sum := sha256Hex(content)
 	tag := "v2.0.0"
 	binName := Gauntlet.Binary(tag)
-	sumsName := Gauntlet.Checksums(tag)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/repos/maci0/gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": tag,
-			"assets": []map[string]string{
-				{"name": binName, "browser_download_url": "https://github.com/dl/" + binName},
-				{"name": sumsName, "browser_download_url": "https://github.com/dl/" + sumsName},
-			},
-		})
-	})
-	mux.HandleFunc("/dl/"+binName, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(content) })
-	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(sum + "  " + binName + "\n"))
-	})
-	srv := httptest.NewTLSServer(mux)
-	defer srv.Close()
+	srv := releaseServer(t, Gauntlet, tag, content, sha256Hex(content), nil, nil)
 	c := tlsTestClient(srv, "")
 	cache := t.TempDir()
 	repoDir := filepath.Join(cache, "releases", "maci0/gauntlet")

@@ -2,11 +2,6 @@ package github
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,27 +16,8 @@ func TestFetchReleaseCacheDirsPrivate(t *testing.T) {
 		t.Skip("unix modes")
 	}
 	binaryContent := []byte("fake-self-binary")
-	sum := sha256.Sum256(binaryContent)
-	sumHex := hex.EncodeToString(sum[:])
 	tag := "v2.0.0"
-	binName := Self.Binary(tag)
-	sumsName := Self.Checksums(tag)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/repos/maci0/sortie/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": tag,
-			"assets": []map[string]string{
-				{"name": binName, "browser_download_url": "https://github.com/dl/" + binName},
-				{"name": sumsName, "browser_download_url": "https://github.com/dl/" + sumsName},
-			},
-		})
-	})
-	mux.HandleFunc("/dl/"+binName, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(binaryContent) })
-	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(sumHex + "  " + binName + "\n"))
-	})
-	srv := httptest.NewTLSServer(mux)
-	defer srv.Close()
+	srv := releaseServer(t, Self, tag, binaryContent, sha256Hex(binaryContent), nil, nil)
 	c := tlsTestClient(srv, "")
 	cache := t.TempDir()
 	rel, err := c.LatestRelease(context.Background(), Self.Repo)

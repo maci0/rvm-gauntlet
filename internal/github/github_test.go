@@ -169,30 +169,14 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 	sum := sha256Hex(binaryContent)
 	tag := "v1.52.1"
 	binName := Gauntlet.Binary(tag)
-	sumsName := Gauntlet.Checksums(tag)
 	var binHits int
-	mux := http.NewServeMux()
-	mux.HandleFunc("/repos/maci0/gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer sekret" {
-			t.Errorf("api auth header %q", r.Header.Get("Authorization"))
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": tag,
-			"assets": []map[string]string{
-				{"name": binName, "browser_download_url": "https://github.com/dl/" + binName},
-				{"name": sumsName, "browser_download_url": "https://github.com/dl/" + sumsName},
-			},
-		})
-	})
-	mux.HandleFunc("/dl/"+binName, func(w http.ResponseWriter, r *http.Request) {
-		binHits++
-		_, _ = w.Write(binaryContent)
-	})
-	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(sum + "  " + binName + "\n"))
-	})
-	srv := httptest.NewTLSServer(mux)
-	defer srv.Close()
+	srv := releaseServer(t, Gauntlet, tag, binaryContent, sum,
+		func(r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer sekret" {
+				t.Errorf("api auth header %q", r.Header.Get("Authorization"))
+			}
+		},
+		func(*http.Request) { binHits++ })
 	c := tlsTestClient(srv, "sekret")
 	cache := t.TempDir()
 	path, gotTag, gotSum, err := c.FetchLatest(context.Background(), Gauntlet, cache)
@@ -221,23 +205,7 @@ func TestFetchLatestVerifiedAndCached(t *testing.T) {
 func TestFetchLatestRejectsBadChecksum(t *testing.T) {
 	tag := "v1.0.0"
 	binName := Gauntlet.Binary(tag)
-	sumsName := Gauntlet.Checksums(tag)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/repos/maci0/gauntlet/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": tag,
-			"assets": []map[string]string{
-				{"name": binName, "browser_download_url": "https://github.com/dl/" + binName},
-				{"name": sumsName, "browser_download_url": "https://github.com/dl/" + sumsName},
-			},
-		})
-	})
-	mux.HandleFunc("/dl/"+binName, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("evil")) })
-	mux.HandleFunc("/dl/"+sumsName, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(sha256Hex([]byte("good")) + "  " + binName + "\n"))
-	})
-	srv := httptest.NewTLSServer(mux)
-	defer srv.Close()
+	srv := releaseServer(t, Gauntlet, tag, []byte("evil"), sha256Hex([]byte("good")), nil, nil)
 	c := tlsTestClient(srv, "")
 	cache := t.TempDir()
 	if _, _, _, err := c.FetchLatest(context.Background(), Gauntlet, cache); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
