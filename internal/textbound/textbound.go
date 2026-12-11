@@ -472,9 +472,8 @@ func stripControls(b []byte) []byte {
 	return out
 }
 
-func dropRune(r rune) bool {
-	return (r < 0x20 && r != '\t') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
-}
+// dropRune is isControl plus the newline Snippet keeps for line-splitting callers.
+func dropRune(r rune) bool { return isControl(r) || r == '\n' }
 
 // isVariationSelector reports the emoji variation selector ranges: HasControl
 // lets them through, and HasVariationSelector refuses them.
