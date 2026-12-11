@@ -1270,6 +1270,12 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
 }
 
+// isObjectID reports whether sha is a full git object id: 40 hex digits in a
+// SHA-1 repo, 64 in a SHA-256 one. Short (abbreviated) ids are not.
+func isObjectID(sha string) bool {
+	return (len(sha) == 40 || len(sha) == 64) && textbound.IsHex(sha)
+}
+
 // workCheckLines counts the commits in rm's work check: one line each, less
 // the "<tree> uncommitted changes" marker worktreeCmd echoes when the worktree
 // differs from HEAD. Counting the marker would fail a complete listing that
@@ -1277,7 +1283,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 func workCheckLines(out string) int {
 	n := strings.Count(out, "\n") + 1 // OutputCtx trims one trailing newline
 	first, _, _ := strings.Cut(out, "\n")
-	if sha, rest, ok := strings.Cut(first, " "); ok && rest == "uncommitted changes" && (len(sha) == 40 || len(sha) == 64) && textbound.IsHex(sha) {
+	if sha, rest, ok := strings.Cut(first, " "); ok && rest == "uncommitted changes" && isObjectID(sha) {
 		n--
 	}
 	return n
@@ -1392,7 +1398,7 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 		}
 		keep = append(keep, line)
 		sha, _, _ := strings.Cut(line, " ")
-		if len(sha) == 40 && textbound.IsHex(sha) {
+		if isObjectID(sha) {
 			shas = append(shas, sha)
 		}
 	}

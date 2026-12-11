@@ -65,7 +65,7 @@ func HasControl(s string) bool {
 }
 
 // IsHex reports whether s is nonempty and all hex digits (shared by
-// session.Base, 7..64 digits, and cmds' SHA filter, exactly 40).
+// session.Base, 7..64 digits, and cmds' full 40/64-digit object ids).
 func IsHex(s string) bool {
 	if s == "" {
 		return false
