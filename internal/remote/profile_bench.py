@@ -152,22 +152,56 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
     return facts
 
 
+def parse_cpu_model(text: str) -> str:
+    """The CPU model from /proc/cpuinfo (Linux x86_64 writes one 'model name' per core): the
+    CPU and memory rates are that chip's numbers, so a saved run must name it. 'unknown'
+    when no line carries a model."""
+    for line in text.split("\n"):
+        key, _, value = line.partition(":")
+        if key.strip() == "model name" and value.strip():
+            return value.strip()
+    return "unknown"
+
+
+def load_average() -> list[float]:
+    """1/5/15-minute load average as the report starts: every rate here is wall time, so another
+    tenant's work reads as this machine being slower. Left out when unreadable, which leaves
+    the rates valid; nothing else keeps the reading."""
+    try:
+        with open("/proc/loadavg", encoding="utf-8") as f:
+            return [float(x) for x in f.read().split()[:3]]
+    except (OSError, ValueError):
+        return []
+
+
 def system_facts(cpus: int) -> dict[str, Any]:
     with open("/proc/meminfo", encoding="utf-8") as f:
         first = f.readline().split()
     if first[:1] != ["MemTotal:"] or first[2:] != ["kB"]:
         raise RuntimeError(f"unexpected /proc/meminfo first line: {' '.join(first)}")
+    with open("/proc/cpuinfo", encoding="utf-8") as f:
+        cpu = parse_cpu_model(f.read())
     u = os.uname()
     facts = {
         "vcpus": cpus,
+        "cpu": cpu,
         "mem_total_kib": int(first[1]),
         "uname": f"{u.sysname} {u.machine}",
+        # The SHA-256 rates come from a hash library, not from this script: _hashlib is
+        # OpenSSL's (SHA-NI), _sha256 CPython's own, and the two rank differently per chip.
+        "sha256_impl": getattr(hashlib.sha256, "__module__", None) or "unknown",
+        "python": sys.version.split()[0],
+        "loadavg": load_average(),
         "df": disk_facts(["/", os.getcwd(), "/var/tmp"]),
     }
     for d in facts["df"]:
         say(f"DF {d['path']} {d['type']} total={d['total_bytes']} free={d['free_bytes']}")
     say(f"UNAME {facts['uname']}")
     say(f"CPUS {cpus}")
+    say(f"CPU_MODEL {cpu}")
+    say(f"PYTHON {facts['python']} sha256={facts['sha256_impl']}")
+    if facts["loadavg"]:
+        say(f"LOADAVG {' '.join(f'{v:.2f}' for v in facts['loadavg'])}")
     say(f"MemTotal: {facts['mem_total_kib']} kB")
     return facts
 

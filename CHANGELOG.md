@@ -21,8 +21,11 @@ publish a tag with no section here.
 - `prune` probes stored sessions through the same bounded worker pool as `ls`, and `doctor` reads the prompts of sortie's live Grok agents concurrently, so neither adds one provider round trip per session or agent to its run time.
 - A script profile's uploads run concurrently like `install`'s, a pull whose machine has nothing
   new deletes the whole `refs/remotes/sortie-ID` namespace in one `git update-ref --stdin`
-  transaction instead of a process per ref, and the profile list is built once instead of on
-  every loaded session.
+  transaction instead of a process per ref, and the profile list is built once, not on every
+  loaded session.
+- The `bench` report names the CPU model, the load average when the run starts, the `python3`
+  version and the SHA-256 implementation, so a saved rate is read against the machine and
+  library behind it instead of as a provider difference alone.
 
 ### Fixed
 

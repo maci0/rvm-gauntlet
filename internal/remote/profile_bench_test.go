@@ -72,8 +72,40 @@ if got != want:
 	}
 }
 
+// TestBenchParseCPUModel: the CPU and memory rates are one chip's numbers, so the report names
+// that chip; a /proc/cpuinfo with a core that names no model reads "unknown" rather than an
+// empty field or a neighbour's chip.
+func TestBenchParseCPUModel(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+two_cores = "processor\t: 0\nmodel name\t: AMD EPYC 7B12 64-Core Processor\n\nprocessor\t: 1\nmodel name\t: AMD EPYC 7B12 64-Core Processor\n\n"
+for got, want in [
+    (profile_bench.parse_cpu_model(two_cores), "AMD EPYC 7B12 64-Core Processor"),
+    (profile_bench.parse_cpu_model("processor\t: 0\nmodel name\t:\n"), "unknown"),
+    (profile_bench.parse_cpu_model(""), "unknown"),
+]:
+    if got != want:
+        print(repr(got), "want", repr(want))
+        sys.exit(1)
+`
+	cmd := exec.Command(py, "-c", probe, dir)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("parse_cpu_model: %v: %s", err, out)
+	}
+}
+
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
-// skipped (curl is guarded) and checks the final stdout line is the JSON report. The disk
+// skipped (curl is guarded), checks the last stdout line is the JSON report. The disk
 // step writes and removes a 4 MiB file under /var/tmp, as the real profile does.
 func TestBenchProfileSmallJSON(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -96,9 +128,13 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 		Scale   string   `json:"scale"`
 		Skipped []string `json:"skipped"`
 		System  struct {
-			VCPUs       int    `json:"vcpus"`
-			MemTotalKiB int    `json:"mem_total_kib"`
-			Uname       string `json:"uname"`
+			VCPUs       int       `json:"vcpus"`
+			CPU         string    `json:"cpu"`
+			Python      string    `json:"python"`
+			SHA256Impl  string    `json:"sha256_impl"`
+			LoadAvg     []float64 `json:"loadavg"`
+			MemTotalKiB int       `json:"mem_total_kib"`
+			Uname       string    `json:"uname"`
 			DF          []struct {
 				Path       string `json:"path"`
 				Type       string `json:"type"`
@@ -126,6 +162,13 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	s := report.System
 	if s.VCPUs < 1 || s.MemTotalKiB < 1 || s.Uname != "Linux x86_64" {
 		t.Errorf("system facts %+v", s)
+	}
+	// A saved rate is read against the machine and hash library that made it: the CPU model,
+	// the start load average, the python3 version and the SHA-256 implementation, none of
+	// which the metric values themselves carry.
+	if s.CPU == "" || s.Python == "" || s.SHA256Impl == "" || len(s.LoadAvg) != 3 {
+		t.Errorf("machine fingerprint cpu %q python %q sha256 %q loadavg %v, want all of them",
+			s.CPU, s.Python, s.SHA256Impl, s.LoadAvg)
 	}
 	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[1].Path != "~/.sortie/sess1" || s.DF[2].Path != "/var/tmp" {
 		t.Errorf("df %+v, want /, ~/.sortie/sess1, /var/tmp", s.DF)
