@@ -33,8 +33,7 @@ type check struct {
 	warn bool
 }
 
-// grokAgentChecks names each live Grok agent sortie launched that no session tracks: it can hold a
-// VM, and only rm --force AGENT archives it.
+// grokAgentChecks lists untracked Grok agents launched by Sortie for removal with rm --force AGENT.
 func (a *App) grokAgentChecks(ctx context.Context) []check {
 	const name = "Grok agents sortie launched"
 	agents, err := grokSortieAgents(ctx)

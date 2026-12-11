@@ -905,7 +905,7 @@ func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Cli
 
 func (a *App) remove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	a.setUsage(fs, "sortie rm [--force] [ID | AGENT | --all]", "AGENT is a Grok agent ID (bc-...) no session tracks, as doctor --backend=grok lists them; rm --force AGENT archives it.")
+	a.setUsage(fs, "sortie rm [--force] [ID | AGENT | --all]", "Remove a session and permanently delete its Grok conversation.\nAGENT is an untracked Grok agent ID (bc-...) listed by doctor --backend=grok. Use rm --force AGENT.")
 	all := fs.Bool("all", false, "remove every session")
 	force := fs.Bool("force", false, "allow removal of a cloud shell session or a machine with unpushed work or no connection")
 	help, err := a.parseFlagsErr(fs, args)
@@ -1056,9 +1056,7 @@ func (a *App) prune(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// removeGrokAgent archives a Grok agent by ID (doctor --backend=grok lists the live ones). An agent
-// a session tracks goes through rm SESSION, which checks its checkout; an untracked one cannot be
-// checked, so it needs --force.
+// removeGrokAgent deletes an untracked agent. Tracked agents need rm SESSION for checkout checks.
 func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error {
 	sessions, err := a.Store.List()
 	if err != nil {
@@ -1070,9 +1068,9 @@ func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error 
 		}
 	}
 	if !force {
-		return fmt.Errorf("no session tracks agent %s, so its run and checkout cannot be checked; rm --force %s archives it anyway", id, id)
+		return fmt.Errorf("no session tracks agent %s; rm --force %s deletes it without checkout checks", id, id)
 	}
-	if err := backend.ReleaseGrokAgent(ctx, id); err != nil {
+	if err := backend.DeleteGrokAgent(ctx, id); err != nil {
 		return err
 	}
 	if a.json {
@@ -1153,7 +1151,12 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			}
 		}
 	}
-	if err := b.Release(ctx, s); err != nil {
+	if s.Backend == "grok" && s.Agent != "" {
+		err = backend.DeleteGrokAgent(ctx, s.Agent)
+	} else {
+		err = b.Release(ctx, s)
+	}
+	if err != nil {
 		return fmt.Errorf("release: %w", err)
 	}
 	return a.forgetSession(ctx, s, gh, keys)

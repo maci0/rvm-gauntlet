@@ -105,7 +105,7 @@ Script profiles run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` wo
 
 | Backend | Needs | Observed capacity |
 | --- | --- | --- |
-| `grok` | `grok login` | 31 running VMs on SuperGrok, 10 on Premium |
+| `grok` | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/vm-benchmarks.md) |
 | `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
 | `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | `provider` | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
@@ -118,7 +118,7 @@ scripts/grok-keepalive.sh "$id"   # 10 minutes between checks by default
 
 Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. See [Keep Grok sessions active](docs/grok-tailscale-kubernetes.md#keep-grok-sessions-active) for a polling service. Reauthenticate with `grok login` if the session expires. To end a held Antigravity conversation, use `/resume` and F4.
 
-When the profile exits, the VM is released unless `--keep` was set. If Sortie cannot inspect a VM over SSH, `rm` requires `--force`. Copy out any files you need before forcing removal.
+When the profile exits, the VM is released unless `--keep` was set. On Grok, `rm` permanently deletes the agent conversation. If Sortie cannot inspect a VM over SSH, `rm` requires `--force`. Copy out any files you need before forcing removal.
 
 ## Status
 

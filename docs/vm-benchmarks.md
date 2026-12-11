@@ -8,7 +8,9 @@ Measured 2026-12-09 with Antigravity CLI 1.5.25. Limits are account observations
 | Antigravity | 15 in an earlier test (`RESOURCE_EXHAUSTED`); cap not retested | 2 / 7.77 GiB | 97.87 / 84.68 GiB overlay |
 | SSH | Host-dependent | Host-dependent | `sortie ssh ID 'df -h "$HOME" .'` |
 
-Grok refused the next launch; removing the 28 probes restored the original 3. Each running VM, a shell session included, uses one slot. On each cloud VM the root, working directory, and temporary directory are the same measured filesystem.
+On SuperGrok, Grok refused the next launch. Removing the 28 probes restored the original 3. Each running VM, including a shell session, uses one slot. On each cloud VM, the root, working directory, and temporary directory share the measured filesystem.
+
+On 2026-12-11, an Ultra account reached 544 concurrent Grok agents, including five existing VMs. Sortie verified SSH on 519 VMs with distinct tailcat addresses. The test used detached shell profiles, keepalive polling and batched address lookups. The operator stopped the test before Grok refused a launch. The Ultra cap remains unknown. Grok publishes Ultra's shared weekly model allowance, but gives no concurrent VM count. [Grok Build plans](https://docs.grok.com/build/agents-window/models-and-pricing#plans)
 
 Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`; **Overview > Terminal** gives an interactive shell. [Antigravity Kubernetes trial](antigravity-kubernetes.md) · [Launch diagnostics](provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
 

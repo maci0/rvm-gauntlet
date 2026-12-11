@@ -91,13 +91,13 @@ func TestGrokSortieAgentsRefusesPartialList(t *testing.T) {
 	}
 }
 
-func TestReleaseGrokAgentArchivesOnlyLive(t *testing.T) {
+func TestDeleteGrokAgentArchivesOnlyLive(t *testing.T) {
 	for _, tc := range []struct {
 		status string
 		want   []string
 	}{
-		{"BACKGROUND_COMPOSER_STATUS_FINISHED", []string{"GetBackgroundComposerInfo", "ArchiveBackgroundComposer"}},
-		{"BACKGROUND_COMPOSER_STATUS_COMPLETED", []string{"GetBackgroundComposerInfo"}},
+		{"BACKGROUND_COMPOSER_STATUS_FINISHED", []string{"GetBackgroundComposerInfo", "ArchiveBackgroundComposer", "DeleteBackgroundComposer"}},
+		{"BACKGROUND_COMPOSER_STATUS_COMPLETED", []string{"GetBackgroundComposerInfo", "DeleteBackgroundComposer"}},
 	} {
 		calls := fakeGrokRPC(t, func(method, _ string) string {
 			if method == "GetBackgroundComposerInfo" {
@@ -105,7 +105,7 @@ func TestReleaseGrokAgentArchivesOnlyLive(t *testing.T) {
 			}
 			return `{}`
 		})
-		if err := ReleaseGrokAgent(context.Background(), "bc-1"); err != nil {
+		if err := DeleteGrokAgent(context.Background(), "bc-1"); err != nil {
 			t.Fatalf("%s: %v", tc.status, err)
 		}
 		if !reflect.DeepEqual(*calls, tc.want) {
@@ -135,5 +135,37 @@ func TestGrokAgentStatesUsesPartialPage(t *testing.T) {
 	states, err := GrokAgentStates(t.Context())
 	if err != nil || states["first"] != Running || states["second"] != Stopped || len(*calls) != 1 {
 		t.Fatalf("snapshot = %v, %v; calls %v", states, err, *calls)
+	}
+}
+
+func TestDeleteGrokAgentRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		code        int
+		body        string
+		deleteCalls int
+		wantError   bool
+	}{
+		{"deleted", http.StatusNotFound, "Background composer not found.", 0, false},
+		{"expired", http.StatusBadRequest, "Cloud Agent has expired", 1, false},
+		{"missing endpoint", http.StatusNotFound, "404 Not Found", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/DeleteBackgroundComposer" {
+					calls++
+					fmt.Fprint(w, "{}")
+					return
+				}
+				http.Error(w, tc.body, tc.code)
+			}))
+			t.Cleanup(server.Close)
+			stubRPC(t, server)
+			err := DeleteGrokAgent(t.Context(), "bc-1")
+			if (err != nil) != tc.wantError || calls != tc.deleteCalls {
+				t.Fatalf("delete = %v, calls = %d", err, calls)
+			}
+		})
 	}
 }

@@ -172,7 +172,7 @@ var schemaCommands = []schemaCommand{
 		Errors: errorsOf(),
 	},
 	{
-		Name: "rm", Description: "Stop the run, release the machine, and delete the session and its deploy key.",
+		Name: "rm", Description: "Stop the run, release the machine, permanently delete its Grok conversation, and remove the session and deploy key.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{{Name: "ID", Type: "string", Description: "session ID, or a Grok agent ID (bc-...) no session tracks, which needs --force; defaults to the newest session for this repo, or the only session"},
 			{Name: "--all", Type: "boolean", Description: "remove every session"},

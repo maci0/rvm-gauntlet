@@ -2,7 +2,9 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -122,8 +124,17 @@ func GrokSortieAgents(ctx context.Context) ([]GrokAgent, error) {
 	return agents, nil
 }
 
-// ReleaseGrokAgent archives an agent no session tracks, with Release's checks: a stopped agent
-// needs nothing, an unreadable status fails.
-func ReleaseGrokAgent(ctx context.Context, id string) error {
-	return grok{}.Release(ctx, &session.Session{Agent: id})
+// DeleteGrokAgent releases the VM before deleting its conversation.
+func DeleteGrokAgent(ctx context.Context, id string) error {
+	err := (grok{}).Release(ctx, &session.Session{Agent: id})
+	status, ok := errors.AsType[*rpcStatusError](err)
+	expired := ok && status.Method == "GetBackgroundComposerInfo" && status.Code == http.StatusBadRequest && strings.Contains(status.Body, "Cloud Agent has expired")
+	if err == nil || expired {
+		err = rpc(ctx, "DeleteBackgroundComposer", map[string]string{"bcId": id}, nil)
+	}
+	if status, ok := errors.AsType[*rpcStatusError](err); ok &&
+		status.Code == http.StatusNotFound && strings.Contains(status.Body, "Background composer not found.") {
+		return nil
+	}
+	return err
 }

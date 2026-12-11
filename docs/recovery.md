@@ -35,7 +35,7 @@ RPO/RTO (sortie has no backup job of its own to schedule):
   it, or delete the file by hand.
   A Grok agent whose session file is gone (deleted, a lost laptop) can
   still hold its VM: `sortie doctor --backend=grok` lists it and
-  `sortie rm --force AGENT` archives it. An agent from the first window
+  `sortie rm --force AGENT` releases it and deletes its conversation. An agent from the first window
   still has Grok's own title, so doctor cannot tell it from the
   account's other agents; its prompt releases the VM once no machine
   has connected for 20 minutes.
