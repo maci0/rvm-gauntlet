@@ -47,8 +47,27 @@ func grokEnvMark() string {
 // field's leading zeros cannot shift bits into the next one: distinct inputs
 // never render the same line, and Grok cannot drop the write as a repeat.
 func markLine(n uint64, b [8]byte) string {
-	bits := fmt.Sprintf("%064b%032b%032b", n, binary.BigEndian.Uint32(b[:4]), binary.BigEndian.Uint32(b[4:]))
-	return strings.NewReplacer("0", " ", "1", "\t").Replace(bits)
+	var out [128]byte
+	fields := [3]struct {
+		v     uint64
+		width int
+	}{
+		{n, 64},
+		{uint64(binary.BigEndian.Uint32(b[:4])), 32},
+		{uint64(binary.BigEndian.Uint32(b[4:])), 32},
+	}
+	i := 0
+	for _, f := range fields {
+		for bit := f.width - 1; bit >= 0; bit-- {
+			if f.v>>uint(bit)&1 == 1 {
+				out[i] = '\t'
+			} else {
+				out[i] = ' '
+			}
+			i++
+		}
+	}
+	return string(out[:])
 }
 
 const (

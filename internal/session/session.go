@@ -121,7 +121,16 @@ func hasLoneSurrogateEscape(b []byte) bool {
 // hasDotDotComponent reports whether path has a ".." component between
 // '/'s or at either end.
 func hasDotDotComponent(path string) bool {
-	return slices.Contains(strings.Split(path, "/"), "..")
+	for {
+		i := strings.IndexByte(path, '/')
+		if i < 0 {
+			return path == ".."
+		}
+		if path[:i] == ".." {
+			return true
+		}
+		path = path[i+1:]
+	}
 }
 
 // validate checks every field a later command acts on. Empty fields stay

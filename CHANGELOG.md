@@ -42,6 +42,7 @@ publish a tag with no section here.
   three times (`tar -tJf` 228 ms against `tar -tf` 33 ms on a 29 MB archive). Without a working
   `xz`, the install keeps the three `tar -J` passes instead of failing.
 - `httpguard.SameHost` drops the previous-`CheckRedirect` parameter every caller passed nil, and the asset download's redirect cap is `httpguard.MaxRedirects` rather than a second `10`; `ls` fills a blank version column through `cmp.Or` instead of a helper.
+- The Grok env mark renders its 128 whitespace bits straight into a byte array, with no `%b` format and no `strings.NewReplacer` built per call, and a session path's `..` check scans for the component instead of splitting the path into a slice per load.
 
 ### Fixed
 
