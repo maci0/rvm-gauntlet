@@ -149,6 +149,8 @@ type lsItem struct {
 	SortieVersion     *string `json:"sortie_version"`
 	GauntletVersion   *string `json:"gauntlet_version"`
 	MicroagentVersion *string `json:"microagent_version"`
+	Dir               string  `json:"dir"`  // local checkout pull writes into
+	Host              *string `json:"host"` // host:port over SSH; null for a tailcat relay
 }
 
 // pullResult is `pull -o json`: every ref under refs/remotes/sortie-ID after the fetch.
@@ -169,4 +171,13 @@ type updateResult struct {
 	UpdateAvailable bool    `json:"update_available"`
 	Changed         bool    `json:"changed"`
 	Previous        *string `json:"previous"`
+}
+
+// sshHost is a session's host:port when sortie reaches it over SSH. A tailcat address is a
+// relay credential, so it yields nil and never reaches JSON output.
+func sshHost(s *session.Session) *string {
+	if s.Transport != session.TransportSSH {
+		return nil
+	}
+	return optional(s.Addr)
 }

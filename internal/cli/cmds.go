@@ -776,7 +776,8 @@ feed:
 			items[i] = lsItem{ID: s.ID, Backend: s.Backend, Machine: string(states[i]), Repo: optional(s.Repo),
 				Branch: optional(s.Branch), Profile: s.ProfileName(), Created: s.Created.UTC().Format(time.RFC3339),
 				DeployKey: s.DeployKeyID != 0, SortieVersion: optional(s.SortieVersion),
-				GauntletVersion: optional(s.GauntletVersion), MicroagentVersion: optional(s.MicroagentVersion)}
+				GauntletVersion: optional(s.GauntletVersion), MicroagentVersion: optional(s.MicroagentVersion),
+				Dir: s.Dir, Host: sshHost(s)}
 		}
 		return a.emit(struct {
 			Items []lsItem `json:"items"`

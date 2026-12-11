@@ -15,6 +15,12 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 - `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`; gauntlet runs by its absolute path, so a `PATH` key cannot swap in another binary.
 
+## Unreleased
+
+### Added
+
+- `ls -o json` items carry `dir`, the local checkout `pull` writes into, and `host`, the machine's `host:port` when sortie reaches it over SSH (`null` for a tailcat relay, whose address is a credential), so a dashboard can group machines by host and show where work lands.
+
 ## 0.16.0
 
 ### Added
