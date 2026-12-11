@@ -40,6 +40,7 @@ publish a tag with no section here.
 - The Zig install un-xz's the tarball once into a temp file beside the extract directory, and both
   listing gates and the extraction read that, so a ~300 MB tree is decompressed once instead of
   three times (`tar -tJf` 228 ms against `tar -tf` 33 ms on a 29 MB archive).
+- `httpguard.SameHost` drops the previous-`CheckRedirect` parameter every caller passed nil, and the asset download's redirect cap is `httpguard.MaxRedirects` rather than a second `10`; `ls` fills a blank version column through `cmp.Or` instead of a helper.
 
 ### Fixed
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -765,7 +766,7 @@ feed:
 		// personal data; ID/REPO/AGE tell sessions apart. The args stay in the
 		// operator's 0600/0700 session file.
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			sessionAgeAt(now, s.Created), key, orNA(s.SortieVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
+			sessionAgeAt(now, s.Created), key, cmp.Or(s.SortieVersion, "n/a"), cmp.Or(s.GauntletVersion, "n/a"), cmp.Or(s.MicroagentVersion, "n/a"))
 	}
 	return w.Flush()
 }
@@ -1476,14 +1477,6 @@ func wipIndexPath(s *session.Session) (string, error) {
 		return "", err
 	}
 	return sessionDirPath(s) + "/wip-index-" + hex.EncodeToString(b[:]), nil
-}
-
-// orNA shows an unrecorded value as n/a rather than blank.
-func orNA(v string) string {
-	if v == "" {
-		return "n/a"
-	}
-	return v
 }
 
 // resumer is a backend whose agent can end its turn early and be asked to hold its VM again (grok).

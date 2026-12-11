@@ -309,13 +309,13 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 // pollClient is a copy of base (default defaultHTTPClient) with redirects
 // held to the initial host and scheme: a redirect off the operator-configured
 // base or an https->http downgrade must not bounce the poll at an
-// internal/metadata endpoint. A test-set CheckRedirect runs first.
+// internal/metadata endpoint.
 func pollClient(base *http.Client) *http.Client {
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	hc.CheckRedirect = httpguard.SameHost("poll", nil, base.CheckRedirect)
+	hc.CheckRedirect = httpguard.SameHost("poll", nil)
 	return &hc
 }
 

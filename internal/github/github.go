@@ -280,16 +280,15 @@ func downloadStatusError(resp *http.Response, url string) error {
 
 // apiClient is a copy of c.http with redirects held to the initial host
 // and scheme: api() carries the GitHub token, which must not go off-host
-// or over an https->http downgrade. A test-set CheckRedirect on c.http
-// runs first. *blocked is set when a hop is rejected, so the caller fails
-// permanently instead of retrying a refusal.
+// or over an https->http downgrade. *blocked is set when a hop is rejected,
+// so the caller fails permanently instead of retrying a refusal.
 func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	hc.CheckRedirect = httpguard.SameHost("API", blocked, base.CheckRedirect)
+	hc.CheckRedirect = httpguard.SameHost("API", blocked)
 	return &hc
 }
 
@@ -303,7 +302,7 @@ func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	}
 	hc := *base
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
+		if len(via) >= httpguard.MaxRedirects {
 			return errors.New("too many redirects")
 		}
 		raw := req.URL.String()

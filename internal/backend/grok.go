@@ -223,16 +223,16 @@ func (e *rpcStatusError) Error() string {
 
 // rpcClient is rpcHTTPClient with redirects held to the initial host: rpc
 // carries the grok login token, which must not go off-host or in cleartext
-// (https->http downgrade). The shared client is copied, never mutated; a
-// test-set CheckRedirect on it still runs first. A rejected hop sets
-// *blocked, so rpc fails permanently instead of retrying the refusal.
+// (https->http downgrade). The shared client is copied, never mutated. A
+// rejected hop sets *blocked, so rpc fails permanently instead of retrying
+// the refusal.
 func rpcClient(blocked *atomic.Bool) *http.Client {
 	base := rpcHTTPClient
 	if base == nil {
 		base = &http.Client{Timeout: rpcTimeout}
 	}
 	hc := *base
-	hc.CheckRedirect = httpguard.SameHost("RPC", blocked, base.CheckRedirect)
+	hc.CheckRedirect = httpguard.SameHost("RPC", blocked)
 	return &hc
 }
 

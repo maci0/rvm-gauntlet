@@ -10,21 +10,17 @@ import (
 	"sync/atomic"
 )
 
-// maxRedirects is net/http's default cap.
-const maxRedirects = 10
+// MaxRedirects is net/http's default cap, which setting a CheckRedirect
+// replaces.
+const MaxRedirects = 10
 
-// SameHost returns a CheckRedirect that runs prev first, then holds every hop
-// to the initial host and scheme. label names the client in the error ("API",
-// "poll", "RPC"). A rejected hop sets blocked, when non-nil, so the caller
-// fails permanently instead of retrying the refusal.
-func SameHost(label string, blocked *atomic.Bool, prev func(*http.Request, []*http.Request) error) func(*http.Request, []*http.Request) error {
+// SameHost returns a CheckRedirect that holds every hop to the initial host
+// and scheme. label names the client in the error ("API", "poll", "RPC"). A
+// rejected hop sets blocked, when non-nil, so the caller fails permanently
+// instead of retrying the refusal.
+func SameHost(label string, blocked *atomic.Bool) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
-		if prev != nil {
-			if err := prev(req, via); err != nil {
-				return err
-			}
-		}
-		if len(via) >= maxRedirects {
+		if len(via) >= MaxRedirects {
 			return errors.New("too many redirects")
 		}
 		first := via[0].URL
