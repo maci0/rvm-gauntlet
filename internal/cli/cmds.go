@@ -1239,7 +1239,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
 		fmt.Sprintf("git log -n %d --format='%%H %%s' --branches --not --remotes; }", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
-	if checkErr == nil && strings.Count(out, "\n")+1 > maxDrainCheckLines && out != "" {
+	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
 	}
 	if checkErr != nil {
@@ -1268,6 +1268,19 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
 	return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
+}
+
+// workCheckLines counts the commits in rm's work check: one line each, less
+// the "<tree> uncommitted changes" marker worktreeCmd echoes when the worktree
+// differs from HEAD. Counting the marker would fail a complete listing that
+// reaches the cap, which loses the SHA evidence to "unchecked:".
+func workCheckLines(out string) int {
+	n := strings.Count(out, "\n") + 1 // OutputCtx trims one trailing newline
+	first, _, _ := strings.Cut(out, "\n")
+	if sha, rest, ok := strings.Cut(first, " "); ok && rest == "uncommitted changes" && (len(sha) == 40 || len(sha) == 64) && textbound.IsHex(sha) {
+		n--
+	}
+	return n
 }
 
 // errLogUnchanged marks a failed log transfer that left the previously saved
