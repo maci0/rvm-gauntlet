@@ -39,7 +39,10 @@ esac
 # its ready file, then load ~/.profile, where it may have put new tools on PATH. $D/bin stays first.
 if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
   waited=0
-  [ -e "$READY" ] || echo "sortie: waiting up to $((READY_WAIT / 60)) min for the agent to install the repository's dependencies"
+  # Rounded up: $((READY_WAIT / 60)) truncates, and a message that names fewer
+  # minutes than the loop waits (90s as "1 min") understates the wait.
+  ready_min=$(((READY_WAIT + 59) / 60))
+  [ -e "$READY" ] || echo "sortie: waiting up to $ready_min min for the agent to install the repository's dependencies"
   while [ ! -e "$READY" ] && [ "$waited" -lt "$READY_WAIT" ]; do
     sleep 2
     waited=$((waited + 2))
@@ -57,7 +60,7 @@ if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
     fi
     tr -d '\000-\010\013-\037\177' <<< "$summary"
   else
-    echo "sortie: no report from the agent after $((READY_WAIT / 60)) min; starting gauntlet anyway"
+    echo "sortie: no report from the agent after $ready_min min; starting gauntlet anyway"
   fi
   # shellcheck source=/dev/null # user's login profile; not in this repo to follow
   [ -r "$HOME/.profile" ] && . "$HOME/.profile"
