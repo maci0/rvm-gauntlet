@@ -25,12 +25,12 @@ func TestParseRunFlagsEdges(t *testing.T) {
 	if err != nil || !f.help {
 		t.Errorf("--help: %+v, %v", f, err)
 	}
-	// Empty/blank --backend= and --host= are usage errors (README: a blank flag value is an
-	// error, not the default), as are missing values; TestParseRunFlags also pins --backend=.
+	// Empty/blank --backend= and --host= are usage errors, as are missing values;
+	// TestParseRunFlags also pins --backend=.
 	for _, bad := range [][]string{
 		{"--host"},     // missing value at end
 		{"--keep=x"},   // boolean with value
-		{"--backend="}, // blank value is an error (README/CHANGELOG), never the default; only an empty env value is unset
+		{"--backend="}, // blank value is an error, never the default; only an empty env value is unset
 		{"--host="},    // blank value is an error, never falls back to the default
 		{"--host=box", "--backend=agy"},
 	} {
