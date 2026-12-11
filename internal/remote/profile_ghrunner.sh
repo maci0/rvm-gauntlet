@@ -103,7 +103,9 @@ set -euo pipefail
 shopt -s dotglob nullglob
 cd "$HOME"
 for e in *; do
-  [ "$e" = _work ] || grep -qxF -- "$e" .sortie-keep || rm -rf -- "$e"
+  if [ "$e" = _work ] || grep -qxF -- "$e" .sortie-keep; then continue; fi
+  chmod -R u+w -- "$e" # the Go module cache is read-only
+  rm -rf -- "$e"
 done
 EOF
 "${as_runner[@]}" chmod 755 "$rhome/job-started.sh"
