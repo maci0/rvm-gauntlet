@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.request
 from typing import Any, NamedTuple
@@ -58,6 +59,9 @@ GEEKBENCH_URL = f"https://cdn.geekbench.com/Geekbench-{GEEKBENCH_VERSION}-Linux.
 GEEKBENCH_SHA256 = "0ddca977deb6d9db4bd866485f9408e72e2869d0dea0737b18d4bfe472858ace"
 GEEKBENCH_TOP = f"Geekbench-{GEEKBENCH_VERSION}-Linux"
 DOWNLOAD_TIMEOUT_S = 300
+# A worker that never reaches the barrier is named as a broken barrier after this long instead
+# of hanging the profile with no JSON line.
+POOL_START_TIMEOUT_S = 60
 
 
 class Scale(NamedTuple):
@@ -164,9 +168,10 @@ def parse_cpu_model(text: str) -> str:
 
 
 def load_average() -> list[float]:
-    """1/5/15-minute load average as the report starts: every rate here is wall time, so another
-    tenant's work reads as this machine being slower. Left out when unreadable, which leaves
-    the rates valid; nothing else keeps the reading."""
+    """1/5/15-minute load average, read before the timed steps and again after them: every rate
+    here is wall time, so another tenant's work reads as this machine being slower, and a
+    reading taken only at the start cannot show work arriving mid-run. Left out when
+    unreadable, which leaves the rates valid; nothing else keeps the reading."""
     try:
         with open("/proc/loadavg", encoding="utf-8") as f:
             return [float(x) for x in f.read().split()[:3]]
@@ -219,10 +224,31 @@ def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
     t = time.perf_counter()
     hash_blocks(0)
     metric(metrics, "cpu_sha256_1_thread", "MiB/s", per_thread_mib / (time.perf_counter() - t), "CPU_1_MiBps")
-    t = time.perf_counter()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=cpus) as pool:
-        list(pool.map(hash_blocks, range(cpus)))
-    metric(metrics, "cpu_sha256_all_vcpus", "MiB/s", per_thread_mib * cpus / (time.perf_counter() - t), "CPU_ALL_MiBps")
+    # Each worker times its own hashing and all hash at once, so the rate covers the work:
+    # pool construction, thread start-up, the join at shutdown and the submitting thread's
+    # own scheduling are not hashing and would read as this chip being slower.
+    running = threading.Barrier(cpus + 1)
+    go = threading.Event()
+
+    def timed(_: int) -> tuple[float, float]:
+        running.wait()
+        go.wait()
+        t0 = time.perf_counter()
+        hash_blocks(0)
+        return t0, time.perf_counter()
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=cpus)
+    try:
+        futures = [pool.submit(timed, i) for i in range(cpus)]
+        running.wait(timeout=POOL_START_TIMEOUT_S)
+        go.set()
+        spans = [f.result() for f in futures]
+    finally:
+        # Releases a worker still waiting to start, so shutdown cannot hang on it.
+        go.set()
+        pool.shutdown(wait=True)
+    elapsed = max(end for _, end in spans) - min(start for start, _ in spans)
+    metric(metrics, "cpu_sha256_all_vcpus", "MiB/s", per_thread_mib * cpus / elapsed, "CPU_ALL_MiBps")
 
 
 def bench_memory(metrics: list[dict[str, Any]], scale: Scale) -> None:
@@ -288,6 +314,8 @@ def bench_https(metrics: list[dict[str, Any]]) -> None:
     if out.returncode != 0:
         raise OSError(f"curl exited {out.returncode}")
     fields = curl_fields(out.stdout)
+    # curl measures the whole fetch over the body, so this rate covers connect, TLS and the
+    # body: it reads a fetch, not the link's bandwidth.
     metrics.append({"name": "https_download", "unit": "bytes/s", "value": float(fields["Bps"])})
     metrics.append({"name": "https_time_to_first_byte", "unit": "s", "value": float(fields["first_byte_s"])})
     metrics.append({"name": "https_total_time", "unit": "s", "value": float(fields["total_s"])})
@@ -417,6 +445,13 @@ def main() -> int:
             except (OSError, KeyError, ValueError) as err:
                 errors["https"] = redact_home(str(err))
                 say(f"HTTPS_ERROR {redact_home(str(err))}")
+        # The timed steps are done: the same reading again, so a saved rate can say whether
+        # another tenant's work arrived while they ran. Read before the Geekbench step, whose
+        # own load would otherwise be the high value here.
+        end_load = load_average()
+        if end_load:
+            report["system"]["loadavg_end"] = end_load
+            say(f"LOADAVG_END {' '.join(f'{v:.2f}' for v in end_load)}")
     code = 0
     if geekbench:
         try:

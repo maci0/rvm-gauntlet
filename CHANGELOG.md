@@ -23,9 +23,10 @@ publish a tag with no section here.
   new deletes the whole `refs/remotes/sortie-ID` namespace in one `git update-ref --stdin`
   transaction instead of a process per ref, and the profile list is built once, not on every
   loaded session.
-- The `bench` report names the CPU model, the load average when the run starts, the `python3`
-  version and the SHA-256 implementation, so a saved rate is read against the machine and
-  library behind it instead of as a provider difference alone.
+- The `bench` report names the CPU model, the load average before and after its timed steps,
+  the `python3` version and the SHA-256 implementation, so a saved rate is read against the
+  machine and library behind it instead of as a provider difference alone. Its all-vCPU hash
+  rate covers the workers' own hashing, not pool and thread start-up.
 
 ### Fixed
 

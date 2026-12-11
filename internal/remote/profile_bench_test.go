@@ -133,6 +133,7 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 			Python      string    `json:"python"`
 			SHA256Impl  string    `json:"sha256_impl"`
 			LoadAvg     []float64 `json:"loadavg"`
+			LoadAvgEnd  []float64 `json:"loadavg_end"`
 			MemTotalKiB int       `json:"mem_total_kib"`
 			Uname       string    `json:"uname"`
 			DF          []struct {
@@ -164,11 +165,15 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 		t.Errorf("system facts %+v", s)
 	}
 	// A saved rate is read against the machine and hash library that made it: the CPU model,
-	// the start load average, the python3 version and the SHA-256 implementation, none of
-	// which the metric values themselves carry.
-	if s.CPU == "" || s.Python == "" || s.SHA256Impl == "" || len(s.LoadAvg) != 3 {
-		t.Errorf("machine fingerprint cpu %q python %q sha256 %q loadavg %v, want all of them",
-			s.CPU, s.Python, s.SHA256Impl, s.LoadAvg)
+	// the load average before and after its timed steps, the python3
+	// version and the SHA-256 implementation, none of which the metric values themselves
+	// carry.
+	if s.CPU == "" || s.Python == "" || s.SHA256Impl == "" || len(s.LoadAvg) != 3 || len(s.LoadAvgEnd) != 3 {
+		t.Errorf("machine fingerprint cpu %q python %q sha256 %q loadavg %v end %v, want all of them",
+			s.CPU, s.Python, s.SHA256Impl, s.LoadAvg, s.LoadAvgEnd)
+	}
+	if !strings.Contains(r.stderr, "LOADAVG_END ") {
+		t.Errorf("stderr lacks the end load average: %q", r.stderr)
 	}
 	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[1].Path != "~/.sortie/sess1" || s.DF[2].Path != "/var/tmp" {
 		t.Errorf("df %+v, want /, ~/.sortie/sess1, /var/tmp", s.DF)
