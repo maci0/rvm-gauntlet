@@ -45,7 +45,7 @@ func TestGauntletEnvFile(t *testing.T) {
 	}
 
 	headers := "authorization=Bearer " + secret + " $(touch pwned) 'q' \"$HOME\""
-	env := "# otel\nOTEL_EXPORTER_OTLP_ENDPOINT=https://otel.example:4318\nOTEL_EXPORTER_OTLP_HEADERS=" + headers + "\nD=/nowhere\n"
+	env := "# otel\nOTEL_EXPORTER_OTLP_ENDPOINT=https://otel.example:4318\nOTEL_EXPORTER_OTLP_HEADERS=" + headers + "\nD=/nowhere\nPATH=/usr/bin:/bin\n"
 	stub := "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$@\" > \"$HOME/gauntlet-args\"\nenv > \"$HOME/gauntlet-env\"\n"
 	sum := func(p string) string {
 		b, err := os.ReadFile(p)
@@ -102,8 +102,8 @@ func TestGauntletEnvFile(t *testing.T) {
 			t.Errorf("gauntlet's environment lacks %q:\n%s", want, got)
 		}
 	}
-	if args := read(filepath.Join(f.srv.Home, "gauntlet-args")); args != "gauntlet\nversion\n" && args != filepath.Join(d, "bin", "gauntlet")+"\nversion\n" {
-		t.Errorf("gauntlet argv %q; want gauntlet version (an env key D must not change what runs)", args)
+	if args := read(filepath.Join(f.srv.Home, "gauntlet-args")); args != filepath.Join(d, "bin", "gauntlet")+"\nversion\n" {
+		t.Errorf("gauntlet argv %q; want $D/bin/gauntlet version (an env key D or PATH must not change what runs)", args)
 	}
 	if _, err := os.Stat(filepath.Join(f.srv.Home, "pwned")); !os.IsNotExist(err) {
 		t.Error("an env value was run as shell code")

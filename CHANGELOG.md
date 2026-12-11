@@ -12,7 +12,7 @@ publish a tag with no section here.
 
 ### Added
 
-- `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- `--env-file` works with the gauntlet profile: its `NAME=VALUE` lines are exported into gauntlet's environment, for settings such as `OTEL_EXPORTER_OTLP_ENDPOINT`; gauntlet runs by its absolute path, so a `PATH` key cannot swap in another binary.
 
 ## 0.16.0
 

@@ -78,10 +78,10 @@ for a in "${ARGS[@]}"; do
     *) ;;
   esac
 done
-# The --env-file is exported as launch.sh does: in a subshell, after the command is fixed, values
-# never on argv.
+# The --env-file is exported as launch.sh does: in a subshell, after the command is fixed by its
+# absolute path (no key such as D or PATH can change what runs), values never on argv.
 (
-  set -- gauntlet "${ARGS[@]}" "${extra[@]}" "${log[@]}"
+  set -- "$D/bin/gauntlet" "${ARGS[@]}" "${extra[@]}" "${log[@]}"
   if [ -r "$D/env" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in "" | "#"*) continue ;; *) ;; esac
