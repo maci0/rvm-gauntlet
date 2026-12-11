@@ -109,6 +109,12 @@ func TestAgyLaunchedSessionIsFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMUX_TMPDIR", sock)
+	// tmux prefers $TMUX's socket over TMUX_TMPDIR: inside a pane (a gauntlet run on a machine)
+	// the kill-server below would end the server running the tests.
+	t.Setenv("TMUX", "")
+	if err := os.Unsetenv("TMUX"); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_ = exec.Command("tmux", "kill-server").Run()
 		_ = os.RemoveAll(sock)
