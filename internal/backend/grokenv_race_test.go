@@ -41,11 +41,7 @@ func fakeGrokEnvServer(t *testing.T, initial string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 }
 
 func bootCommand(t *testing.T, envJSON string) string {
@@ -69,6 +65,8 @@ func bootCommand(t *testing.T, envJSON string) string {
 // remove only the terminal A deployed (replaying a snapshot from before B
 // ran would delete B's). B's restore then leaves no boot terminal.
 func TestBootTailcatRestoreKeepsPeerTerminal(t *testing.T) {
+	// The environment trust lock lives in the cache dir; keep it out of $HOME.
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	fakeGrokEnvServer(t, `{"install":"make deps"}`)
 	ctx := context.Background()
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",

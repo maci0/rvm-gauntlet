@@ -52,7 +52,6 @@ type kindError struct {
 func (e kindError) Error() string { return e.err.Error() }
 func (e kindError) Unwrap() error { return e.err }
 
-// withKind tags err with kind.
 func withKind(kind string, err error) error { return kindError{kind, err} }
 
 // errorKindOf classifies an error Main reports and returns its kind and exit code.
@@ -105,6 +104,25 @@ func (a *App) parseGlobalFlags(args []string) ([]string, error) {
 		}
 	}
 	return args, nil
+}
+
+// misplacedGlobalOutput reports an -o/--output token cmd would reject as an unknown flag. It scans
+// only where the command accepts flags: it stops at "--", and for ssh at the first argument, after
+// which the words are the remote command, where the token is data.
+func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
+	for _, arg := range args {
+		if arg == "--" {
+			return "", false
+		}
+		name, _, _ := strings.Cut(arg, "=")
+		if name == "-o" || name == "--output" {
+			return arg, true
+		}
+		if cmd == "ssh" && !isFlagArg(arg) {
+			return "", false
+		}
+	}
+	return "", false
 }
 
 // emit writes v to stdout as one line of JSON.

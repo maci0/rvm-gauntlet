@@ -11,6 +11,7 @@ import (
 // setup.sh rm -rf's WORKDIR before publishing a clone, so its guard must refuse a path that
 // climbs out of the session dir, even one spelled under ~/.sortie/<id>/.
 func TestSetupRefusesWorkdirWithDotDot(t *testing.T) {
+	machineOnly(t)
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "idw")
 	if err := os.MkdirAll(filepath.Join(d, "bin"), 0o755); err != nil {

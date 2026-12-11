@@ -35,16 +35,16 @@ func TestMicroagentConfigNoHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("MICROAGENT_CONFIG", "")
 	if _, herr := textbound.HomeDir(); herr != nil {
-		if err := microagentConfigErr(); err == nil || !strings.Contains(err.Error(), "no home directory") {
-			t.Errorf("microagentConfigErr(no home) = %v, want no-home refusal", err)
+		if _, err := microagentConfig(); err == nil || !strings.Contains(err.Error(), "no home directory") {
+			t.Errorf("microagentConfig(no home) = %v, want no-home refusal", err)
 		}
 		cfg := filepath.Join(t.TempDir(), "config.toml")
 		if err := os.WriteFile(cfg, []byte("# cfg\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("MICROAGENT_CONFIG", cfg)
-		if err := microagentConfigErr(); err != nil {
-			t.Errorf("microagentConfigErr(no home, explicit) = %v, want nil", err)
+		if _, err := microagentConfig(); err != nil {
+			t.Errorf("microagentConfig(no home, explicit) = %v, want nil", err)
 		}
 	}
 }

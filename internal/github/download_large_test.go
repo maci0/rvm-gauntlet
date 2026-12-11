@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/maci0/sortie/internal/retry"
 )
 
 // A large error body is drained (bounded) for connection reuse like the
@@ -22,7 +24,7 @@ func TestDownloadStatusErrorLargeBodyTruncated(t *testing.T) {
 	defer srv.Close()
 	c := New("")
 	c.allowLoopback = true
-	c.attempts = 1
+	c.retryPolicy = &retry.Policy{Attempts: 1}
 	_, err := c.download(context.Background(), srv.URL+"/x")
 	var se *statusError
 	if !errors.As(err, &se) || se.Code != http.StatusBadGateway {

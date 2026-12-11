@@ -17,10 +17,7 @@ func TestGrokLaunchFailureSingleLine(t *testing.T) {
 		fmt.Fprint(w, "bad\x1b[31mRED\nFAKE LOG line")
 	}))
 	t.Cleanup(srv.Close)
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint, rpcHTTPClient = srv.URL+"/", srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 	s := &session.Session{ID: "1207-150000", Repo: "o/r", Branch: "main"}
 	err := (grok{}).launch(context.Background(), s, "prompt")
 	if err == nil {

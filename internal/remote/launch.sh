@@ -28,7 +28,16 @@ set +e
 if [ -e "$D/exit-code" ] || ! (set -o noclobber; : > "$D/running") 2>/dev/null; then
   exit 0
 fi
-cd "$D" || exit 1
+# Synced like run.sh's claim: a VM crash must not roll it back while the profile's
+# own side effects (a cluster join, /var/lib data) survive.
+sync || echo "sortie: failed to sync the running marker in $D; a crash replay may re-run the profile" >&2
+# The claim is ours alone (a second launch.sh exits in the guard above), so a run
+# that cannot start releases it: a marker left by a run that never reached the
+# profile, with no exit-code, would make every retry a silent no-op.
+if ! cd "$D"; then
+  rm -f "$D/running"
+  exit 1
+fi
 # The env file is docker --env-file format: KEY=VALUE lines, no quoting, # comments. The launcher
 # validated every key; values are taken verbatim and never put on argv, where secrets would show.
 # Exported in the subshell only, after the command is fixed in the positional parameters (which no

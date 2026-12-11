@@ -44,12 +44,13 @@ const (
 )
 
 // Conn is everything a dial needs from a session record (cli:
-// vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User}).
+// vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User, HostKey: s.HostKey}).
 type Conn struct {
 	Transport string // transportSSH, transportTailcat, or "" (legacy tailcat)
 	ID        string // for the unknown-transport error only
 	Addr      string // tailcat address, or host:port for ssh
 	User      string // ssh login; empty means the local user name
+	HostKey   string // optional pinned SSH host public key ("<type> <base64>") for ssh
 }
 
 // sshKeyExchanges is the library default reordered PQ-first: hybrid
@@ -146,6 +147,32 @@ func FileKeyPubAndErr() (pub string, err error) {
 		return "", fmt.Errorf("no usable SSH key file at %s for a cloud VM (the VM authorizes only this key; an ssh-agent is not enough — set SORTIE_SSH_KEY to an unencrypted key): %w", disp, redactedFS(serr, disp))
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
+}
+
+// UsablePubKey returns one authorized_keys line ("<type> <base64>", no comment)
+// for a direct-SSH provider to install on a newly provisioned machine. It prefers
+// the unencrypted key file (derived from the private key, never the sibling .pub)
+// and falls back to the first key offered by ssh-agent.
+func UsablePubKey() (string, error) {
+	if s, err := fileKeySigner(); err == nil {
+		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), nil
+	}
+	if err := AgentSockErr(); err != nil {
+		return "", err
+	}
+	sock := strings.Trim(os.Getenv("SSH_AUTH_SOCK"), " \t\r\n")
+	if sock != "" {
+		d := net.Dialer{Timeout: dialTimeout}
+		if conn, err := d.Dial("unix", sock); err == nil {
+			defer conn.Close()
+			if err := conn.SetDeadline(time.Now().Add(dialTimeout)); err == nil {
+				if signers, err := agent.NewClient(conn).Signers(); err == nil && len(signers) > 0 {
+					return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signers[0].PublicKey()))), nil
+				}
+			}
+		}
+	}
+	return "", HasUsableKey()
 }
 
 // fileKeySigner loads only the key file (no agent). Cloud tailcat servers
@@ -281,6 +308,28 @@ func auth() (ssh.AuthMethod, func(), error) {
 // errHostKey marks a host key that is unknown or does not match known_hosts; never retried.
 var errHostKey = errors.New("SSH host key check failed")
 
+// pinnedHostKey verifies the server against one per-session SSH public key
+// ("<type> <base64>"), for ephemeral machines whose key is returned by an
+// external provider rather than recorded in ~/.ssh/known_hosts.
+func pinnedHostKey(line string) (ssh.HostKeyCallback, []string, error) {
+	pub, comment, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || comment != "" || len(opts) != 0 || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, nil, fmt.Errorf("%w: invalid pinned session host key", errHostKey)
+	}
+	var algos []string
+	if pub.Type() == ssh.KeyAlgoRSA {
+		algos = append(algos, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
+	}
+	algos = append(algos, pub.Type())
+	want := pub.Marshal()
+	return func(host string, _ net.Addr, key ssh.PublicKey) error {
+		if key == nil || !bytes.Equal(key.Marshal(), want) {
+			return fmt.Errorf("%w: MISMATCH for %s against pinned session host key", errHostKey, host)
+		}
+		return nil
+	}, algos, nil
+}
+
 // knownHosts verifies host keys against ~/.ssh/known_hosts like ssh (ssh-backend sessions only).
 // It also returns the key algorithms recorded for addr: x/crypto reports another offered key type
 // as a mismatch, so the handshake asks only for the recorded types, as OpenSSH does.
@@ -393,7 +442,11 @@ func dial(ctx context.Context, s Conn, policy retry.Policy) (*VM, error) {
 	var algos []string
 	if s.Transport == transportSSH {
 		var herr error
-		hk, algos, herr = knownHosts(s.Addr)
+		if s.HostKey != "" {
+			hk, algos, herr = pinnedHostKey(s.HostKey)
+		} else {
+			hk, algos, herr = knownHosts(s.Addr)
+		}
 		if herr != nil {
 			if errors.Is(herr, errHostKey) {
 				return nil, herr
@@ -689,11 +742,12 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 	return written, err
 }
 
-// runCtx runs cmd through the remote login shell. SSH sessions have no context: cancelling ctx
-// closes the whole connection (v.Close), the only teardown that unblocks a Run whose peer ignores
-// a channel close. ctx callers therefore own a connection per bounded run (every caller here
-// dials per operation) and must not reuse v after a cancelled run.
-func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+// RunCtx runs cmd through the remote login shell, bounded by ctx. SSH sessions have no
+// context: cancelling ctx closes the whole connection (v.Close), the only teardown that
+// unblocks a Run whose peer ignores a channel close. ctx callers therefore own a connection
+// per bounded run (every caller here dials per operation) and must not reuse v after a
+// cancelled run.
+func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -715,12 +769,6 @@ func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
-// RunCtx runs cmd through the remote login shell, bounded by ctx: cancelling ctx closes
-// the whole connection (see runCtx), so v is unusable after a cancelled run.
-func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
-	return v.runCtx(ctx, cmd, stdin, stdout, stderr)
-}
-
 // OutputCtx runs cmd bounded by ctx and by boundedRunBytes of captured output, returning
 // stdout with the trailing newline removed (TrimSpace would strip a legitimate leading or
 // trailing space from values such as a git tree-ish line, and hide a leading-space path).
@@ -731,7 +779,7 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	budget.rem.Store(boundedRunBytes)
 	var overflow atomic.Bool
 	var out, errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
+	if err := v.RunCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
 		// Omit the command text: it embeds paths (workdir, ~/.sortie/ID)
 		// and args, and the error reaches shareable stderr/bug reports.
 		// Remote stderr gets $HOME collapsed (as in gitrepo.GitCtx).
@@ -768,7 +816,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
+	if err := v.RunCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
 		// Remove the temp a failed upload (broken pipe mid-cat, chmod/mv
 		// failure) leaves in the session dir, and report a failed removal
 		// too. Fresh context: ctx may have expired (often why the upload
@@ -847,30 +895,20 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8, a control or invisible format rune (textbound.HasControl), or any
-// Unicode whitespace (unicode.IsSpace: NBSP, U+202F, U+3000, U+0085 too, so
-// "xterm<NBSP>foo" falls back like "xterm foo", matching the help's
+// UTF-8, a control or invisible format rune (textbound.HasControl, which
+// covers every control rune: category Cc is exactly r<0x20 and 0x7f..0x9f),
+// or any Unicode whitespace (unicode.IsSpace: NBSP, U+202F, U+3000, U+0085
+// too, so "xterm<NBSP>foo" falls back like "xterm foo", matching the help's
 // "containing whitespace/controls").
 func hasBadTermChars(s string) bool {
-	if !utf8.ValidString(s) {
-		return true
-	}
-	if textbound.HasControl(s) {
-		return true
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
-			return true
-		}
-	}
-	return false
+	return !utf8.ValidString(s) || textbound.HasControl(s) || strings.ContainsFunc(s, unicode.IsSpace)
 }
 
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
 // returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
 // connection drops. ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the
-// connection like runCtx, so a hung peer cannot pin the session; the error then wraps ctx.Err()
+// connection like RunCtx, so a hung peer cannot pin the session; the error then wraps ctx.Err()
 // (Main maps it to 130) instead of ErrLost.
 func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	if err := ctx.Err(); err != nil {

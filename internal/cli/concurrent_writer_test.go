@@ -33,6 +33,17 @@ func TestConcurrentErrWriter(t *testing.T) {
 	}
 }
 
+// TestConcurrentErrWriterNilSink: writeErrLocked is reached from
+// resumeWhile's goroutine, where a panic ends the process; an App with no
+// Err (which errWriter discards) must discard the warning too.
+func TestConcurrentErrWriterNilSink(t *testing.T) {
+	t.Parallel()
+	a := &App{Out: &bytes.Buffer{}}
+	a.writeErrLocked("==> agent resumed\n")
+	a.step("connecting %s", "x")
+	a.reconnecting(errors.New("lost"))
+}
+
 // TestConcurrentReconnectNotice: attach/ssh run resumeWhile (its loop
 // goroutine writes Err under writeMu) beside vm.Attach's reconnecting
 // callback; reconnecting/step must take the same lock, else they race a

@@ -71,3 +71,30 @@ func TestPullDropsRefsGoneFromMachine(t *testing.T) {
 		t.Errorf("refs survived a machine with nothing new: %s", refs)
 	}
 }
+
+// A machine with several branches fills the namespace with one ref each, and a
+// reset to the base drops them all: dropPulledRefs deletes them in one
+// update-ref transaction, so a multi-ref namespace must come back empty too.
+func TestPullDropsMultiRefNamespace(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.remoteD, "repo")
+	git(t, repo, "branch", "second")
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	ns := "refs/remotes/sortie-" + f.s.ID
+	if refs := git(t, f.local, "for-each-ref", "--format=%(refname:short)", ns); !strings.Contains(refs, "/second") {
+		t.Fatalf("pull fetched no ref for the second branch: %s", refs)
+	}
+	git(t, repo, "reset", "-q", "--hard", f.s.Base)
+	git(t, repo, "branch", "-f", "second", f.s.Base)
+	if err := f.run("pull", f.s.ID); err != nil {
+		t.Fatalf("pull after reset: %v\n%s", err, f.err)
+	}
+	if !strings.Contains(f.err.String(), "no new commits") {
+		t.Fatalf("pull of a reset machine = %q, want the no-new-commits notice", f.err)
+	}
+	if refs := git(t, f.local, "for-each-ref", "--format=%(refname)", ns); refs != "" {
+		t.Errorf("refs survived several branches reset to the base: %s", refs)
+	}
+}

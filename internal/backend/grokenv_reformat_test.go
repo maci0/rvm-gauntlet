@@ -42,11 +42,7 @@ func TestDeployOneGrokEnvReformattedReadback(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 
 	envJSON := "{\"install\":\"café <deps>\",\"terminals\":[]}"
 	if err := deployOneGrokEnv(context.Background(), "github.com/o/r", envJSON); err != nil {

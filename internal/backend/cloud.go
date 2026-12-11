@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	// tailcatVersion is the release a cloud VM downloads; it must equal go.mod's tailcat (makefile-pins).
 	tailcatVersion = "0.8.0"
 	tailcatSHA256  = "46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61"
 	// ReleaseFile on a cloud VM tells its agent to end the turn; the run script creates it when gauntlet
@@ -210,21 +211,25 @@ func tailcatBlockValidated(ntfyBase, topic, key string) (string, error) {
 	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock"; { flock -w 120 9 || true; } 2>/dev/null; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && sync; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, ntfyBase, topic), nil
 }
 
+// errPromptBase is validPromptBase's only rejection: every refused shape
+// (userinfo, query, fragment, shell syntax, non-loopback http) reads the same.
+var errPromptBase = errors.New("invalid ntfy base URL for cloud prompt")
+
 // validPromptBase reports whether base may be spliced into the cloud
 // prompt's shell block: an absolute URL with no userinfo, query, fragment
 // or shell-breaking characters, https (http only to loopback, for tests).
 func validPromptBase(base string) error {
 	if base == "" || !utf8.ValidString(base) || strings.ContainsAny(base, " \t\r\n\"'`$\\;|&<>(){}[]!#*?~^") {
-		return errors.New("invalid ntfy base URL for cloud prompt")
+		return errPromptBase
 	}
 	for _, r := range base {
 		if r < 0x20 || r == 0x7f {
-			return errors.New("invalid ntfy base URL for cloud prompt")
+			return errPromptBase
 		}
 	}
 	u, err := neturl.Parse(base)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return errors.New("invalid ntfy base URL for cloud prompt")
+		return errPromptBase
 	}
 	switch u.Scheme {
 	case "https":
@@ -232,13 +237,13 @@ func validPromptBase(base string) error {
 		// net/url lowercases the scheme but not the host; fold it ASCII-only.
 		h := asciiLowerHost(u.Hostname())
 		if h != "127.0.0.1" && h != "::1" && h != "localhost" {
-			return errors.New("invalid ntfy base URL for cloud prompt")
+			return errPromptBase
 		}
 	default:
-		return errors.New("invalid ntfy base URL for cloud prompt")
+		return errPromptBase
 	}
 	if u.Path != "" && u.Path != "/" && strings.Contains(u.Path, "..") {
-		return errors.New("invalid ntfy base URL for cloud prompt")
+		return errPromptBase
 	}
 	return nil
 }

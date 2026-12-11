@@ -39,4 +39,13 @@ func TestSameJSONBigIntExact(t *testing.T) {
 	if !sameJSON(`{"n":100.0}`, `{"n":100}`) || !sameJSON(`-0`, `0`) || !sameJSON(`0.001`, `1e-3`) {
 		t.Error("sameJSON rejected reformatted equal numbers")
 	}
+	// A 20-digit exponent makes the clamp's own next multiply wrap negative
+	// (2^62*10 exceeds int64), which equated this pair (1e461... with a
+	// tiny number).
+	if sameJSON(`{"n":1e46116860184273879040}`, `{"n":1e-9223372036854775808}`) {
+		t.Error("sameJSON equated a wrapped huge exponent with a tiny number")
+	}
+	if !sameJSON(`{"n":1e46116860184273879040}`, `{"n":1e46116860184273879040}`) {
+		t.Error("sameJSON rejected identical numbers with an overflowing exponent")
+	}
 }

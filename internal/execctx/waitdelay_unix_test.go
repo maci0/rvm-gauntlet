@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ import (
 // return shortly after the delay, not block the caller and its
 // goroutine until that descendant exits.
 func TestCommandRunBoundedByPipeHoldingDescendant(t *testing.T) {
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("no setsid (stock macOS) to start a descendant outside the process group")
+	}
 	old := waitBound
 	waitBound = 300 * time.Millisecond
 	t.Cleanup(func() { waitBound = old })

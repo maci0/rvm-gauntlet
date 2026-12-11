@@ -15,6 +15,7 @@ import (
 // per-process temp and renaming into place converges. The git stub does a
 // real clone (local path) with a delay to widen the race window.
 func TestSetupCloneRaceConverges(t *testing.T) {
+	machineOnly(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git needed for the clone race")
 	}

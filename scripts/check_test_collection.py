@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -151,6 +152,24 @@ def _pkg_import_paths() -> dict[str, str]:
     return out
 
 
+def _test_decls(pkg_by_dir: dict[str, str]) -> Iterator[tuple[str, str | None, list[str], list[str]]]:
+    # Every _test.go file that declares tests: (path relative to ROOT, import
+    # path or None when no main-module package admits the directory, build
+    # constraints, declared names). .git and .scratch are not walked.
+    root_real = os.path.realpath(ROOT)
+    for base, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in (".git", ".scratch")]
+        for name in files:
+            if not name.endswith("_test.go"):
+                continue
+            path = os.path.join(base, name)
+            constraints, names = _constraints_and_decls(path)
+            if not names:
+                continue
+            pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), root_real))
+            yield os.path.relpath(path, ROOT), pkg, constraints, names
+
+
 def _needed_gooses(pkg_by_dir: dict[str, str]) -> dict[str, set[str]]:
     # Per package, the GOOSes admitting some declared test in it. Any other
     # GOOS would only re-collect names already collected (a file admitted
@@ -158,21 +177,8 @@ def _needed_gooses(pkg_by_dir: dict[str, str]) -> dict[str, set[str]]:
     # `collected` set with fewer compiles. Packages without declared tests
     # are absent (no compile).
     needed: dict[str, set[str]] = {}
-    for base, dirs, files in os.walk(ROOT):
-        if ".git" in dirs:
-            dirs.remove(".git")
-        if ".scratch" in dirs:
-            dirs.remove(".scratch")
-        for name in files:
-            if not name.endswith("_test.go"):
-                continue
-            path = os.path.join(base, name)
-            constraints, names = _constraints_and_decls(path)
-            if not names:
-                continue
-            pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), os.path.realpath(ROOT)))
-            if pkg is None:
-                continue
+    for _rel, pkg, constraints, _names in _test_decls(pkg_by_dir):
+        if pkg is not None:
             needed.setdefault(pkg, set()).update(g for g in GOOSES if _admitted(constraints, g))
     return needed
 
@@ -180,33 +186,20 @@ def _needed_gooses(pkg_by_dir: dict[str, str]) -> dict[str, set[str]]:
 def _declared() -> dict[str, list[str]]:
     pkg_by_dir = _pkg_import_paths()
     out: dict[str, list[str]] = {}
-    for base, dirs, files in os.walk(ROOT):
-        if ".git" in dirs:
-            dirs.remove(".git")
-        if ".scratch" in dirs:
-            dirs.remove(".scratch")
-        for name in files:
-            if not name.endswith("_test.go"):
-                continue
-            path = os.path.join(base, name)
-            constraints, names = _constraints_and_decls(path)
-            if not names:
-                continue
-            rel = os.path.relpath(path, ROOT)
-            pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), os.path.realpath(ROOT)))
-            if pkg is None:
-                # A directory `go list ./...` misses (nested module,
-                # excluded dir) is collected nowhere; key by path.
-                for n in names:
-                    out.setdefault(_qualified(rel, n), []).append(f"{rel} (no package in the main module admits it)")
-                continue
-            admitted = [g for g in GOOSES if _admitted(constraints, g)]
-            if not admitted:
-                for n in names:
-                    out.setdefault(_qualified(pkg, n), []).append(f"{rel} (no gated GOOS admits it)")
-            else:
-                for n in names:
-                    out.setdefault(_qualified(pkg, n), []).append(rel)
+    for rel, pkg, constraints, names in _test_decls(pkg_by_dir):
+        if pkg is None:
+            # A directory `go list ./...` misses (nested module,
+            # excluded dir) is collected nowhere; key by path.
+            for n in names:
+                out.setdefault(_qualified(rel, n), []).append(f"{rel} (no package in the main module admits it)")
+            continue
+        admitted = [g for g in GOOSES if _admitted(constraints, g)]
+        if not admitted:
+            for n in names:
+                out.setdefault(_qualified(pkg, n), []).append(f"{rel} (no gated GOOS admits it)")
+        else:
+            for n in names:
+                out.setdefault(_qualified(pkg, n), []).append(rel)
     return out
 
 

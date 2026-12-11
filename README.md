@@ -1,6 +1,6 @@
 # <img src="docs/logo.svg" alt="sortie" width="330">
 
-Sortie launches a machine on Grok, Antigravity, or your own SSH server. Use it for a shell, a [gauntlet](https://github.com/maci0/gauntlet) review, a k0s or Nomad worker, a benchmark, or a custom script.
+Sortie launches a machine on Grok, Antigravity, your own SSH server, or through an external provider. Use it for a shell, a [gauntlet](https://github.com/maci0/gauntlet) review, a k0s or Nomad worker, a benchmark, or a custom script.
 
 ```sh
 sortie up --profile=shell             # a fresh VM, your terminal attached to it
@@ -12,14 +12,16 @@ sortie rm                             # stop the run and release the machine
 
 ## Install
 
-Install Sortie from `main`. Keep the original launcher for sessions created before the rename.
+Install Sortie from `main`. Sessions created by the pre-rename launcher stay in its own store; finish or `rm` them with that launcher first.
 
 ```sh
 go install github.com/maci0/sortie/cmd/sortie@main
 sortie doctor
 ```
 
-Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default, and the SSH backend also accepts ssh-agent keys. The gauntlet profile also needs a clean, pushed GitHub branch, a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), and microagent config at `~/.microagent/config.toml`. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
+Sortie runs locally on Linux and macOS, amd64 and arm64, and provisions Linux x86_64 machines only. Windows is compile-only: the binary is cross-compiled and vetted in CI, `update` refuses there, and a new version needs another `go install`.
+
+Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default; the `ssh` and `provider` backends also accept ssh-agent keys. A `grok` launch and the gauntlet profile need a clean, pushed GitHub branch; the gauntlet profile also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), microagent config at `~/.microagent/config.toml`, and `git config user.name` and `user.email` set. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
 
 ## Usage
 
@@ -34,8 +36,8 @@ sortie pull [ID]                     fetch a gauntlet run's commits and uncommit
 sortie ls|list                       list sessions, machine state and installed versions
 sortie rm [--force] [ID | AGENT | --all]
                                      stop the run, release the machine, delete its deploy key
-sortie prune                         forget stopped Grok sessions and delete their deploy keys
-sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+sortie prune                         forget archived or cancelled Grok sessions, delete their deploy keys
+sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                      check local prerequisites for a backend and profile
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
@@ -46,9 +48,12 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 `up` flags (ARGS after `--` go to the profile):
 
 ```
---backend=NAME       agy, grok, ssh (default: $SORTIE_BACKEND, else grok)
+--backend=NAME       agy, grok, provider, ssh (default: $SORTIE_BACKEND, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
+--provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
+                     runs sortie-provider-<NAME> on PATH
+--provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
 --profile=NAME       what runs on the machine: bench, gauntlet, geekbench, k0s, nomad, shell (default gauntlet)
 --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
 --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH (mode 600)
@@ -79,8 +84,8 @@ sortie schema status
 | `shell` | nothing; reconnect with `sortie ssh ID` | none |
 | `k0s` | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
 | `nomad` | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
-| `geekbench` | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY`; unlicensed runs upload publicly |
-| `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`; unlicensed Geekbench uploads its results publicly |
+| `geekbench` | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
+| `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
 
 Create a worker token on the controller with `k0s token create --role=worker`. Store it as `K0S_TOKEN=VALUE` in a local `k0s.env` file with mode 600. Optional labels and taints go in the same file.
 
@@ -89,7 +94,7 @@ sortie up --profile=k0s --env-file=k0s.env --detach
 sortie logs
 ```
 
-Script profiles download a pinned, SHA-256-checked binary and run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. Run one Sortie k0s worker per host. A worker needs a reachable control plane; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
+Script profiles run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` work as for gauntlet; `k0s` and `nomad` install a pinned, SHA-256-checked binary first. `--profile-file=PATH` runs your own `#!` script the same way, and `--image=REF` runs the script inside `docker run --privileged --network host` on the machine. Join tokens go in the env file: it travels over SSH and never reaches the agent prompt or argv. Sortie checks a profile's required keys (`K0S_TOKEN`, `NOMAD_SERVERS`) and the Geekbench license pair before starting a machine, so those fail locally instead of after the VM is provisioned; `bench` and `geekbench` also need `python3` 3.9+ on the machine. Run one Sortie k0s worker per host. A worker needs a reachable control plane; [k0s over Tailscale on Grok VMs](docs/grok-tailscale-kubernetes.md) shows the networking.
 
 ## Backends
 
@@ -97,7 +102,8 @@ Script profiles download a pinned, SHA-256-checked binary and run in tmux, loggi
 | --- | --- | --- |
 | `grok` | `grok login` | 31 running VMs on SuperGrok, 10 on Premium |
 | `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
-| `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum | host-dependent |
+| `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
+| `provider` | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
 On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and `attach` ask Grok to resume it while a run is active. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
 

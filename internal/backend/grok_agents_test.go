@@ -8,25 +8,26 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
-// fakeGrokRPC serves handler as the Connect endpoint and records each method called.
+// fakeGrokRPC serves handler as the Connect endpoint and records each method called. The record is
+// mutex-guarded: callers that read several conversations do it through a worker pool.
 func fakeGrokRPC(t *testing.T, handler func(method, body string) string) *[]string {
 	t.Helper()
+	var mu sync.Mutex
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		method := strings.TrimPrefix(r.URL.Path, "/")
+		mu.Lock()
 		calls = append(calls, method)
+		mu.Unlock()
 		fmt.Fprint(w, handler(method, string(b)))
 	}))
 	t.Cleanup(srv.Close)
-	oldTok, oldEP, oldHC := rpcToken, rpcEndpoint, rpcHTTPClient
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient = oldTok, oldEP, oldHC })
+	stubRPC(t, srv)
 	return &calls
 }
 

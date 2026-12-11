@@ -77,13 +77,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		a.cmdHelp("doctor")
 		return nil
 	}
-	// Only the flags that select a backend: launch flags change a run, not its preconditions, so
-	// accepting them would claim a check that cannot reflect them. The error names no value:
+	// Only the flags that change what doctor checks: the rest change a run, not its preconditions,
+	// so accepting them would claim a check that cannot reflect them. The error names no value:
 	// doctor output gets pasted into bug reports.
 	for i := 0; i < len(args); i++ {
 		name, _, hasVal := strings.Cut(args[i], "=")
-		if name != "--backend" && name != "--host" && name != "--profile" {
-			return usageErrf("doctor takes only --backend, --host and --profile (see sortie doctor --help)")
+		if name != "--backend" && name != "--host" && name != "--provider" && name != "--profile" {
+			return usageErrf("doctor takes only --backend, --host, --provider and --profile (see sortie doctor --help)")
 		}
 		if !hasVal {
 			i++
@@ -98,8 +98,12 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	gauntlet := f.profile == ""
 	needRepo := gauntlet || f.backend == "grok"
 	home, herr := textbound.HomeDir()
+	// With no home, the per-backend files below name no operator path: report
+	// the cause instead of probing an anchor (a planted file there would pass
+	// while a launch refuses), as the microagent config check does.
+	var homeErr error
 	if herr != nil {
-		home = os.TempDir() // checks below report FAIL at these paths instead of probing cwd-relative ones
+		homeErr = fmt.Errorf("home directory: %w", herr)
 	}
 	onPath := func(bin string) error { _, err := exec.LookPath(bin); return err }
 	exists := func(p string) error {
@@ -108,6 +112,14 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			return textbound.RedactFSErr(err)
 		}
 		return nil
+	}
+	// homeFile checks one of a backend's files under home; with no home it
+	// reports the cause rather than stat a cwd-relative path.
+	homeFile := func(rel string) error {
+		if homeErr != nil {
+			return homeErr
+		}
+		return exists(filepath.Join(home, rel))
 	}
 	// Built first so the SSH-key check matches the backend, as prepare does (it fails exactly
 	// when a launch would): a cloud VM accepts only the key file (FileKeyPubAndErr), an ssh server
@@ -133,7 +145,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if cacheErr == nil {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
-	keyPath, microCfg := vm.KeyPath(), microagentConfig()
+	keyPath := vm.KeyPath()
 	// A relative SORTIE_SSH_KEY resolves against the cwd: report that in
 	// both key checks (as a launch does) instead of reading a cwd key.
 	if kerr := vm.KeyPathErr(); kerr != nil {
@@ -157,7 +169,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// A default microagent config with no home names no operator file:
 		// report the cause instead of probing the temp-dir anchor (a planted
 		// file there would pass while a launch refuses).
-		microErr := microagentConfigErr()
+		microCfg, microErr := microagentConfig()
 		if microErr == nil {
 			microErr = checkMicroagentConfig(microCfg)
 		}
@@ -205,7 +217,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 
 	checks = append(checks, check{name: "backend", err: berr})
-	if berr == nil && b.Cloud() {
+	if cloud {
 		// Derive the public half from the private key, as prepare does, so a
 		// bad key FAILs here rather than yielding an undialable VM; the check
 		// is named after the private key prepare validates.
@@ -221,7 +233,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// but other tools (ssh-agent, installers) read it and a stale one
 		// misleads hand checks.
 		if pubErr == nil {
-			if b2, rerr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); rerr == nil {
+			if b2, sibErr := textbound.ReadCappedFile(keyPath+".pub", maxPubKeyBytes); sibErr == nil {
 				if sibling, serr := backend.ValidatePubKey(string(b2), keyPath); serr == nil && sibling != derived {
 					checks = append(checks, check{name: "public key " + textbound.DisplayPath(keyPath+".pub") + " does not match the private key (ignored; regenerate it with ssh-keygen -y -f " + textbound.DisplayPath(keyPath) + " > " + textbound.DisplayPath(keyPath) + ".pub)", err: errors.New("ignored: the public half is derived from the private key"), warn: true})
 				}
@@ -230,16 +242,22 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	}
 	switch f.backend {
 	case "grok":
-		login := exists(filepath.Join(home, ".grok", "auth.json"))
-		checks = append(checks, check{name: "grok login", err: login})
-		if login == nil {
+		loginErr := homeFile(".grok/auth.json")
+		checks = append(checks, check{name: "grok login", err: loginErr})
+		if loginErr == nil {
 			checks = append(checks, a.grokAgentChecks(ctx)...)
 		}
 	case "agy":
+		settingsErr := homeFile(".gemini/antigravity-cli/settings.json")
 		checks = append(checks,
 			check{name: "agy on PATH", err: onPath("agy")},
 			check{name: "tmux on PATH", err: onPath("tmux")},
-			check{name: "agy settings", err: exists(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))})
+			check{name: "agy settings", err: settingsErr})
+	case "provider":
+		if berr == nil {
+			bin := backend.ProviderBinary(f.provider)
+			checks = append(checks, check{name: bin + " on PATH", err: onPath(bin)})
+		}
 	case "ssh":
 		if berr == nil {
 			checks = append(checks, a.probeServer(ctx, b))
@@ -277,9 +295,9 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			return err
 		}
 	} else {
+		marks := map[string]string{"ok": "ok  ", "warn": "warn", "fail": "FAIL"}
 		for _, r := range results {
-			mark := map[string]string{"ok": "ok  ", "warn": "warn", "fail": "FAIL"}[r.Status]
-			fmt.Fprintf(a.Out, "%s  %s", mark, r.Name)
+			fmt.Fprintf(a.Out, "%s  %s", marks[r.Status], r.Name)
 			if r.Message != nil {
 				fmt.Fprintf(a.Out, ": %s", *r.Message)
 			}

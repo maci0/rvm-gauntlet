@@ -13,7 +13,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -40,10 +39,15 @@ func grokEnvMark() string {
 			break
 		}
 	}
-	n := grokEnvMarkCounter.Add(1)
-	bits := strconv.FormatUint(n, 2) +
-		strconv.FormatUint(uint64(binary.BigEndian.Uint32(b[:4])), 2) +
-		strconv.FormatUint(uint64(binary.BigEndian.Uint32(b[4:])), 2)
+	return markLine(grokEnvMarkCounter.Add(1), b)
+}
+
+// markLine renders a counter and 8 random bytes as whitespace: a space per
+// clear bit, a tab per set bit. Fields are fixed width (64+32+32 bits), so a
+// field's leading zeros cannot shift bits into the next one: distinct inputs
+// never render the same line, and Grok cannot drop the write as a repeat.
+func markLine(n uint64, b [8]byte) string {
+	bits := fmt.Sprintf("%064b%032b%032b", n, binary.BigEndian.Uint32(b[:4]), binary.BigEndian.Uint32(b[4:]))
 	return strings.NewReplacer("0", " ", "1", "\t").Replace(bits)
 }
 

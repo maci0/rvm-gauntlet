@@ -5,15 +5,20 @@ import (
 	"strings"
 )
 
+// expClamp bounds a number's written exponent; past it, equality is
+// approximate (see normalizeJSONNumber).
+const expClamp = int64(1) << 62
+
 // normalizeJSONNumber renders a JSON number (already validated by
 // encoding/json) in canonical form (sign, digits without leading/trailing
 // zeros, adjusted decimal exponent), so equal values compare byte-equal
 // ("1e2" == "100" == "100.0", "-0" == "0"; any zero is "0") at cost linear
 // in the spelling, never the exponent. Digits never become a value, so no
-// overflow; the exponent saturates at 1<<62, so equality is exact except
-// for two values whose exponents both exceed the clamp and differ only past
-// it (documents are capped at 4 MiB; grok env values never approach that;
-// see the fuzz oracle ceiling note).
+// overflow; the exponent saturates at 1<<62 (checked before each multiply,
+// so a 19+ digit exponent cannot wrap it negative), so equality is exact
+// except for two values whose exponents reach the clamp and differ only
+// past it (documents are capped at 4 MiB; grok env values never approach
+// that; see the fuzz oracle ceiling note).
 func normalizeJSONNumber(s string) (string, bool) {
 	neg := false
 	if strings.HasPrefix(s, "-") {
@@ -37,11 +42,15 @@ func normalizeJSONNumber(s string) (string, bool) {
 			if c < '0' || c > '9' {
 				return "", false
 			}
-			ev = ev*10 + int64(c-'0')
-			if ev > 1<<62 {
-				ev = 1 << 62
+			d := int64(c - '0')
+			// Saturate before the multiply: ev can already be expClamp, and
+			// expClamp*10 overflows int64 to a huge negative no later check
+			// catches (1e46116860184273879040 would normalize as 1e-...).
+			if ev > (expClamp-d)/10 {
+				ev = expClamp
 				break
 			}
+			ev = ev*10 + d
 		}
 		exp = esign * ev
 	}

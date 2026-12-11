@@ -1,17 +1,25 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/maci0/sortie/internal/remote"
 )
 
 // TestScriptProfileSSH launches a custom profile on the ssh backend and drives it through wait and
 // rm: arguments after -- and the env file reach the script, its output lands in run.log, its exit
 // status is wait's, and rm saves the log and wipes the session directory.
 func TestScriptProfileSSH(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runs launch.sh, a machine script; machines run Linux (bash 4.4+)")
+	}
 	f := newFixture(t)
 	work := t.TempDir()
 	t.Chdir(work)
@@ -124,5 +132,61 @@ func TestProfileFlagErrors(t *testing.T) {
 	f, err := parseRunFlags([]string{"--profile=gauntlet"})
 	if err != nil || f.profile != "" {
 		t.Errorf("--profile=gauntlet: %+v, %v", f, err)
+	}
+}
+
+// --profile=geekbench uploads the bench script and runs it with --geekbench-only ahead of the
+// user's arguments; without that flag the script would run the full benchmark and no Geekbench.
+func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
+	f := newFixture(t)
+	work := t.TempDir()
+	t.Chdir(work)
+	// tmux stub: the session starts (and never runs, so nothing is downloaded) and none exists yet.
+	bin := filepath.Join(work, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\n[ \"$1\" = new-session ]\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := f.run("up", "--profile=geekbench", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "--", "x y"); err != nil {
+		t.Fatalf("launch: %v\n%s", err, f.err)
+	}
+	all, err := f.app.Store.List()
+	if err != nil || len(all) != 2 || all[0].Profile != "geekbench" {
+		t.Fatalf("sessions = %+v, err = %v", all, err)
+	}
+	d := filepath.Join(filepath.Dir(f.remoteD), all[0].ID)
+	bench, _ := remote.ProfileScript("bench")
+	if got, err := os.ReadFile(filepath.Join(d, "profile")); err != nil || !bytes.Equal(got, bench) {
+		t.Errorf("uploaded profile is not the bench script (err %v)", err)
+	}
+	args, err := exec.Command("bash", "-c", `. "$1"; printf '%s\n' "${ARGS[@]}"`, "_", filepath.Join(d, "vars")).Output()
+	if err != nil || string(args) != "--geekbench-only\nx y\n" {
+		t.Errorf("ARGS = %q, %v; want --geekbench-only then the user's argument", args, err)
+	}
+}
+
+// TestReadProfileStripsEnvFileBOM: an env file saved with a BOM (Windows
+// editor) must validate and upload the same bytes, else its first line reads
+// as "\ufeffGREETING=hi" and launch.sh hands docker --env-file a key named
+// with the BOM.
+func TestReadProfileStripsEnvFileBOM(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "p.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := filepath.Join(dir, "env")
+	if err := os.WriteFile(env, []byte("\ufeffGREETING=hi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &launch{flags: runFlags{profile: remote.ProfileCustom, profileFile: script, envFile: env}}
+	if err := l.readProfile(); err != nil {
+		t.Fatalf("readProfile: %v", err)
+	}
+	if got := string(l.envFile); got != "GREETING=hi\n" {
+		t.Errorf("env file = %q, want the BOM stripped", got)
 	}
 }

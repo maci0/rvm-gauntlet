@@ -56,11 +56,10 @@ func TestAgentsFileReferences(t *testing.T) {
 			t.Errorf("AGENTS.md lost the per-command help anchor %q", anchor)
 		}
 	}
-	// Gate and secret-handling anchors AGENTS.md names: the changelog step
-	// and gofmt scope in its `make check` list, `make cross` for GOOS-specific
-	// code, and public-half derivation (never the sibling `.pub`) for cloud
-	// backends.
-	for _, anchor := range []string{"scripts/check_changelog.py", "scripts/makefile_pins_test.py", "gofmt -s -l cmd internal", "make cross", "vm.FileKeyPubAndErr"} {
+	// Gate and secret anchors AGENTS.md names: both test-collection scripts,
+	// changelog and makefile pins, gofmt scope, `make cross`, and public-half
+	// derivation (never the sibling `.pub`) for cloud and provider backends.
+	for _, anchor := range []string{"scripts/check_test_collection.py", "check_test_collection_test.py", "scripts/check_changelog.py", "scripts/makefile_pins_test.py", "gofmt -s -l cmd internal", "make cross", "vm.FileKeyPubAndErr", "vm.UsablePubKey", "profileEnvs"} {
 		if !strings.Contains(text, anchor) {
 			t.Errorf("AGENTS.md lost the gate/secret anchor %q", anchor)
 		}

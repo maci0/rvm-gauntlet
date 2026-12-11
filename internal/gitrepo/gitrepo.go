@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/textbound"
@@ -27,9 +30,9 @@ const maxGitOutputBytes = 32 << 20
 
 // SafeConfigArgs returns a copy (callers cannot mutate the shared pin) of
 // safeGitConfig for callers that run git directly: cli.localObjectsCtx
-// needs a stdin pipe GitCtx cannot thread; session needs a plain config
-// read with a small output cap. They run only cat-file --batch-check or
-// config --get, which execute no drivers, so the static prefix suffices.
+// needs a stdin pipe GitCtx cannot thread. It runs only
+// cat-file --batch-check, which executes no drivers, so the static prefix
+// suffices.
 func SafeConfigArgs() []string { return append([]string{}, safeGitConfig...) }
 
 // safeGitConfig pins off repo-local keys naming a command git would run
@@ -137,7 +140,7 @@ func driverOverrides(ctx context.Context, args []string) (overrides []string, en
 		family, name, suffix := parts[0], strings.Join(parts[1:len(parts)-1], "."), strings.ToLower(parts[len(parts)-1])
 		// `git config --list` already lowercases the suffix; ToLower only
 		// affects crafted listings and cannot invent a non-ASCII match.
-		isFamily := func(want string) bool { return textbound.ASCIIFoldEq(family, want) }
+		isFamily := func(want string) bool { return asciiFoldEq(family, want) }
 		switch {
 		case isFamily("FILTER"):
 			switch suffix {
@@ -211,7 +214,7 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	c := execctx.Command(ctx, "git", argv...)
 	c.Stdout, c.Stderr = outW, errW
-	c.Env = textbound.SanitizedGitEnv()
+	c.Env = sanitizedGitEnv()
 	if err := c.Run(); err != nil {
 		return "", err
 	}
@@ -226,7 +229,16 @@ func runGit(ctx context.Context, argv []string) (string, error) {
 // a repo path or branch may legally start or
 // end with a space or a Unicode space (e.g. " café" or a branch named "\u00a0lead"), and
 // strings.TrimSpace would silently rename it.
-func GitCtx(ctx context.Context, args ...string) (string, error) {
+func GitCtx(ctx context.Context, args ...string) (string, error) { return gitCmd(ctx, nil, args...) }
+
+// GitStdinCtx is GitCtx with stdin fed from r, for git's --stdin batch modes
+// (update-ref, cat-file --batch-check): one process answers every item, where
+// a per-item run would spawn a process per item.
+func GitStdinCtx(ctx context.Context, r io.Reader, args ...string) (string, error) {
+	return gitCmd(ctx, r, args...)
+}
+
+func gitCmd(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	var out, errb bytes.Buffer
@@ -235,7 +247,7 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 	outW := textbound.NewBoundedWriter(&out, maxGitOutputBytes)
 	errW := textbound.NewBoundedWriter(&errb, textbound.ErrorSnippetBytes)
 	// Driver-free subcommands skip driverOverrides' extra `git config
-	// --list` process (a launch's CheckCtx makes ~7 GitCtx calls).
+	// --list` process (three of a launch's CheckCtx calls are driver-free).
 	sub := gitSubcommand(args)
 	var overrides, envPins []string
 	if !driverFreeSubcommand(sub) {
@@ -245,8 +257,8 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 		}
 	}
 	c := execctx.Command(ctx, "git", append(append(append([]string{}, safeGitConfig...), overrides...), args...)...)
-	c.Stdout, c.Stderr = outW, errW
-	c.Env = append(textbound.SanitizedGitEnv(), envPins...)
+	c.Stdin, c.Stdout, c.Stderr = stdin, outW, errW
+	c.Env = append(sanitizedGitEnv(), envPins...)
 	// Never echo argv ("-C <repo>", refspecs): the repo path names the
 	// user (as in ls/doctor, no free-form values in shareable errors). Show
 	// only the subcommand; the stderr snippet has $HOME redacted.
@@ -261,6 +273,36 @@ func GitCtx(ctx context.Context, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w", label, oerr)
 	}
 	return strings.TrimSuffix(strings.TrimSuffix(out.String(), "\n"), "\r"), nil
+}
+
+// maxConfigValueBytes caps one config value configGet buffers: a remote URL
+// is a few hundred bytes, and .git/config is repo-controlled (a restored or
+// moved clone), so a planted value must not allocate without limit.
+const maxConfigValueBytes = 64 << 10
+
+// configGet runs `git -C dir config --get key` and returns the trimmed
+// value. It uses the safe-config pins and sanitized env (a config read runs no
+// drivers, so the static pins suffice), with its own output cap and a 10s
+// deadline rather than gitTimeout.
+func configGet(dir, key string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	args := append([]string{"-C", dir}, safeGitConfig...)
+	args = append(args, "config", "--get", key)
+	cmd := execctx.Command(ctx, "git", args...)
+	cmd.Env = sanitizedGitEnv()
+	// Not cmd.Output: it would buffer an unbounded value before the deadline.
+	var out bytes.Buffer
+	outW := textbound.NewBoundedWriter(&out, maxConfigValueBytes)
+	cmd.Stdout = outW
+	cmd.Stderr = io.Discard
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
+	}
+	if err := outW.Err(); err != nil {
+		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxConfigValueBytes, err)
+	}
+	return strings.TrimSpace(out.String()), nil
 }
 
 // gitSubcommand returns the first non-flag arg, skipping "-C <dir>" /
@@ -315,17 +357,34 @@ func ParseGitHubRemote(url string) (string, bool) {
 	return m[1], true
 }
 
+// RepoOfDir reads dir's origin remote and returns owner/name when it is a
+// GitHub remote, else "": the identity of a checkout found by path (session's
+// restore fallback). A plain config read, on which no hooks or filters fire.
+func RepoOfDir(dir string) string {
+	for _, key := range []string{"remote.origin.url", "remote.origin.pushurl"} {
+		out, err := configGet(dir, key)
+		if err != nil || out == "" {
+			continue
+		}
+		if repo, ok := ParseGitHubRemote(out); ok {
+			return repo
+		}
+	}
+	return ""
+}
+
 // ValidBranch reports whether name is safe as a git branch argv word.
 func ValidBranch(name string) bool {
-	if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
+	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") {
 		return false
 	}
 	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || name == "@" {
 		return false
 	}
 	// textbound.HasControl refuses C1 controls and invisible format runes
-	// (variation selectors pass: emoji branches carry U+FE0F), so a branch
-	// Check accepts can Save.
+	// (variation selectors pass: emoji branches carry U+FE0F); invalid UTF-8,
+	// which session JSON cannot store, is refused above, so a branch Check
+	// accepts can Save.
 	if textbound.HasControl(name) {
 		return false
 	}
@@ -344,9 +403,57 @@ type Info struct {
 	Repo   string // owner/name on GitHub
 }
 
-// CheckCtx, bounded by ctx, enforces what a remote run needs: a clean tree and a non-detached
-// branch with no unpushed commits (the VM clones the remote branch, so local-only work would be
-// missing), and a GitHub origin.
+// detachedHead is `git status --porcelain=v2`'s branch.head value for a detached HEAD.
+const detachedHead = "(detached)"
+
+// status is what CheckCtx needs from one `git status --porcelain=v2 --branch`
+// run: the branch, how far ahead of its upstream it is, and whether the worktree
+// is dirty.
+type status struct {
+	branch      string
+	upstreamRef bool // branch.ab was reported: the upstream ref exists, so the ahead count is known
+	ahead       int
+	dirty       bool
+}
+
+// readStatus reads the branch state and the dirty flag in one git process,
+// where rev-parse --abbrev-ref HEAD, rev-parse @{u} and rev-list @{u}..HEAD
+// would be three more (each a process start plus ref resolution). Porcelain
+// v2 always reports branch.ab (status.aheadBehind only affects the long
+// format) except for a gone upstream ref, which rev-parse @{u} fails on.
+func readStatus(ctx context.Context, top string) (status, error) {
+	// Submodule work trees are not scanned: their own config drivers are not
+	// in the listing driverOverrides pins. A moved submodule commit still shows.
+	out, err := GitCtx(ctx, "-C", top, "status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty")
+	if err != nil {
+		return status{}, err
+	}
+	var st status
+	for line := range strings.SplitSeq(out, "\n") {
+		switch {
+		case line == "" || line[0] == '#':
+			// Header lines: "# branch.<key> <value>".
+			switch key, val, _ := strings.Cut(strings.TrimPrefix(line, "# branch."), " "); key {
+			case "head":
+				st.branch = val
+			case "ab":
+				// "+N -M": commits ahead of and behind the upstream. Absent when the
+				// upstream ref is gone, so the ahead count is unknown there rather
+				// than zero.
+				ahead, _, _ := strings.Cut(strings.TrimPrefix(val, "+"), " ")
+				st.ahead, _ = strconv.Atoi(ahead)
+				st.upstreamRef = true
+			}
+		default:
+			st.dirty = true // a path entry ("1 ", "2 ", "u ", "? ", "! ")
+		}
+	}
+	return st, nil
+}
+
+// CheckCtx, bounded by ctx, enforces what a remote run needs: a clean tree and
+// a non-detached branch with no unpushed commits (the VM clones the remote
+// branch, so local-only work would be missing), and a GitHub origin.
 func CheckCtx(ctx context.Context) (Info, error) {
 	var r Info
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -356,35 +463,27 @@ func CheckCtx(ctx context.Context) (Info, error) {
 		return r, fmt.Errorf("not in a git repo: %w", err)
 	}
 	r.Top = top
-	// Submodule work trees are not scanned: their own config drivers are not
-	// in the listing driverOverrides pins. A moved submodule commit still shows.
-	st, err := GitCtx(ctx, "-C", top, "status", "--porcelain", "--ignore-submodules=dirty")
+	st, err := readStatus(ctx, top)
 	if err != nil {
 		return r, err
 	}
-	if st != "" {
+	if st.dirty {
 		return r, errors.New("uncommitted changes: commit or stash them first (the VM clones the remote, so uncommitted work would not be there)")
 	}
-	if r.Branch, err = GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
-		return r, err
-	}
-	if r.Branch == "HEAD" {
+	if st.branch == detachedHead {
 		return r, errors.New("detached HEAD: check out a branch first")
 	}
+	r.Branch = st.branch
 	// The branch becomes an argv word on the machine (clone --branch,
 	// checkout), where a leading '-' parses as a git option (--upload-pack=
 	// runs commands): refuse before any session or remote command uses it.
 	if !ValidBranch(r.Branch) {
 		return r, fmt.Errorf("bad branch name %q", r.Branch)
 	}
-	if _, err := GitCtx(ctx, "-C", top, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
-		return r, fmt.Errorf("branch %s has no upstream; push it first: %w", r.Branch, err)
+	if !st.upstreamRef {
+		return r, fmt.Errorf("branch %s has no upstream; push it first", r.Branch)
 	}
-	ahead, err := GitCtx(ctx, "-C", top, "rev-list", "--max-count=1", "@{u}..HEAD")
-	if err != nil {
-		return r, err
-	}
-	if ahead != "" {
+	if st.ahead > 0 {
 		return r, fmt.Errorf("branch %s has unpushed commits; the VM clones the remote, push first", r.Branch)
 	}
 	origin, err := GitCtx(ctx, "-C", top, "remote", "get-url", "origin")

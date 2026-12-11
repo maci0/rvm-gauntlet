@@ -3,7 +3,7 @@ package backend
 import "testing"
 
 // TestParseHostRejectsEmptyLabels pins the host_roundtrip_test.go contract
-// (a spec parseHost accepts yields a session session.Save accepts): empty
+// (a spec parseHost accepts yields a session Save accepts): empty
 // DNS labels ("a..b", ".box") fail session's canonicalSSHAddr, so parseHost
 // refuses them at launch rather than persist a session that cannot load.
 func TestParseHostRejectsEmptyLabels(t *testing.T) {

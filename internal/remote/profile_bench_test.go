@@ -2,13 +2,108 @@ package remote
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
 )
 
+// TestBenchRedactHome: the JSON report and its DF/error lines are saved and shared, so an
+// absolute path under $HOME collapses to ~ instead of naming the login user.
+func TestBenchRedactHome(t *testing.T) {
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+bad = 0
+for got, want in [
+    (profile_bench.redact_home("/home/janeq/.sortie/sess1"), "~/.sortie/sess1"),
+    (profile_bench.redact_home("/home/janeq"), "~"),
+    (profile_bench.redact_home("/home/janeq2/x"), "/home/janeq2/x"),
+    (profile_bench.redact_home("/var/tmp/x"), "/var/tmp/x"),
+    (profile_bench.redact_home("open /home/janeq/.sortie/g: denied"), "open ~/.sortie/g: denied"),
+]:
+    if got != want:
+        print(repr(got), "want", repr(want))
+        bad = 1
+sys.exit(bad)
+`
+	probePython(t, "redact_home", []string{"HOME=/home/janeq"}, probe)
+}
+
+// TestBenchParseMountsKeepsMountNames: a mount point is filesystem bytes, so a
+// legal non-UTF-8 name or one holding U+2028 must not abort system_facts or split
+// into fields; the parsed form is compared with realpath output, which uses
+// surrogateescape.
+func TestBenchParseMountsKeepsMountNames(t *testing.T) {
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+got = profile_bench.parse_mounts("/dev/sda1 /mnt/\udcff ext4 rw 0 0\n/dev/sdb1 /mnt/my\\040disk xfs rw 0 0\n/dev/sdc1 /mnt/line\u2028sep btrfs rw 0 0\n")
+want = [("/mnt/\udcff", "ext4"), ("/mnt/my disk", "xfs"), ("/mnt/line\u2028sep", "btrfs")]
+if got != want:
+    print(repr(got), "want", repr(want))
+    sys.exit(1)
+`
+	probePython(t, "parse_mounts", nil, probe)
+}
+
+// TestBenchParseCPUModel: the CPU and memory rates are one chip's numbers, so the report names
+// that chip; a /proc/cpuinfo with a core that names no model reads "unknown" rather than an
+// empty field or a neighbour's chip.
+func TestBenchParseCPUModel(t *testing.T) {
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+two_cores = "processor\t: 0\nmodel name\t: AMD EPYC 7B12 64-Core Processor\n\nprocessor\t: 1\nmodel name\t: AMD EPYC 7B12 64-Core Processor\n\n"
+for got, want in [
+    (profile_bench.parse_cpu_model(two_cores), "AMD EPYC 7B12 64-Core Processor"),
+    (profile_bench.parse_cpu_model("processor\t: 0\nmodel name\t:\n"), "unknown"),
+    (profile_bench.parse_cpu_model(""), "unknown"),
+]:
+    if got != want:
+        print(repr(got), "want", repr(want))
+        sys.exit(1)
+`
+	probePython(t, "parse_cpu_model", nil, probe)
+}
+
+// TestBenchParseCPUSeconds: the busy and steal CPU-seconds a saved rate is read against come
+// from /proc/stat's aggregate line (user nice system idle iowait irq softirq steal, USER_HZ), so
+// busy excludes idle and iowait, steal is its own field, and a line with other fields yields no
+// reading rather than a wrong one.
+func TestBenchParseCPUSeconds(t *testing.T) {
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+for text, want in [
+    # 100+100+800+50+25 = 1075 jiffies; busy drops idle (800) and iowait (50) = 225, steal 25.
+    ("cpu  100 0 100 800 50 0 0 25 0 0\ncpu0 1 0 1 8 0 0 0 0 0 0\n", (2.25, 0.25)),
+    ("cpu 0 0 0 0 0 0 0 0 0 0\n", (0.0, 0.0)),
+    ("", None),
+    ("cpu 1 2 3\n", None),
+    ("cpu a b c d e f g h\n", None),
+    ("intr 1 2 3\n", None),
+]:
+    got = profile_bench.parse_cpu_seconds(text)
+    if got != want:
+        print(repr(got), "want", repr(want), "for", repr(text))
+        sys.exit(1)
+for start, end, wall, want in [
+    ((1.0, 0.5), (3.25, 0.75), 2.0, {"busy": 2.25, "steal": 0.25, "wall": 2.0}),
+    (None, (3.25, 0.75), 2.0, None),
+    ((1.0, 0.5), None, 2.0, None),
+]:
+    got = profile_bench.cpu_window(start, end, wall)
+    if got != want:
+        print("cpu_window", repr(got), "want", repr(want))
+        sys.exit(1)
+`
+	probePython(t, "parse_cpu_seconds", nil, probe)
+}
+
 // TestBenchProfileSmallJSON runs the bench profile at BENCH_SCALE=small with the HTTPS step
-// skipped (curl is guarded) and checks the final stdout line is the JSON report. The disk
+// skipped (curl is guarded) and checks the last stdout line is the JSON report. The disk
 // step writes and removes a 4 MiB file under /var/tmp, as the real profile does.
 func TestBenchProfileSmallJSON(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -27,10 +122,21 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 		t.Fatalf("stdout has %d lines, want only the JSON report: %q", len(lines), r.stdout)
 	}
 	var report struct {
-		Profile string `json:"profile"`
-		Scale   string `json:"scale"`
+		Profile string   `json:"profile"`
+		Scale   string   `json:"scale"`
+		Skipped []string `json:"skipped"`
 		System  struct {
-			VCPUs       int    `json:"vcpus"`
+			VCPUs      int       `json:"vcpus"`
+			CPU        string    `json:"cpu"`
+			Python     string    `json:"python"`
+			SHA256Impl string    `json:"sha256_impl"`
+			LoadAvg    []float64 `json:"loadavg"`
+			LoadAvgEnd []float64 `json:"loadavg_end"`
+			CPUWindow  struct {
+				Busy  float64 `json:"busy"`
+				Steal float64 `json:"steal"`
+				Wall  float64 `json:"wall"`
+			} `json:"cpu_window_s"`
 			MemTotalKiB int    `json:"mem_total_kib"`
 			Uname       string `json:"uname"`
 			DF          []struct {
@@ -52,12 +158,40 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	if report.Profile != "bench" || report.Scale != "small" {
 		t.Errorf("profile %q scale %q", report.Profile, report.Scale)
 	}
+	// BENCH_SKIP_NET=1: the saved line must name the step it skipped, so a report with no
+	// HTTPS metrics is not read as a run that measured fewer steps.
+	if len(report.Skipped) != 1 || report.Skipped[0] != "https" {
+		t.Errorf("skipped %v, want [https]", report.Skipped)
+	}
 	s := report.System
 	if s.VCPUs < 1 || s.MemTotalKiB < 1 || s.Uname != "Linux x86_64" {
 		t.Errorf("system facts %+v", s)
 	}
-	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[2].Path != "/var/tmp" {
-		t.Errorf("df %+v, want /, the session dir, /var/tmp", s.DF)
+	// A saved rate is read against the machine and hash library that made it: the CPU model,
+	// the load average before and after its timed steps, the python3
+	// version and the SHA-256 implementation, none of which the metric values themselves
+	// carry.
+	if s.CPU == "" || s.Python == "" || s.SHA256Impl == "" || len(s.LoadAvg) != 3 || len(s.LoadAvgEnd) != 3 {
+		t.Errorf("machine fingerprint cpu %q python %q sha256 %q loadavg %v end %v, want all of them",
+			s.CPU, s.Python, s.SHA256Impl, s.LoadAvg, s.LoadAvgEnd)
+	}
+	if !strings.Contains(r.stderr, "LOADAVG_END ") {
+		t.Errorf("stderr lacks the end load average: %q", r.stderr)
+	}
+	// The load average moves over a minute, so a run slower or faster than another VM's tenant
+	// needs the busy and stolen CPU-seconds inside its own timed steps: a report without them
+	// cannot say whether another tenant's work is what made this machine look slow.
+	if s.CPUWindow.Wall <= 0 || !strings.Contains(r.stderr, "CPU_WINDOW busy=") {
+		t.Errorf("cpu window %+v (stderr names it CPU_WINDOW), want the busy/steal seconds of the timed steps",
+			s.CPUWindow)
+	}
+	if len(s.DF) != 3 || s.DF[0].Path != "/" || s.DF[1].Path != "~/.sortie/sess1" || s.DF[2].Path != "/var/tmp" {
+		t.Errorf("df %+v, want /, ~/.sortie/sess1, /var/tmp", s.DF)
+	}
+	// The report and the DF lines are saved and shared: the session dir must not
+	// carry the login user's home path into them.
+	if strings.Contains(r.stdout+r.stderr, r.home) {
+		t.Errorf("output names the home directory %q:\n%s%s", r.home, r.stdout, r.stderr)
 	}
 	for _, d := range s.DF {
 		if d.Type == "" || d.TotalBytes <= 0 {
@@ -93,6 +227,135 @@ func TestBenchProfileSmallJSON(t *testing.T) {
 	}
 }
 
+// TestBenchProfileHTTPSNamesTheDownload runs the HTTPS step against a stub curl printing the
+// documented format line, so it needs no network: the metrics come from that line, and the
+// report also names the workload sizes and the profile's SHA-256, so a saved run can be
+// matched to the code and sizes that produced it.
+func TestBenchProfileHTTPSNamesTheDownload(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	const line = "code=200 bytes=20873516 Bps=79363174 first_byte_s=0.188640 total_s=0.266699"
+	stub := stubDir(t, map[string]string{"curl": "echo '" + line + "'\n"})
+	r := runProfile(t, "profile_bench.py", stub, t.TempDir(), []string{"BENCH_SCALE=small"}, nil)
+	if !strings.Contains(r.stderr, "HTTPS "+line) {
+		t.Errorf("stderr lacks the curl report: %q", r.stderr)
+	}
+	var report struct {
+		ScriptSHA256 string `json:"script_sha256"`
+		Workload     struct {
+			HashBlocks  int `json:"hash_blocks"`
+			RandomReads int `json:"random_reads"`
+		} `json:"workload"`
+		Metrics []struct {
+			Name  string  `json:"name"`
+			Value float64 `json:"value"`
+		} `json:"metrics"`
+		Errors map[string]string `json:"errors"`
+	}
+	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("stdout has %d lines, want only the JSON report: %q", len(lines), r.stdout)
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &report); err != nil {
+		t.Fatalf("last stdout line is not JSON: %v: %q", err, lines[0])
+	}
+	if len(report.ScriptSHA256) != 64 {
+		t.Errorf("script_sha256 %q, want a hex SHA-256", report.ScriptSHA256)
+	}
+	if report.Workload.HashBlocks != 2 || report.Workload.RandomReads != 64 {
+		t.Errorf("workload %+v, want the small scale's sizes", report.Workload)
+	}
+	got := map[string]float64{}
+	sawBytes := false
+	for _, m := range report.Metrics {
+		got[m.Name] = m.Value
+		if m.Name == "https_bytes" && m.Value == 20873516 {
+			sawBytes = true
+		}
+	}
+	for name, want := range map[string]float64{
+		"https_download":           79363174,
+		"https_time_to_first_byte": 0.18864,
+		"https_total_time":         0.266699,
+	} {
+		if got[name] != want {
+			t.Errorf("metric %s = %v, want %v", name, got[name], want)
+		}
+	}
+	if !sawBytes {
+		t.Errorf("https_bytes = %v, want the transfer size 20873516", got["https_bytes"])
+	}
+	if report.Errors["https"] != "" {
+		t.Errorf("https error %q on a 200 download", report.Errors["https"])
+	}
+}
+
+// TestBenchProfileHTTPSRefusesNonAsset checks a response that is not the pinned asset (an error
+// page, a cut transfer) is reported in errors and never as a download rate: a rate from it
+// would read as a network measurement of the wrong body.
+func TestBenchProfileHTTPSRefusesNonAsset(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	for _, c := range []struct {
+		name, line, want string
+	}{
+		{"status", "code=503 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "HTTP 503, want 200"},
+		{"short", "code=200 bytes=1200 Bps=0 first_byte_s=0.01 total_s=0.02", "want the pinned 20873516-byte asset"},
+		{"other-body", "code=200 bytes=30000000 Bps=0 first_byte_s=0.01 total_s=0.02", "want the pinned 20873516-byte asset"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stub := stubDir(t, map[string]string{"curl": "echo '" + c.line + "'\n"})
+			r := runProfile(t, "profile_bench.py", stub, t.TempDir(), []string{"BENCH_SCALE=small"}, nil)
+			if r.code != 1 {
+				t.Fatalf("exit %d, want 1: %q", r.code, r.stderr)
+			}
+			if !strings.Contains(r.stderr, "HTTPS_ERROR ") || !strings.Contains(r.stderr, c.want) {
+				t.Errorf("stderr lacks the refused download %q: %q", c.want, r.stderr)
+			}
+			if strings.Contains(r.stdout, "https_") {
+				t.Errorf("a refused download was reported as a rate: %q", r.stdout)
+			}
+		})
+	}
+}
+
+// TestBenchGeekbenchScorelessRunRefused seeds a geekbench6 that exits 0, as a workload that
+// refused or aborted does inside a zero exit: a run that printed no score is a Geekbench
+// error, not a saved result with none. The scored run proves the check accepts a real one.
+func TestBenchGeekbenchScorelessRunRefused(t *testing.T) {
+	const probe = `import os, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+def seed(body):
+    d = os.path.join(os.path.expanduser("~"), ".sortie", "geekbench", profile_bench.GEEKBENCH_VERSION)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, "geekbench6")
+    with open(p, "w") as f:
+        f.write("#!/bin/sh\n" + body)
+    os.chmod(p, 0o755)
+
+seed('echo "Single-Core Score 1234"\necho "Multi-Core Score 5678"\n')
+got = profile_bench.run_geekbench("", "")
+if (got.get("single_core_score"), got.get("multi_core_score")) != (1234, 5678):
+    print("scores", got)
+    sys.exit(1)
+seed('echo "Geekbench 6 aborted"\n')
+try:
+    profile_bench.run_geekbench("", "")
+except OSError as err:
+    if "single_core_score" not in str(err):
+        print("error message", err)
+        sys.exit(1)
+else:
+    print("a run with no score was accepted")
+    sys.exit(1)
+`
+	probePython(t, "geekbench score check", []string{"HOME=" + t.TempDir()}, probe)
+}
+
 func TestBenchProfileRejectsEnv(t *testing.T) {
 	for _, c := range []struct {
 		env  []string
@@ -110,5 +373,25 @@ func TestBenchProfileRejectsEnv(t *testing.T) {
 			}
 			assertOnlySessionDir(t, r)
 		})
+	}
+}
+
+// probePython runs src under python3 with this package's directory on sys.path, so a probe
+// imports profile_bench. env is added to a PATH and no-bytecode base, and anything the probe
+// reports goes into the failure, named for the function under test.
+func probePython(t *testing.T, name string, env []string, src string) {
+	t.Helper()
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(py, "-c", src, dir)
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1"}, env...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v: %s", name, err, out)
 	}
 }

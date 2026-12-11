@@ -47,19 +47,20 @@ flowchart LR
 
 | Package | Owns |
 |---|---|
-| `cmd/sortie` | `main`; the version string is set with `-ldflags "-X main.version=..."` |
+| `cmd/sortie` | `main`; the version string is the `-ldflags "-X main.version=..."` stamp, else the module version `go install ...@vX.Y.Z` embeds (README Install), else `dev` |
 | `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand; `-o json` output, the error envelope and its kinds (`output.go`), and the clispec capability document (`schema.go`) |
-| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
-| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts (ssh), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user), never a session record, so it imports no `session` package |
+| `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `provider`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
+| `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts or a per-session pinned `HostKey` (`provider` only), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user/host_key), never a session record, so it imports no `session` package |
 | `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
-| `internal/gitrepo` | local repo preconditions and GitHub remote parsing |
+| `internal/gitrepo` | local repo preconditions, GitHub remote parsing, `RepoOfDir` (a checkout's repo identity), and every git invocation: `GitCtx`, the `SafeConfigArgs` pins, and the `GIT_CONFIG_*` strip |
+| `internal/httpguard` | the `CheckRedirect` that holds a client's hops to its initial host and scheme, shared by the GitHub API, grok RPC and ntfy poll clients |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
-| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback reads `git -C config` via `gitrepo.SafeConfigArgs` and `textbound.SanitizedGitEnv` |
+| `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback identifies a moved checkout's repo through `gitrepo.RepoOfDir` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh` and Antigravity launcher calls that must not leave grandchildren holding the output pipes |
 | `internal/retry` | exponential backoff; permanent errors |
 | `internal/version` | release-tag parse/order (`Parse`/`Compare`/`CompareTags`); cli's three-component self-update rule and github's cache pruning both use it, so a tag means the same in both |
-| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields), `SanitizedGitEnv` (the one planted-`GIT_CONFIG_*` strip for git subprocesses), and `ReadCappedFile` (the one bounded file read) for every layer above it |
+| `internal/textbound` | rune-safe truncation of untrusted error bodies; shareable path/error rendering (`DisplayPath`, `RedactFSErr`), `HomeDir`, `SyncDir` (the durable-publish fsync shared by every writer layer), `HasControl` (the one control/invisible-format rule for shell-bound fields) plus `HasVariationSelector` (the variation selectors `HasControl` lets through for emoji, which a login, agent name or provider handle must also refuse), and `ReadCappedFile` (the one bounded file read) for every layer above it |
 | `internal/sshtest` | in-process SSH server for tests |
 | `internal/tools` | build-tagged `tools` only: pins `govulncheck` (`golang.org/x/vuln`) in go.mod so `make vuln` runs the go.sum-verified binary, never a floating fetch; never compiled into the shipped binary |
 
@@ -85,12 +86,22 @@ Known pins to watch: `tailscale.com` is pre-release (`v1.105.0-pre.…`) exactly
 
 Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `up` options (`host`). First add `"NAME"` to session's known-backend list (`knownBackends`): session validates stored files against it, and `Register` panics on unlisted names.
 
-- `Provision` must set `s.Transport`, `s.Addr` and `s.User`. Cloud backends also set `s.Topic` before launch (persisted via `Env.Persist`, cleared once the address arrives), so a mid-provision rerun waits on the topic the running agent posts to, not a fresh one nobody posts to. Set `s.Agent` before anything can fail, so `Release` can clean up.
+- `Provision` must set `s.Transport`, `s.Addr` and `s.User`; a replay on a session that records a handle and address must not provision a second machine. Cloud backends also set `s.Topic` before launch (persisted via `Env.Persist`, cleared once the address arrives), so a mid-provision rerun waits on the topic the running agent posts to, not a fresh one nobody posts to. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches for `ReleaseFile` (`~/.sortie-release`, created by `run.sh` on exit unless `--keep`, or by `rm`'s wipe on a cloud VM); `provisionCloud` does the prompt and address wait for such backends.
 - `Workdir` is the checkout path; `{id}` and `{repo}` are substituted. Use `remote.SessionDir + "/{repo}"` unless the provider checks the repo out itself.
 - `Status` must not block for long; `status` and `ls` call it with a one-minute context (`probeTimeout`); `provisionCloud` passes its own launch context. `rm` bounds its SSH probe with that timeout via `runState`/`Probe` and does not call `Status`.
-- A backend may also implement `Resume(ctx, s) (bool, error)` (only `grok` does): it re-opens the turn of an agent that ended early. `status` calls it for a running gauntlet or a VM-only session, `wait` on each poll that finds the run going, interactive `attach`/`ssh` every two minutes (`resumeWhile`), and `provisionCloud` once when a `Finished` agent ends before posting its address; each call reads `Status` once.
+- A backend may also implement `Resume(ctx, s) (bool, error)` (only `grok` does): it re-opens the turn of an agent that ended early. `status` calls it for a running gauntlet or a VM-only session, `wait` on each poll that finds the run going, interactive `attach`/`ssh` every two minutes (`resumeWhile`), and `provisionCloud` once when a `Finished` agent ends before posting its address. Resume reads `Status` before sending, again under the per-session trust lock so an overlapping caller sends no second follow-up, and once more after a lost response to adopt a follow-up that landed.
 - Tests inject clocks and sleeps for session timestamps, retry delays, SSH reconnects, and cloud locks. A test-only entropy reader covers ntfy topics. Production uses wall-clock time and crypto/rand.
+
+## External providers
+
+The `provider` backend (`internal/backend/provider.go`) delegates machine lifecycle to an executable named `sortie-provider-<NAME>` on `PATH` (`--provider=NAME` or `SORTIE_PROVIDER`). `<NAME>` is restricted to `^[a-z0-9][a-z0-9-]{0,62}$` so stored session files cannot name paths or flags.
+
+- `sortie-provider-<NAME> provision`: receives `{"protocol":1,"session_id":"...","pubkey":"...","options":{"k":["v"]}}` on stdin (`options` is absent when no `--provider-opt` was given) and writes NDJSON objects to stdout, at most 64 KiB per line and 1 MiB in total. An early `{"handle":"..."}` line is persisted to `s.Agent` immediately for rollback on cancellation; the final object carries `handle`, `addr` (`host[:port]`), optional `user`, and optional `host_key` (`"<type> <base64>"`). Stderr lines go to progress output, sanitized. A replay on the same session is a no-op once the handle and address are recorded; without the address the plugin sees the same `session_id` and must return that machine, not a second one.
+- `sortie-provider-<NAME> status <handle>`: prints `{"status":"running|stopped|refused|finished|failed|unknown","detail":"..."}`; `detail` reaches `sortie status` output only when the status is `unknown`.
+- `sortie-provider-<NAME> release <handle>`: deletes the machine idempotently (exit 0 when already gone).
+
+Sessions provisioned by `provider` use `TransportSSH` (plain TCP SSH, no tailcat or ntfy). When `host_key` is returned, `internal/vm` pins that key for the session instead of reading `~/.ssh/known_hosts`.
 
 ## Launch
 
@@ -130,7 +141,7 @@ For the k0s deployment, see the [worker architecture and network paths](grok-tai
 
 `~/.sortie/ID/` holds `vars`, `setup.sh`, `run.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created) and `known_hosts` (github.com pinned), `run.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `sortie-github`, which no cloud VM URL rewrite matches, and sets `commit.gpgsign` and `tag.gpgsign` to false, overriding the cloud VM's global signing with the provider's key. `rm` deletes the directory after saving the log and checking for unpushed work.
 
-A script profile (every profile but `gauntlet` and `shell`) uploads `vars`, `launch.sh`, `profile` (the built-in `internal/remote/profile_NAME.*` or `--profile-file`, run through its `#!` line) and, with `--env-file`, `env` (mode 600, NAME=VALUE lines checked locally by `checkEnvFile`). `launch.sh` starts itself in tmux session `sortie-ID`; there it exports `env` in a subshell (or passes it to `docker run --env-file` when `--image` is set), tees the profile's output into `run.log`, and records `exit-code` like `run.sh`. A script profile has no checkout, so `rm` saves `run.log` and wipes the directory without the unpushed-work check.
+A script profile (every profile but `gauntlet` and `shell`) uploads `vars`, `launch.sh`, `profile` (the built-in `internal/remote/profile_NAME.*` or `--profile-file`, run through its `#!` line; `geekbench` uploads `profile_bench.py`, started with `--geekbench-only`) and, with `--env-file`, `env` (mode 600, NAME=VALUE lines checked locally by `checkEnvFile`). `launch.sh` starts itself in tmux session `sortie-ID`; there it exports `env` in a subshell (or passes it to `docker run --env-file` when `--image` is set), tees the profile's output into `run.log`, and records `exit-code` like `run.sh`. A script profile has no checkout, so `rm` saves `run.log` and wipes the directory without the unpushed-work check.
 
 Remote commands run through the user's login shell, which may be zsh: quote anything zsh expands, such as a tmux target starting with `=`.
 

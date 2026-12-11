@@ -42,14 +42,12 @@ func TestRPCRetryPolicyByMethod(t *testing.T) {
 		fmt.Fprint(w, `{"composer":{"composer":{"status":"COMPOSER_STATUS_RUNNING","isArchived":false}}}`)
 	}))
 	defer srv.Close()
-	oldTok, oldEP, oldHC, oldBase := rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase
-	rpcToken = func() (string, error) { return "tok", nil }
-	rpcEndpoint = srv.URL + "/"
-	rpcHTTPClient = srv.Client()
+	stubRPC(t, srv)
 	// Millisecond backoff: this pins attempt counts, not waits (retry
 	// timing is internal/retry's, tested on a virtual clock).
+	oldBase := rpcBackoffBase
 	rpcBackoffBase = time.Millisecond
-	t.Cleanup(func() { rpcToken, rpcEndpoint, rpcHTTPClient, rpcBackoffBase = oldTok, oldEP, oldHC, oldBase })
+	t.Cleanup(func() { rpcBackoffBase = oldBase })
 
 	ctx := context.Background()
 	if got := (grok{}).Status(ctx, &session.Session{Agent: "a"}); got != Running {

@@ -148,14 +148,13 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		// .pub would provision a VM no dial can authenticate to, failing only
 		// after agent launch and VM boot. ValidatePubKey gates the line for
 		// prompt embedding.
-		pub, err := vm.FileKeyPubAndErr()
-		if err != nil {
+		if l.pubKey, err = authorizedPubKey(vm.FileKeyPubAndErr); err != nil {
 			return nil, err
 		}
-		if _, err := backend.ValidatePubKey(pub, vm.KeyPath()); err != nil {
+	} else if f.backend == "provider" {
+		if l.pubKey, err = authorizedPubKey(vm.UsablePubKey); err != nil {
 			return nil, err
 		}
-		l.pubKey = []byte(pub)
 	} else if err := vm.HasUsableKey(); err != nil {
 		// The ssh backend offers the key file plus ssh-agent keys: require at least one before
 		// downloads and machine work, not at the first dial.
@@ -164,8 +163,7 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if f.profile != "" {
 		return l, l.readProfile()
 	}
-	l.microagentConfig = microagentConfig()
-	if err := microagentConfigErr(); err != nil {
+	if l.microagentConfig, err = microagentConfig(); err != nil {
 		return nil, err
 	}
 	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
@@ -209,6 +207,19 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	return l, nil
 }
 
+// authorizedPubKey returns pub's public half, checked by ValidatePubKey, for the machine to
+// authorize.
+func authorizedPubKey(pub func() (string, error)) ([]byte, error) {
+	key, err := pub()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := backend.ValidatePubKey(key, vm.KeyPath()); err != nil {
+		return nil, err
+	}
+	return []byte(key), nil
+}
+
 // gitConfigNoMatch reports whether err is git's exit-1 "no entries matched"
 // from a --get-regexp config read (both keys unset): an absence, not a read
 // failure. Anything else (ctx done, git missing, bad config) is a failure the
@@ -238,36 +249,22 @@ func parseGitIdentity(cfg string) (name, email string) {
 	return name, email
 }
 
-func microagentConfig() string {
-	// A path env: ASCII trim only, like SORTIE_SSH_KEY/XDG_CACHE_HOME
-	// (vm.KeyPath). A Unicode trim would rewrite a leading-NBSP path onto
-	// a different file; untrimmed, checkMicroagentConfig refuses it as
-	// relative.
+// microagentConfig returns the config path and, for a default config with no
+// home, the cause. A path env: ASCII trim only, like SORTIE_SSH_KEY and
+// XDG_CACHE_HOME (vm.KeyPath). A Unicode trim would rewrite a leading-NBSP path
+// onto a different file; untrimmed, checkMicroagentConfig refuses it as
+// relative. With no home the path is a nonexistent temp-dir anchor: it names no
+// operator file, so checkMicroagentConfig fails on it and nothing is uploaded.
+func microagentConfig() (string, error) {
 	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
-		return p
+		return p, nil
 	}
-	home, herr := textbound.HomeDir()
-	if herr != nil {
-		// No home: a plain temp-dir anchor would upload whatever config
-		// sits there. A nonexistent path makes checkMicroagentConfig fail
-		// naming the default; microagentConfigErr reports the cause.
-		return filepath.Join(os.TempDir(), "sortie-no-home", ".microagent", "config.toml")
+	home, err := textbound.HomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "sortie-no-home", ".microagent", "config.toml"),
+			fmt.Errorf("no home directory for the default microagent config (set HOME or MICROAGENT_CONFIG to an absolute path)")
 	}
-	return filepath.Join(home, ".microagent", "config.toml")
-}
-
-// microagentConfigErr reports a default microagent config with no home
-// (MICROAGENT_CONFIG unset/blank and HomeDir failing): microagentConfig's
-// temp-dir anchor names no operator config, so a launch refuses rather
-// than upload an unrelated file.
-func microagentConfigErr() error {
-	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
-		return nil
-	}
-	if _, err := textbound.HomeDir(); err != nil {
-		return fmt.Errorf("no home directory for the default microagent config (set HOME or MICROAGENT_CONFIG to an absolute path)")
-	}
-	return nil
+	return filepath.Join(home, ".microagent", "config.toml"), nil
 }
 
 // checkMicroagentConfig requires p to be an absolute path to a readable
@@ -301,7 +298,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// atomically, so an ID a concurrent process wins is retried, not clobbered.
 	for range 3600 {
 		s = &session.Session{
-			ID: session.NewID(now), Backend: l.flags.backend, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+			ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
 			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now,
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
@@ -501,11 +498,13 @@ func (a *App) rollback(s *session.Session, l *launch) {
 
 // stopRunCmd stops the run: a script profile first, then the tmux session and any container it started.
 // launch.sh records the profile's PID while it runs (no exit-code yet); a Nomad agent takes tmux's SIGHUP
-// as a config reload, and SIGTERM to a sudo-run agent reaches it through sudo.
+// as a config reload, and SIGTERM to a sudo-run agent reaches it through sudo. The PID is signalled only
+// while its cmdline names this session's profile: after a reboot or a launch.sh crash it is stale.
 func stopRunCmd(s *session.Session) string {
 	target := tmuxTarget(s)
 	d := qSessionDir(s)
-	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && [ -r %[1]s/profile.pid ]; then kill -TERM "$(cat %[1]s/profile.pid)" 2>/dev/null; fi; `, d) +
+	mark := remote.Quote(strings.TrimPrefix(sessionDirPath(s), "~/") + "/profile")
+	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && pid=$(cat %[1]s/profile.pid 2>/dev/null) && grep -qF -- %[2]s "/proc/$pid/cmdline" 2>/dev/null; then kill -TERM "$pid" 2>/dev/null; fi; `, d, mark) +
 		fmt.Sprintf("if tmux has-session -t %s 2>/dev/null; then tmux kill-session -t %s; fi", target, target)
 	if s.Image == "" {
 		return stop

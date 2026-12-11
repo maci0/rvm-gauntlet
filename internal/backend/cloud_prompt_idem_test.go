@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,9 @@ import (
 // random topic keeps off other runs' files. Only recorded process groups
 // are killed.
 func TestCloudPromptTailcatSurvives(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runs the prompt's machine steps, which run on Linux")
+	}
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
 	}

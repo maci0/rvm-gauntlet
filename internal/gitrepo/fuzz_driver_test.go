@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/maci0/sortie/internal/textbound"
 )
 
 // FuzzDriverOverrides fuzzes the git config-listing parser behind
@@ -53,15 +51,7 @@ func FuzzDriverOverrides(f *testing.F) {
 			t.Skip("git not on PATH")
 		}
 		dir := t.TempDir()
-		git := func(args ...string) {
-			t.Helper()
-			c := exec.Command("git", args...)
-			c.Dir = dir
-			if out, err := c.CombinedOutput(); err != nil {
-				t.Fatalf("git %v: %v\n%s", args, err, out)
-			}
-		}
-		git("init", "-q")
+		gitIn(t, dir, "init", "-q")
 		key = strings.TrimRight(key, " \t")
 		// git config itself rejects some spellings; those cannot be planted,
 		// so they cannot reach driverOverrides either.
@@ -114,7 +104,7 @@ func FuzzDriverOverrides(f *testing.F) {
 				continue
 			}
 			family, suffix := parts[0], strings.ToLower(parts[len(parts)-1])
-			isFamily := func(w string) bool { return textbound.ASCIIFoldEq(family, w) }
+			isFamily := func(w string) bool { return asciiFoldEq(family, w) }
 			var neutral string
 			switch {
 			case isFamily("FILTER") && (suffix == "clean" || suffix == "smudge"):
@@ -195,8 +185,8 @@ func FuzzDriverOverrides(f *testing.F) {
 		if err := exec.Command("git", "-C", dir, "config", key, script).Run(); err != nil {
 			return
 		}
-		git("config", "user.email", "t@e.c")
-		git("config", "user.name", "t")
+		gitIn(t, dir, "config", "user.email", "t@e.c")
+		gitIn(t, dir, "config", "user.name", "t")
 		overrides, _, _ = driverOverrides(context.Background(), []string{"-C", dir, "status"})
 		gitArgs := append([]string{"-C", dir}, append(append([]string{}, overrides...), "status", "--porcelain")...)
 		if _, err := GitCtx(context.Background(), gitArgs...); err != nil {

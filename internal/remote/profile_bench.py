@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """bench launch profile: the docs/vm-benchmarks.md benchmark, plus optional Geekbench 6.
 
-Run with cwd = the session dir ~/.sortie/<id>. Extra arguments are ignored with a warning.
-Human-readable lines go to stderr (same names as the documented recipe); the last stdout
-line is one JSON object with system facts and every metric (name, unit, value).
-Linux x86_64 only, Python 3.9+, stdlib only; the HTTPS step runs curl, as the documented
-recipe does, so its numbers stay comparable.
+Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this same script with
+--geekbench-only, which skips the workloads and runs only Geekbench; any other extra arguments are
+ignored with a warning. Human-readable lines go to stderr; the last stdout line is one JSON object
+with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
+made it) and every metric (name, unit, value). Linux x86_64 only, Python 3.9+, stdlib only; the
+HTTPS step runs curl, as the measurements did, so its numbers stay comparable. A download that is
+not HTTP 200 or not the pinned asset's exact size is reported in errors, never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
@@ -35,6 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.request
 from typing import Any, NamedTuple
@@ -44,6 +47,10 @@ HASH_BLOCK = 4 * MiB
 DOWNLOAD_URL = "https://github.com/maci0/sortie/releases/download/v0.12.0/rvm-gauntlet_0.12.0_linux_amd64"
 CURL_FORMAT = "code=%{http_code} bytes=%{size_download} Bps=%{speed_download} first_byte_s=%{time_starttransfer} total_s=%{time_total}"
 CURL_TIMEOUT_S = 45
+# The pinned asset is 20,873,516 bytes (docs/vm-benchmarks.md). Any other size is a
+# different body (an error page, a cut transfer), so it is refused instead of reported as a
+# download rate: a rate over another body is not the measurement the table names.
+DOWNLOAD_BYTES = 20873516
 
 # Geekbench 6.7.1 Linux tarball from Primate Labs' CDN. SHA-256 pinned at first download on
 # 2026-12-09, not vendor-published (Primate Labs publishes no checksum).
@@ -52,6 +59,9 @@ GEEKBENCH_URL = f"https://cdn.geekbench.com/Geekbench-{GEEKBENCH_VERSION}-Linux.
 GEEKBENCH_SHA256 = "0ddca977deb6d9db4bd866485f9408e72e2869d0dea0737b18d4bfe472858ace"
 GEEKBENCH_TOP = f"Geekbench-{GEEKBENCH_VERSION}-Linux"
 DOWNLOAD_TIMEOUT_S = 300
+# A worker that never reaches the barrier is named as a broken barrier after this long instead
+# of hanging the profile with no JSON line.
+POOL_START_TIMEOUT_S = 60
 
 
 class Scale(NamedTuple):
@@ -77,20 +87,53 @@ def fail(message: str, code: int) -> None:
     sys.exit(code)
 
 
+def script_sha256() -> str:
+    """SHA-256 of the profile running, so a saved report names the workload code that made it."""
+    with open(os.path.abspath(__file__), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def metric(metrics: list[dict[str, Any]], name: str, unit: str, value: float, label: str) -> None:
     metrics.append({"name": name, "unit": unit, "value": round(value, 6)})
     say(f"{label} {value:.2f}")
 
 
-def mounts() -> list[tuple[str, str]]:
+def redact_home(text: str) -> str:
+    """$HOME collapsed to ~ in report paths and errors, which are saved and shared:
+    the expanded session dir names the login user. A $HOME2 sibling keeps its name."""
+    home = os.path.expanduser("~").rstrip(os.sep) or os.sep
+    out: list[str] = []
+    i = 0
+    while True:
+        j = text.find(home, i)
+        if j < 0:
+            out.append(text[i:])
+            return "".join(out)
+        rest = text[j + len(home):]
+        out.append(text[i:j] + ("~" if rest == "" or rest.startswith(os.sep) else home))
+        i = j + len(home)
+
+
+def parse_mounts(text: str) -> list[tuple[str, str]]:
     """(mount point, fs type) from /proc/self/mounts, octal escapes decoded."""
     out = []
-    with open("/proc/self/mounts", encoding="utf-8") as f:
-        for line in f:
-            fields = line.split()
-            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[1])
-            out.append((point, fields[2]))
+    # Split only on LF and ASCII spaces: kernel mount names may hold U+2028,
+    # U+0085 or U+00A0, which str.split/splitlines take as separators.
+    for line in text.split("\n"):
+        fields = [f for f in line.strip(" ").split(" ") if f]
+        if len(fields) < 3:
+            continue
+        point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[1])
+        out.append((point, fields[2]))
     return out
+
+
+def mounts() -> list[tuple[str, str]]:
+    # Mount points are filesystem bytes, not UTF-8: surrogateescape keeps a
+    # legal non-UTF-8 name comparable to os.path.realpath's str instead of
+    # aborting the whole report with UnicodeDecodeError.
+    with open("/proc/self/mounts", encoding="utf-8", errors="surrogateescape") as f:
+        return parse_mounts(f.read())
 
 
 def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
@@ -105,7 +148,7 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
         )[1]
         st = os.statvfs(real)
         facts.append({
-            "path": path,
+            "path": redact_home(path),
             "type": fstype,
             "total_bytes": st.f_blocks * st.f_frsize,
             "free_bytes": st.f_bavail * st.f_frsize,
@@ -113,22 +156,105 @@ def disk_facts(paths: list[str]) -> list[dict[str, Any]]:
     return facts
 
 
+def parse_cpu_model(text: str) -> str:
+    """The CPU model from /proc/cpuinfo (Linux x86_64 writes one 'model name' per core): the
+    CPU and memory rates are that chip's numbers, so a saved run must name it. 'unknown'
+    when no line carries a model."""
+    for line in text.split("\n"):
+        key, _, value = line.partition(":")
+        if key.strip() == "model name" and value.strip():
+            return value.strip()
+    return "unknown"
+
+
+def load_average() -> list[float]:
+    """1/5/15-minute load average, read before the timed steps and again after them: every rate
+    here is wall time, so another tenant's work reads as this machine being slower. Its own
+    averaging window is far longer than the run, so the CPU window below is what shows work
+    arriving mid-run. Unreadable is named, so a saved report is not read as an older one."""
+    try:
+        with open("/proc/loadavg", encoding="utf-8") as f:
+            return [float(x) for x in f.read().split()[:3]]
+    except (OSError, ValueError) as err:
+        say(f"LOADAVG unreadable ({err}); no load average in this report")
+        return []
+
+
+# /proc/stat counts jiffies in USER_HZ, fixed at 100 on every Linux ABI the profile runs on.
+CPU_JIFFY_HZ = 100
+
+
+def parse_cpu_seconds(text: str) -> tuple[float, float] | None:
+    """(busy, steal) CPU-seconds from /proc/stat's aggregate 'cpu' line, or None when it is not
+    the eight fields expected: user nice system idle iowait irq softirq steal. busy is every
+    field but idle and iowait; steal is time this machine wanted a vCPU the hypervisor ran
+    another guest on, which is another tenant's work reading as this machine being slower."""
+    for line in text.split("\n"):
+        fields = line.split()
+        if fields[:1] != ["cpu"]:
+            continue
+        try:
+            n = [int(x) for x in fields[1:9]]
+        except ValueError:
+            return None
+        if len(n) != 8:
+            return None
+        return (sum(n) - n[3] - n[4]) / CPU_JIFFY_HZ, n[7] / CPU_JIFFY_HZ
+    return None
+
+
+def cpu_seconds() -> tuple[float, float] | None:
+    """The live /proc/stat reading, or None with the reason said: the rates stay valid without it."""
+    try:
+        with open("/proc/stat", encoding="utf-8") as f:
+            got = parse_cpu_seconds(f.read())
+    except OSError as err:
+        say(f"CPU_WINDOW unreadable ({err}); no busy/steal seconds in this report")
+        return None
+    if got is None:
+        say("CPU_WINDOW is not in /proc/stat's cpu line; no busy/steal seconds in this report")
+    return got
+
+
+def cpu_window(start: tuple[float, float] | None, end: tuple[float, float] | None,
+               wall: float) -> dict[str, float] | None:
+    """Busy and steal CPU-seconds between two readings, with the wall seconds they cover: busy
+    well above wall times the vCPUs is another tenant's work, not this chip's cost."""
+    if start is None or end is None:
+        return None
+    return {"busy": round(end[0] - start[0], 3),
+            "steal": round(end[1] - start[1], 3),
+            "wall": round(wall, 3)}
+
+
 def system_facts(cpus: int) -> dict[str, Any]:
     with open("/proc/meminfo", encoding="utf-8") as f:
         first = f.readline().split()
     if first[:1] != ["MemTotal:"] or first[2:] != ["kB"]:
         raise RuntimeError(f"unexpected /proc/meminfo first line: {' '.join(first)}")
+    with open("/proc/cpuinfo", encoding="utf-8") as f:
+        cpu = parse_cpu_model(f.read())
     u = os.uname()
     facts = {
         "vcpus": cpus,
+        "cpu": cpu,
         "mem_total_kib": int(first[1]),
         "uname": f"{u.sysname} {u.machine}",
+        # The SHA-256 rates come from a hash library, not from this script: _hashlib is
+        # OpenSSL's (SHA-NI), _sha256 CPython's own, and the two rank differently per chip.
+        "sha256_impl": getattr(hashlib.sha256, "__module__", None) or "unknown",
+        "python": sys.version.split()[0],
+        "loadavg": load_average(),
         "df": disk_facts(["/", os.getcwd(), "/var/tmp"]),
     }
     for d in facts["df"]:
         say(f"DF {d['path']} {d['type']} total={d['total_bytes']} free={d['free_bytes']}")
     say(f"UNAME {facts['uname']}")
     say(f"CPUS {cpus}")
+    say(f"CPU_MODEL {cpu}")
+    say(f"PYTHON {facts['python']} sha256={facts['sha256_impl']}")
+    if facts["loadavg"]:
+        say(f"LOADAVG {' '.join(f'{v:.2f}' for v in facts['loadavg'])}")
     say(f"MemTotal: {facts['mem_total_kib']} kB")
     return facts
 
@@ -137,19 +263,40 @@ def bench_cpu(metrics: list[dict[str, Any]], scale: Scale, cpus: int) -> None:
     block = b"\xa5" * HASH_BLOCK
     per_thread_mib = scale.hash_blocks * HASH_BLOCK / MiB
 
-    def hash_blocks(_: int) -> bytes:
+    def hash_blocks() -> bytes:
         digest = hashlib.sha256()
         for _ in range(scale.hash_blocks):
             digest.update(block)
         return digest.digest()
 
     t = time.perf_counter()
-    hash_blocks(0)
+    hash_blocks()
     metric(metrics, "cpu_sha256_1_thread", "MiB/s", per_thread_mib / (time.perf_counter() - t), "CPU_1_MiBps")
-    t = time.perf_counter()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=cpus) as pool:
-        list(pool.map(hash_blocks, range(cpus)))
-    metric(metrics, "cpu_sha256_all_vcpus", "MiB/s", per_thread_mib * cpus / (time.perf_counter() - t), "CPU_ALL_MiBps")
+    # Each worker times its own hashing and all hash at once, so the rate covers the work:
+    # pool construction, thread start-up, the join at shutdown and the submitting thread's
+    # own scheduling are not hashing and would read as this chip being slower.
+    running = threading.Barrier(cpus + 1)
+    go = threading.Event()
+
+    def timed() -> tuple[float, float]:
+        running.wait()
+        go.wait()
+        t0 = time.perf_counter()
+        hash_blocks()
+        return t0, time.perf_counter()
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=cpus)
+    try:
+        futures = [pool.submit(timed) for _ in range(cpus)]
+        running.wait(timeout=POOL_START_TIMEOUT_S)
+        go.set()
+        spans = [f.result() for f in futures]
+    finally:
+        # Releases a worker still waiting to start, so shutdown cannot hang on it.
+        go.set()
+        pool.shutdown(wait=True)
+    elapsed = max(end for _, end in spans) - min(start for start, _ in spans)
+    metric(metrics, "cpu_sha256_all_vcpus", "MiB/s", per_thread_mib * cpus / elapsed, "CPU_ALL_MiBps")
 
 
 def bench_memory(metrics: list[dict[str, Any]], scale: Scale) -> None:
@@ -191,17 +338,32 @@ def bench_disk(metrics: list[dict[str, Any]], scale: Scale) -> None:
             os.close(fd)
 
 
+def curl_fields(report: str) -> dict[str, str]:
+    """CURL_FORMAT fields, refusing a response that is not the whole pinned asset (HTTP 200)."""
+    fields = dict(kv.split("=", 1) for kv in report.split())
+    code = int(fields["code"])
+    nbytes = int(fields["bytes"])
+    if code != 200:
+        raise OSError(f"HTTP {code}, want 200")
+    if nbytes != DOWNLOAD_BYTES:
+        raise OSError(f"downloaded {nbytes} bytes, want the pinned {DOWNLOAD_BYTES}-byte asset")
+    return fields
+
+
 def bench_https(metrics: list[dict[str, Any]]) -> None:
     if shutil.which("curl") is None:
         raise OSError("curl is not on PATH")
     out = subprocess.run(
-        ["curl", "-qfsSL", "--max-time", str(CURL_TIMEOUT_S), "-o", "/dev/null", "-w", CURL_FORMAT, DOWNLOAD_URL],
+        ["curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2",
+         "--max-time", str(CURL_TIMEOUT_S), "-o", "/dev/null", "-w", CURL_FORMAT, DOWNLOAD_URL],
         check=False, stdout=subprocess.PIPE, text=True,
     )
     say(f"HTTPS {out.stdout.strip()}")
     if out.returncode != 0:
         raise OSError(f"curl exited {out.returncode}")
-    fields = dict(kv.split("=", 1) for kv in out.stdout.split())
+    fields = curl_fields(out.stdout)
+    # curl measures the whole fetch over the body, so this rate covers connect, TLS and the
+    # body: it reads a fetch, not the link's bandwidth.
     metrics.append({"name": "https_download", "unit": "bytes/s", "value": float(fields["Bps"])})
     metrics.append({"name": "https_time_to_first_byte", "unit": "s", "value": float(fields["first_byte_s"])})
     metrics.append({"name": "https_total_time", "unit": "s", "value": float(fields["total_s"])})
@@ -275,6 +437,11 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
         score = re.search(rf"{kind}-Core Score\s+(\d+)", text)
         if score:
             result[f"{kind.lower()}_core_score"] = int(score.group(1))
+    missing = [k for k in ("single_core_score", "multi_core_score") if k not in result]
+    if proc.returncode == 0 and missing:
+        # Exit 0 with no score is a run that did none of the work (a refused or aborted
+        # workload): reporting it as a Geekbench result saves a result with no score.
+        raise OSError(f"geekbench6 --cpu exited 0 without {', '.join(missing)}")
     return result
 
 
@@ -300,27 +467,49 @@ def main() -> int:
     cpus = len(os.sched_getaffinity(0))
     say("BENCH_START")
     report: dict[str, Any] = {"profile": "geekbench" if geekbench_only else "bench",
+                              "script_sha256": script_sha256(),
                               "system": system_facts(cpus)}
     metrics: list[dict[str, Any]] = []
     errors: dict[str, str] = {}
     if not geekbench_only:
         scale = SCALES[scale_name]
         report["scale"] = scale_name
+        report["workload"] = scale._asdict()
+        # Read around the timed steps: the deltas cover the window the rates do, which the
+        # minute-long load average cannot. A machine another tenant's work took then says so
+        # beside the rates instead of reading as a slow chip.
+        window_wall = time.perf_counter()
+        window_start = cpu_seconds()
         bench_cpu(metrics, scale, cpus)
         bench_memory(metrics, scale)
         try:
             bench_disk(metrics, scale)
         except OSError as err:
-            errors["disk"] = str(err)
-            say(f"DISK_ERROR {err}")
+            errors["disk"] = redact_home(str(err))
+            say(f"DISK_ERROR {redact_home(str(err))}")
         if os.environ.get("BENCH_SKIP_NET") == "1":
+            # Named in the report too: a saved line without the HTTPS metrics must say it
+            # skipped them, not read as a run that measured fewer steps.
+            report["skipped"] = ["https"]
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
             try:
                 bench_https(metrics)
             except (OSError, KeyError, ValueError) as err:
-                errors["https"] = str(err)
-                say(f"HTTPS_ERROR {err}")
+                errors["https"] = redact_home(str(err))
+                say(f"HTTPS_ERROR {redact_home(str(err))}")
+        # The timed steps are done: the same readings again, so a saved rate can say whether
+        # another tenant's work arrived while they ran. The load average moves over a minute,
+        # far slower than these steps, so the CPU window names the busy and stolen seconds
+        # inside them. Read before the Geekbench step, whose own load would be a high value.
+        window = cpu_window(window_start, cpu_seconds(), time.perf_counter() - window_wall)
+        if window:
+            report["system"]["cpu_window_s"] = window
+            say(f"CPU_WINDOW busy={window['busy']:.2f}s steal={window['steal']:.2f}s wall={window['wall']:.2f}s")
+        end_load = load_average()
+        if end_load:
+            report["system"]["loadavg_end"] = end_load
+            say(f"LOADAVG_END {' '.join(f'{v:.2f}' for v in end_load)}")
     code = 0
     if geekbench:
         try:
@@ -328,8 +517,8 @@ def main() -> int:
             if report["geekbench"]["exit_code"] != 0:
                 code = 1
         except (OSError, tarfile.TarError) as err:
-            errors["geekbench"] = str(err)
-            say(f"GEEKBENCH_ERROR {err}")
+            errors["geekbench"] = redact_home(str(err))
+            say(f"GEEKBENCH_ERROR {redact_home(str(err))}")
             code = 1
     say("BENCH_END")
     report["metrics"] = metrics
@@ -339,4 +528,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # randbytes (bench_disk) is 3.9: on an older python3 it raises AttributeError
+    # out of the middle of the run instead of naming the floor.
+    if sys.version_info < (3, 9):
+        fail(f"this machine's python3 is {sys.version_info[0]}.{sys.version_info[1]}; the bench profile needs 3.9+", 1)
     sys.exit(main())

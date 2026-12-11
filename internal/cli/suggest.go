@@ -1,0 +1,72 @@
+package cli
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+// commandNames is every spelling dispatch accepts as a command token, aliases included; the
+// unknown-command suggestion searches it.
+var commandNames = []string{
+	"up", "attach", "logs", "ssh", "status", "wait", "pull", "ls", "list", "rm", "prune",
+	"doctor", "update", "version", "schema", "help",
+}
+
+// unknownCommandErr is the usage error for a token that names no command.
+func unknownCommandErr(name string) error { return usageError{unknownCommandMsg(name)} }
+
+// unknownCommandMsg is the unknown-command line, plus a suggestion when a command is one or two
+// typos away. The token itself is never echoed (it is user text: controls, escapes, personal
+// data); only the command name is.
+func unknownCommandMsg(name string) string {
+	if s := closestCommand(name); s != "" {
+		return fmt.Sprintf("unknown command; did you mean %q? (see sortie --help)", s)
+	}
+	return "unknown command (see sortie --help)"
+}
+
+// closestCommand returns the command name one or two edits from name, nearest first and then in
+// commandNames order, or "" when none is that close.
+func closestCommand(name string) string {
+	if utf8.RuneCountInString(name) < 2 { // one character is no name: every suggestion would be a guess
+		return ""
+	}
+	best, bestDist := "", 3 // beyond two edits is not a typo worth guessing at
+	for _, cmd := range commandNames {
+		if d := editDistance(name, cmd, bestDist-1); d < bestDist {
+			best, bestDist = cmd, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b, abandoned as limit+1 once no row can
+// come in under limit (row minima never decrease).
+func editDistance(a, b string, limit int) int {
+	ra, rb := []rune(a), []rune(b)
+	if d := len(ra) - len(rb); d > limit || -d > limit {
+		return limit + 1
+	}
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		row := cur[0]
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			row = min(row, cur[j])
+		}
+		if row > limit {
+			return limit + 1
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
+}

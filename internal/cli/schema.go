@@ -1,6 +1,9 @@
 package cli
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // clispecVersion is the clispec.dev schema version the schema command emits.
 const clispecVersion = "0.3"
@@ -28,7 +31,6 @@ type schemaArg struct {
 	Name        string   `json:"name"`
 	Short       string   `json:"short,omitempty"`
 	Type        string   `json:"type"`
-	Required    bool     `json:"required,omitempty"`
 	Default     any      `json:"default,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
 	Description string   `json:"description"`
@@ -83,8 +85,15 @@ func integer(name string) schemaField { return schemaField{Name: name, Type: "in
 // idArg is the optional session ID most commands take.
 var idArg = schemaArg{Name: "ID", Type: "string", Description: "session ID; defaults to the newest session for this repo, or the only session"}
 
-// Session-lookup and failure kinds most session commands report.
-var sessionErrors = []string{kindUsage, kindNotFound, kindInterrupted, kindInternal}
+// baseErrors are the kinds Main reports for every command: a bad flag or argument, a failed stdout
+// write, an interrupt, and any other failure.
+var baseErrors = []string{kindUsage, kindIO, kindInterrupted, kindInternal}
+
+// errorsOf is baseErrors plus a command's own kinds.
+func errorsOf(extra ...string) []string { return append(slices.Clone(baseErrors), extra...) }
+
+// sessionErrors is errorsOf plus the session-lookup failure most session commands report.
+var sessionErrors = errorsOf(kindNotFound)
 
 // schemaCommands is every command sortie dispatches, as the schema document describes it.
 var schemaCommands = []schemaCommand{
@@ -92,11 +101,13 @@ var schemaCommands = []schemaCommand{
 		Name: "up", Description: "Start a machine, run a launch profile on it, and attach; with --detach, print the session and return.",
 		Effects: "non_idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
-			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "ssh"}, Description: "backend (default: $SORTIE_BACKEND, else grok)"},
+			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend (default: $SORTIE_BACKEND, else grok)"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
+			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend (runs sortie-provider-<NAME>)"},
+			{Name: "--provider-opt", Type: "string[]", Description: "KEY=VALUE option passed to the external provider (repeatable)"},
 			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "what runs on the machine"},
 			{Name: "--profile-file", Type: "path", Description: "your own #! script to run"},
-			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to a script profile, uploaded over SSH"},
+			{Name: "--env-file", Type: "path", Description: "NAME=VALUE lines exported to a script profile, uploaded over SSH; required keys are checked before the machine starts"},
 			{Name: "--image", Type: "string", Description: "container image to run the script profile in"},
 			{Name: "--detach", Type: "boolean", Description: "start the run but do not attach"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM after the profile exits"},
@@ -104,7 +115,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "ARGS", Type: "string[]", Description: "after --: arguments for the profile"},
 		},
 		OutputFields: []schemaField{str("id"), str("backend"), str("profile")},
-		Errors:       []string{kindUsage, kindTTYRequired, kindInterrupted, kindInternal},
+		Errors:       errorsOf(kindTTYRequired),
 		Extensions: map[string]any{
 			"x-idempotency": "each run starts a new machine; no request key exists because the provider APIs take none",
 			"x-attached":    "without --detach, up needs a terminal and attaches it instead of printing JSON",
@@ -113,7 +124,7 @@ var schemaCommands = []schemaCommand{
 	{
 		Name: "attach", Description: "Reattach the terminal to the run (detach: Ctrl-b d).",
 		Effects: "read_only", OutputKind: "opaque", MediaType: "application/octet-stream", RequiresTTY: true,
-		Args: []schemaArg{idArg}, Errors: append([]string{kindTTYRequired}, sessionErrors...),
+		Args: []schemaArg{idArg}, Errors: errorsOf(kindTTYRequired, kindNotFound),
 	},
 	{
 		Name: "logs", Description: "Follow the run log.",
@@ -124,7 +135,7 @@ var schemaCommands = []schemaCommand{
 		Name: "ssh", Description: "Open a shell on the machine, or run one command and exit with its status.",
 		Effects: "non_idempotent", OutputKind: "opaque", MediaType: "application/octet-stream",
 		Args:       []schemaArg{idArg, {Name: "COMMAND", Type: "string[]", Description: "command to run; without it, a shell that needs a terminal"}},
-		Errors:     append([]string{kindTTYRequired}, sessionErrors...),
+		Errors:     errorsOf(kindTTYRequired, kindNotFound),
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},
 	{
@@ -158,7 +169,7 @@ var schemaCommands = []schemaCommand{
 			str("id"), str("backend"), str("machine"), optStr("repo"), optStr("branch"), str("profile"), str("created"),
 			boolean("deploy_key"), optStr("sortie_version"), optStr("gauntlet_version"), optStr("microagent_version"),
 		}}}},
-		Errors: []string{kindUsage, kindInterrupted, kindInternal},
+		Errors: errorsOf(),
 	},
 	{
 		Name: "rm", Description: "Stop the run, release the machine, and delete the session and its deploy key.",
@@ -174,18 +185,19 @@ var schemaCommands = []schemaCommand{
 		Name: "prune", Description: "Forget archived or cancelled Grok sessions, preserving saved logs.",
 		Effects: "idempotent", OutputKind: "data", Cardinality: "single",
 		OutputFields: []schemaField{{Name: "removed", Type: "array", Items: &schemaItems{Type: "string"}}},
-		Errors:       []string{kindUsage, kindInterrupted, kindInternal},
+		Errors:       errorsOf(),
 	},
 	{
 		Name: "doctor", Description: "Check local prerequisites for a backend and profile without starting anything.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{
-			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "ssh"}, Description: "backend to check"},
+			{Name: "--backend", Type: "string", Enum: []string{"agy", "grok", "provider", "ssh"}, Description: "backend to check"},
 			{Name: "--host", Type: "string", Description: "[USER@]HOST[:PORT] for the ssh backend"},
+			{Name: "--provider", Type: "string", Description: "external provider name for the provider backend"},
 			{Name: "--profile", Type: "string", Default: "gauntlet", Enum: launchProfiles(), Description: "launch profile to check for"}},
 		OutputFields: []schemaField{str("backend"), boolean("ok"), {Name: "checks", Type: "array", Items: &schemaItems{Type: "object",
 			Fields: []schemaField{str("name"), str("status"), optStr("message")}}}},
-		Errors: []string{kindUsage, kindCheckFailed, kindInterrupted, kindInternal},
+		Errors: errorsOf(kindCheckFailed),
 	},
 	{
 		Name: "update", Description: "Replace this binary with the latest checksum-verified release, keeping the old one as .prev.",
@@ -193,20 +205,20 @@ var schemaCommands = []schemaCommand{
 		Args: []schemaArg{{Name: "--check", Short: "-c", Type: "boolean", Description: "only report whether a newer release exists"}},
 		OutputFields: []schemaField{str("current"), str("latest"), boolean("update_available"), boolean("changed"),
 			optStr("previous")},
-		Errors:   []string{kindUsage, kindInterrupted, kindInternal},
+		Errors:   errorsOf(),
 		Outcomes: []string{"update_available"},
 	},
 	{
 		Name: "version", Description: "Print the version.",
 		Effects: "read_only", OutputKind: "data", Cardinality: "single",
 		OutputFields: []schemaField{str("name"), str("version")},
-		Errors:       []string{kindUsage},
+		Errors:       errorsOf(),
 	},
 	{
 		Name: "help", Description: "Show help for the whole CLI or one command.",
 		Effects: "read_only", OutputKind: "opaque", MediaType: "text/plain",
 		Args:   []schemaArg{{Name: "COMMAND", Type: "string", Description: "command to describe"}},
-		Errors: []string{kindUsage},
+		Errors: errorsOf(),
 	},
 	{
 		Name: "schema", Description: "Print this capability document, or only the named command's entry.",
@@ -215,7 +227,7 @@ var schemaCommands = []schemaCommand{
 		OutputFields: []schemaField{str("clispec"), str("name"), str("version"), str("description"),
 			{Name: "output", Type: "object"}, {Name: "global_args", Type: "array", Items: &schemaItems{Type: "object"}}, {Name: "errors", Type: "array", Items: &schemaItems{Type: "object"}},
 			{Name: "outcomes", Type: "array", Items: &schemaItems{Type: "object"}}, {Name: "commands", Type: "array", Items: &schemaItems{Type: "object"}}, {Name: "extensions", Type: "object"}},
-		Errors: []string{kindUsage},
+		Errors: errorsOf(),
 	},
 }
 
@@ -226,6 +238,9 @@ func (a *App) schema(args []string) error {
 	cmds := schemaCommands
 	if len(args) > 0 {
 		name := strings.Join(args, " ")
+		if name == "list" { // a documented alias of ls, which the document names once
+			name = "ls"
+		}
 		cmds = nil
 		for _, c := range schemaCommands {
 			if c.Name == name {
@@ -233,7 +248,7 @@ func (a *App) schema(args []string) error {
 			}
 		}
 		if cmds == nil {
-			return usageErrf("schema: unknown command (see sortie --help)")
+			return usageErrf("schema: %s", unknownCommandMsg(name))
 		}
 	}
 	return a.emit(schemaDoc{

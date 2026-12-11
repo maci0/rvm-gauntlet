@@ -148,32 +148,19 @@ func acquireTrustLock(target string) (*trustLock, error) {
 		broken := false
 		if fi, serr := os.Stat(lockPath); serr == nil {
 			key := lockFileKey(fi)
-			if key.hasIdentity() {
-				if firstSeen.IsZero() || firstSeenKey != key {
-					firstSeen = lockNowTime()
-					firstSeenKey = key
-				} else if lockNowTime().Sub(firstSeen) > staleAfter {
-					// Re-stat and remove only the same file version: a
-					// successor may have re-created the path since.
-					if st, serr := os.Stat(lockPath); serr == nil {
-						if lockFileKey(st) == key {
-							_ = os.Remove(lockPath) // crashed holder; retry the create
-							broken = true
-						}
-					}
-					firstSeen = time.Time{}
-				}
-			} else if firstSeen.IsZero() || firstSeenKey != key {
-				// No identity: same observed-window rule (mtime is a
-				// version token, never an age). firstSeen/firstSeenKey are
-				// shared with the identity path; a key without identity
-				// resets only its own window.
+			if firstSeen.IsZero() || firstSeenKey != key {
+				// The same observed-window rule with or without identity:
+				// mtime is a version token, never an age.
 				firstSeen = lockNowTime()
 				firstSeenKey = key
 			} else if lockNowTime().Sub(firstSeen) > staleAfter {
-				_ = os.Remove(lockPath) // no identity available; crashed holder; retry the create
-				broken = true
 				firstSeen = time.Time{}
+				// Re-stat and remove only the same file version: a
+				// successor may have re-created the path since.
+				if st, serr := os.Stat(lockPath); serr == nil && lockFileKey(st) == key {
+					_ = os.Remove(lockPath) // crashed holder; retry the create
+					broken = true
+				}
 			}
 		}
 		if broken {

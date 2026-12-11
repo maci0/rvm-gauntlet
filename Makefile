@@ -45,10 +45,11 @@ export GOTOOLCHAIN := go$(GO_VERSION)
 # tailcat's official build-tags.txt (ReleaseTags in its internal/buildtags,
 # for the tailcat version pinned in go.mod) omits every tailscale.com
 # feature the library does not need (dns, serve, webclient, aws, cloud,
-# ...): ~16% smaller binary, less linked attack surface. Keep in sync with
-# build-tags.txt when bumping tailcat. Via GOFLAGS so every go invocation
-# here (build/vet/test/list, all GOOS) sees the same tags; plain `go test`
-# outside make builds without them (larger, same behavior).
+# ...): ~16% smaller binary, less linked attack surface. makefile-pins fails
+# if this list drifts from the pinned tailcat's build-tags.txt. Via GOFLAGS
+# so every go invocation here (build/vet/test/list, all GOOS) sees the same
+# tags; plain `go test` outside make builds without them (larger, same
+# behavior).
 TAILCAT_TAGS := ts_omit_ace,ts_omit_acme,ts_omit_advertiseexitnode,ts_omit_advertiseroutes,ts_omit_appconnectors,ts_omit_aws,ts_omit_bird,ts_omit_cachenetmap,ts_omit_captiveportal,ts_omit_capture,ts_omit_cliconndiag,ts_omit_clientmetrics,ts_omit_clientupdate,ts_omit_cloud,ts_omit_colorable,ts_omit_completion,ts_omit_completion_scripts,ts_omit_conn25,ts_omit_connreject,ts_omit_debug,ts_omit_debugeventbus,ts_omit_debugportmapper,ts_omit_desktop_sessions,ts_omit_dns,ts_omit_dnsresolvecache,ts_omit_doctor,ts_omit_drive,ts_omit_exitnodehealth,ts_omit_favorites,ts_omit_flashappliance,ts_omit_health,ts_omit_hujsonconf,ts_omit_identityfederation,ts_omit_ipnbus,ts_omit_iptables,ts_omit_kube,ts_omit_linkspeed,ts_omit_linuxdnsfight,ts_omit_listenrawdisco,ts_omit_logtail,ts_omit_netlog,ts_omit_networkmanager,ts_omit_oauthkey,ts_omit_osrouter,ts_omit_outboundproxy,ts_omit_peerapiclient,ts_omit_peerapiserver,ts_omit_portlist,ts_omit_portmapper,ts_omit_posture,ts_omit_relayserver,ts_omit_remoteconfig,ts_omit_resolved,ts_omit_routecheck,ts_omit_runtimemetrics,ts_omit_sdnotify,ts_omit_serve,ts_omit_serviceclientprefs,ts_omit_synology,ts_omit_syslog,ts_omit_syspolicy,ts_omit_systray,ts_omit_taildrop,ts_omit_tailnetlock,ts_omit_tap,ts_omit_tpm,ts_omit_tundevstats,ts_omit_unixsocketidentity,ts_omit_useexitnode,ts_omit_usermetrics,ts_omit_useroutes,ts_omit_wakeonlan,ts_omit_webbrowser,ts_omit_webclient
 export GOFLAGS := -mod=readonly -tags=$(TAILCAT_TAGS)
 # Pin module fetching to the public proxy and checksum DB: an ambient GOPROXY/
@@ -134,8 +135,9 @@ endif
 SCRATCH := $(CURDIR)/.scratch
 # Test tempdirs live outside the tree: inside it, git discovery from a tempdir finds this
 # repo instead of "outside a repo" (and a dirty tree fails repo checks). Root is TMPDIR, TEMP
-# or TMP, else /tmp (POSIX only; Windows sets TEMP/TMP and has no /tmp).
-TEST_TMP := $(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp)))/sortie-test-tmp
+# or TMP, else /tmp (POSIX only; Windows sets TEMP/TMP and has no /tmp). Its trailing slash (macOS
+# TMPDIR) is dropped: a // in every test path breaks tests that compare paths with $HOME.
+TEST_TMP := $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),$(if $(TEMP),$(TEMP),$(if $(TMP),$(TMP),/tmp))))/sortie-test-tmp
 # go build -o sink for `cross`: /dev/null does not exist on Windows cmd/PowerShell hosts.
 ifeq ($(OS),Windows_NT)
 NULL_BIN := NUL
@@ -176,9 +178,12 @@ fmt:
 # -count=1 disables the cache, whose "(cached)" output has no per-test lines and would make
 # the summaries describe an older run. Greps are unanchored: subtest lines are indented.
 # Timing uses `python3 time.monotonic()` integer seconds (`date +%s` deltas break on a
-# clock step); CI job/step times are the record across runs. `[no test files]` packages are
-# listed apart from `--- SKIP` lines so they never count as skips.
+# clock step); a missing python3 fails the target up front, since an empty start time
+# would print a bogus elapsed and still exit 0. CI job/step times are the record across
+# runs. `[no test files]` packages are listed apart from `--- SKIP` lines so they never
+# count as skips.
 test:
+	@command -v python3 >/dev/null || { echo "make test: python3 not found on PATH; the timing/skip summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
 	TMPDIR=$(TEST_TMP) go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
@@ -211,6 +216,7 @@ test-one:
 # -count=1, -v into $(SCRATCH)/race-output.txt (a CI artifact), elapsed time,
 # slowest tests (with the same no-times note) and skips.
 race:
+	@command -v python3 >/dev/null || { echo "make race: python3 not found on PATH; the timing/skip summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	@command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1 || { echo "make race: no C compiler on PATH (gcc/cc/clang); install one (apt install build-essential, or xcode-select --install) and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
@@ -256,10 +262,10 @@ vuln:
 # DeprecationWarning) gate failures.
 # shellcheck runs at -S style (strictest; default is warning) plus the optional checks the
 # tree passes: masked-return and set-e-suppression catch real defects, the rest is
-# hygiene. One flag list covers every shell file the gate owns (internal/remote/*.sh and
-# scripts/sortie-git-safe.sh). check-unassigned-uppercase and require-double-brackets run
-# in a second shellcheck over sortie-git-safe.sh only: run.sh/setup.sh read vars rendered
-# into the sourced vars file, and they (bash) use [ throughout. In #!/bin/sh
+# hygiene. One flag list covers every shell file in the tree (internal/remote/*.sh and
+# scripts/*.sh). check-unassigned-uppercase and require-double-brackets run in a second
+# shellcheck over scripts/*.sh only: run.sh/setup.sh read vars rendered into the sourced
+# vars file, and they (bash) use [ throughout. In #!/bin/sh
 # require-double-brackets does not fire, so it gates a future bash-style edit.
 # require-variable-braces stays off (fails on this tree: mass style rewrite).
 # add-default-case: every case has an explicit *) arm (empty for fall-through), so a new
@@ -276,7 +282,8 @@ vuln:
 # then the python batch in parallel). Each step's output is buffered to its own file
 # and printed in fixed order with its monotonic elapsed time (and (FAILED)); any
 # failure stops the gate before the next batch. Batch members share no output path
-# and write nothing the others read (read-only diff/lint modes).
+# and write nothing the others read (read-only diff/lint modes). A step killed before
+# it writes its result file counts as failed, never as the previous step's status.
 check:
 	@command -v shellcheck >/dev/null || { echo "make check: shellcheck not found on PATH; install it (apt install shellcheck, or brew install shellcheck) and re-run" >&2; exit 1; }
 	@command -v python3 >/dev/null || { echo "make check: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run (needed for the SBOM LF test at the end of this gate)"; exit 1; }
@@ -288,14 +295,14 @@ check:
 	echo "gofmt: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s"; \
 	mkdir -p $(SCRATCH); gd=$(SCRATCH)/.gate.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
 	gate_run() { _n=$$1; shift; _s=$$(python3 -c 'import time; print(int(time.monotonic()))'); "$$@" >"$$gd/$$_n.out" 2>&1; _e=$$?; echo "$$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - _s )) $$_e" >"$$gd/$$_n.res"; }; \
-	gate_wait() { failed=0; for spec in $$1; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; cat "$$gd/$$_n.out"; if [ $$_e -ne 0 ]; then echo "$$_n: $${_d}s (FAILED)"; failed=1; else echo "$$_n: $${_d}s"; fi; done; [ $$failed -eq 0 ]; }; \
+	gate_wait() { failed=0; for spec in $$1; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; _d=0; _e=1; read _d _e <"$$gd/$$_n.res" || :; cat "$$gd/$$_n.out"; if [ $$_e -ne 0 ]; then echo "$$_n: $${_d}s (FAILED)"; failed=1; else echo "$$_n: $${_d}s"; fi; done; [ $$failed -eq 0 ]; }; \
 	pids=""; \
 	( gate_run vet go vet ./... ) & pids="$$pids vet:$$!"; \
 	( gate_run go-fix go fix -diff ./... ) & pids="$$pids go-fix:$$!"; \
 	( gate_run mod-tidy go mod tidy -diff ) & pids="$$pids mod-tidy:$$!"; \
-	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/sortie-git-safe.sh ) & pids="$$pids shellcheck:$$!"; \
+	( gate_run shellcheck shellcheck --norc -S style --enable=check-extra-masked-returns,check-set-e-suppressed,avoid-nullary-conditions,deprecate-which,quote-safe-variables,add-default-case internal/remote/*.sh scripts/*.sh ) & pids="$$pids shellcheck:$$!"; \
 	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
-	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/sortie-git-safe.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
+	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/*.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
 	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py internal/remote/*.py ) & pids="$$pids py-compile:$$!"; \
 	gate_wait "$$pids" || exit 1; \
 	$(MAKE) test || exit 1; \
@@ -311,8 +318,9 @@ check:
 # cross reproduces the ci.yml cross job: vet, fix-diff and build every release target
 # plus windows/amd64, without running foreign binaries (`check` vets only the host GOOS).
 # Targets run concurrently, each to its own scratch binary, and print their elapsed
-# time; a failed target dumps its buffered log. The build uses the release LDFLAGS, so
-# a -ldflags or stripped-symbol problem shows here, not at tag time; VERSION stays dev.
+# time; a failed target, or one killed before it writes its result, dumps its buffered
+# log. The build uses the release LDFLAGS, so a -ldflags or stripped-symbol problem
+# shows here, not at tag time; VERSION stays dev.
 cross:
 	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.cross.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
 	pids=""; \
@@ -326,7 +334,7 @@ cross:
 	  pids="$$pids $$n:$$!"; \
 	done; \
 	failed=0; \
-	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; read _d _e <"$$gd/$$_n.res"; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "cross $$_n: $${_d}s (FAILED)"; failed=1; else echo "cross $$_n: $${_d}s"; fi; done; \
+	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; _d=0; _e=1; read _d _e <"$$gd/$$_n.res" || :; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "cross $$_n: $${_d}s (FAILED)"; failed=1; else echo "cross $$_n: $${_d}s"; fi; done; \
 	[ $$failed -eq 0 ]
 
 # dist/: one binary per platform plus checksums.txt, named as update expects.
@@ -335,14 +343,25 @@ cross:
 # The checksum glob is piped through LC_ALL=C sort on the sort itself, since a
 # command-line LC_ALL override reaches the recipe shell: checksum order must not
 # depend on locale. make-sbom.py writes the SBOM and THIRD-PARTY-LICENSES.txt.
-# release runs `race` itself, since `check` does not.
+# release runs `race` itself, since `check` does not. The dist builds run
+# concurrently as `cross` does (separate output paths and object files, so
+# nothing is shared); a target's log is dumped only when it fails, and one
+# killed before it writes its status counts as failed.
 release: check
 	$(MAKE) race
 	rm -rf dist && mkdir -p dist
+	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.release.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
+	pids=""; \
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \
-	    -o dist/sortie_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/sortie || exit 1; \
-	done
+	  n=$$(printf '%s' "$$p" | tr '/' '_'); \
+	  ( GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \
+	      -o "dist/sortie_$(VERSION)_$${p%/*}_$${p#*/}" ./cmd/sortie >"$$gd/$$n.out" 2>&1; \
+	    echo $$? >"$$gd/$$n.ec" ) & \
+	  pids="$$pids $$n:$$!"; \
+	done; \
+	failed=0; \
+	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; _e=1; read _e <"$$gd/$$_n.ec" || :; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "release $$_n: (FAILED)"; failed=1; fi; done; \
+	[ $$failed -eq 0 ]
 	cp LICENSE dist/LICENSE
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }

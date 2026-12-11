@@ -25,6 +25,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/sortie/internal/execctx"
+	"github.com/maci0/sortie/internal/httpguard"
 	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/textbound"
 	"github.com/maci0/sortie/internal/version"
@@ -85,10 +86,9 @@ func TokenCtx(ctx context.Context) (string, error) {
 type Client struct {
 	token string
 	http  *http.Client
-	// attempts overrides the retry count for safe methods in tests; 0 uses retry.Network.
-	attempts int
 	// retryPolicy overrides the whole backoff policy in tests (e.g. a
-	// millisecond Base instead of Network's real waits); nil uses retry.Network.
+	// millisecond Base instead of Network's real waits, or one attempt);
+	// nil uses retry.Network.
 	retryPolicy *retry.Policy
 	// trustedHosts overrides the download allowlist; tests only, never set in production.
 	trustedHosts map[string]bool
@@ -150,8 +150,8 @@ func (c *Client) WithSleep(sleep func(ctx context.Context, d time.Duration) erro
 }
 
 // policy returns the client's retry policy with its sleep applied. A
-// test-set retryPolicy wins wholesale (attempts included) but takes the
-// client's sleep unless it carries its own.
+// test-set retryPolicy wins wholesale but takes the client's sleep unless it
+// carries its own.
 func (c *Client) policy() retry.Policy {
 	if c.retryPolicy != nil {
 		p := *c.retryPolicy
@@ -161,9 +161,6 @@ func (c *Client) policy() retry.Policy {
 		return p
 	}
 	p := retry.Network
-	if c.attempts > 0 {
-		p.Attempts = c.attempts
-	}
 	p.Sleep = c.sleep
 	return p
 }
@@ -283,36 +280,15 @@ func downloadStatusError(resp *http.Response, url string) error {
 
 // apiClient is a copy of c.http with redirects held to the initial host
 // and scheme: api() carries the GitHub token, which must not go off-host
-// or over an https->http downgrade. A test-set CheckRedirect on c.http
-// runs first. *blocked is set when a hop is rejected, so the caller fails
-// permanently instead of retrying a refusal.
+// or over an https->http downgrade. *blocked is set when a hop is rejected,
+// so the caller fails permanently instead of retrying a refusal.
 func (c *Client) apiClient(blocked *atomic.Bool) *http.Client {
 	base := c.http
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	prev := base.CheckRedirect
-	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if prev != nil {
-			if err := prev(req, via); err != nil {
-				return err
-			}
-		}
-		if len(via) >= 10 {
-			return errors.New("too many redirects")
-		}
-		first := via[0].URL
-		if req.URL.Host != first.Host {
-			blocked.Store(true)
-			return fmt.Errorf("refusing API redirect to different host %q", req.URL.Host)
-		}
-		if first.Scheme == "https" && req.URL.Scheme != "https" {
-			blocked.Store(true)
-			return fmt.Errorf("refusing API redirect downgrade to %q", req.URL.Scheme)
-		}
-		return nil
-	}
+	hc.CheckRedirect = httpguard.SameHost("API", blocked)
 	return &hc
 }
 
@@ -326,7 +302,7 @@ func (c *Client) assetClient(blocked *atomic.Bool) *http.Client {
 	}
 	hc := *base
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
+		if len(via) >= httpguard.MaxRedirects {
 			return errors.New("too many redirects")
 		}
 		raw := req.URL.String()

@@ -58,8 +58,8 @@ USAGE
   sortie ls|list                       list sessions, machine state and installed versions
   sortie rm [--force] [ID | AGENT | --all]
                                        stop the run, release the machine, delete its deploy key
-  sortie prune                         forget stopped Grok sessions and delete their deploy keys
-  sortie doctor [--backend=NAME] [--host=HOST] [--profile=NAME]
+  sortie prune                         forget archived or cancelled Grok sessions, delete their deploy keys
+  sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                        check local prerequisites for a backend and profile
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie version|--version|-version    print the version
@@ -73,12 +73,13 @@ GLOBAL FLAGS (before the command)
                        document on stdout and reports an error as a JSON line on stderr
 
 ENVIRONMENT
-  SORTIE_BACKEND       default backend (grok, agy or ssh, case-insensitive; default grok)
-  SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
-                       unencrypted (its public half is derived from it), for ssh, ssh-agent keys
-                       (SSH_AUTH_SOCK) are offered too
-  SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
-                       (a relative value is an error: absolute path only)
+  SORTIE_BACKEND       default backend (grok, agy, provider or ssh, case-insensitive; default grok)
+  SORTIE_PROVIDER      default external provider name for --backend=provider (runs sortie-provider-<NAME>)
+  SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); cloud backends need it
+                       unencrypted (its public half is derived from it); ssh and provider also
+                       accept an ssh-agent key (SSH_AUTH_SOCK)
+  SSH_AUTH_SOCK        ssh-agent socket for the ssh and provider backends; ignored for cloud
+                       backends (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
@@ -111,11 +112,17 @@ for the gauntlet profile, or a script profile's own arguments.
   --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)
   --host=[USER@]HOST[:PORT]
                        server for the ssh backend; its host key must be in ~/.ssh/known_hosts
+  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER);
+                       runs sortie-provider-<NAME> on PATH
+  --provider-opt=K=V   provider option passed to provision (repeatable, provider backend only)
   --profile=NAME       what runs on the machine: %s (default gauntlet);
                        shell opens a shell, the rest run a script
   --profile-file=PATH  run your own script (needs a #! line), like cloud-init user data
   --env-file=PATH      NAME=VALUE lines exported to a script profile; uploaded over SSH
-                       (mode 600), so join tokens never reach the agent prompt or argv
+                       (mode 600), so join tokens never reach the agent prompt or argv;
+                       required keys are checked before the machine starts (k0s: K0S_TOKEN,
+                       nomad: NOMAD_SERVERS; bench and geekbench: GEEKBENCH_LICENSE_EMAIL and
+                       GEEKBENCH_KEY, or neither)
   --image=REF          run the script profile in this container image (docker on the machine,
                        privileged, host network)
   --detach             start the run but do not attach
@@ -125,6 +132,9 @@ for the gauntlet profile, or a script profile's own arguments.
                        provider receives it in the agent's prompt)
   -h, --help           show this help
 `
+
+// listUsageBody is ls's help after its usage line, shared with its alias list.
+const listUsageBody = "\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n"
 
 // cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line plus a
 // short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
@@ -137,10 +147,10 @@ var cmdUsage = map[string]string{
 	"status":  "Usage: sortie status [ID]\n\nMachine state and whether the profile still runs. ID defaults as for attach.\n",
 	"pull":    "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n",
 	"ssh":     "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
-	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
-	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
+	"ls":      "Usage: sortie ls" + listUsageBody,
+	"list":    "Usage: sortie list" + listUsageBody,
 	"prune":   "Usage: sortie prune\n\nForget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are preserved.\n",
-	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
+	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
 	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",
 	"schema":  "Usage: sortie schema [COMMAND]\n\nPrint the capability document (https://clispec.dev, version " + clispecVersion + ") as JSON: commands, arguments, output fields, error kinds and exit codes. With COMMAND, only that command's entry. Needs no network, credentials, or session store.\n",
 }
@@ -155,9 +165,7 @@ func (a *App) cmdHelp(cmd string) {
 	}
 	fmt.Fprint(a.Out, usageHeader)
 	switch cmd {
-	case "up":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
-	case "doctor":
+	case "up", "doctor":
 		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
 	default:
 		fmt.Fprint(a.Out, text)
@@ -174,7 +182,6 @@ type usageError struct{ msg string }
 
 func (e usageError) Error() string { return e.msg }
 
-// usageErrf builds a usageError.
 func usageErrf(format string, args ...any) error { return usageError{fmt.Sprintf(format, args...)} }
 
 // App holds what every command shares.
@@ -253,6 +260,13 @@ func (a *App) errWriter() io.Writer {
 // concurrently; the lock keeps a non-goroutine-safe sink (bytes.Buffer)
 // intact.
 func (a *App) writeErrLocked(s string) {
+	// A nil sink (an App built without Err, which errWriter already
+	// tolerates) is discarded: fmt.Fprint on a nil writer panics, and
+	// resumeAgent writes from its own goroutine, where that panic ends the
+	// process.
+	if a.Err == nil {
+		return
+	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	fmt.Fprint(a.Err, s)
@@ -360,6 +374,14 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	cmd, rest := "", args
 	if len(args) > 0 {
 		cmd, rest = args[0], args[1:]
+	}
+	// -o/--output is documented before the command (schema global_args): after it,
+	// name the global flag instead of calling it unknown. A command token that is
+	// no command at all (a leading "--") stays an unknown command.
+	if cmd != "" && !isFlagArg(cmd) {
+		if tok, ok := misplacedGlobalOutput(cmd, rest); ok {
+			return usageErrf("%s is a global flag; put it before the command (sortie -o json %s)", tok, cmd)
+		}
 	}
 	// A relative XDG_STATE_HOME names no state dir: fail every
 	// store-backed command at startup (like cacheDir's relative rule)
@@ -481,7 +503,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 				// FlagSet owners: `help CMD` is exactly `CMD --help`.
 				return a.dispatch(ctx, []string{rest[0], "--help"})
 			default:
-				return usageErrf("unknown command (see sortie --help)")
+				return unknownCommandErr(rest[0])
 			}
 		}
 		a.help()
@@ -501,7 +523,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	if name, _, _ := strings.Cut(cmd, "="); isHelpToken(cmd) || name == "--version" || name == "-version" {
 		return usageErrf("%s takes no value (see sortie --help)", name) // the bare spellings are dispatched above
 	}
-	return usageErrf("unknown command (see sortie --help)")
+	return unknownCommandErr(cmd)
 }
 
 // setUsage gives fs a Usage printing the usage line, flag defaults and an
@@ -626,7 +648,9 @@ func stripDoubleDash(args []string) []string {
 // parseFlagsErr parses fs with output captured so help prints once to stdout
 // (help=true, exit 0) and a parse error once to stderr as a usage error (exit 2).
 // The flag package already wrote the error and usage into buf, so the returned
-// usageError has empty text and Main prints nothing more in text mode.
+// usageError has empty text and Main prints nothing more in text mode. Under -o
+// json stderr carries only the error envelope, whose message is the flag
+// package's error line: a script parsing it gets one JSON object, not prose.
 func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
@@ -635,6 +659,9 @@ func (a *App) parseFlagsErr(fs *flag.FlagSet, args []string) (bool, error) {
 			fmt.Fprint(a.Out, usageHeader)
 			fmt.Fprint(a.Out, buf.String())
 			return true, nil
+		}
+		if a.json {
+			return false, usageErrf("%s", err.Error())
 		}
 		// "sortie: " prefixes the error line only; usage lines stay bare.
 		fmt.Fprintf(a.Err, "sortie: %s", textbound.RedactHome(buf.String()))
@@ -691,7 +718,9 @@ func first(args []string) string {
 // runFlags are up's flags; the arguments after "--" go to the profile.
 type runFlags struct {
 	backend, host      string
-	message            string // extra instructions for a cloud agent's prompt
+	provider           string              // external provider name for --backend=provider
+	providerOpts       map[string][]string // parsed --provider-opt KEY=VALUE pairs
+	message            string              // extra instructions for a cloud agent's prompt
 	detach, keep, help bool
 	profile            string   // session.Profile: "" is gauntlet
 	profileFile        string   // local script for the custom profile
@@ -710,6 +739,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.backend == "" {
 		f.backend = defaultBackend
 	}
+	var rawProviderOpts []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -749,7 +779,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 			if v == "" {
 				return "", usageErrf("--%s needs a value", name)
 			}
-			if name == "backend" {
+			if name == "backend" || name == "provider" {
 				v = foldBackendName(v)
 			}
 			return v, nil
@@ -767,6 +797,13 @@ func parseRunFlags(args []string) (runFlags, error) {
 			f.backend, err = value()
 		case "host":
 			f.host, err = value()
+		case "provider":
+			f.provider, err = value()
+		case "provider-opt":
+			var pair string
+			if pair, err = value(); err == nil {
+				rawProviderOpts = append(rawProviderOpts, pair)
+			}
 		case "message":
 			if f.message, err = value(); err == nil {
 				if verr := backend.ValidateMessage(f.message); verr != nil {
@@ -820,8 +857,23 @@ func parseRunFlags(args []string) (runFlags, error) {
 	if f.host != "" && f.backend != "ssh" {
 		return f, usageErrf("--host is for the ssh backend only")
 	}
-	if f.message != "" && f.backend == "ssh" {
-		return f, usageErrf("--message is for cloud backends; the ssh backend has no agent to read it")
+	if f.provider != "" && f.backend != "provider" {
+		return f, usageErrf("--provider is for the provider backend only")
+	}
+	if len(rawProviderOpts) > 0 && f.backend != "provider" {
+		return f, usageErrf("--provider-opt is for the provider backend only")
+	}
+	if len(rawProviderOpts) > 0 {
+		var perr error
+		if f.providerOpts, perr = backend.ParseProviderOpts(rawProviderOpts); perr != nil {
+			return f, usageErrf("%s", perr.Error())
+		}
+	}
+	if f.backend == "provider" && f.provider == "" {
+		f.provider = foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER")))
+	}
+	if f.message != "" && (f.backend == "ssh" || f.backend == "provider") {
+		return f, usageErrf("--message is for cloud backends; the %s backend has no agent to read it", f.backend)
 	}
 	return f, nil
 }
@@ -848,11 +900,23 @@ func foldBackendName(s string) string {
 	return cases.Fold().String(norm.NFC.String(s))
 }
 
-func (f runFlags) options() map[string]string { return map[string]string{"host": f.host} }
+func (f runFlags) options() map[string]string {
+	opts := map[string]string{
+		"host":     f.host,
+		"provider": f.provider,
+	}
+	if enc, err := backend.EncodeProviderOpts(f.providerOpts); err == nil && enc != "" {
+		opts["provider_opts"] = enc
+	}
+	return opts
+}
 
 // backendFor rebuilds a session's backend from what the session recorded.
 func backendFor(s *session.Session) (backend.Backend, error) {
 	opts := map[string]string{}
+	if s.Provider != "" {
+		opts["provider"] = s.Provider
+	}
 	if s.Transport == session.TransportSSH {
 		host := s.Addr
 		if s.User != "" {
@@ -869,7 +933,7 @@ func sessionDirPath(s *session.Session) string {
 }
 
 // qSessionDir is sessionDirPath quoted for the remote login shell: IDs come from session state
-// and never reach a remote command unquoted. vm.Upload paths stay raw: Upload quotes them.
+// and never reach a remote command unquoted. vm.UploadCtx paths stay raw: it quotes them.
 func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(s)) }
 
 // tmuxTarget names the run's tmux session exactly (=), quoted because zsh expands a leading = and the

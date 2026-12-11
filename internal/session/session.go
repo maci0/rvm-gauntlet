@@ -3,7 +3,6 @@ package session
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,21 +18,24 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/gitrepo"
 	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
+// Session is one remote run, stored as one JSON file per ID in the store.
 type Session struct {
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
-	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session
+	Provider    string    `json:"provider,omitempty"`  // provider backend: sortie-provider-<name> suffix
+	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session; provider: VM handle
 	Transport   string    `json:"transport,omitempty"` // TransportTailcat or TransportSSH
 	Addr        string    `json:"addr,omitempty"`      // tailcat address, or host:port for TransportSSH
+	HostKey     string    `json:"host_key,omitempty"`  // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
 	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
 	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
@@ -67,23 +69,18 @@ var tailcatAddrPattern = regexp.MustCompile(`^tc[A-Za-z0-9_-]{20,}$`)
 // it from reading as a docker flag.
 var imagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$`)
 
+// providerNamePattern constrains external provider names so a session file can only name a
+// sortie-provider-<name> binary on PATH, never a path, flag or arbitrary executable.
+var providerNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// maxHostKeyLen bounds a pinned SSH host public key stored in a session file.
+const maxHostKeyLen = 16 << 10
+
 // maxSessionFileBytes caps one session record Load buffers and save()
 // writes. Args, the only unbounded field, are argv-sized, so 1 MiB is
 // generous while bounding List's per-file allocation against a planted
 // oversized file.
 const maxSessionFileBytes = 1 << 20
-
-// hasVariationSelector reports whether s carries a variation selector
-// (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
-// distinct code point, so "bo" + U+FE0F is not the login "bo".
-func hasVariationSelector(s string) bool {
-	for _, r := range s {
-		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
-			return true
-		}
-	}
-	return false
-}
 
 // hasLoneSurrogateEscape reports whether raw JSON bytes contain a \uXXXX
 // escape in D800-DFFF not paired with a following low-surrogate escape.
@@ -172,8 +169,30 @@ func (s *Session) validate() error {
 	if !validTransportForBackend(s.Backend, s.Transport, s.Addr) {
 		return fmt.Errorf("transport does not match backend for addr")
 	}
+	if s.Provider != "" {
+		if s.Backend != providerBackend {
+			return fmt.Errorf("provider set on non-provider backend")
+		}
+		if !ValidProviderName(s.Provider) {
+			return fmt.Errorf("bad provider name")
+		}
+	}
+	if s.HostKey != "" {
+		// Only provider.Provision records a pin, from the plugin's report. Any other backend
+		// has no writer, and dial prefers a pin over ~/.ssh/known_hosts: a crafted file
+		// would skip the host-key check on an ssh server.
+		if s.Backend != providerBackend {
+			return fmt.Errorf("host_key on non-provider backend")
+		}
+		if s.Transport != TransportSSH {
+			return fmt.Errorf("host_key requires ssh transport")
+		}
+		if !ValidHostKey(s.HostKey) {
+			return fmt.Errorf("bad host key")
+		}
+	}
 	for _, f := range []struct{ name, val string }{
-		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
+		{"provider", s.Provider}, {"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"agent", s.Agent}, {"branch", s.Branch},
 		{"base", s.Base}, {"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if textbound.HasControl(f.val) {
@@ -198,7 +217,7 @@ func (s *Session) validate() error {
 	// (and the prompt splice) at an attacker-chosen topic. Shape only. A topic
 	// beside a recorded Addr is stale (cleared when Addr lands) and ignored by
 	// provisionCloud's rerun guard.
-	if s.Topic != "" && !validTopic(s.Topic) {
+	if s.Topic != "" && !ntfy.ValidTopic(s.Topic) {
 		return fmt.Errorf("bad topic")
 	}
 	if s.Repo != "" {
@@ -220,7 +239,7 @@ func (s *Session) validate() error {
 	if s.Branch != "" && !gitrepo.ValidBranch(s.Branch) {
 		return fmt.Errorf("bad branch")
 	}
-	// A repo path may legally start with a space (see gitrepo.Git), which
+	// A repo path may legally start with a space (see gitrepo.GitCtx), which
 	// IsAbs would call relative; judge absoluteness past leading Unicode
 	// spaces (NBSP/U+3000 padding from a pasted config included).
 	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeftFunc(s.Dir, unicode.IsSpace)) {
@@ -231,7 +250,7 @@ func (s *Session) validate() error {
 			return fmt.Errorf("bad workdir")
 		}
 		if hasDotDotComponent(s.Workdir) {
-			return fmt.Errorf("workdir contains ..")
+			return fmt.Errorf("workdir has a .. component")
 		}
 		// setup.sh rm -rf's Workdir before publishing a fresh clone, so a
 		// crafted "/", "~" or broad path must not load: pin it to the
@@ -242,7 +261,7 @@ func (s *Session) validate() error {
 		switch s.Backend {
 		case "grok":
 			want = "/workspace"
-		case "agy", sshBackend:
+		case "agy", sshBackend, providerBackend:
 			if s.Repo != "" {
 				_, name, _ := strings.Cut(s.Repo, "/")
 				want = "~/.sortie/" + s.ID + "/" + name
@@ -258,7 +277,7 @@ func (s *Session) validate() error {
 		// but not in a login user or agent name: backend.parseHost refuses a
 		// VS-bearing user, so such a file would load and fail cryptically at
 		// dial time. Reject at ingestion, matching parseHost's user rule.
-		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || hasVariationSelector(f.val) {
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || textbound.HasVariationSelector(f.val) {
 			return fmt.Errorf("bad %s", f.name)
 		}
 	}
@@ -285,11 +304,6 @@ func (s *Session) validate() error {
 	}
 	return nil
 }
-
-// validTopic reports whether topic has the shape ntfy.NewTopicFrom produces:
-// "sortie-" plus 32 lowercase hex chars (16 random bytes). Delegating to
-// ntfy.ValidTopic keeps the minted shape and the file gate in sync.
-func validTopic(topic string) bool { return ntfy.ValidTopic(topic) }
 
 // canonicalSSHAddr returns host:port as parseHost stores it, or "" if host
 // is not in that form: IP literals via net.IP.String, ASCII hosts already
@@ -348,6 +362,7 @@ func ValidID(id string) bool {
 	return err == nil
 }
 
+// Store is a directory of session files, one <id>.json each.
 type Store struct{ Dir string }
 
 // DefaultStore is $XDG_STATE_HOME/sortie, else ~/.local/state/sortie. A
@@ -397,18 +412,18 @@ func KnownBackend(name string) bool {
 	return slices.Contains(knownBackends, name)
 }
 
-var knownBackends = []string{"agy", "grok", "ssh"}
+var knownBackends = []string{"agy", "grok", "provider", "ssh"}
 
-// sshBackend is the one non-cloud backend; every other known backend is a
-// cloud agent reaching its VM over tailcat. The Backend/Transport pairing is
-// an invariant: Provision, the only writer, always sets both (ssh.go
-// TransportSSH, cloud.go TransportTailcat), and readers key off either half
-// (vm and cli/backendFor by Transport, doctor/prepare by Cloud()). A file
-// contradicting the pair would dial/authenticate as a different machine
-// kind than its backend lifecycle assumes, so validate rejects it. Empty
-// Transport stays loadable only with no Addr (legacy minimal files: nothing
-// to dial yet).
-const sshBackend = "ssh"
+// sshBackend and providerBackend reach their machines over plain TCP SSH;
+// every other known backend is a cloud agent reaching its VM over tailcat.
+// The Backend/Transport pairing is an invariant: Provision always sets both
+// (ssh.go/provider.go TransportSSH, cloud.go TransportTailcat), and readers
+// key off either half. Empty Transport stays loadable only with no Addr
+// (legacy minimal files: nothing to dial yet).
+const (
+	sshBackend      = "ssh"
+	providerBackend = "provider"
+)
 
 // validTransportForBackend reports whether transport is the transport
 // backend provisions. Empty is accepted only when addr is empty (see above).
@@ -416,10 +431,30 @@ func validTransportForBackend(backend, transport, addr string) bool {
 	if transport == "" {
 		return addr == ""
 	}
-	if backend == sshBackend {
+	if backend == sshBackend || backend == providerBackend {
 		return transport == TransportSSH
 	}
 	return transport == TransportTailcat
+}
+
+// ValidProviderName reports whether name is a valid sortie-provider-<name> suffix.
+func ValidProviderName(name string) bool { return providerNamePattern.MatchString(name) }
+
+// ValidHostKey reports whether line is a single canonical SSH public key ("<type> <base64>")
+// with no comment, options, newlines or control characters.
+func ValidHostKey(line string) bool {
+	if line == "" || len(line) > maxHostKeyLen || textbound.HasControl(line) {
+		return false
+	}
+	parts := strings.Split(line, " ")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return false
+	}
+	pub, comment, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || comment != "" || len(opts) != 0 || len(bytes.TrimSpace(rest)) != 0 {
+		return false
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) == line
 }
 
 func (st Store) path(id string) string { return filepath.Join(st.Dir, id+".json") }
@@ -466,8 +501,8 @@ func normalizeCreated(t time.Time) time.Time {
 
 func (s *Session) validUTF8Fields() error {
 	for _, f := range []struct{ name, v string }{
-		{"id", s.ID}, {"backend", s.Backend}, {"agent", s.Agent}, {"transport", s.Transport},
-		{"addr", s.Addr}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
+		{"id", s.ID}, {"backend", s.Backend}, {"provider", s.Provider}, {"agent", s.Agent}, {"transport", s.Transport},
+		{"addr", s.Addr}, {"host_key", s.HostKey}, {"topic", s.Topic}, {"user", s.User}, {"branch", s.Branch}, {"base", s.Base},
 		{"repo", s.Repo}, {"dir", s.Dir}, {"workdir", s.Workdir},
 	} {
 		if err := validUTF8(f.name, f.v); err != nil {
@@ -789,7 +824,7 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 	// is a different repo, and the error below leaves the choice to the
 	// operator.
 	if _, err := os.Stat(filepath.Clean(repoDir)); err == nil {
-		if repo := repoOfDir(repoDir); repo != "" {
+		if repo := gitrepo.RepoOfDir(repoDir); repo != "" {
 			var newest *Session
 			allGone := true
 			for _, s := range all {
@@ -809,52 +844,6 @@ func (st Store) Resolve(id, repoDir string) (*Session, error) {
 		}
 	}
 	return nil, NotFoundError{"no session for " + textbound.DisplayPath(repoDir) + "; give an ID (sortie ls)"}
-}
-
-// repoOfDir reads dir's origin remote and returns owner/name when it is a
-// GitHub remote, else "". It is the restore fallback's identity check (see
-// Resolve): a plain config read, on which no hooks or filters fire.
-func repoOfDir(dir string) string {
-	for _, candidate := range []string{"remote.origin.url", "remote.origin.pushurl"} {
-		out, err := runGitConfig(dir, candidate)
-		if err != nil || out == "" {
-			continue
-		}
-		if repo, ok := gitrepo.ParseGitHubRemote(out); ok {
-			return repo
-		}
-	}
-	return ""
-}
-
-// maxGitConfigBytes caps one config value runGitConfig buffers: a remote URL
-// is a few hundred bytes, and .git/config is repo-controlled (a
-// restored/moved clone), so a planted value must not allocate without limit.
-const maxGitConfigBytes = 64 << 10
-
-// runGitConfig runs `git -C dir config --get key` and returns the trimmed
-// value. It uses gitrepo's safe-config pins and sanitized env (a config read
-// runs no drivers, so the static pins suffice), with its own output cap and
-// a 10s deadline rather than gitrepo's 1-minute gitTimeout.
-func runGitConfig(dir, key string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	args := append([]string{"-C", dir}, gitrepo.SafeConfigArgs()...)
-	args = append(args, "config", "--get", key)
-	cmd := execctx.Command(ctx, "git", args...)
-	cmd.Env = textbound.SanitizedGitEnv()
-	// Not cmd.Output: it would buffer an unbounded value before the deadline.
-	var out bytes.Buffer
-	outW := textbound.NewBoundedWriter(&out, maxGitConfigBytes)
-	cmd.Stdout = outW
-	cmd.Stderr = io.Discard
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git config --get %s in %s: %w", key, textbound.DisplayPath(dir), err)
-	}
-	if err := outW.Err(); err != nil {
-		return "", fmt.Errorf("git config --get %s in %s: output exceeds %d bytes: %w", key, textbound.DisplayPath(dir), maxGitConfigBytes, err)
-	}
-	return strings.TrimSpace(out.String()), nil
 }
 
 // samePath compares two directory paths. When both exist, os.SameFile

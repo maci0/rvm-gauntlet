@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -176,21 +177,21 @@ func TestDispatchVersionHelpAndListEmpty(t *testing.T) {
 
 func TestCacheDirAndMicroagentConfig(t *testing.T) {
 	t.Setenv("MICROAGENT_CONFIG", "/somewhere/custom.toml")
-	if got := microagentConfig(); got != "/somewhere/custom.toml" {
+	if got, _ := microagentConfig(); got != "/somewhere/custom.toml" {
 		t.Errorf("microagentConfig env = %q", got)
 	}
 	t.Setenv("MICROAGENT_CONFIG", "")
-	if got := microagentConfig(); !strings.HasSuffix(got, filepath.Join(".microagent", "config.toml")) {
+	if got, _ := microagentConfig(); !strings.HasSuffix(got, filepath.Join(".microagent", "config.toml")) {
 		t.Errorf("microagentConfig default = %q", got)
 	}
 	// Path env: ASCII trim only (like SORTIE_SSH_KEY). A leading NBSP is a
 	// path character: trimming it would silently point at another file.
 	t.Setenv("MICROAGENT_CONFIG", "\u00a0/somewhere/custom.toml")
-	if got := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
+	if got, _ := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
 		t.Errorf("microagentConfig NBSP-led = %q, want the NBSP kept", got)
 	}
 	t.Setenv("MICROAGENT_CONFIG", "  /somewhere/custom.toml ")
-	if got := microagentConfig(); got != "/somewhere/custom.toml" {
+	if got, _ := microagentConfig(); got != "/somewhere/custom.toml" {
 		t.Errorf("microagentConfig ASCII-padded = %q, want trimmed", got)
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -254,6 +255,9 @@ func TestDoctorFollowsProfile(t *testing.T) {
 // agent takes tmux's SIGHUP as "reload config" and keeps running, and a
 // container started with --image outlives its docker client.
 func TestWipeCmdStopsProfileAndContainer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the wipe checks the profile's /proc cmdline; machines are Linux")
+	}
 	home := t.TempDir()
 	s := &session.Session{ID: "1207-150000", Image: "ghcr.io/o/img:1"}
 	d := filepath.Join(home, ".sortie", s.ID)
@@ -267,16 +271,15 @@ func TestWipeCmdStopsProfileAndContainer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	profile := exec.Command("sleep", "30")
-	if err := profile.Start(); err != nil {
+	sleepBin, err := exec.LookPath("sleep")
+	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- profile.Wait() }()
-	t.Cleanup(func() { _ = profile.Process.Kill() })
-	if err := os.WriteFile(filepath.Join(d, "profile.pid"), []byte(strconv.Itoa(profile.Process.Pid)+"\n"), 0o600); err != nil {
+	// Started by its $D/profile path, as launch.sh execs it.
+	if err := os.Symlink(sleepBin, filepath.Join(d, "profile")); err != nil {
 		t.Fatal(err)
 	}
+	done := startPIDFile(t, d, exec.Command(filepath.Join(d, "profile"), "30"))
 	wipe := exec.Command("sh", "-c", wipeCmd(s, false))
 	wipe.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin", "TMUX_TMPDIR=" + home}
 	if out, err := wipe.CombinedOutput(); err != nil {
@@ -293,4 +296,46 @@ func TestWipeCmdStopsProfileAndContainer(t *testing.T) {
 	if _, err := os.Stat(d); err == nil {
 		t.Error("wipe left the session directory")
 	}
+}
+
+// A stale profile.pid (the machine rebooted, or launch.sh died before
+// writing exit-code) can name an unrelated process by now: the wipe must
+// not signal it.
+func TestWipeCmdSparesStalePID(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the wipe checks the profile's /proc cmdline; machines are Linux")
+	}
+	home := t.TempDir()
+	s := &session.Session{ID: "1207-150000"}
+	d := filepath.Join(home, ".sortie", s.ID)
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := startPIDFile(t, d, exec.Command("sleep", "30"))
+	wipe := exec.Command("sh", "-c", wipeCmd(s, false))
+	wipe.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "TMUX_TMPDIR=" + home}
+	if out, err := wipe.CombinedOutput(); err != nil {
+		t.Fatalf("wipe: %v\n%s", err, out)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("wipe signalled an unrelated process named by a stale profile.pid: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+// startPIDFile starts cmd and records its PID in d/profile.pid, as launch.sh does; the returned
+// channel yields cmd's exit.
+func startPIDFile(t *testing.T, d string, cmd *exec.Cmd) <-chan error {
+	t.Helper()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	if err := os.WriteFile(filepath.Join(d, "profile.pid"), []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return done
 }

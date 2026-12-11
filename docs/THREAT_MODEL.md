@@ -1,24 +1,26 @@
 # Threat model: sortie
 
-Last reviewed: 2026-12-09. Scope: this repository, read from code and deployment artifacts. Owner
+Last reviewed: 2026-12-11. Scope: this repository, read from code and deployment artifacts. Owner
 and review cadence: not named (§9).
 
 sortie is a single-user Go CLI (`cmd/sortie/main.go` → `internal/cli`). `sortie up` checks local
-prerequisites, starts a remote machine (Grok cloud VM, Antigravity environment, or a user-owned SSH
-server), and runs a launch profile on it over SSH: `gauntlet` (the default: uploads gauntlet,
-microagent, a per-session deploy key and the microagent config, clones the repo, runs gauntlet in
-tmux), `shell` (machine only), a built-in script profile (`k0s`, `nomad`, `bench`), or the
-operator's own script (`--profile-file`). It has no network listener, no multi-user or tenant
+prerequisites, starts a remote machine (Grok cloud VM, Antigravity environment, a user-owned SSH
+server, or one an external `sortie-provider-<NAME>` executable on `PATH` provisions), and runs a
+launch profile on it over SSH: `gauntlet` (the default: uploads gauntlet, microagent, a per-session
+deploy key and the microagent config, clones the repo, runs gauntlet in tmux), `shell` (machine
+only), a built-in script profile (`k0s`, `nomad`, `bench`), or the operator's own script
+(`--profile-file`). It has no network listener, no multi-user or tenant
 surface, and no authentication of its own: every trust decision is delegated to SSH, TLS to
-GitHub, ntfy.sh, and the cloud providers, or the secrecy of a random value.
+GitHub, ntfy.sh, the cloud providers, or the external provider executable, or rests on the secrecy
+of a random value.
 
 Findings here are threats with locations, not fixes. Vulnerability fixes belong to sec-review, CVE
 inventory to deps-review.
 
 ## 1. Risk-ranked summary
 
-IDs are stable: code comments and `SECURITY.md` cite them. T1 to T12 are in rank order; T13 and
-T14 rank by their impact column.
+IDs are stable: code comments and `SECURITY.md` cite them. T1 to T12 are in rank order; T13 to
+T15 rank by their impact column.
 
 | # | Threat | Boundary | Impact / exploitability | Evidence |
 |---|---|---|---|---|
@@ -29,13 +31,14 @@ T14 rank by their impact column.
 | T5 | The per-session deploy key is write-capable (`read_only: false`) and stays valid on GitHub until `rm` or rollback deletes it. A lost create response is reconciled (`FindDeployKey` adopts a server-side key by title and key); `rm` and rollback also sweep by title (`DeleteDeployKeysByTitle`). A deleted session file still strands its key. | B8 | Medium-high: push rights to one repo | `internal/github/github.go` `AddDeployKey`, `FindDeployKey`, `DeleteDeployKey`, `DeleteDeployKeysByTitle`; `internal/cli/run.go` `start`, `rollback`; `internal/cli/cmds.go` `removeOne` |
 | T6 | An agy launch permanently adds the local directory to agy's `trustedWorkspaces` and starts `agy --dangerously-skip-permissions`. For script profiles the directory is the current working directory. One launch in an untrusted directory grants lasting trust. | B1 → agy | Medium; triggered by the operator's own invocation | `internal/backend/agy.go` `trustAgyWorkspace`, `launch`; `internal/cli/run.go` `prepare` |
 | T7 | `pull` streams a git bundle from the machine and fetches it into the local repo. A hostile or fake machine controls the objects and refs fed to local git and what the operator later checks out. `setup.sh` turns `commit.gpgsign`/`tag.gpgsign` off in the checkout, so pulled commits carry no provider signature to check. | B10 | Medium; needs a hostile machine | `internal/cli/cmds.go` `pull`, `worktreeCmd`; `internal/remote/setup.sh` |
-| T8 | SSH key offering is split by transport: the ssh backend offers the key file plus every ssh-agent key (`auth`); a tailcat server gets only the key-file signer (`authFor`, `fileKeySigner`). Residual: unrelated agent keys reach the operator's own server, and the file-key signer reaches a fake tailcat server that wins T2. | B5, B6 | Medium-low: signatures are bound to the session and not replayable | `internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`, `HasUsableKey`, `FileKeyPubAndErr` |
-| T9 | Local session state is shape-validated, not authenticated. A second local user cannot plant a file (unix `openSessionFile` refuses symlinks, non-regular files, modes wider than 0600, and foreign owners), but a same-user writer can craft a well-formed file that later commands dial, wipe, or delete keys for. Gauntlet args, which may contain secrets, are stored in plaintext (0600) and not printed by `ls`. | Local disk → client | Medium-low: same-user attacker | `internal/session/session.go` `validate`, `Load`, `save`, `Resolve`; `internal/session/fileguard_unix.go` `openSessionFile`; `internal/cli/cmds.go` `list` |
+| T8 | SSH key offering is split by transport: the ssh backend offers the key file plus every ssh-agent key (`auth`); a tailcat server gets only the key-file signer (`authFor`, `fileKeySigner`). Residual: unrelated agent keys reach the operator's own server, and the file-key signer reaches a fake tailcat server that wins T2. The provider backend authorizes the public half of the key file, or of the first ssh-agent key when no usable key file exists (`UsablePubKey`), and the dial then offers the file key plus every agent key (`auth`). | B5, B6, B13 | Medium-low: signatures are bound to the session and not replayable; an agent key's public half now reaches a provider | `internal/vm/vm.go` `auth`, `authFor`, `fileKeySigner`, `HasUsableKey`, `FileKeyPubAndErr`, `UsablePubKey`; `internal/cli/run.go` `prepare` |
+| T9 | Local session state is shape-validated, not authenticated. A second local user cannot plant a file (unix `openSessionFile` refuses symlinks, non-regular files, modes wider than 0600, and foreign owners), but a same-user writer can craft a well-formed file that later commands dial, wipe, or delete keys for. Gauntlet args, which may contain secrets, are stored in plaintext (0600) and not printed by `ls`. `host_key`, which `dial` prefers over `known_hosts`, is accepted only on a `provider` session (its only writer), so a crafted file naming any other backend is refused rather than dialled. | Local disk → client | Medium-low: same-user attacker | `internal/session/session.go` `validate`, `Load`, `save`, `Resolve`; `internal/session/fileguard_unix.go` `openSessionFile`; `internal/cli/cmds.go` `list` |
 | T10 | Remote downloads trusted by origin or first use, then cached without re-hashing. Zig: URL and SHA-256 come from the same `ziglang.org` index. Profiles: k0s and nomad check a SHA-256 constant from the vendor's checksum file; Geekbench checks a SHA-256 recorded at first download (Primate Labs publishes none). Every cache under `~/.sortie/<tool>/<version>` is reused on an existence check, and the SSH user can write it; k0s and nomad binaries then run as root. | B12 | Medium-low: poisoned index, vendor compromise, or same-user cache tampering executes on later runs | `internal/remote/setup.sh` (Zig block); `internal/remote/profile_k0s.sh`, `profile_nomad.sh`; `internal/remote/profile_bench.py` `install_geekbench` |
 | T11 | Resource exhaustion, mostly bounded (§6). Unbounded in bytes or time: interactive `attach` (reconnects until cancelled), `logs` (`tail -F`), streamed `RunCtx` output in `streamCmd`. No cap on sessions or concurrent launches. | All network boundaries | Low: self-inflicted or hostile-server driven | `internal/vm/vm.go` `runCtx`, `Attach`, `Interactive`; `internal/cli/cmds.go` `streamCmd`, `logs` |
-| T12 | Local tools (`git`, `gh`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment. Env vars redirect key, agent socket, config, token, state, and cache locations. Relative `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `MICROAGENT_CONFIG` values are refused. | B1 | Low for interactive use; relevant when automation wraps the CLI | `internal/vm/vm.go` `KeyPathErr`, `AgentSockErr`; `internal/session/session.go` `StateDirErr`; `internal/cli/cli.go` `cacheDir`; `internal/cli/run.go` `checkMicroagentConfig`; `internal/github/github.go` `TokenCtx` |
-| T13 | Script profiles run with root on the machine. k0s and nomad need root or passwordless `sudo -n` and run their agent as root; nomad installs `unzip` with `apt-get` when missing. `--image` runs the profile with `docker run --privileged --network host` and the session dir (env file included) bind-mounted, falling back to `sudo -n docker`; the image is whatever the registry serves for the reference. `--profile-file` runs any operator script. On the ssh backend the machine is the operator's own server. | B9, B12 | Medium-high on the ssh backend (root on a persistent host); by design, chosen by the operator | `internal/remote/launch.sh`; `internal/remote/profile_k0s.sh`, `profile_nomad.sh`; `internal/cli/profile.go` `readProfile` |
+| T12 | Local tools (`git`, `gh`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment. Env vars redirect key, agent socket, config, token, state, cache, and provider-binary locations. Relative `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `MICROAGENT_CONFIG` values are refused. | B1 | Low for interactive use; relevant when automation wraps the CLI | `internal/vm/vm.go` `KeyPathErr`, `AgentSockErr`; `internal/session/session.go` `StateDirErr`; `internal/cli/cli.go` `cacheDir`; `internal/cli/run.go` `checkMicroagentConfig`; `internal/github/github.go` `TokenCtx` |
+| T13 | Script profiles run with root on the machine. k0s and nomad need root or passwordless `sudo -n` and run their agent as root; nomad installs `unzip` with `apt-get` when missing. `--image` runs the profile with `docker run --privileged --network host` and the session dir (env file included) bind-mounted, falling back to `sudo -n docker`; the image is whatever the registry serves for the reference. `--profile-file` runs any operator script. On the ssh backend the machine is the operator's own server; on the provider backend it is whatever the provider created. | B9, B12 | Medium-high on the ssh backend (root on a persistent host); by design, chosen by the operator | `internal/remote/launch.sh`; `internal/remote/profile_k0s.sh`, `profile_nomad.sh`; `internal/cli/profile.go` `readProfile` |
 | T14 | The `bench` profile with `GEEKBENCH=6` and no license uploads Geekbench results, including system details, publicly to browser.geekbench.com. With a license, `GEEKBENCH_KEY` and the license email are on the `geekbench6 --unlock` argv while the unlock runs, visible in the machine's process table. | B9 | Low: opt-in, documented in the profile header | `internal/remote/profile_bench.py` `run_geekbench` |
+| T15 | The `provider` backend runs `sortie-provider-<NAME>`, found by `PATH` lookup, as the caller with the caller's environment, and trusts its NDJSON report: the session ID, the public key, and the `--provider-opt` values go to it on stdin, and the address, user, and optional `host_key` it prints are dialed with no other authentication. The name (`--provider` or `SORTIE_PROVIDER`, folded like a backend name) only selects that lookup; it cannot name a path or flag. Whoever answers the lookup chooses the machine that then receives the uploaded secrets, and supplies the host key the session pins. `--provider-opt` is where vendor API tokens naturally go: the value is on the sortie argv (readable by same-user processes) and on the provider's stdin, never in the session file or on the machine. `release` needs the same executable on `PATH`, so a provider removed from `PATH` strands its machine. | B13, B5, B7 | Medium-high; needs a shadowed `PATH` entry or a hostile provider vendor | `internal/backend/provider.go` `lookPath`, `Provision`, `Release`, `parseProviderAddr`, `validProviderHandle`; `internal/cli/cli.go` `parseRunFlags`; `internal/vm/vm.go` `UsablePubKey`, `pinnedHostKey`; `internal/session/session.go` `ValidProviderName`, `ValidHostKey` |
 
 ## 2. Attack surface inventory
 
@@ -43,20 +46,32 @@ T14 rank by their impact column.
 
 The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`, `parseRunFlags`).
 
-- **Commands:** `up`, `attach`, `logs`, `ssh`, `status`, `wait`, `pull`, `ls`/`list`, `rm`,
-  `doctor`, `update`, `version`/`--version`/`-version`, `help`. An unknown command is a usage
+- **Global flags:** `-o`/`--output` (`auto`, `text`, `json`), which must precede the command
+  (`parseGlobalFlags`); a misplaced one is a usage error naming the global flag, not an unknown
+  flag (`misplacedGlobalOutput`). Under `json`, stdout is one JSON object per command and stderr one
+  error envelope (`internal/cli/output.go` `emit`, `Main`). `internal/cli/schema.go`
+  `schemaCommands` declares each command's fields and error kinds; `TestSchemaEntries` and
+  `TestJSONOutputMatchesSchema` check both directions.
+- **Commands:** `up`, `attach`, `logs`, `ssh`, `status`, `wait`, `pull`, `ls`/`list`, `prune`, `rm`
+  (a session ID, a Grok agent ID with `--force`, or `--all`), `doctor`, `update`,
+  `version`/`--version`/`-version`, `schema`, `help`. An unknown command is a usage
   error (exit 2) that does not echo the argument. `doctor` for the ssh backend dials the server and
-  probes its tools (`internal/cli/doctor.go` `probeServer`).
-- **`up` flags:** `--backend`, `--host` (ssh only), `--message` (cloud only), `--detach`, `--keep`,
-  `--profile`, `--profile-file`, `--env-file`, `--image`, `-h`/`--help`. Arguments after `--` go to
+  probes its tools (`internal/cli/doctor.go` `probeServer`); for the provider backend it only looks
+  for `sortie-provider-<NAME>` on `PATH`.
+- **`up` flags:** `--backend`, `--host` (ssh only), `--provider` and `--provider-opt` (provider
+  only), `--message` (cloud only), `--detach`, `--keep`, `--profile`, `--profile-file`,
+  `--env-file`, `--image`, `-h`/`--help`. Arguments after `--` go to
   the profile. An unknown flag or a bare argument before `--` is a usage error before any machine
   starts, and the message does not echo the flag name or argument (`parseRunFlags`; pinned by
   `internal/cli/help_test.go` `TestLaunchNeedsUpAndDashDash`). `--profile` takes only the names
   from `remote.Profiles` minus `custom`; `--profile` and `--profile-file` are exclusive;
   `--env-file` and `--image` are refused for `gauntlet` and `shell`; `--profile=shell` takes no
-  arguments (`internal/cli/profile_test.go` `TestProfileFlagErrors`).
-- **Environment:** `SORTIE_BACKEND`, `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, `MICROAGENT_CONFIG`,
-  `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `LocalAppData` (Windows cache
+  arguments (`internal/cli/profile_test.go` `TestProfileFlagErrors`). `--provider-opt` takes
+  `KEY=VALUE` with no control characters and no whitespace in the key; values are unconstrained and
+  are where a vendor token would go (T15).
+- **Environment:** `SORTIE_BACKEND`, `SORTIE_PROVIDER`, `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`,
+  `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
+  `LocalAppData` (Windows cache
   fallback, absolute only), `TERM` (falls back to `xterm-256color` when it holds spaces or
   controls, `internal/vm/vm.go` `hasBadTermChars`). Path variables trim ASCII whitespace only;
   token variables trim Unicode spaces and edge format runes (`textbound.TrimEnvToken`).
@@ -67,16 +82,19 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   store; `--profile-file` and `--env-file` (`readLocalFile`: no-follow regular file, 1 MiB cap
   `maxProfileFileBytes`).
 - **Local tools via `PATH`:** `git` (all git calls through `gitrepo.GitCtx` or the
-  `SafeConfigArgs` prefix), `gh auth token` (token fallback), `agy` and `tmux` (agy backend).
+  `SafeConfigArgs` prefix), `gh auth token` (token fallback), `agy` and `tmux` (agy backend),
+  `sortie-provider-<NAME>` (provider backend and `doctor --backend=provider`), which runs as the
+  operator with the caller's environment (T15).
 - **Outbound network:** `api.github.com` and GitHub release download hosts; `ntfy.sh`;
   `api2.cursor.sh` (Grok Connect RPC, `internal/backend/grok.go` `cursorRPC`); SSH to the
-  operator's server or over tailcat to a cloud VM.
+  operator's server, over tailcat to a cloud VM, or to whatever address an external provider
+  reports (any host, host key pinned from that same report, T15).
 - **Code run on the machine:** embedded `setup.sh`, `run.sh`, `launch.sh`, and
   `profile_*.sh`/`profile_*.py` (`internal/remote/remote.go` `//go:embed`, `profiles`,
   `ProfileScript`); the operator's `--profile-file`; `sortie ssh` commands.
-- **Repo scripts:** `scripts/sortie-git-safe.sh` (operator-run hardened `git` wrapper, shellchecked
-  by `make check`). `scripts/grok-*.sh` are experiment helpers for the Grok cluster docs: not
-  release assets, not in the `make check` shellcheck pass, not reviewed by this model.
+- **Repo scripts:** `scripts/sortie-git-safe.sh` (operator-run hardened `git` wrapper) and
+  `scripts/grok-*.sh`, all shellchecked by `make check`. The `grok-*.sh` helpers for the Grok
+  cluster docs are not release assets and are not reviewed by this model.
 
 ### 2.2 Inputs that arrive from outside a trust boundary
 
@@ -100,6 +118,12 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `sha256sum` output for verified uploads (`internal/vm/vm.go` `UploadVerifiedCtx`); installed
   versions (`releaseTag`, then `validVersion` before saving); the `rm` work-check listing
   (`drain`); the `pull` bundle.
+- **External provider stdout:** NDJSON objects, one per line; `handle` bounded and refused if it is
+  not UTF-8, carries control characters, starts with `-`, or contains space, `/`, `@` or `;`;
+  conflicting handles refused; `addr` through `parseHost` with `user@` refused in either field;
+  `host_key` must be canonical `<type> <base64>`. stdout is capped at 1 MiB and a line at 64 KiB,
+  stderr at 64 KiB, and each stderr line is single-lined and home-redacted before it reaches
+  progress output (`internal/backend/provider.go` `Provision`, `providerStderrSummary`). See T15.
 - **Repo-controlled content on the machine:** the cloned branch and `build.zig.zon`'s
   `minimum_zig_version`, which `setup.sh` accepts only as `[0-9A-Za-z._-]` with no leading dot and
   no `..`.
@@ -123,6 +147,7 @@ No HTTP or RPC server, webhook, message consumer, cron job, admin or debug endpo
 beyond the ssh-agent socket and local tool CLIs ships in the binary. The only listener in the tree
 is the test SSH server in `internal/sshtest`. The CLI has no catch-all launch: launching needs
 `up`. The `grok` CLI is not invoked; Grok is driven over Connect RPC with the CLI's stored login.
+The provider backend runs a local executable and adds no listener to the binary.
 
 ## 3. Trust boundaries and data flow
 
@@ -152,10 +177,12 @@ is the test SSH server in `internal/sshtest`. The CLI has no catch-all launch: l
   error) is the only protection. The topic is persisted in the 0600 session file before the
   agent launches, reused on a mid-provision rerun, and cleared once the address is recorded
   (`provisionCloud`). See T2.
-- **B5 CLI → operator's SSH server.** Host key verified against `~/.ssh/known_hosts`, handshake
-  limited to the recorded key types; unknown or mismatched keys fail without retry
-  (`knownHosts`). Client offers the key file and ssh-agent keys (`auth`). The server then runs
-  everything as the SSH user.
+- **B5 CLI → operator's SSH server, or the machine an external provider made.** Host key verified
+  against `~/.ssh/known_hosts`, handshake limited to the recorded key types; unknown or mismatched
+  keys fail without retry (`knownHosts`). A session that records a `host_key` pins that key instead
+  (`pinnedHostKey`); only a `provider` session may carry one, since `validate` refuses the field on
+  any other backend (T9). Client offers the key file and ssh-agent keys
+  (`auth`). The server then runs everything as the SSH user.
 - **B6 CLI → cloud VM via tailcat.** The WireGuard node key in the tailcat address authenticates
   the server; the SSH host key is not checked (`dialTailcat`). Sound only if the address arrived
   authentically (T2). The VM's tailcat SSH server accepts only the prompt's public key; the client
@@ -187,11 +214,19 @@ is the test SSH server in `internal/sshtest`. The CLI has no catch-all launch: l
 - **B12 Machine → third-party download hosts and registries.** Zig, k0s, nomad, Geekbench,
   tailcat (fetched by the cloud VM from GitHub, SHA-256 pinned in the prompt), and `--image`
   container images (T10, T13).
+- **B13 CLI → external provider executable.** `sortie-provider-<NAME>` comes from a `PATH` lookup
+  (`lookPath`, `execctx.Command` inherits the environment and gets its own process group) and runs
+  as the operator. `provision` takes one JSON request on stdin (session ID, public key,
+  `--provider-opt` values) and answers in NDJSON; `status`/`release` take the session's recorded
+  handle as argv. Its report sets the machine's address and, optionally, the host key the session
+  pins. The session file keeps only the provider name and handle (`Session.Provider`,
+  `Session.Agent`), never an option value. See T15.
 
 On the machine, `run.sh` and `launch.sh` claim a one-shot `running` marker with `noclobber` and skip
 when `exit-code` exists, and `setup.sh`/`launch.sh` skip when the tmux session is live, so a replay
-does not start the workload twice. These same-user files, which the workload can delete, are
-idempotency guards, not isolation.
+does not start the workload twice. The claim is synced, and a run that cannot enter its workdir
+releases it: only a started workload holds it. These same-user files, which the workload can delete,
+are idempotency guards, not isolation.
 
 ### Secrets flow
 
@@ -205,6 +240,8 @@ idempotency guards, not isolation.
 | Env file values (join tokens, license keys) | `--env-file` | Uploaded 0600 to `~/.sortie/<id>/env`; exported to the profile's environment; k0s copies its token to a 0600 token file in the session dir | Wiped with the session dir. sortie puts no value on argv, in the prompt, or in an error message (`checkEnvFile` names only line numbers); what a profile does with a value is the profile's choice (T14) |
 | ntfy topic | `NewTopicFrom` per cloud launch | Session file (0600) until the address is recorded; prompt; Grok boot terminal until restored; ntfy.sh | Not reused after the address is recorded |
 | tailcat address | ntfy message | Session file `Addr` | Session file removed by `rm` |
+| Provider options (`--provider-opt`) | `up` argv | Process memory; handed to the provider on `provision` stdin | Not written to the session file, the prompt, or the machine; visible to same-user processes through the sortie argv (T15) |
+| Pinned session host key | The provider's NDJSON report | Session file `HostKey` | Session file removed by `rm`; not secret |
 
 The deploy key is the only secret rotated by this code (fresh per session). Session IDs are UTC
 timestamps (`NewID`), locators, not secrets.
@@ -219,12 +256,14 @@ timestamps (`NewID`), locators, not secrets.
 | microagent config | `internal/cli/run.go` `install` | Its credentials are usable from the machine for the session's lifetime (T3, T4) |
 | Deploy key and its GitHub registration | `internal/cli/run.go` `newDeployKey`, `install`; `Session.DeployKeyID` | Push access to one repo until deleted (T5) |
 | Env file values | `internal/cli/profile.go` `launchProfile` | Cluster join tokens grant node membership in the operator's cluster; license keys (T3, T14) |
-| sortie binary and release cache | `internal/cli/update.go`; `internal/github/github.go` `fetchRelease` (cache dirs 0700) | Code execution on next invocation (T1) |
+| sortie binary and release cache | `internal/cli/update.go`; `internal/github/github.go` `FetchRelease` (cache dirs 0700) | Code execution on next invocation (T1) |
 | Local repo, unpushed and unpulled work | `internal/cli/cmds.go` `pull`, `drain` | Loss or tampering of the operator's code |
 | The machine itself | ssh backend: the operator's server; cloud: a disposable VM | Root via script profiles and `--image` (T13) |
 | Remote compute and quota | Grok and agy plan limits | Exhaustion blocks launches; a held agent keeps a slot |
 | Session state | `internal/session/session.go` | Misdirected dial, wipe, and deploy-key deletion (T9) |
 | Grok per-repo boot environment | `internal/backend/grokenv.go` `bootTailcat` | A boot terminal left by a failed restore starts tailcat on later VMs of that repo for a stale topic |
+| External provider executable | `internal/backend/provider.go` `lookPath`, `Provision` | Runs as the operator with the caller's environment and chooses the machine, its address, and its pinned host key (T15) |
+| Vendor credentials passed as `--provider-opt` | sortie argv, provider `provision` stdin | Provider account control under the operator's account (T15) |
 
 ## 5. Threats per boundary (STRIDE)
 
@@ -240,9 +279,10 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
   boot terminal left in the Grok environment by a failed restore runs at boot of later VMs for that
   repo with no agent turn involved. Repudiation and availability: `Resume` deliberately re-opens a
   finished agent while local probes still see the run, extending the VM's lifetime (T3, T4).
-- **B5 operator's SSH server (T8, T13).** Spoofing is mitigated by `known_hosts`; the residual is a
-  key the operator recorded wrongly once. After connect, the server runs the operator's commands
-  as the SSH user, and script profiles take root through `sudo -n`.
+- **B5 operator's SSH server, provider machine (T8, T9, T13, T15).** Spoofing is mitigated by
+  `known_hosts`, or by a `host_key` the session pins, which replaces that check; the residual is a
+  key recorded wrongly once or supplied by the provider. After connect, the server runs the
+  operator's commands as the SSH user, and script profiles take root through `sudo -n`.
 - **B6 tailcat (T2, T8).** Spoofing resistance rests on address secrecy. A server reached this
   way learns the file key's public half and receives a session signed by it.
 - **B7/B9 machine filesystem and workload (T3, T4, T10, T13).** Disclosure: secrets readable by
@@ -260,6 +300,14 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
   profiles it holds whatever the profile printed.
 - **B12 third-party downloads (T10, T13).** Tampering at the vendor or registry, or of a shared
   cache, executes on the machine, as root for k0s, nomad, and `--image`.
+- **B13 external provider (T15).** Spoofing: `PATH` order decides which executable answers, and
+  nothing authenticates its report; a `host_key` it supplies is pinned as given. Elevation: it runs
+  with the caller's environment and names any address for the session. Disclosure: the session ID,
+  the public key (an agent key's half when no key file is usable), and `--provider-opt` values reach
+  it. Tampering: its handle, address, and key are the session's dial target, bounded only by shape.
+  Repudiation: the session records the provider's name, not which binary ran or what it was asked.
+  Availability: `release` needs the same executable, so a provider gone from `PATH` strands its
+  machine.
 - **Local state (T9, T12).** Tampering: session fields drive dial targets, remote paths, and
   deploy-key deletion. `validate` checks every field a command acts on; a same-user writer can
   still supply internally consistent wrong values.
@@ -269,7 +317,12 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
 
 | Control | Covers | Evidence |
 |---|---|---|
-| ssh-backend host key verified against `~/.ssh/known_hosts`, only recorded key types negotiated, unknown or mismatched key is a permanent error | Spoofing on B5 | `internal/vm/vm.go` `knownHosts`, `dialSSH`; `internal/vm/vm_test.go` `TestUnknownHostKeyFailsFast` |
+| ssh-backend host key verified against `~/.ssh/known_hosts`, only recorded key types negotiated, unknown or mismatched key is a permanent error; a session `host_key` replaces this check for a `provider` session only | Spoofing on B5 | `internal/vm/vm.go` `knownHosts`, `dialSSH`; `internal/vm/vm_test.go` `TestUnknownHostKeyFailsFast` |
+| Pinned session host key: canonical `<type> <base64>` only (no options, comment, or trailing data), handshake limited to that key's type (RSA also its SHA-2 variants), a mismatch is `errHostKey` and never retried; it replaces `known_hosts` for a `provider` session, and `validate` refuses it on every other backend | Server substitution on an ephemeral provider machine; dialing the right host for a provider session; a crafted ssh-backend file skipping `known_hosts` | `internal/vm/vm.go` `pinnedHostKey`, `dial`; `internal/vm/hostkey_test.go`; `internal/session/session.go` `ValidHostKey`, `validate`; `internal/session/hostkey_backend_test.go` `TestHostKeyOnSSHBackendRefused` |
+| Provider name restricted to 63 lowercase letters, digits, and hyphens, folded like a backend name; it selects only `sortie-provider-<name>` on `PATH`, never a path or flag | Path or flag injection through `--provider`, `SORTIE_PROVIDER`, or a session file | `internal/session/session.go` `ValidProviderName`; `internal/backend/provider.go` `ProviderBinary`, `Register`; `internal/cli/cli.go` `parseRunFlags` |
+| Provider `provision` is a no-op once the session records the handle and address, so a retried or replayed launch cannot ask the plugin for a second machine and orphan the first; a protocol violation is reported beside the plugin's exit status instead of being hidden by it | Duplicate machines and lost diagnostics on B13 (T15) | `internal/backend/provider.go` `Provision`; `internal/backend/provider_test.go` `TestProviderProvisionRerunConverges`, `TestProviderProvisionReplayKeepsSessionID`; `internal/backend/provider_protocol_error_test.go` |
+| Provider output validated before use: handle bounded, UTF-8, no control character, no leading `-`, no space, `/`, `@`, `;`; conflicting handles refused; address through `parseHost` with `user@` refused; `host_key` canonical; stdout 1 MiB and one line 64 KiB, stderr 64 KiB, single-lined and home-redacted; `status`/`release` take the validated session handle | Crafted provider output reaching dial, argv, or a log line | `internal/backend/provider.go` `Provision`, `validProviderHandle`, `parseProviderAddr`, `providerStderrSummary`; `internal/session/session.go` `validate` |
+| update serializes concurrent self-updates of one install directory with an `flock` the kernel drops when the process dies (Windows refuses self-update before locking) | Two `update`s racing the binary replace (T1) | `internal/cli/updatelock_unix.go` `lockInstallDir`; `internal/cli/update.go` `update` |
 | ML-KEM-768/X25519 preferred key exchange on both SSH dial paths, classical fallback kept | Record-now-decrypt-later on B5, B6 | `internal/vm/vm.go` `sshKeyExchanges`; `internal/vm/kex_test.go` |
 | Transport-split key offering: tailcat gets the file-key signer only, ssh gets file plus agent, an unknown transport is an error; `validate` refuses backend/transport pairs a backend never provisions | Agent-key disclosure to a cloud VM; wrong-kind dial from a crafted session file | `internal/vm/vm.go` `authFor`, `fileKeySigner`, `auth`; `internal/session/session.go` `validTransportForBackend`; `internal/vm/transport_auth_test.go`, `internal/session/transport_backend_test.go` |
 | Cloud VM authorizes the public half derived from the private key, never a sibling `.pub` | Mismatched key provisioning a VM nobody can reach | `internal/vm/vm.go` `FileKeyPubAndErr`; `internal/cli/run.go` `prepare` |
@@ -281,25 +334,26 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
 | Secrets only over SSH stdin at 0600 under `umask 077`, synced before rename; never in the prompt, argv, or a log line from sortie; GitHub and Grok tokens never uploaded | Disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/cli/profile.go` `launchProfile`, `checkEnvFile`; `internal/vm/vm.go` `UploadCtx`, `uploadCmd`; `internal/cli/profile_test.go` `TestCheckEnvFile` |
 | Profile and env files read no-follow, regular file only, capped at 1 MiB, before any machine starts; profile file must start with `#!`; env file must be LF lines of comments, blanks, or `NAME=VALUE` with a shell variable name | Late failure after provisioning; a symlink substituting another file; env lines `launch.sh` and docker would read differently | `internal/cli/profile.go` `readProfile`, `readLocalFile`, `checkEnvFile` |
 | `--image` restricted to `^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$` at parse and at session load | Image value read as a docker flag | `internal/session/session.go` `ValidImage`, `validate`; `internal/cli/cli.go` `parseRunFlags`; `internal/remote/launch_test.go` `TestLaunchImage` |
-| Built-in profiles: vendor SHA-256 constants checked before first use; https-only curl with https-only redirects; nomad HCL values and k0s kubelet values restricted to safe characters; nomad HTTP API bound and advertised on 127.0.0.1; k0s data and kubelet dirs separate from a default install | Tampered downloads in transit; config injection through env values | `internal/remote/profile_k0s.sh`, `profile_nomad.sh`, `profile_bench.py` |
-| Release downloads SHA-256-checked against the release checksum file; URLs https on GitHub hosts at every hop; tag confined to one path component; repo path escaped; 512 MiB asset and 16 MiB checksum caps; cache reused only when its hash matches; cache dirs 0700, two newest tags kept | Corruption, redirect to non-GitHub hosts, path escape (consistency, not authenticity: T1) | `internal/github/github.go` `fetchRelease`, `urlAllowed`, `safeParsedDownloadURL`, `assetClient`, `validReleaseTag`, `repoEscaped`, `pruneReleaseCache` |
+| Built-in profiles: vendor SHA-256 constants checked before first use; https-only curl with https-only redirects; the bench download counted only on HTTP 200 and exactly the pinned 20,873,516 bytes, so an error page or a cut transfer is never a rate; nomad HCL values and k0s kubelet values restricted to safe characters; nomad HTTP API bound and advertised on 127.0.0.1; k0s data and kubelet dirs separate from a default install | Tampered downloads in transit; config injection through env values | `internal/remote/profile_k0s.sh`, `profile_nomad.sh`, `profile_bench.py` `curl_fields`, `DOWNLOAD_BYTES`; `internal/remote/profile_bench_test.go` `TestBenchProfileHTTPSRefusesNonAsset` |
+| Release downloads SHA-256-checked against the release checksum file; URLs https on GitHub hosts at every hop; tag confined to one path component; repo path escaped; 512 MiB asset and 16 MiB checksum caps; cache reused only when its hash matches; cache dirs 0700, two newest tags kept | Corruption, redirect to non-GitHub hosts, path escape (consistency, not authenticity: T1) | `internal/github/github.go` `FetchRelease`, `FetchLatest`, `urlAllowed`, `safeParsedDownloadURL`, `assetClient`, `validReleaseTag`, `repoEscaped`, `pruneReleaseCache` |
 | github.com host key pinned for the deploy-key alias, `IdentitiesOnly=yes` | MITM on B8 from a hostile VM network | `internal/github/github.go` `HostKey`; `internal/remote/setup.sh` |
 | Fresh deploy key per session; lost-create reconcile; delete by ID plus sweep by title on `rm` and rollback; `ls` KEY column | B8 blast radius (lifetime risk remains, T5) | `internal/cli/run.go` `start`, `rollback`; `internal/cli/cmds.go` `removeOne`, `list`; `internal/github/github.go` |
 | Remote `vars` values single-quoted; tmux targets quoted against zsh `=` expansion; remote paths through `remote.Path` | Shell injection through repo, branch, args, image | `internal/remote/remote.go` `Render`, `Quote`, `Path`; `internal/cli/cli.go` `tmuxTarget`, `qSessionDir` |
-| Session validation: known backend and profile; no checkout or deploy-key fields on non-gauntlet sessions; non-negative deploy-key ID; no control or invisible characters in fields; base is 7..64 hex; topic in `NewTopicFrom` shape; repo `owner/name` charset; branch via `gitrepo.ValidBranch`; canonical ssh `host:port` or tailcat address shape; a present `Workdir` equal to the exact provisioned path (`/workspace` for grok, `~/.sortie/<id>/<repo-name>` for agy and ssh), and `setup.sh` refuses any other `WORKDIR` before its `rm -rf` | Crafted session file reaching dial, shell, or `rm -rf` sinks (T9 residual: same-user consistent values) | `internal/session/session.go` `validate`; `internal/session/workdir_validate_test.go`, `validate_fields_test.go`; `internal/remote/setup.sh` |
+| Session validation: known backend and profile; no checkout or deploy-key fields on non-gauntlet sessions; non-negative deploy-key ID; no control or invisible characters in fields; base is 7..64 hex; topic in `NewTopicFrom` shape; repo `owner/name` charset; branch via `gitrepo.ValidBranch` (which refuses invalid UTF-8, which session JSON cannot hold); canonical ssh `host:port` or tailcat address shape; a present `Workdir` equal to the exact provisioned path (`/workspace` for grok, `~/.sortie/<id>/<repo-name>` for agy and ssh), and `setup.sh` refuses any other `WORKDIR` before its `rm -rf` | Crafted session file reaching dial, shell, or `rm -rf` sinks (T9 residual: same-user consistent values) | `internal/session/session.go` `validate`; `internal/session/workdir_validate_test.go`, `validate_fields_test.go`; `internal/remote/setup.sh` |
 | Session store: state dir created and chmodded 0700 on every save (`Save` and `SaveNew` both go through `save`); files 0600 via fsynced temp and rename or `Link`; `SaveNew` refuses an existing ID; 1 MiB size cap on write and load; unix `openSessionFile` refuses symlinks, non-regular files, modes wider than 0600, and other owners; `Load` refuses unknown keys, trailing data, ID mismatch, and invalid UTF-8 | Other-local-user tampering and disclosure; same-second launch collisions | `internal/session/session.go` `save`, `Save`, `SaveNew`, `Load`; `internal/session/fileguard_unix.go`; `internal/session/savenew_chmod_test.go`, `load_guard_test.go` |
 | Session resolution without an ID stays in the current repo, or picks the only session outside a repo | Wrong-session destructive actions | `internal/session/session.go` `Resolve` |
 | `rm` saves `run.log` (fsynced temp renamed over `logs/ID.log`, 0600 in a 0700 dir, 256 MiB cap, a failed or empty transfer never truncates a saved copy); refuses to wipe machine-only work without `--force`; under `--force` writes a fsynced `ID.dropped` record first and fails closed if it cannot; refuses to release a cloud `shell` session without `--force`; a rerun over a wiped dir converges | Data loss on B7, B10 | `internal/cli/cmds.go` `removeOne`, `drain`, `saveRunLog`, `writeDroppedWorkAt`, `ensureLogDir`, `sessionGone` |
 | Failed or interrupted launch rolls back on a fresh 2-minute context: wipe (non-cloud), release, delete key, sweep by title, forget the session; a failed step keeps the session for `rm` | Orphaned machines and keys after a failed launch | `internal/cli/run.go` `start`, `rollback` |
-| Local git hardened against a crafted repo config: `-c` pins for command-bearing keys, per-driver filter/textconv/merge pins, `GIT_CONFIG_*` env stripped; the same policy for interactive use in `scripts/sortie-git-safe.sh` | Code execution from `.git/config` while inspecting a checkout | `internal/gitrepo/gitrepo.go` `safeGitConfig`, `driverOverrides`, `GitCtx`; `internal/textbound/gitenviron.go` |
+| Local git hardened against a crafted repo config: `-c` pins for command-bearing keys, per-driver filter/textconv/merge pins, `GIT_CONFIG_*` env stripped; the same policy for interactive use in `scripts/sortie-git-safe.sh` | Code execution from `.git/config` while inspecting a checkout | `internal/gitrepo/gitrepo.go` `safeGitConfig`, `driverOverrides`, `GitCtx`; `internal/gitrepo/gitenviron.go` |
 | Bounds: `OutputCtx`/`UploadCtx` 2 minutes and a shared 32 MiB capture budget; cancelling `RunCtx` closes the connection; `setup.sh` and profile launch 15 minutes (`setupTimeout`); bundle 2 GiB; log salvage 256 MiB; work-check listing 4096 lines (over the cap fails closed); `git` 32 MiB, `gh auth token` 64 KiB, `tmux` 1 MiB; local child process groups killed on cancel (unix) with a 5 s pipe wait bound; `ls` probes on at most 8 workers, 1 minute each; `wait` gives up after `waitMisses` failed polls; HTTP timeouts and bounded retries (5 attempts) | T11 | `internal/vm/vm.go` `runCtxTimeout`, `boundedRunBytes`; `internal/cli/cmds.go`; `internal/cli/run.go` `setupTimeout`; `internal/execctx`; `internal/retry/retry.go` `Network` |
-| Shareable output: errors single-lined and home-collapsed; `ls` shows no args; `doctor` shows paths via `DisplayPath`; the topic and peer addresses are not echoed in the conflict error; usage errors do not echo unknown flags | Terminal-escape forging; personal data and secrets in pasted output | `internal/textbound` `SingleLine`, `DisplayPath`, `RedactHome`; `internal/cli/cli.go` `Main`, `parseRunFlags`; `internal/cli/cmds.go` `list` |
+| Shareable output: errors single-lined and home-collapsed; `ls` shows no args; `doctor` shows paths via `DisplayPath`; the topic and peer addresses are not echoed in the conflict error; a text-mode usage error names no unknown flag (under `-o json` the message is the flag package's own error line); the `bench` report and its errors collapse `$HOME` to `~` before it is saved or shared | Terminal-escape forging; personal data and secrets in pasted output | `internal/textbound` `SingleLine`, `DisplayPath`, `RedactHome`; `internal/cli/cli.go` `Main`, `parseRunFlags`; `internal/cli/cmds.go` `list`; `internal/remote/profile_bench.py` `redact_home`; `internal/remote/profile_bench_test.go` `TestBenchRedactHome` |
 | Release workflow: `contents: read` at workflow level, `contents: write` only in the publish and provenance jobs, checkout without persisted credentials, `sha256sum -c checksums.txt` before publish, SLSA provenance for every asset, SBOM | CI credential exposure; half-published or mismatched assets (client-side T1 unchanged) | `.github/workflows/release.yml`; `scripts/make-sbom.py`; `Makefile` `release` |
 
 Single points of failure: TLS to GitHub carries release authenticity and checksum integrity (T1);
 the ntfy topic alone carries cloud-server authenticity (T2); the SSH user's account on the machine
-carries every secret placed there (T3); `~/.ssh/known_hosts` carries ssh-backend server
-authenticity.
+carries every secret placed there (T3); `~/.ssh/known_hosts`, or a provider's reported host key,
+carries SSH-peer authenticity (B5, T15); an external provider's `PATH` lookup decides which
+machine a session is built on (T15).
 
 ## 7. Load-bearing documentation claims
 
@@ -313,6 +367,13 @@ Other files depend on these statements; each is checked by the code or test name
 - Secrets reach the machine only over SSH, never the prompt, argv, or a log line; the GitHub
   token goes only to `api.github.com`; only the derived public key goes to a cloud backend
   (`AGENTS.md` Rules; §3 secrets flow).
+- A `provider` session that records a `host_key` is verified against it instead of
+  `~/.ssh/known_hosts`, and a file naming any other backend is refused
+  (`docs/architecture.md` external providers). Cited by `internal/vm/hostkey_test.go` and
+  `internal/session/hostkey_backend_test.go`.
+- The provider's `provision` request carries the session ID, the public key, and the option values on
+  stdin, and the session record has no field for an option value (`docs/architecture.md` external
+  providers). Cited by `internal/backend/provider_test.go` `TestProviderLifecycle`.
 
 ## 8. Abuse cases
 
@@ -345,13 +406,20 @@ own flags.
   artifact upstream fails its SHA-256 check on first download, but a binary planted in
   `~/.sortie/<tool>/<version>` by anything running as the SSH user runs on the next launch, as root
   for the cluster agents. An `--image` tag the registry repoints runs privileged (T10, T13).
+- **A7 Shadowed provider executable or hostile provider.** `--backend=provider` runs whichever
+  `sortie-provider-<name>` comes first on `PATH`, with the caller's environment, and dials the
+  address and pinned key it prints. Anything that can write earlier in `PATH`, or redirect
+  `SORTIE_PROVIDER`, receives the session ID, the public key, and the option values, and becomes
+  the machine that receives the uploaded secrets; nothing in sortie tells two providers apart
+  (T15).
 
 ## 9. Response readiness
 
 - **Audit trail.** No security audit log. Progress goes to stderr (`internal/cli/cli.go` `step`).
   Durable artifacts: session JSON, the `run.log` saved by `rm`, the `ID.dropped` record a `--force`
   `rm` writes, and provider-side records. Deploy-key creation and deletion is inferable from
-  session state and GitHub, not from a dedicated log.
+  session state and GitHub, not from a dedicated log. Which provider binary ran, and the options it
+  received, leave no local record beyond the provider name in the session file (T15).
 - **Disclosure path.** `SECURITY.md` records scope and support policy and states that no
   disclosure contact is published; maintainers must still designate one.
 - **Fix path.** Tag, release workflow, GitHub release with checksums, consumed by `update`; no
@@ -364,13 +432,18 @@ Re-verify the affected rows when any of these change:
 
 - backends or their launch path (`internal/backend/`), including Grok RPC methods and the boot
   environment (`grokenv.go`);
-- outbound endpoints, env vars, or `up` flags (`internal/cli/cli.go` `parseRunFlags`, `usage`);
+- outbound endpoints, env vars, `up` flags, or the global `-o`/`--output` and the schema document
+  (`internal/cli/cli.go` `parseRunFlags`, `usage`; `internal/cli/output.go`;
+  `internal/cli/schema.go`);
 - the ntfy and tailcat address flow (`internal/ntfy`, `internal/backend/cloud.go`);
 - release and `update` mechanics (`internal/github`, `internal/cli/update.go`,
   `.github/workflows/release.yml`);
 - remote scripts and profiles (`internal/remote/*.sh`, `profile_*.py`, `remote.go`): every new
   profile gets a T10 and T13 review of its downloads, privileges, and env handling;
-- session validation and storage (`internal/session`);
+- session validation and storage (`internal/session`), including the `provider` and `host_key`
+  fields and what `validate` accepts per backend;
+- external provider binaries and their protocol (`internal/backend/provider.go`,
+  `docs/architecture.md` external providers), and `PATH` resolution of `sortie-provider-<NAME>`;
 - secret uploads (`internal/cli/run.go` `install`, `internal/cli/profile.go` `launchProfile`);
 - remote-run and subprocess bounds (`internal/vm/vm.go`, `internal/cli/cmds.go` constants,
   `internal/execctx`);

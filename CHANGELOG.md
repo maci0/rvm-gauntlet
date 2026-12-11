@@ -2,10 +2,76 @@
 
 Notable changes to sortie, which follows [Semantic Versioning](https://semver.org/):
 while 0.x, minor releases may break interfaces, and any change that
-breaks a released interface is listed under "Breaking". Releases are
-tagged `vX.Y.Z`; the tag, embedded version string and section here
-match, and `.github/workflows/release.yml` refuses to publish a tag
-with no section here.
+breaks a released interface is listed under "Breaking". Changes land
+under `## Unreleased`, which the release commit renames to the version.
+Releases are tagged `vX.Y.Z`; the tag, embedded version string and
+section here match, and `.github/workflows/release.yml` refuses to
+publish a tag with no section here.
+
+## Unreleased
+
+### Added
+
+- An unknown command names the command one or two edits away (`unknown command; did you mean "status"?`) on the top level, `help CMD` and `schema CMD`; the token typed is never echoed.
+- `up` checks a script profile's env-file contract before it provisions: `k0s` needs `K0S_TOKEN`, `nomad` needs `NOMAD_SERVERS`, and `bench`/`geekbench` need both `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` or neither, so a missing key fails locally instead of as exit 2 on the machine. A leading UTF-8 BOM in `--env-file` is dropped before the check and the upload.
+
+### Changed
+
+- A session record whose `host_key` names any backend but `provider` is refused at load: only the provider backend writes one, and a pin replaces the `~/.ssh/known_hosts` check.
+- `prune` probes stored sessions through the same bounded worker pool as `ls`, and `doctor` reads the prompts of sortie's live Grok agents concurrently, so neither adds one provider round trip per session or agent to its run time.
+- A script profile's uploads run concurrently like `install`'s, a pull whose machine has nothing
+  new deletes the whole `refs/remotes/sortie-ID` namespace in one `git update-ref --stdin`
+  transaction instead of a process per ref, and the profile list is built once, not on every
+  loaded session.
+- The registered backend list is built per call instead of cached behind a `sync.Once`, the GitHub client's test override is one retry policy instead of a count beside it, and a remote run goes through `vm.RunCtx` alone; `TERM` validation tests only the whitespace `textbound.HasControl` does not already cover.
+- `ls` and its `list` alias share one help body, the pull's ref sync sorts directories with `slices.SortFunc` and stats `packed-refs` directly, and `rm --force`'s two unverified-removal arms go through one evidence writer.
+- The `bench` report names the CPU model, the load average before and after its timed steps,
+  the `python3` version and the SHA-256 implementation, so a saved rate is read against the
+  machine and library behind it instead of as a provider difference alone. Its all-vCPU hash
+  rate covers the workers' own hashing, not pool and thread start-up, and it names the busy and
+  stolen CPU-seconds inside its timed steps, which a minute-long load average cannot show.
+- `up` and `doctor` read the branch, its upstream, the commits ahead of it and whether the tree is
+  dirty from one `git status --porcelain=v2` process, in place of three more `rev-parse`/`rev-list`
+  runs.
+- A session file's no-follow open reuses `textbound.OpenNoFollowRegular`, `rm`'s two unverified-removal arms share one `.dropped` writer, and the cloud prompt's base-URL rejection is one error value.
+- `make release` builds the four `dist/` binaries concurrently, as `make cross` does, so a tag's
+  pipeline waits for the slowest target instead of their sum; a failed or killed target still
+  stops the run before `LICENSE` and the SBOM are copied.
+- The Zig install un-xz's the tarball once into a temp file beside the extract directory, and both
+  listing gates and the extraction read that, so a ~300 MB tree is decompressed once instead of
+  three times (`tar -tJf` 228 ms against `tar -tf` 33 ms on a 29 MB archive). Without a working
+  `xz`, the install keeps the three `tar -J` passes instead of failing.
+- `httpguard.SameHost` drops the previous-`CheckRedirect` parameter every caller passed nil, and the asset download's redirect cap is `httpguard.MaxRedirects` rather than a second `10`; `ls` fills a blank version column through `cmp.Or` instead of a helper.
+
+### Fixed
+
+- `rm`'s work check counts commits, not the `<tree> uncommitted changes` marker line beside them, so a machine with exactly 4096 not-on-remote commits and uncommitted changes is listed, refused for its work and its SHAs recorded under `--force`, instead of read as over the cap and recorded as `unchecked:`.
+- Under `-o json`, a flag-parse error from `wait`, `rm` or `update` prints only the error envelope, naming the bad flag, instead of the flag package's usage prose before it; `-o`/`--output` after the command names itself a global flag and its place (`sortie -o json ls`) instead of failing as unknown.
+- `sortie schema` declares `io` and the kinds every command reports (`usage`, `io`, `interrupted`, `internal`); `sortie schema list` prints `ls`'s entry.
+- A `go install .../cmd/sortie@vX.Y.Z` binary reports the module version instead of `dev`, so its sessions record their launcher and `update` compares the right version; the release job fails when the shipped binary's `version` disagrees with the tag.
+- The `bench` profile reports an HTTPS error instead of a download rate when the pinned asset answers anything but HTTP 200 or is any size but its 20,873,516 bytes, names a Geekbench run that exited 0 without printing its Single-/Multi-Core scores as an error instead of saving a result with neither, names a skipped HTTPS step in the report's `skipped` list, names its `python3` 3.9+ floor instead of dying mid-run, keeps a mount name holding U+2028 or U+00A0 from splitting the mount parse, and writes `$HOME` as `~` in report paths and errors. Its report gains `script_sha256` and the workload sizes.
+- The `bench` profile fetches its pinned asset over HTTPS only, for the URL and every redirect (`--proto`, `--proto-redir`), so a redirect cannot land the measured body on plaintext.
+- A launch that cannot enter its workdir releases the `running` claim, so a retry runs the profile instead of silently doing nothing.
+- A non-UTF-8 branch is refused at launch instead of failing the session save.
+- Provider `provision` on a session that already records handle and address is a no-op, so a replay after an ambiguous failure cannot ask the plugin for a second machine; a plugin that breaks the stdout contract reports the protocol error beside its exit status.
+- `agy` release names the tmux session and the log path it failed on.
+- `doctor` reports a missing home directory instead of stat'ing backend files under a temp dir.
+- The Grok environment's whitespace nonce renders its counter and random halves in fixed-width binary, so no field's leading zeros shift bits into the next one and two different runs can never spell the same mark, which Grok would drop as an unchanged write.
+- `grok-keepalive.sh` accepts the legacy `MMDD-HHMMSS` session ID stored sessions still carry and names a `SORTIE_KEEPALIVE_BIN` missing from `PATH` before the loop; the headscale-forward, tailscale-CNI and pod-route helpers name a missing tool and exit before any side effect.
+- `rm`'s work check sizes its `git cat-file` capture from the widest reply (`<64-hex id> missing`, not 64 bytes a query), so a full 4096-commit batch of objects this checkout lacks no longer overflows it and reports local commits as machine-only work.
+
+## 0.14.0
+
+### Added
+
+- External provider backend (`--backend=provider`, `--provider=NAME` or `$SORTIE_PROVIDER`, repeatable `--provider-opt=KEY=VALUE`): delegates machine lifecycle (`provision`, `status`, `release`) over stdio JSON to a `sortie-provider-<NAME>` executable on `PATH` and connects over direct TCP SSH without `ntfy` or `tailcat`. Provider names are restricted to lowercase ASCII letters, digits and hyphens so session files cannot name arbitrary paths or flags; early `{"handle":...}` lines persist immediately for rollback on interrupt.
+- Per-session pinned SSH host key (`host_key` on session records and `vm.Conn`): external providers can return an ephemeral machine's SSH host public key (`"<type> <base64>"`) for cryptographic verification on every dial without modifying `~/.ssh/known_hosts`.
+
+### Fixed
+
+- `rm --force` removes an `--image` session whose machine cannot reach Docker; plain `rm` refuses it with nothing removed, where both used to fail.
+- `rm` signals the PID in `profile.pid` only while that process is still the profile, so after a reboot or a crashed launcher it cannot stop an unrelated process.
+- `rm` and `prune` without a GitHub token name the deploy key (`"sortie ID"` on the repo) a launch interrupted before recording its ID may have left, instead of skipping the search silently.
 
 ## 0.13.0
 

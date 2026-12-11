@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,7 +68,7 @@ const (
 // connOf projects a session onto the dial fields vm needs; vm does not
 // import session, so every cli dial goes through here.
 func connOf(s *session.Session) vm.Conn {
-	return vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User}
+	return vm.Conn{Transport: s.Transport, ID: s.ID, Addr: s.Addr, User: s.User, HostKey: s.HostKey}
 }
 
 // attach joins the run's tmux session, reconnecting while the connection drops. The machine may lack
@@ -366,21 +368,25 @@ func (a *App) wait(ctx context.Context, args []string) error {
 }
 
 // dropPulledRefs deletes s's refs/remotes/sortie-ID/* when the machine has nothing past the base:
-// --prune cannot, since git refuses to write the empty bundle that would carry no refs.
+// --prune cannot, since git refuses to write the empty bundle that would carry no refs. One
+// `update-ref --stdin` transaction deletes them all: the namespace holds one ref per branch the
+// machine has, and a process per ref costs a spawn and a refs write apiece.
 func dropPulledRefs(ctx context.Context, s *session.Session) error {
 	refs, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "for-each-ref", "--format=%(refname)", "refs/remotes/sortie-"+s.ID)
 	if err != nil {
 		return err
 	}
+	var in strings.Builder
 	for ref := range strings.SplitSeq(refs, "\n") {
-		if ref == "" {
-			continue
-		}
-		if _, err := gitrepo.GitCtx(ctx, "-C", s.Dir, "update-ref", "-d", ref); err != nil {
-			return err
+		if ref != "" {
+			in.WriteString("delete " + ref + "\n")
 		}
 	}
-	return nil
+	if in.Len() == 0 {
+		return nil
+	}
+	_, err = gitrepo.GitStdinCtx(ctx, strings.NewReader(in.String()), "-C", s.Dir, "update-ref", "--stdin")
+	return err
 }
 
 // pull copies the commits made on the machine since the run started (plus any
@@ -563,13 +569,11 @@ func syncFetchedRefs(gitDir, ns string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return textbound.RedactFSErr(err)
 	}
-	for _, name := range []string{"packed-refs"} {
-		p := filepath.Join(gitDir, name)
-		if _, err := os.Stat(p); err == nil {
-			files = append(files, p)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return textbound.RedactFSErr(err)
-		}
+	packedRefs := filepath.Join(gitDir, "packed-refs")
+	if _, err := os.Stat(packedRefs); err == nil {
+		files = append(files, packedRefs)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return textbound.RedactFSErr(err)
 	}
 	synced := make(map[string]bool, len(files))
 	for _, f := range files {
@@ -611,17 +615,11 @@ func syncFetchedRefs(gitDir, ns string) error {
 		return textbound.RedactFSErr(err)
 	}
 	// Deepest first, the ancestor order session/store and logs use.
-	var ds []string
+	ds := make([]string, 0, len(dirs))
 	for d := range dirs {
 		ds = append(ds, d)
 	}
-	for i := 0; i < len(ds); i++ {
-		for j := i + 1; j < len(ds); j++ {
-			if len(ds[j]) > len(ds[i]) {
-				ds[i], ds[j] = ds[j], ds[i]
-			}
-		}
-	}
+	slices.SortFunc(ds, func(a, b string) int { return len(b) - len(a) })
 	for _, d := range ds {
 		if _, err := os.Stat(d); errors.Is(err, os.ErrNotExist) {
 			continue
@@ -768,7 +766,7 @@ feed:
 		// personal data; ID/REPO/AGE tell sessions apart. The args stay in the
 		// operator's 0600/0700 session file.
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s@%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Backend, states[i], s.Repo, s.Branch,
-			sessionAgeAt(now, s.Created), key, orNA(s.SortieVersion), orNA(s.GauntletVersion), orNA(s.MicroagentVersion))
+			sessionAgeAt(now, s.Created), key, cmp.Or(s.SortieVersion, "n/a"), cmp.Or(s.GauntletVersion, "n/a"), cmp.Or(s.MicroagentVersion, "n/a"))
 	}
 	return w.Flush()
 }
@@ -825,7 +823,7 @@ func (a *App) refreshVersionsOn(ctx context.Context, v *vm.VM, s *session.Sessio
 	*s = c
 }
 
-// releaseTag turns line lineIndex of `--version` output ("gauntlet 1.55.0") into the release tag
+// releaseTag turns line `lineIndex` of `--version` output ("gauntlet 1.55.0") into the release tag
 // recorded at launch ("v1.55.0"). lineIndex must be 0 or 1 (the two `--version` lines); any
 // other is rejected. Store.Save validates the result as remote input.
 func releaseTag(out string, lineIndex int, name string) (string, bool) {
@@ -851,6 +849,29 @@ func sessionAgeAt(now, created time.Time) time.Duration {
 		return 0
 	}
 	return max(now.Sub(created), 0).Round(time.Minute)
+}
+
+// ghLazy creates the sweep's GitHub client on the first gauntlet session: one credential
+// failure must not strand the sessions that need no token.
+type ghLazy struct {
+	app   *App
+	cli   *github.Client
+	cause error
+	tried bool
+}
+
+// forSession returns the client, creating it once for a gauntlet session.
+func (g *ghLazy) forSession(ctx context.Context, s *session.Session) *github.Client {
+	if !s.Gauntlet() || g.tried {
+		return g.cli
+	}
+	g.tried = true
+	var token string
+	token, g.cause = github.TokenCtx(ctx)
+	if g.cause == nil {
+		g.cli = github.New(token).WithNow(g.app.Now).WithSleep(g.app.Sleep)
+	}
+	return g.cli
 }
 
 func (a *App) remove(ctx context.Context, args []string) error {
@@ -895,23 +916,16 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		}
 		targets = []*session.Session{s}
 	}
-	var gh *github.Client
-	var ghErr error // one credential failure must not strand the other sessions in --all
+	gh := ghLazy{app: a}
 	var errs []error
 	removed := []string{}
 	for _, s := range targets {
-		if s.Gauntlet() && gh == nil && ghErr == nil {
-			var token string
-			token, ghErr = github.TokenCtx(ctx)
-			if ghErr == nil {
-				gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
-			}
-		}
-		if s.DeployKeyID != 0 && gh == nil {
-			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, ghErr))
+		client := gh.forSession(ctx, s)
+		if s.DeployKeyID != 0 && client == nil {
+			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, gh.cause))
 			continue
 		}
-		if err := a.removeOne(ctx, s, gh, *force); err != nil {
+		if err := a.removeOne(ctx, s, client, *force); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
 		} else {
 			removed = append(removed, s.ID)
@@ -928,6 +942,51 @@ func (a *App) remove(ctx context.Context, args []string) error {
 	return errors.Join(errs...)
 }
 
+// prunable reports whether b's provider confirms s's agent archived or cancelled; false for a backend
+// that cannot say. Tests swap it.
+var prunable = func(ctx context.Context, b backend.Backend, s *session.Session) (bool, error) {
+	check, ok := b.(interface {
+		Prunable(context.Context, *session.Session) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return check.Prunable(ctx, s)
+}
+
+// probeStore asks every stored session's provider for terminal state, through
+// listProbes workers: one network round trip per session, and a store
+// accumulates sessions until pruned, so sequentially the command's latency
+// grows with the store (each probe may wait up to probeTimeout). The results
+// keep session order, and probing is read-only, so the caller's removals stay
+// sequential.
+func probeStore(ctx context.Context, sessions []*session.Session) (stopped []bool, errs []error) {
+	stopped = make([]bool, len(sessions))
+	errs = make([]error, len(sessions))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(listProbes, len(sessions)) {
+		wg.Go(func() {
+			for i := range jobs {
+				b, err := backendFor(sessions[i])
+				if err != nil {
+					errs[i] = err
+					continue
+				}
+				pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+				stopped[i], errs[i] = prunable(pctx, b, sessions[i])
+				cancel()
+			}
+		})
+	}
+	for i := range sessions {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return stopped, errs
+}
+
 // prune never contacts the guest or issues a release. Only a provider that
 // can confirm terminal state is eligible.
 func (a *App) prune(ctx context.Context) error {
@@ -935,37 +994,18 @@ func (a *App) prune(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	stopped, probeErrs := probeStore(ctx, sessions)
 	removed := []string{}
 	var errs []error
-	var gh *github.Client
-	var ghErr error
-	for _, s := range sessions {
-		b, err := backendFor(s)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
-			continue
-		}
-		check, ok := b.(interface {
-			Prunable(context.Context, *session.Session) (bool, error)
-		})
-		if !ok {
-			continue
-		}
-		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		stopped, err := check.Prunable(pctx, s)
-		cancel()
-		if err == nil && stopped {
-			if s.Gauntlet() && gh == nil && ghErr == nil {
-				var token string
-				token, ghErr = github.TokenCtx(ctx)
-				if ghErr == nil {
-					gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
-				}
-			}
-			if s.DeployKeyID != 0 && gh == nil {
-				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", ghErr)
+	gh := ghLazy{app: a}
+	for i, s := range sessions {
+		err := probeErrs[i]
+		if err == nil && stopped[i] {
+			client := gh.forSession(ctx, s)
+			if s.DeployKeyID != 0 && client == nil {
+				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", gh.cause)
 			} else {
-				err = a.forgetSession(ctx, s, gh)
+				err = a.forgetSession(ctx, s, client)
 			}
 			if err == nil {
 				removed = append(removed, s.ID)
@@ -980,7 +1020,7 @@ func (a *App) prune(ctx context.Context) error {
 			Removed []string `json:"removed"`
 		}{removed}))
 	} else if len(removed) == 0 && len(errs) == 0 {
-		fmt.Fprintln(a.Out, "no stopped sessions to prune")
+		fmt.Fprintln(a.Out, "no archived or cancelled Grok sessions to prune")
 	}
 	return errors.Join(errs...)
 }
@@ -1034,9 +1074,9 @@ func ensureLogDir(logDir string) error {
 	return nil
 }
 
-// removeOne saves the run log locally, refuses to drop unpushed work, wipes the session from the
-// machine, releases it, deletes the deploy key and forgets the session. State goes last, so a failed
-// step can be retried.
+// removeOne saves the run log locally, refuses to drop unpushed work, wipes
+// the session from the machine, releases it, deletes the deploy key and
+// forgets the session. State goes last, so a failed step can be retried.
 func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool) error {
 	b, err := backendFor(s)
 	if err != nil {
@@ -1050,21 +1090,14 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
 		}
 		// A cloud session whose agent launched but whose address never
-		// arrived: the VM may hold a checkout and log rm can never
-		// inspect: the same unverified destruction as an unreachable
-		// machine with an address. Record durable evidence before
-		// Release archives the agent and the session file (the only
-		// pointer to that work) is deleted, exactly as the unreachable
-		// arm below does. No Agent means nothing was launched, so
-		// there is nothing remote to lose.
-		logDir := filepath.Join(a.Store.Dir, "logs")
-		if werr := ensureLogDir(logDir); werr != nil {
-			return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+		// arrived may hold a checkout and log rm can never inspect: the
+		// same unverified destruction as an unreachable machine with an
+		// address. No Agent means nothing was launched, so there is no
+		// remote work to lose.
+		if werr := a.recordUnverifiedDrop(s, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected",
+			"no address recorded, releasing without saving its log"); werr != nil {
+			return werr
 		}
-		if werr := writeDroppedWorkAt(logDir, s.ID, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected", a.now()); werr != nil {
-			return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
-		}
-		fmt.Fprintf(a.Err, "==> %s: no address recorded, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
 	if s.Runs() && s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -1077,16 +1110,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			// --force forgets an unreachable session (ssh or cloud; cloud
 			// Release destroys the remote-only checkout too) whose
 			// checkout, log and unpushed work were never inspected: leave
-			// the same durable evidence as a checked drop, fsynced before
-			// the session file (the only pointer to that work) is deleted.
-			logDir := filepath.Join(a.Store.Dir, "logs")
-			if werr := ensureLogDir(logDir); werr != nil {
-				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+			// the same durable evidence as a checked drop.
+			if werr := a.recordUnverifiedDrop(s, "unreachable: "+err.Error(), "machine unreachable, releasing without saving its log"); werr != nil {
+				return werr
 			}
-			if werr := writeDroppedWorkAt(logDir, s.ID, "unreachable: "+err.Error(), a.now()); werr != nil {
-				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
-			}
-			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 		default:
 			err := a.drain(ctx, v, s, b.Cloud(), force)
 			v.Close()
@@ -1099,6 +1126,22 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		return fmt.Errorf("release: %w", err)
 	}
 	return a.forgetSession(ctx, s, gh)
+}
+
+// recordUnverifiedDrop fsyncs a dropped-work record for s before Release
+// deletes the session file, the only pointer to its remote work, then reports
+// where it went. notice names what could not be inspected. A write failure
+// returns before anything is removed.
+func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) error {
+	logDir := filepath.Join(a.Store.Dir, "logs")
+	if err := ensureLogDir(logDir); err != nil {
+		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
+	}
+	if err := writeDroppedWorkAt(logDir, s.ID, reason, a.now()); err != nil {
+		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
+	}
+	fmt.Fprintf(a.Err, "==> %s: %s (--force); recorded in %s\n", s.ID, notice, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+	return nil
 }
 
 func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client) error {
@@ -1114,6 +1157,10 @@ func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.
 		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
 			return fmt.Errorf("deploy key sweep: %w", err)
 		}
+	} else if s.Gauntlet() {
+		// Callers refuse a recorded DeployKeyID without a client, so only an unrecorded key can remain.
+		// Its private half lived in the session dir on the machine.
+		fmt.Fprintf(a.Err, "==> %s: no GitHub token, so a deploy key \"sortie %s\" left by an interrupted launch was not looked for; check %s under Settings > Deploy keys\n", s.ID, s.ID, s.Repo)
 	}
 	if err := a.Store.Remove(s.ID); err != nil {
 		return err
@@ -1162,7 +1209,11 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		return err
 	}
 	if err := v.RunCtx(ctx, stopRunCmd(s), nil, nil, nil); err != nil {
-		return fmt.Errorf("stop the remote run before saving its files: %w", err)
+		// A dead docker daemon fails the container check; --force must still get past it.
+		if !force {
+			return fmt.Errorf("stop the remote run before saving its files: %w (nothing was removed; --force removes it anyway)", err)
+		}
+		fmt.Fprintf(a.Err, "==> %s: cannot stop the remote run (%s); removing anyway (--force)\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
 	}
 	logPath := filepath.Join(logDir, s.ID+".log")
 	if err := a.saveRunLog(ctx, v, logDir, logPath, s); err != nil {
@@ -1188,7 +1239,7 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 	out, checkErr := v.OutputCtx(ctx, worktreeCmd(s)+` && { [ "$t" = "$(git rev-parse 'HEAD^{tree}')" ] || echo "$t uncommitted changes"; `+
 		fmt.Sprintf("git log -n %d --format='%%H %%s' --branches --not --remotes; }", maxDrainCheckLines+1))
 	// Over the cap is a failed check (.dropped records "unchecked:").
-	if checkErr == nil && strings.Count(out, "\n")+1 > maxDrainCheckLines && out != "" {
+	if checkErr == nil && out != "" && workCheckLines(out) > maxDrainCheckLines {
 		checkErr = fmt.Errorf("machine work check lists more than %d lines", maxDrainCheckLines)
 	}
 	if checkErr != nil {
@@ -1217,6 +1268,19 @@ func (a *App) drain(ctx context.Context, v *vm.VM, s *session.Session, cloud, fo
 		fmt.Fprintf(a.Err, "==> %s: dropping work that is neither on GitHub nor pulled (--force); SHAs recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
 	return v.RunCtx(ctx, removeSessionCmd(s, cloud), nil, nil, nil)
+}
+
+// workCheckLines counts the commits in rm's work check: one line each, less
+// the "<tree> uncommitted changes" marker worktreeCmd echoes when the worktree
+// differs from HEAD. Counting the marker would fail a complete listing that
+// reaches the cap, which loses the SHA evidence to "unchecked:".
+func workCheckLines(out string) int {
+	n := strings.Count(out, "\n") + 1 // OutputCtx trims one trailing newline
+	first, _, _ := strings.Cut(out, "\n")
+	if sha, rest, ok := strings.Cut(first, " "); ok && rest == "uncommitted changes" && (len(sha) == 40 || len(sha) == 64) && textbound.IsHex(sha) {
+		n--
+	}
+	return n
 }
 
 // errLogUnchanged marks a failed log transfer that left the previously saved
@@ -1347,6 +1411,16 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 	return strings.Join(kept, "\n")
 }
 
+// catFileReplyBytes is one `cat-file --batch-check=%(objectname)` reply line at its widest: a git
+// object id is at most 64 hex digits, then " missing" when this repo lacks the object, then the
+// newline.
+const catFileReplyBytes = 64 + len(" missing\n")
+
+// catFileBudget sizes the capture of n such replies. Charging less than a widest line overflows on
+// a batch of missing objects and fails closed as "keep every line", which reports local commits as
+// machine-only work.
+func catFileBudget(n int) int64 { return int64(n)*int64(catFileReplyBytes) + 4096 }
+
 // localObjectsCtx reports which of the SHAs exist in repoDir; a run failure or a short reply returns nil,
 // which the caller reads as "unknown, keep all".
 func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[string]bool {
@@ -1362,7 +1436,7 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	var out bytes.Buffer
 	// One reply line per query bounds the output; overflow fails closed
 	// below (nil = keep every line).
-	outW := textbound.NewBoundedWriter(&out, int64(len(shas))*64+4096)
+	outW := textbound.NewBoundedWriter(&out, catFileBudget(len(shas)))
 	c.Stdout = outW
 	if err := c.Run(); err != nil || outW.Err() != nil {
 		return nil
@@ -1416,14 +1490,6 @@ func wipIndexPath(s *session.Session) (string, error) {
 		return "", err
 	}
 	return sessionDirPath(s) + "/wip-index-" + hex.EncodeToString(b[:]), nil
-}
-
-// orNA shows an unrecorded value as n/a rather than blank.
-func orNA(v string) string {
-	if v == "" {
-		return "n/a"
-	}
-	return v
 }
 
 // resumer is a backend whose agent can end its turn early and be asked to hold its VM again (grok).

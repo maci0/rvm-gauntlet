@@ -1,13 +1,8 @@
 package vm
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
-	"net"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // TestCloseJoinsKeepalive: Close must return only after the keepalive
@@ -15,42 +10,7 @@ import (
 // VM mirrors it. A Close that returned while keepalive still ran would leak one
 // goroutine (and its in-flight SendRequest) per closed connection.
 func TestCloseJoinsKeepalive(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_, key, _ := ed25519.GenerateKey(rand.Reader)
-		signer, _ := ssh.NewSignerFromKey(key)
-		cfg := &ssh.ServerConfig{NoClientAuth: true}
-		cfg.AddHostKey(signer)
-		_, _, reqs, err := ssh.NewServerConn(conn, cfg)
-		if err != nil {
-			return
-		}
-		// Answer keepalives so the loop keeps cycling until Close.
-		for req := range reqs {
-			_ = req.Reply(true, nil)
-		}
-	}()
-	conn, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	cc, _, _, err := ssh.NewClientConn(conn, "test", &ssh.ClientConfig{
-		User:            "t",
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := &VM{ssh: ssh.NewClient(cc, nil, nil), done: make(chan struct{}), kaDone: make(chan struct{})}
+	v := &VM{ssh: rawSSHClient(t, nil), done: make(chan struct{}), kaDone: make(chan struct{})}
 	oldEvery, oldMisses := keepaliveEvery, keepaliveMisses
 	keepaliveEvery, keepaliveMisses = 10*time.Millisecond, 1000
 	defer func() { keepaliveEvery, keepaliveMisses = oldEvery, oldMisses }()

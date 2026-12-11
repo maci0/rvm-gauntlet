@@ -48,10 +48,17 @@ jobs:
           make release VERSION="${GITHUB_REF_NAME#v}"
           # A truncated or stale checksums.txt must not ship.
           (cd dist && sha256sum -c checksums.txt)
+          v="${GITHUB_REF_NAME#v}"
+          # The tag, embedded version string and CHANGELOG section must agree
+          # (CHANGELOG.md header): a lost LDFLAGS stamp ships a binary that calls
+          # itself dev. The runner is linux/amd64, so its release binary runs.
+          got=$("dist/sortie_${v}_linux_amd64" version)
+          if [ "$got" != "sortie $v" ]; then
+            echo "dist/sortie_${v}_linux_amd64 reports '$got', want 'sortie $v'" >&2; exit 1
+          fi
           # SLSA provenance subjects: every asset except the provenance file
           # the generator adds (checksums.txt, which `update` verifies, plus the
           # binaries, LICENSE, THIRD-PARTY and the SBOM it does not list).
-          v="${GITHUB_REF_NAME#v}"
           # sha256sum runs before the encode, so a missing binary fails the
           # step and no empty subjects publish.
           subjects_raw=$(cd dist && sha256sum "sortie_${v}_linux_amd64" "sortie_${v}_linux_arm64" "sortie_${v}_darwin_amd64" "sortie_${v}_darwin_arm64" "sortie_${v}.cdx.json" LICENSE THIRD-PARTY-LICENSES.txt checksums.txt)

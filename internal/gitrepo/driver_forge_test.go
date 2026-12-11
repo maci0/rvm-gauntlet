@@ -2,7 +2,6 @@ package gitrepo
 
 import (
 	"context"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -14,16 +13,9 @@ import (
 // the real local driver on the next key still gets its override.
 func TestDriverOverridesNoForgedLocalLine(t *testing.T) {
 	dir := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	git("init", "-q")
-	git("config", "filter.forge.clean", "echo a\nlocal\tfilter.x.clean=pwn")
-	git("config", "filter.real.clean", "evil-cmd")
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "config", "filter.forge.clean", "echo a\nlocal\tfilter.x.clean=pwn")
+	gitIn(t, dir, "config", "filter.real.clean", "evil-cmd")
 	overrides, _, _ := driverOverrides(context.Background(), []string{"-C", dir, "status"})
 	joined := strings.Join(overrides, " ")
 	if strings.Contains(joined, "filter.x.clean") {

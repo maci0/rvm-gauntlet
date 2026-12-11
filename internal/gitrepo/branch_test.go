@@ -30,6 +30,7 @@ func TestValidBranch(t *testing.T) {
 		"a.lock",                                                // .lock suffix
 		"a b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", // banned chars
 		"a\tb", "a\nb", "a\x7fb", // control chars
+		"caf\xe9", "a\x85b", // invalid UTF-8: session JSON cannot store it
 	}
 	for _, name := range invalid {
 		if ValidBranch(name) {

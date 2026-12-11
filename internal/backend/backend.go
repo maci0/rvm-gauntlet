@@ -11,7 +11,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/maci0/sortie/internal/ntfy"
@@ -65,7 +64,8 @@ type Env struct {
 	Now func() time.Time
 }
 
-// Backend is one kind of machine.
+// Backend is one kind of machine. A backend with a readable failure cause also
+// implements StatusErr(ctx, s) (Status, error), read through StatusErrOf.
 type Backend interface {
 	// Cloud reports whether the machine is a disposable VM held by a cloud agent. Cloud machines get a
 	// release file that ends the agent's turn; a server you own does not.
@@ -78,9 +78,6 @@ type Backend interface {
 	// Status reports the machine's state. status and ls bound it with a one-minute context
 	// (probeTimeout); provisionCloud passes its launch context. Implementations should still return promptly.
 	Status(ctx context.Context, s *session.Session) Status
-	// Backends with a readable failure cause also implement optional
-	// StatusErr(ctx, s) (Status, error), read through StatusErrOf: Status
-	// plus the error that made an Unknown state unreadable.
 	// Release gives the machine back: ends the cloud agent, or nothing for a server you own.
 	Release(ctx context.Context, s *session.Session) error
 }
@@ -103,20 +100,15 @@ func Register(name string, f Factory) {
 	registry[name] = f
 }
 
-var namesOnce sync.Once
-var namesCache []string
-
 // Names lists the registered backends, sorted. The registry only grows in
-// init, so the list is built once on first use; callers get a copy.
+// init, so concurrent reads are safe; callers get a fresh slice.
 func Names() []string {
-	namesOnce.Do(func() {
-		namesCache = make([]string, 0, len(registry))
-		for n := range registry {
-			namesCache = append(namesCache, n)
-		}
-		slices.Sort(namesCache)
-	})
-	return append([]string(nil), namesCache...)
+	names := make([]string, 0, len(registry))
+	for n := range registry {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // New builds the backend called name. An unknown name is quoted (%q, single

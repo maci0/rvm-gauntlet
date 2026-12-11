@@ -22,6 +22,7 @@ import (
 // or the output, all asserted. Quote is POSIX single-quoting, valid in
 // both bash and zsh; bash is the in-tree oracle (see TestRunScript).
 func FuzzRenderVarsQuoting(f *testing.F) {
+	machineOnly(f)
 	add := func(id, dir, repo, branch, workdir, gn, ge, release, a1, a2 string, have, keep, cloud bool) {
 		f.Add(id, dir, repo, branch, workdir, gn, ge, release, a1, a2, have, keep, cloud)
 	}

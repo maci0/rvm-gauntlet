@@ -1,26 +1,26 @@
-package textbound
+package gitrepo
 
 import (
 	"os"
 	"strings"
 )
 
-// SanitizedGitEnv returns os.Environ() without GIT_CONFIG_COUNT/KEY_*/
+// sanitizedGitEnv returns os.Environ() without GIT_CONFIG_COUNT/KEY_*/
 // VALUE_*/PARAMETERS, env config a caller could plant that overrides repo
 // config unseen by the repo listing: an env-only driver would escape driver
-// enumeration (gitrepo), and a planted env could redefine remote.origin.url
-// (session's config read). Kept: GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM (operator
-// configuration, e.g. a global url.insteadOf the remote lookup legitimately
-// applies) and the repo-selection vars (GIT_DIR and peers: the caller asked
-// git to operate there, and the listing reads that repo). With nothing to
-// strip it returns the environ copy unfiltered; callers only set c.Env and
-// never mutate the slice.
-func SanitizedGitEnv() []string {
+// enumeration, and a planted env could redefine remote.origin.url
+// (session's config read, RepoOfDir). Kept: GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM
+// (operator configuration, e.g. a global url.insteadOf the remote lookup
+// legitimately applies) and the repo-selection vars (GIT_DIR and peers: the
+// caller asked git to operate there, and the listing reads that repo). With
+// nothing to strip it returns the environ copy unfiltered; callers only set
+// c.Env and never mutate the slice.
+func sanitizedGitEnv() []string {
 	env := os.Environ()
 	strip := false
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if ASCIIFoldEq(k, "GIT_CONFIG_COUNT") || ASCIIFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
+		if asciiFoldEq(k, "GIT_CONFIG_COUNT") || asciiFoldEq(k, "GIT_CONFIG_PARAMETERS") ||
 			asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_") || asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_") {
 			strip = true
 			break
@@ -32,9 +32,9 @@ func SanitizedGitEnv() []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		// ASCII-only fold (see ASCIIFoldEq).
+		// ASCII-only fold (see asciiFoldEq).
 		switch {
-		case ASCIIFoldEq(k, "GIT_CONFIG_COUNT"), ASCIIFoldEq(k, "GIT_CONFIG_PARAMETERS"):
+		case asciiFoldEq(k, "GIT_CONFIG_COUNT"), asciiFoldEq(k, "GIT_CONFIG_PARAMETERS"):
 			continue
 		case asciiFoldHasPrefix(k, "GIT_CONFIG_KEY_"), asciiFoldHasPrefix(k, "GIT_CONFIG_VALUE_"):
 			continue
@@ -44,11 +44,11 @@ func SanitizedGitEnv() []string {
 	return out
 }
 
-// ASCIIFoldEq reports ASCII-only case-insensitive equality against an
+// asciiFoldEq reports ASCII-only case-insensitive equality against an
 // uppercase want, without allocating: env names are protocol tokens, so
 // Unicode folding (strings.EqualFold, strings.ToUpper: ß≈ss, İ≈i̇) must not
 // invent a match git's ASCII folding would not make.
-func ASCIIFoldEq(s, want string) bool {
+func asciiFoldEq(s, want string) bool {
 	if len(s) != len(want) {
 		return false
 	}
@@ -68,5 +68,5 @@ func asciiFoldHasPrefix(s, want string) bool {
 	if len(s) < len(want) {
 		return false
 	}
-	return ASCIIFoldEq(s[:len(want)], want)
+	return asciiFoldEq(s[:len(want)], want)
 }

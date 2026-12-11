@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maci0/sortie/internal/httpguard"
 	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/textbound"
 )
@@ -306,34 +307,15 @@ func (c *Client) poll(ctx context.Context, topic string) (string, error) {
 }
 
 // pollClient is a copy of base (default defaultHTTPClient) with redirects
-// held to the initial host and scheme, as in the github/grok clients: a
-// redirect off the operator-configured base or an https->http downgrade
-// must not bounce the poll at an internal/metadata endpoint. A test-set
-// CheckRedirect runs first.
+// held to the initial host and scheme: a redirect off the operator-configured
+// base or an https->http downgrade must not bounce the poll at an
+// internal/metadata endpoint.
 func pollClient(base *http.Client) *http.Client {
 	if base == nil {
 		base = defaultHTTPClient
 	}
 	hc := *base
-	prev := base.CheckRedirect
-	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if prev != nil {
-			if err := prev(req, via); err != nil {
-				return err
-			}
-		}
-		if len(via) >= 10 {
-			return errors.New("too many redirects")
-		}
-		first := via[0].URL
-		if req.URL.Host != first.Host {
-			return fmt.Errorf("refusing poll redirect to different host %q", req.URL.Host)
-		}
-		if first.Scheme == "https" && req.URL.Scheme != "https" {
-			return fmt.Errorf("refusing poll redirect downgrade to %q", req.URL.Scheme)
-		}
-		return nil
-	}
+	hc.CheckRedirect = httpguard.SameHost("poll", nil)
 	return &hc
 }
 

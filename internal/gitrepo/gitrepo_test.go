@@ -46,23 +46,14 @@ func TestGitPreservesEdgeSpaces(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "t@e.c"}, {"config", "user.name", "t"}} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "config", "user.email", "t@e.c")
+	gitIn(t, dir, "config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"add", "."}, {"commit", "-qm", "init"}} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "init")
 	top, err := GitCtx(context.Background(), "-C", dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		t.Fatal(err)
@@ -246,9 +237,42 @@ func TestCheck(t *testing.T) {
 	})
 }
 
-// TestGitCtxErrorOmitsRepoPath pins that GitCtx errors name only the git
-// subcommand, never the "-C <repo>" argv (the repo path names the user),
-// and that the stderr snippet has $HOME collapsed.
+// TestCheckAheadBehindConfig: CheckCtx reads the branch state from one
+// porcelain v2 status; a user's status.aheadBehind=false must not hide an
+// unpushed branch from it.
+func TestCheckAheadBehindConfig(t *testing.T) {
+	local := newRepo(t, "git@github.com:maci0/zos.git", "unpushed")
+	inRepo(t, local)
+	gitRun(t, local, "config", "status.aheadBehind", "false")
+	if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "unpushed") {
+		t.Errorf("unpushed Check err = %v, want unpushed refusal", err)
+	}
+}
+
+// TestCheckGoneUpstreamRefused: a branch whose upstream branch was deleted from
+// the remote keeps branch.upstream but loses branch.ab, and the VM's clone of it
+// would fail; CheckCtx refuses it, as rev-parse @{u} did before status carried
+// the state.
+func TestCheckGoneUpstreamRefused(t *testing.T) {
+	local := newRepo(t, "git@github.com:maci0/zos.git", "clean")
+	bare := filepath.Join(filepath.Dir(local), "origin.git")
+	gitRun(t, local, "checkout", "-q", "-b", "gone")
+	gitRun(t, local, "remote", "add", "work", bare)
+	gitRun(t, local, "push", "-q", "-u", "work", "gone")
+	gitRun(t, local, "push", "-q", "work", "--delete", "gone")
+	gitRun(t, local, "fetch", "-q", "--prune", "work")
+	inRepo(t, local)
+	if out := gitRun(t, local, "status", "--porcelain=v2", "--branch"); strings.Contains(out, "# branch.ab") {
+		t.Fatalf("status still reports branch.ab for a gone upstream: %q", out)
+	}
+	if _, err := CheckCtx(context.Background()); err == nil || !strings.Contains(err.Error(), "no upstream") {
+		t.Errorf("gone-upstream Check err = %v, want no-upstream refusal", err)
+	}
+}
+
+// TestGitCtxErrorOmitsRepoPath pins that GitCtx errors name only the git subcommand,
+// never the "-C <repo>" argv (the repo path names the user), and that the stderr
+// snippet has $HOME collapsed.
 func TestGitCtxErrorOmitsRepoPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

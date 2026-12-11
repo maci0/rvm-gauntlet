@@ -1,0 +1,81 @@
+package vm
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/maci0/sortie/internal/sshtest"
+)
+
+func TestPinnedHostKey(t *testing.T) {
+	client, server := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", client)
+	t.Setenv("SORTIE_SSH_KEY", "")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	srv := sshtest.Start(t, client, server)
+
+	khPath := filepath.Join(client, ".ssh", "known_hosts")
+	khBytes, err := os.ReadFile(khPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(string(khBytes))
+	if len(fields) < 3 {
+		t.Fatalf("unexpected known_hosts line: %q", string(khBytes))
+	}
+	hostKey := fields[1] + " " + fields[2]
+
+	// Delete known_hosts completely: pinned HostKey must work without it.
+	if err := os.Remove(khPath); err != nil {
+		t.Fatal(err)
+	}
+
+	c := Conn{ID: "t", Transport: transportSSH, Addr: srv.Addr, User: "tester", HostKey: hostKey}
+	v, err := Probe(context.Background(), c)
+	if err != nil {
+		t.Fatalf("Probe with matching pinned HostKey failed: %v", err)
+	}
+	if out, err := v.OutputCtx(context.Background(), "echo pinned-ok"); err != nil || out != "pinned-ok" {
+		t.Errorf("Output = %q, %v; want pinned-ok", out, err)
+	}
+	v.Close()
+
+	// Mismatched pinned key must fail permanently with errHostKey.
+	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSSH, err := ssh.NewPublicKey(otherPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(otherSSH)))
+	if _, err := Probe(context.Background(), c); !errors.Is(err, errHostKey) {
+		t.Errorf("Probe with wrong pinned HostKey err = %v, want errHostKey", err)
+	}
+}
+
+func TestUsablePubKeyFromFile(t *testing.T) {
+	client, server := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", client)
+	t.Setenv("SORTIE_SSH_KEY", "")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	_ = sshtest.Start(t, client, server)
+
+	pub, err := UsablePubKey()
+	if err != nil {
+		t.Fatalf("UsablePubKey: %v", err)
+	}
+	parts := strings.Fields(pub)
+	if len(parts) != 2 || parts[0] != ssh.KeyAlgoED25519 {
+		t.Errorf("UsablePubKey = %q, want two-field ssh-ed25519 key", pub)
+	}
+}

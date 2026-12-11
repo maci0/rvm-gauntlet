@@ -21,7 +21,7 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
 esac
 tmp_root=${TMPDIR:-${TEMP:-${TMP:-/tmp}}}
 
-# Strip caller GIT_CONFIG_* env config (as textbound.SanitizedGitEnv does):
+# Strip caller GIT_CONFIG_* env config (as internal/gitrepo's sanitizedGitEnv does):
 # an env-defined driver would escape the listing below, and a caller
 # GIT_CONFIG_COUNT would collide with the pins.
 env_list=$(env)

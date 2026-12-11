@@ -12,10 +12,7 @@ import (
 // the policy's own bound: production policies carry Max, so the hint is
 // capped there instead of at the representable-duration ceiling.
 func TestDoCapsRetryAfterAtPolicyMax(t *testing.T) {
-	old := sleep
-	defer func() { sleep = old }()
 	var waits []time.Duration
-	sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
 	boom := errors.New("boom")
 
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -24,7 +21,7 @@ func TestDoCapsRetryAfterAtPolicyMax(t *testing.T) {
 		t.Fatalf("fixture huge = %v, want > 1h", huge)
 	}
 	waits = nil
-	_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Second, Max: 30 * time.Second}, func() error {
+	_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Second, Max: 30 * time.Second, Sleep: record(&waits)}, func() error {
 		return After(boom, huge)
 	})
 	if want := []time.Duration{30 * time.Second}; len(waits) != 1 || waits[0] != want[0] {
@@ -35,7 +32,7 @@ func TestDoCapsRetryAfterAtPolicyMax(t *testing.T) {
 	far := now.Add(365 * 24 * time.Hour)
 	hint := ParseRetryAfter(http.Header{"Retry-After": {far.Format(http.TimeFormat)}}, now)
 	waits = nil
-	_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Second, Max: 30 * time.Second}, func() error {
+	_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Second, Max: 30 * time.Second, Sleep: record(&waits)}, func() error {
 		return After(boom, hint)
 	})
 	if len(waits) != 1 || waits[0] != 30*time.Second {

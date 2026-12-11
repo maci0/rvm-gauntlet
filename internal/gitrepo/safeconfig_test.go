@@ -22,23 +22,14 @@ func TestGitCtxIgnoresRepoLocalFsmonitor(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+sentinel+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "t@e.c"}, {"config", "user.name", "t"}} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "config", "user.email", "t@e.c")
+	gitIn(t, dir, "config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"add", "."}, {"commit", "-qm", "init"}} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "init")
 	// Plant the payload only after the repo exists: setup above must not run it.
 	c := exec.Command("git", "-C", dir, "config", "core.fsmonitor", script)
 	if out, err := c.CombinedOutput(); err != nil {

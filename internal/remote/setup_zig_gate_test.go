@@ -2,6 +2,7 @@ package remote
 
 import (
 	"archive/tar"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -18,8 +19,11 @@ import (
 // pre-extraction listing gate: a good tarball (including internal relative
 // symlinks a real Zig tarball carries) installs, while tarballs with a
 // ../ member, an escaping symlink, or an absolute symlink target are
-// refused before extraction and nothing escapes the staging dir.
+// refused before extraction and nothing escapes the staging dir. The installed
+// tree is compared entry by entry against an independent extraction of the same
+// archive, with a working xz and with a failing one (the -J fallback).
 func TestSetupZigTarGate(t *testing.T) {
+	machineOnly(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test needs a POSIX shell")
 	}
@@ -58,10 +62,10 @@ func TestSetupZigTarGate(t *testing.T) {
 		{top + "/zig", tar.TypeReg, "", "x\n"},
 		{top + "/abs", tar.TypeSymlink, "/etc", ""},
 	}
-	// The gate shells out to tar -tJf/-tvJf/-xJf, so the tarball must be xz.
+	// setup.sh un-xz's the tarball once with `xz -dc`, so it must be xz.
 	// github.com/klauspost/compress is not a dependency and python3 xz would
 	// couple CI to it, so use the system xz binary (skipped above if absent).
-	buildXZ := func(t *testing.T, members []member) (tarPath, sha string) {
+	buildXZ := func(t *testing.T, members []member) (tarPath, plainPath, sha string) {
 		t.Helper()
 		dir := t.TempDir()
 		tarPath = filepath.Join(dir, "zig.tar.xz")
@@ -104,11 +108,11 @@ func TestSetupZigTarGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256(b)
-		return tarPath, hex.EncodeToString(sum[:])
+		return tarPath, plain, hex.EncodeToString(sum[:])
 	}
-	runCase := func(t *testing.T, name string, members []member, wantOK bool) {
+	runCase := func(t *testing.T, name string, members []member, wantOK, xzFails bool) {
 		t.Helper()
-		tarPath, sha := buildXZ(t, members)
+		tarPath, plain, sha := buildXZ(t, members)
 		home := t.TempDir()
 		d := filepath.Join(home, ".sortie", "idz")
 		outside := filepath.Join(home, "outside")
@@ -149,10 +153,16 @@ exit 0
 		if err := os.WriteFile(filepath.Join(work, "build.zig.zon"), []byte(`.minimum_zig_version = "0.13.0",`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		for fileName, body := range map[string]string{
+		stubs := map[string]string{
 			"bin/git": gitStub, "bin/tmux": tmuxStub, "bin/curl": curlStub,
 			"bin/sha256sum": okStub,
-		} {
+		}
+		if xzFails {
+			// A stub shadows the real xz: the install must fall back to `tar -J`
+			// on the tarball, not refuse or read a half-written spool.
+			stubs["bin/xz"] = "#!/bin/bash\nexit 1\n"
+		}
+		for fileName, body := range stubs {
 			if err := os.WriteFile(filepath.Join(d, fileName), []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -183,11 +193,29 @@ exit 0
 			if err != nil {
 				t.Fatalf("%s: setup.sh failed, want install:\n%s", name, out)
 			}
-			if _, serr := os.Stat(filepath.Join(home, ".sortie", "zig", "0.13.0", "zig")); serr != nil {
+			zigDir := filepath.Join(home, ".sortie", "zig", "0.13.0")
+			if _, serr := os.Stat(filepath.Join(zigDir, "zig")); serr != nil {
 				t.Fatalf("%s: zig not installed: %v\nsetup: %s", name, serr, out)
 			}
 			if left, _ := filepath.Glob(filepath.Join(d, "zig-*")); len(left) != 0 {
 				t.Errorf("%s: install left temp files in the session dir: %v", name, left)
+			}
+			if left, _ := filepath.Glob(filepath.Join(home, ".sortie", "zig", ".raw-*")); len(left) != 0 {
+				t.Errorf("%s: install left the un-xz'd spool behind: %v", name, left)
+			}
+			// The un-xz'd spool (or the -J fallback) must feed tar the same tree:
+			// extract the same members from the plain archive independently and
+			// compare every entry, its bytes and its link target.
+			ref := t.TempDir()
+			if rout, rerr := exec.Command("tar", "-xf", plain, "-C", ref, "--strip-components=1",
+				"--no-same-owner", "--no-same-permissions").CombinedOutput(); rerr != nil {
+				t.Fatalf("%s: reference extraction: %v\n%s", name, rerr, rout)
+			}
+			if diff := treeDiff(ref, zigDir); diff != "" {
+				t.Errorf("%s: installed tree differs from the archive:\n%s", name, diff)
+			}
+			if xzFails && !strings.Contains(string(out), "unpacking the Zig tarball with tar -J") {
+				t.Errorf("%s: the failing xz stub did not reach the -J fallback:\n%s", name, out)
 			}
 			return
 		}
@@ -202,8 +230,71 @@ exit 0
 		}
 		_ = callLog
 	}
-	runCase(t, "good", good, true)
-	runCase(t, "evil-link", evilLink, false)
-	runCase(t, "evil-path", evilPath, false)
-	runCase(t, "evil-abslink", evilAbs, false)
+	runCase(t, "good", good, true, false)
+	runCase(t, "good-no-xz", good, true, true)
+	runCase(t, "evil-link", evilLink, false, false)
+	runCase(t, "evil-path", evilPath, false, false)
+	runCase(t, "evil-abslink", evilAbs, false, false)
+}
+
+// treeDiff compares two extracted trees by relative path: the same entries, the same bytes
+// for a file and the same target for a symlink. Empty when equal.
+func treeDiff(want, got string) string {
+	var diffs []string
+	seen := map[string]bool{}
+	walk := func(root string, wantSide bool) error {
+		return filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, rerr := filepath.Rel(root, p)
+			if rerr != nil {
+				return rerr
+			}
+			if rel == "." {
+				return nil
+			}
+			if !wantSide {
+				if !seen[rel] {
+					diffs = append(diffs, rel+": unexpected")
+				}
+				return nil
+			}
+			seen[rel] = true
+			other := filepath.Join(got, rel)
+			gfi, gerr := os.Lstat(other)
+			if gerr != nil {
+				diffs = append(diffs, rel+": missing")
+				return nil
+			}
+			if fi.IsDir() != gfi.IsDir() || (fi.Mode()&os.ModeSymlink != 0) != (gfi.Mode()&os.ModeSymlink != 0) {
+				diffs = append(diffs, rel+": type differs")
+				return nil
+			}
+			if fi.Mode()&os.ModeSymlink != 0 {
+				wantLink, lerr := os.Readlink(p)
+				gotLink, gerr := os.Readlink(other)
+				if lerr != nil || gerr != nil || wantLink != gotLink {
+					diffs = append(diffs, fmt.Sprintf("%s: link %q, got %q", rel, wantLink, gotLink))
+				}
+				return nil
+			}
+			if !fi.Mode().IsRegular() {
+				return nil
+			}
+			wantBody, berr := os.ReadFile(p)
+			gotBody, gerr := os.ReadFile(other)
+			if berr != nil || gerr != nil || !bytes.Equal(wantBody, gotBody) {
+				diffs = append(diffs, fmt.Sprintf("%s: %d bytes, got %d", rel, len(wantBody), len(gotBody)))
+			}
+			return nil
+		})
+	}
+	if err := walk(want, true); err != nil {
+		return fmt.Sprintf("walk %s: %v", want, err)
+	}
+	if err := walk(got, false); err != nil {
+		return fmt.Sprintf("walk %s: %v", got, err)
+	}
+	return strings.Join(diffs, "\n")
 }
