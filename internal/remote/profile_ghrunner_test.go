@@ -120,7 +120,7 @@ func TestGHRunnerJobStartedHook(t *testing.T) {
 		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 	}
 	runner := t.TempDir()
-	for _, p := range []string{"bin/Runner.Listener", ".runner", "_work/r/main.go", "go/pkg/mod/x", ".cache/uv/y", ".local/bin/yamllint"} {
+	for _, p := range []string{"bin/Runner.Listener", ".runner", "_work/r/r/main.go", "_work/r/r/dist/src/a.go", "_work/r/r/.git/HEAD", "_work/_tool/go/bin", "go/pkg/mod/x", ".cache/uv/y", ".local/bin/yamllint"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(runner, p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -131,16 +131,18 @@ func TestGHRunnerJobStartedHook(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(runner, ".sortie-keep"), []byte(".runner\n.sortie-keep\nbin\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Go writes its module cache read-only.
-	if err := os.Chmod(filepath.Join(runner, "go", "pkg", "mod"), 0o555); err != nil {
-		t.Fatal(err)
+	// Go writes its module cache read-only, and a build can leave read-only trees in the workspace.
+	for _, dir := range []string{"go/pkg/mod", "_work/r/r/dist/src"} {
+		if err := os.Chmod(filepath.Join(runner, dir), 0o555); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cmd := exec.Command("bash", filepath.Join(home, "rh", "job-started.sh"))
-	cmd.Env = []string{"HOME=" + runner, "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"HOME=" + runner, "GITHUB_WORKSPACE=" + filepath.Join(runner, "_work", "r", "r"), "PATH=/usr/bin:/bin"}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("hook: %v\n%s", err, out)
 	}
-	for p, want := range map[string]bool{"bin/Runner.Listener": true, ".runner": true, ".sortie-keep": true, "_work/r/main.go": true, "go": false, ".cache": false, ".local": false} {
+	for p, want := range map[string]bool{"bin/Runner.Listener": true, ".runner": true, ".sortie-keep": true, "_work/_tool/go/bin": true, "_work/r/r": true, "_work/r/r/main.go": false, "_work/r/r/dist": false, "_work/r/r/.git": false, "go": false, ".cache": false, ".local": false} {
 		if _, err := os.Stat(filepath.Join(runner, p)); (err == nil) != want {
 			t.Errorf("%s exists = %v, want %v", p, err == nil, want)
 		}

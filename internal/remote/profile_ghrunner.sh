@@ -98,20 +98,24 @@ labels=sortie${GH_RUNNER_LABELS:+,$GH_RUNNER_LABELS}
 
 "${as_runner[@]}" podman pull -q "$RUNNER_IMAGE" >>"$D/run.log" 2>&1
 
-# Job-started hook: a job starts with the runner's home as registration left it, as on a hosted
-# runner, except _work (checkouts, the setup-* tool cache). A non-ephemeral runner otherwise hands
-# one job's ~/go, ~/.cache and the like to the next.
+# Job-started hook: a job starts with an empty workspace and the runner's home as registration left
+# it, as on a hosted runner, except the rest of _work (the setup-* tool cache). A non-ephemeral
+# runner otherwise hands one job's ~/go, ~/.cache or read-only build output to the next. Entries are
+# made writable first: Go writes its module cache read-only, and builds can leave such trees.
 # shellcheck disable=SC2016 # runs in the container
 "${as_runner[@]}" tee "$rhome/job-started.sh" >/dev/null <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 shopt -s dotglob nullglob
+remove() { chmod -R u+w -- "$@"; rm -rf -- "$@"; }
 cd "$HOME"
 for e in *; do
   if [ "$e" = _work ] || grep -qxF -- "$e" .sortie-keep; then continue; fi
-  chmod -R u+w -- "$e" # the Go module cache is read-only
-  rm -rf -- "$e"
+  remove "$e"
 done
+cd "$GITHUB_WORKSPACE"
+set -- *
+[ "$#" -eq 0 ] || remove "$@"
 EOF
 "${as_runner[@]}" chmod 755 "$rhome/job-started.sh"
 
