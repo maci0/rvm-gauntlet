@@ -925,7 +925,7 @@ func sessionDirPath(s *session.Session) string {
 }
 
 // qSessionDir is sessionDirPath quoted for the remote login shell: IDs come from session state
-// and never reach a remote command unquoted. vm.Upload paths stay raw: Upload quotes them.
+// and never reach a remote command unquoted. vm.UploadCtx paths stay raw: it quotes them.
 func qSessionDir(s *session.Session) string { return remote.Path(sessionDirPath(s)) }
 
 // tmuxTarget names the run's tmux session exactly (=), quoted because zsh expands a leading = and the

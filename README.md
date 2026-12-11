@@ -102,7 +102,7 @@ Script profiles run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` wo
 | --- | --- | --- |
 | `grok` | `grok login` | 31 running VMs on SuperGrok, 10 on Premium |
 | `agy` | Antigravity login and local tmux | 15 environments; the agent refuses the tailcat SSH setup |
-| `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum | host-dependent |
+| `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | `provider` | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
 On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and `attach` ask Grok to resume it while a run is active. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:

@@ -239,7 +239,7 @@ func (s *Session) validate() error {
 	if s.Branch != "" && !gitrepo.ValidBranch(s.Branch) {
 		return fmt.Errorf("bad branch")
 	}
-	// A repo path may legally start with a space (see gitrepo.Git), which
+	// A repo path may legally start with a space (see gitrepo.GitCtx), which
 	// IsAbs would call relative; judge absoluteness past leading Unicode
 	// spaces (NBSP/U+3000 padding from a pasted config included).
 	if s.Dir != "" && !filepath.IsAbs(strings.TrimLeftFunc(s.Dir, unicode.IsSpace)) {
