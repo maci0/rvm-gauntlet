@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/retry"
 )
 
 // fakeKeys is an in-memory GitHub deploy-keys store. dropFirst makes the first POST create
@@ -63,7 +65,7 @@ func testClient(t *testing.T, h http.Handler) *Client {
 	apiBase = srv.URL
 	t.Cleanup(func() { apiBase = old })
 	// One attempt: the test drives retries itself, as a caller re-running the launch step would.
-	return &Client{token: "tok", http: srv.Client(), attempts: 1}
+	return &Client{token: "tok", http: srv.Client(), retryPolicy: &retry.Policy{Attempts: 1}}
 }
 
 // TestAddDeployKeyIdempotent proves re-execution safety: running the create twice with the

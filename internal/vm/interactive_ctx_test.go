@@ -7,7 +7,7 @@ import (
 )
 
 // A cancelled ctx must end Interactive at once, not hang on the PTY run:
-// Attach's caller owns the signal ctx (Ctrl-C/SIGTERM), and runCtx's sibling
+// Attach's caller owns the signal ctx (Ctrl-C/SIGTERM), and RunCtx's sibling
 // contract is that ctx ending closes the connection. The entry check pins
 // the already-cancelled half without needing a terminal.
 func TestInteractiveCancelledCtx(t *testing.T) {

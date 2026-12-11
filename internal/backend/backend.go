@@ -11,7 +11,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/maci0/sortie/internal/ntfy"
@@ -101,20 +100,15 @@ func Register(name string, f Factory) {
 	registry[name] = f
 }
 
-var namesOnce sync.Once
-var namesCache []string
-
 // Names lists the registered backends, sorted. The registry only grows in
-// init, so the list is built once on first use; callers get a copy.
+// init, so concurrent reads are safe; callers get a fresh slice.
 func Names() []string {
-	namesOnce.Do(func() {
-		namesCache = make([]string, 0, len(registry))
-		for n := range registry {
-			namesCache = append(namesCache, n)
-		}
-		slices.Sort(namesCache)
-	})
-	return append([]string(nil), namesCache...)
+	names := make([]string, 0, len(registry))
+	for n := range registry {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // New builds the backend called name. An unknown name is quoted (%q, single

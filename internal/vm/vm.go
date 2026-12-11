@@ -742,11 +742,12 @@ func (c cappedWriter) Write(p []byte) (int, error) {
 	return written, err
 }
 
-// runCtx runs cmd through the remote login shell. SSH sessions have no context: cancelling ctx
-// closes the whole connection (v.Close), the only teardown that unblocks a Run whose peer ignores
-// a channel close. ctx callers therefore own a connection per bounded run (every caller here
-// dials per operation) and must not reuse v after a cancelled run.
-func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
+// RunCtx runs cmd through the remote login shell, bounded by ctx. SSH sessions have no
+// context: cancelling ctx closes the whole connection (v.Close), the only teardown that
+// unblocks a Run whose peer ignores a channel close. ctx callers therefore own a connection
+// per bounded run (every caller here dials per operation) and must not reuse v after a
+// cancelled run.
+func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -768,12 +769,6 @@ func (v *VM) runCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, st
 	return err
 }
 
-// RunCtx runs cmd through the remote login shell, bounded by ctx: cancelling ctx closes
-// the whole connection (see runCtx), so v is unusable after a cancelled run.
-func (v *VM) RunCtx(ctx context.Context, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
-	return v.runCtx(ctx, cmd, stdin, stdout, stderr)
-}
-
 // OutputCtx runs cmd bounded by ctx and by boundedRunBytes of captured output, returning
 // stdout with the trailing newline removed (TrimSpace would strip a legitimate leading or
 // trailing space from values such as a git tree-ish line, and hide a leading-space path).
@@ -784,7 +779,7 @@ func (v *VM) OutputCtx(ctx context.Context, cmd string) (string, error) {
 	budget.rem.Store(boundedRunBytes)
 	var overflow atomic.Bool
 	var out, errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
+	if err := v.RunCtx(ctx, cmd, nil, cappedWriter{w: &out, budget: budget, overflow: &overflow}, cappedWriter{w: &errb, budget: budget, overflow: &overflow}); err != nil {
 		// Omit the command text: it embeds paths (workdir, ~/.sortie/ID)
 		// and args, and the error reaches shareable stderr/bug reports.
 		// Remote stderr gets $HOME collapsed (as in gitrepo.GitCtx).
@@ -821,7 +816,7 @@ func (v *VM) UploadCtx(ctx context.Context, path string, mode os.FileMode, r io.
 	budget := &byteBudget{}
 	budget.rem.Store(boundedRunBytes)
 	var errb bytes.Buffer
-	if err := v.runCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
+	if err := v.RunCtx(ctx, cmd, r, io.Discard, cappedWriter{w: &errb, budget: budget}); err != nil {
 		// Remove the temp a failed upload (broken pipe mid-cat, chmod/mv
 		// failure) leaves in the session dir, and report a failed removal
 		// too. Fresh context: ctx may have expired (often why the upload
@@ -900,30 +895,20 @@ func (v *VM) UploadVerifiedCtx(ctx context.Context, local, dst string, mode os.F
 var ErrLost = errors.New("connection to the VM lost")
 
 // hasBadTermChars reports whether s cannot be a terminfo name: invalid
-// UTF-8, a control or invisible format rune (textbound.HasControl), or any
-// Unicode whitespace (unicode.IsSpace: NBSP, U+202F, U+3000, U+0085 too, so
-// "xterm<NBSP>foo" falls back like "xterm foo", matching the help's
+// UTF-8, a control or invisible format rune (textbound.HasControl, which
+// covers every control rune: category Cc is exactly r<0x20 and 0x7f..0x9f),
+// or any Unicode whitespace (unicode.IsSpace: NBSP, U+202F, U+3000, U+0085
+// too, so "xterm<NBSP>foo" falls back like "xterm foo", matching the help's
 // "containing whitespace/controls").
 func hasBadTermChars(s string) bool {
-	if !utf8.ValidString(s) {
-		return true
-	}
-	if textbound.HasControl(s) {
-		return true
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
-			return true
-		}
-	}
-	return false
+	return !utf8.ValidString(s) || textbound.HasControl(s) || strings.ContainsFunc(s, unicode.IsSpace)
 }
 
 // Interactive runs cmd on a remote PTY wired to this terminal in raw mode, forwarding resizes. It returns
 // nil only when the remote command exits 0 (a tmux detach included); a nonzero remote exit is
 // returned as *ssh.ExitError so callers map it to their own exit status, and ErrLost when the
 // connection drops. ctx ending (Ctrl-C/SIGTERM, or the Attach caller's cancel) closes the
-// connection like runCtx, so a hung peer cannot pin the session; the error then wraps ctx.Err()
+// connection like RunCtx, so a hung peer cannot pin the session; the error then wraps ctx.Err()
 // (Main maps it to 130) instead of ErrLost.
 func (v *VM) Interactive(ctx context.Context, cmd string) error {
 	if err := ctx.Err(); err != nil {

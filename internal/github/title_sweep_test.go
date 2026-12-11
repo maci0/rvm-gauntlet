@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maci0/sortie/internal/retry"
 )
 
 // sweepFake serves a deploy-key list and deletes by id.
@@ -51,7 +53,7 @@ func TestDeleteDeployKeysByTitleSweep(t *testing.T) {
 	old := apiBase
 	apiBase = srv.URL
 	defer func() { apiBase = old }()
-	c := &Client{token: "tok", http: srv.Client(), attempts: 1}
+	c := &Client{token: "tok", http: srv.Client(), retryPolicy: &retry.Policy{Attempts: 1}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	const title = "sortie 1207-120000"

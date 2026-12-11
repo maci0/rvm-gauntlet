@@ -161,9 +161,7 @@ func (a *App) cmdHelp(cmd string) {
 	}
 	fmt.Fprint(a.Out, usageHeader)
 	switch cmd {
-	case "up":
-		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
-	case "doctor":
+	case "up", "doctor":
 		fmt.Fprintf(a.Out, text, strings.Join(backend.Names(), ", "), defaultBackend, strings.Join(launchProfiles(), ", "))
 	default:
 		fmt.Fprint(a.Out, text)

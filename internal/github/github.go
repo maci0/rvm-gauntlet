@@ -86,10 +86,9 @@ func TokenCtx(ctx context.Context) (string, error) {
 type Client struct {
 	token string
 	http  *http.Client
-	// attempts overrides the retry count for safe methods in tests; 0 uses retry.Network.
-	attempts int
 	// retryPolicy overrides the whole backoff policy in tests (e.g. a
-	// millisecond Base instead of Network's real waits); nil uses retry.Network.
+	// millisecond Base instead of Network's real waits, or one attempt);
+	// nil uses retry.Network.
 	retryPolicy *retry.Policy
 	// trustedHosts overrides the download allowlist; tests only, never set in production.
 	trustedHosts map[string]bool
@@ -151,8 +150,8 @@ func (c *Client) WithSleep(sleep func(ctx context.Context, d time.Duration) erro
 }
 
 // policy returns the client's retry policy with its sleep applied. A
-// test-set retryPolicy wins wholesale (attempts included) but takes the
-// client's sleep unless it carries its own.
+// test-set retryPolicy wins wholesale but takes the client's sleep unless it
+// carries its own.
 func (c *Client) policy() retry.Policy {
 	if c.retryPolicy != nil {
 		p := *c.retryPolicy
@@ -162,9 +161,6 @@ func (c *Client) policy() retry.Policy {
 		return p
 	}
 	p := retry.Network
-	if c.attempts > 0 {
-		p.Attempts = c.attempts
-	}
 	p.Sleep = c.sleep
 	return p
 }
