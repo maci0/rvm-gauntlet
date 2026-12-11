@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/maci0/sortie/internal/backend"
 	"github.com/maci0/sortie/internal/execctx"
@@ -921,6 +922,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 		targets = []*session.Session{s}
 	}
 	gh := ghLazy{app: a}
+	keys := &keySweep{}
 	var errs []error
 	removed := []string{}
 	for _, s := range targets {
@@ -929,7 +931,7 @@ func (a *App) remove(ctx context.Context, args []string) error {
 			errs = append(errs, fmt.Errorf("session %s: deploy key %d cannot be deleted without a GitHub token: %w (nothing was removed)", s.ID, s.DeployKeyID, gh.cause))
 			continue
 		}
-		if err := a.removeOne(ctx, s, client, *force); err != nil {
+		if err := a.removeOne(ctx, s, client, *force, keys); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
 		} else {
 			removed = append(removed, s.ID)
@@ -1002,6 +1004,7 @@ func (a *App) prune(ctx context.Context) error {
 	removed := []string{}
 	var errs []error
 	gh := ghLazy{app: a}
+	keys := &keySweep{}
 	for i, s := range sessions {
 		err := probeErrs[i]
 		if err == nil && stopped[i] {
@@ -1009,7 +1012,7 @@ func (a *App) prune(ctx context.Context) error {
 			if s.DeployKeyID != 0 && client == nil {
 				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", gh.cause)
 			} else {
-				err = a.forgetSession(ctx, s, client)
+				err = a.forgetSession(ctx, s, client, keys)
 			}
 			if err == nil {
 				removed = append(removed, s.ID)
@@ -1081,7 +1084,7 @@ func ensureLogDir(logDir string) error {
 // removeOne saves the run log locally, refuses to drop unpushed work, wipes
 // the session from the machine, releases it, deletes the deploy key and
 // forgets the session. State goes last, so a failed step can be retried.
-func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool) error {
+func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool, keys *keySweep) error {
 	b, err := backendFor(s)
 	if err != nil {
 		return err
@@ -1129,7 +1132,7 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err := b.Release(ctx, s); err != nil {
 		return fmt.Errorf("release: %w", err)
 	}
-	return a.forgetSession(ctx, s, gh)
+	return a.forgetSession(ctx, s, gh, keys)
 }
 
 // recordUnverifiedDrop fsyncs a dropped-work record for s before Release
@@ -1148,18 +1151,53 @@ func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) er
 	return nil
 }
 
-func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client) error {
-	if s.DeployKeyID != 0 {
-		if err := gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
-			return fmt.Errorf("deploy key: %w", err)
+// keySweep deletes removed sessions' deploy keys, listing each repo's key set
+// once per command instead of once per session: rm --all and prune over N
+// sessions made N listings, each O(every key in the repo). Titles are unique
+// per session and only sessions doomed before the listing are swept, so one
+// snapshot per repo stays correct; a key deleted out from under it 404s, which
+// DeleteDeployKey counts as deleted.
+type keySweep struct {
+	byTitle map[string]map[string][]int64 // repo -> NFC title -> ids
+}
+
+// titleIDs returns the ids titled title in repo, listing repo on first use.
+func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title string) ([]int64, error) {
+	byTitle, ok := k.byTitle[repo]
+	if !ok {
+		var err error
+		if byTitle, err = gh.DeployKeyIDsByTitle(ctx, repo); err != nil {
+			return nil, err
 		}
+		if k.byTitle == nil {
+			k.byTitle = map[string]map[string][]int64{}
+		}
+		k.byTitle[repo] = byTitle
 	}
-	// Sweep by session title too: a kill between the create POST and
-	// saving its ID strands an unrecorded write key, and a racing retry
-	// may have created a second under the same title. Idempotent.
+	return byTitle[title], nil
+}
+
+func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client, keys *keySweep) error {
+	// Sweep by session title, not only the recorded id: a kill between the
+	// create POST and saving its ID strands an unrecorded write key, and a
+	// racing retry may have created a second under the same title. The sweep
+	// covers the recorded id when the list shows it, so that id is deleted
+	// only when it is missing (a key retitled by hand).
 	if s.Gauntlet() && gh != nil {
-		if _, err := gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
+		title := "sortie " + s.ID
+		ids, err := keys.titleIDs(ctx, gh, s.Repo, norm.NFC.String(title))
+		if err != nil {
 			return fmt.Errorf("deploy key sweep: %w", err)
+		}
+		for _, id := range ids {
+			if err := gh.DeleteDeployKey(ctx, s.Repo, id); err != nil {
+				return fmt.Errorf("deploy key sweep: %w", err)
+			}
+		}
+		if s.DeployKeyID != 0 && !slices.Contains(ids, s.DeployKeyID) {
+			if err := gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
+				return fmt.Errorf("deploy key: %w", err)
+			}
 		}
 	} else if s.Gauntlet() {
 		// Callers refuse a recorded DeployKeyID without a client, so only an unrecorded key can remain.

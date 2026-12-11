@@ -874,6 +874,27 @@ func (c *Client) DeleteDeployKeysByTitle(ctx context.Context, repo, title string
 	return n, nil
 }
 
+// DeployKeyIDsByTitle returns repo's deploy keys grouped by NFC-normalized
+// title, from one listing. A sweep of N sessions calling
+// DeleteDeployKeysByTitle per session would list the repo's whole key set N
+// times, each listing as large as the keys every launch left behind.
+func (c *Client) DeployKeyIDsByTitle(ctx context.Context, repo string) (map[string][]int64, error) {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := c.listDeployKeys(ctx, esc, repo, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]int64, len(keys))
+	for _, k := range keys {
+		title := norm.NFC.String(k.Title)
+		out[title] = append(out[title], k.ID)
+	}
+	return out, nil
+}
+
 // DeleteDeployKey removes a deploy key; one that is already gone counts as deleted.
 func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) error {
 	esc, err := repoEscaped(repo)
