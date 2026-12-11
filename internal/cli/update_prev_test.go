@@ -7,20 +7,26 @@ import (
 	"time"
 )
 
-// TestReplaceFileKeepsPrevious pins docs/recovery.md's bad-release
-// recovery: update keeps the replaced binary as dst+".prev" (replaced
-// each update), so a bad release rolls back without a re-download. A
-// failed replace leaves dst intact.
-func TestReplaceFileKeepsPrevious(t *testing.T) {
+// replaceFixture writes the update pair for replaceFileAt: src holds new-binary, dst old-binary.
+func replaceFixture(t *testing.T) (src, dst string) {
+	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join(dir, "src")
-	dst := filepath.Join(dir, "sortie")
+	src, dst = filepath.Join(dir, "src"), filepath.Join(dir, "sortie")
 	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return src, dst
+}
+
+// TestReplaceFileKeepsPrevious pins docs/recovery.md's bad-release
+// recovery: update keeps the replaced binary as dst+".prev" (replaced
+// each update), so a bad release rolls back without a re-download. A
+// failed replace leaves dst intact.
+func TestReplaceFileKeepsPrevious(t *testing.T) {
+	src, dst := replaceFixture(t)
 	if kept, err := replaceFileAt(src, dst, time.Time{}); err != nil || !kept {
 		t.Fatalf("replaceFile = kept %v, err %v; want kept=true, err=nil", kept, err)
 	}
@@ -54,15 +60,7 @@ func TestReplaceFileKeepsPrevious(t *testing.T) {
 // same-bytes guard the rerun hard-links the just-installed binary over
 // .prev, destroying the only rollback copy.
 func TestReplaceFileRerunSameBinary(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src")
-	dst := filepath.Join(dir, "sortie")
-	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	src, dst := replaceFixture(t)
 	if _, err := replaceFileAt(src, dst, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -79,15 +77,7 @@ func TestReplaceFileRerunSameBinary(t *testing.T) {
 
 // TestReplaceFilePrevFailureFailsClosed: an unusable .prev fails closed.
 func TestReplaceFilePrevFailureFailsClosed(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src")
-	dst := filepath.Join(dir, "sortie")
-	if err := os.WriteFile(src, []byte("new-binary"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dst, []byte("old-binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	src, dst := replaceFixture(t)
 	prev := dst + ".prev"
 	if err := os.Mkdir(prev, 0o755); err != nil {
 		t.Fatal(err)

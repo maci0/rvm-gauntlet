@@ -11,15 +11,18 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// stubTmux writes an executable `tmux` stub honouring exit codes: absent
-// session exits 1, any other failure exits 2 with stderr text.
+// stubTmux writes an executable `tmux` stub honouring exit codes: an existing session exits 0, an
+// absent one 1, any other failure 2 with stderr text.
 func stubTmux(t *testing.T, exit int) {
 	t.Helper()
 	dir := t.TempDir()
 	script := "#!/bin/sh\n"
-	if exit == 1 {
+	switch exit {
+	case 0:
+		script += "exit 0\n"
+	case 1:
 		script += "exit 1\n"
-	} else {
+	default:
 		script += "echo 'no server running' >&2\nexit 2\n"
 	}
 	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o755); err != nil {

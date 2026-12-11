@@ -83,18 +83,12 @@ func TestUsageErrors(t *testing.T) {
 
 // doctor -h/--help must not run checks.
 func TestDoctorHelpNoChecks(t *testing.T) {
-	// Single-dash -help (Go flag spelling) helps on hand-parsed commands too.
-	for _, args := range [][]string{{"doctor", "-help"}, {"ls", "-help"}, {"attach", "-help"}, {"ssh", "-help"}, {"version", "-help"}} {
-		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
-		if err := app.dispatch(context.Background(), args); err != nil {
-			t.Errorf("%v: %v", args, err)
-		}
-		if app.Out.(*bytes.Buffer).Len() == 0 {
-			t.Errorf("%v: nothing on stdout", args)
-		}
-	}
-	// Help after flags on doctor; a -h after "--" stays an operand.
-	for _, args := range [][]string{{"doctor", "--backend=ssh", "-h"}, {"doctor", "--backend=ssh", "--help"}, {"doctor", "--backend=ssh", "-help"}} {
+	// Single-dash -help (Go flag spelling) helps on hand-parsed commands too, and so does a help
+	// flag after doctor's own flags.
+	for _, args := range [][]string{
+		{"doctor", "-help"}, {"ls", "-help"}, {"attach", "-help"}, {"ssh", "-help"}, {"version", "-help"},
+		{"doctor", "--backend=ssh", "-h"}, {"doctor", "--backend=ssh", "--help"}, {"doctor", "--backend=ssh", "-help"},
+	} {
 		app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 		if err := app.dispatch(context.Background(), args); err != nil {
 			t.Errorf("%v: %v", args, err)

@@ -37,22 +37,17 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func newFixture(t *testing.T) *fixture {
+// noGhStub points HOME at a temp dir whose PATH starts with a failing gh, and clears the token
+// environment: an ambient GH_TOKEN (maintainer shell, CI secrets) would call api.github.com for
+// real, and a real gh probes the host keyring under a temp HOME, costing its 30s tokenTimeout
+// (flaky under go test). TokenCtx then fails fast with no gh, slow gh, or logged-in gh. Returns HOME.
+func noGhStub(t *testing.T) string {
 	t.Helper()
-	client, server, work := t.TempDir(), t.TempDir(), t.TempDir()
-	t.Setenv("HOME", client)
-	// No GitHub token, no gh fallback: an ambient GH_TOKEN (maintainer
-	// shell, CI secrets) would make rm's deploy-key sweep call
-	// api.github.com for real, and a hanging gh costs its 30s timeout (a
-	// real gh probes the host keyring under a temp HOME, flaky under go
-	// test). A failing gh stub first on PATH makes TokenCtx fail fast with
-	// no gh, slow gh, or logged-in gh. Fixture sessions carry no
-	// DeployKeyID, so rm needs no token client.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	t.Setenv("SORTIE_SSH_KEY", "")
-	t.Setenv("SSH_AUTH_SOCK", "")
-	ghBin := filepath.Join(client, "bin")
+	ghBin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(ghBin, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +55,16 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return home
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	client := noGhStub(t)
+	server, work := t.TempDir(), t.TempDir()
+	// Fixture sessions carry no DeployKeyID, so rm needs no token client.
+	t.Setenv("SORTIE_SSH_KEY", "")
+	t.Setenv("SSH_AUTH_SOCK", "")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	srv := sshtest.Start(t, client, server)
 

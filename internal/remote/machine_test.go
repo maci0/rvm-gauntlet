@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -37,6 +38,42 @@ func setupSession(t *testing.T, home, binDir, id string, v Vars) (dir string, se
 		cmd.Env = []string{"HOME=" + home, "PATH=" + binDir + ":/usr/bin:/bin"}
 		_, err := cmd.CombinedOutput()
 		return err
+	}
+}
+
+// sourceRepo makes a git repo at home/src, with a committed pkg/file, for a git stub to clone in
+// place of GitHub, and returns home and the repo path.
+func sourceRepo(t *testing.T) (home, src string) {
+	t.Helper()
+	home = t.TempDir()
+	src = filepath.Join(home, "src")
+	if err := os.MkdirAll(filepath.Join(src, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-C", src}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(src, "pkg", "file"), []byte("content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	return home, src
+}
+
+// noCloneTemp fails if the session dir still holds a clone temp.
+func noCloneTemp(t *testing.T, dir string) {
+	t.Helper()
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "clone-") {
+			t.Errorf("leftover clone temp %q in session dir", e.Name())
+		}
 	}
 }
 

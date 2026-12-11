@@ -3,7 +3,6 @@ package backend
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,14 +12,10 @@ import (
 // A long agy log must not be read whole on every Status poll: the tail
 // window bounds the read and keeps the refusal markers.
 func TestAgyLogTailBoundsRead(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", dir)
+	agyCacheDir(t)
 	id := "20260701-000000"
 	pad := bytes.Repeat([]byte("x"), (1<<20)+4096)
 	log := append(append([]byte{}, pad...), []byte("\nRESOURCE_EXHAUSTED refused\n")...)
-	if err := os.MkdirAll(filepath.Join(dir, "sortie", "agy"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(agyLogPath(&session.Session{ID: id}), log, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -35,10 +30,6 @@ func TestAgyLogTailBoundsRead(t *testing.T) {
 		t.Fatal("tail lost the refusal marker at the end of the log")
 	}
 	// Short log reads whole.
-	short := filepath.Join(dir, "short")
-	if err := os.MkdirAll(short, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(agyLogPath(&session.Session{ID: "short1"}), []byte("Failed to send message\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

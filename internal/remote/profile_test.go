@@ -92,10 +92,19 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 
 // stubDir writes executable shell stubs (name -> body) into a temp dir for PATH.
 func stubDir(t *testing.T, stubs map[string]string) string {
+	return stubDirWith(t, "#!/bin/sh\n", stubs)
+}
+
+// bashStubDir is stubDir for a body that needs bash (${@: -1}, arrays).
+func bashStubDir(t *testing.T, stubs map[string]string) string {
+	return stubDirWith(t, "#!/bin/bash\n", stubs)
+}
+
+func stubDirWith(t *testing.T, shebang string, stubs map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(shebang+body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

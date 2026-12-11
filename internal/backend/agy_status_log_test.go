@@ -3,7 +3,6 @@ package backend
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/maci0/sortie/internal/session"
@@ -17,17 +16,8 @@ import (
 func TestAgyStatusLogClassification(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	a := agy{}
-	// tmux stub: session always present (exit 0).
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	if err := os.MkdirAll(filepath.Join(cache, "sortie", "agy"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	stubTmux(t, 0)
+	agyCacheDir(t)
 	writeLog := func(body string) {
 		t.Helper()
 		if err := os.WriteFile(agyLogPath(s), []byte(body), 0o600); err != nil {
@@ -69,11 +59,7 @@ func TestAgyReleaseAbsentSessionRemovesLog(t *testing.T) {
 	s := &session.Session{ID: "1207-150000"}
 	a := agy{}
 	stubTmux(t, 1) // has-session exits 1: absent
-	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	if err := os.MkdirAll(filepath.Join(cache, "sortie", "agy"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	agyCacheDir(t)
 	if err := os.WriteFile(agyLogPath(s), []byte("RESOURCE_EXHAUSTED\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +71,7 @@ func TestAgyReleaseAbsentSessionRemovesLog(t *testing.T) {
 	}
 	// kill-session path: the stub exits 0 for every call, so has-session and
 	// kill-session both pass.
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
+	stubTmux(t, 0)
 	if err := os.WriteFile(agyLogPath(s), []byte("old\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

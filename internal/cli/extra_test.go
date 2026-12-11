@@ -51,21 +51,7 @@ func TestDoctorRejectsGauntletFlagsAndUnknownBackend(t *testing.T) {
 }
 
 func TestDoctorReportsFailuresWithoutRepo(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// Stub gh like newFixture: doctor resolves a token via gh, and the
-	// real gh can burn the 30s tokenTimeout probing the host keyring
-	// under a temp HOME.
-	ghStub := filepath.Join(home, "bin")
-	if err := os.MkdirAll(ghStub, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ghStub, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", ghStub+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GH_TOKEN", "")
-	t.Setenv("GITHUB_TOKEN", "")
+	noGhStub(t)
 	t.Setenv("SORTIE_BACKEND", "")
 	// no key, no microagent config, no token, outside a repo (warn only): doctor must exit 1 via exitCode
 	dir := t.TempDir()
@@ -220,18 +206,7 @@ func TestWipeCmdCloudVsLocal(t *testing.T) {
 // the GitHub token, microagent config and git identity, and it fails
 // outside a clean repo as up does.
 func TestDoctorFollowsProfile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	bin := filepath.Join(home, "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GH_TOKEN", "")
-	t.Setenv("GITHUB_TOKEN", "")
+	noGhStub(t)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Chdir(t.TempDir())
 	doctor := func(args ...string) string {

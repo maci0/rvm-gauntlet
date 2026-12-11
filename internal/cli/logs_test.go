@@ -18,18 +18,26 @@ import (
 // long-running remote command and a cancellable ctx reach the cancel
 // branch hermetically (the fake server's exec does not use os.Stdin).
 
-// A command that finishes normally returns through streamCmd's done
-// channel (not the cancel branch), its output lands on the app writers,
-// and a nonzero remote exit surfaces as an error.
-func TestStreamCmdRunsToCompletion(t *testing.T) {
+// streamCmdFixture starts an in-process SSH server and returns an app writing to out, plus a
+// session on that server.
+func streamCmdFixture(t *testing.T) (app *App, s *session.Session, out *bytes.Buffer) {
+	t.Helper()
 	client, server := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", client)
 	t.Setenv("SORTIE_SSH_KEY", "")
 	t.Setenv("SSH_AUTH_SOCK", "")
 	srv := sshtest.Start(t, client, server)
-	s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
-	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
-	app := &App{Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+	s = &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
+	out = &bytes.Buffer{}
+	app = &App{Out: out, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
+	return app, s, out
+}
+
+// A command that finishes normally returns through streamCmd's done
+// channel (not the cancel branch), its output lands on the app writers,
+// and a nonzero remote exit surfaces as an error.
+func TestStreamCmdRunsToCompletion(t *testing.T) {
+	app, s, out := streamCmdFixture(t)
 	if err := app.streamCmd(context.Background(), s, "echo hello-stream"); err != nil {
 		t.Fatalf("streamCmd echo = %v", err)
 	}
@@ -49,14 +57,7 @@ func TestStreamCmdRunsToCompletion(t *testing.T) {
 // the sleep itself, so the test server's kill-on-hangup reaps it instead
 // of orphaning a grandchild holding the output pipe.
 func TestStreamCmdCancel(t *testing.T) {
-	client, server := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", client)
-	t.Setenv("SORTIE_SSH_KEY", "")
-	t.Setenv("SSH_AUTH_SOCK", "")
-	srv := sshtest.Start(t, client, server)
-	s := &session.Session{ID: "1207-150000", Backend: "ssh", Transport: session.TransportSSH, Addr: srv.Addr, User: "tester"}
-	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
-	app := &App{Out: out, Err: errb, Store: session.Store{Dir: t.TempDir()}}
+	app, s, _ := streamCmdFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		time.Sleep(200 * time.Millisecond)
