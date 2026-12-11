@@ -2,6 +2,8 @@
 
 Runs one ephemeral self-hosted runner from the official `ghcr.io/actions/actions-runner` image, pinned by digest, in a rootless Podman container (crun) owned by the unprivileged `sortie-runner` user. Job code gets root inside the container (so `sudo` works) but cannot reach the login user's home, `~/.sortie`, host sudo, or Docker. The container network is slirp4netns: outbound only, no host loopback.
 
+The container installs `build-essential`, `make`, `pkg-config`, `jq`, `zip`, `unzip`, `xz-utils`, `file`, `python3` with `venv` and `pip`, `pipx` and `shellcheck` with apt before it registers, so typical `ubuntu-24.04` jobs run; jobs that need Docker fail.
+
 Needs Linux x86_64 with root or passwordless sudo. The profile installs `podman`, `crun`, `uidmap`, `slirp4netns` and `fuse-overlayfs` with apt-get when missing, creates `sortie-runner`, and creates its `/run/user/UID` itself, since Grok VMs run without systemd. Without systemd there are no cgroup limits, so a job can use the whole machine.
 
 Create a registration token (valid one hour) and start the runner:

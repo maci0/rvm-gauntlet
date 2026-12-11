@@ -72,7 +72,7 @@ func TestGHRunnerProfileRun(t *testing.T) {
 	if strings.Contains(string(argv), "AAATOKEN123") {
 		t.Error("token on podman's argv")
 	}
-	for _, want := range []string{"--runtime crun", "--name sortie-sess1", "https://github.com/o/r sortie-sess1 sortie,gpu,big --ephemeral --runnergroup ci"} {
+	for _, want := range []string{"--runtime crun", "--name sortie-sess1", "https://github.com/o/r sortie-sess1 sortie,gpu,big build-essential ", " shellcheck --ephemeral --runnergroup ci\n"} {
 		if !strings.Contains(string(argv), want) {
 			t.Errorf("argv %q lacks %q", argv, want)
 		}
@@ -99,7 +99,7 @@ func TestGHRunnerProfileEphemeral(t *testing.T) {
 		if r.code != 0 || err != nil {
 			t.Fatalf("%q: exit %d stderr %q (argv err %v)", tc.value, r.code, r.stderr, err)
 		}
-		if got := strings.Contains(string(argv), " sortie --ephemeral"); got != tc.want {
+		if got := strings.Contains(string(argv), " --ephemeral"); got != tc.want {
 			t.Errorf("%q: argv %q, want --ephemeral %v", tc.value, argv, tc.want)
 		}
 	}

@@ -47,6 +47,9 @@ fi
 
 # ghcr.io/actions/actions-runner:2.339.0, index digest from the registry (2026-12-12).
 RUNNER_IMAGE=ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+# Tools GitHub's ubuntu-24.04 image has and this image lacks, installed in the container before
+# registering: enough for make, cgo/-race, python venvs, pipx and shellcheck jobs. Not Docker.
+RUNNER_PACKAGES="build-essential make pkg-config jq zip unzip xz-utils file python3 python3-venv python3-pip pipx shellcheck"
 RUNNER_USER=sortie-runner
 STOP_TIMEOUT=30
 D=$PWD
@@ -88,10 +91,11 @@ labels=sortie${GH_RUNNER_LABELS:+,$GH_RUNNER_LABELS}
 
 "${as_runner[@]}" podman pull -q "$RUNNER_IMAGE" >>"$D/run.log" 2>&1
 
-# The token arrives on stdin and lives in a shell variable until exec, so run.sh and the job it
-# runs inherit neither it nor stdin.
+# $packages is split on spaces on purpose. The token arrives on stdin and lives in a shell variable
+# until exec, so run.sh and the job it runs inherit neither.
 # shellcheck disable=SC2016 # expanded by the container's bash
-inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3; shift 3
+inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3 packages=$4; shift 4
+sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $packages >/dev/null || exit 1
 ./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
 unset t; exec ./run.sh'
 
@@ -102,7 +106,7 @@ stopped='' pid=''
 stop() { "${as_runner[@]}" podman stop -t "$STOP_TIMEOUT" "$name" >>"$D/run.log" 2>&1 || true; }
 trap 'stopped=1; [ -z "$pid" ] || stop' TERM HUP INT
 printf '%s\n' "$GH_RUNNER_TOKEN" | "${as_runner[@]}" podman run --rm -i --replace --init --name "$name" \
-  --runtime crun --stop-signal SIGINT "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "${ephemeral[@]}" "$@" \
+  --runtime crun --stop-signal SIGINT "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$RUNNER_PACKAGES" "${ephemeral[@]}" "$@" \
   >>"$D/run.log" 2>&1 &
 pid=$!
 unset GH_RUNNER_TOKEN
