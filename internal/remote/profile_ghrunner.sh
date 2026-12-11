@@ -12,7 +12,7 @@
 #                                  Piped to the container's stdin, never on this machine's argv.
 #   GH_RUNNER_LABELS     optional  extra labels, comma list; `sortie` is always added
 #   GH_RUNNER_EPHEMERAL  optional  1 (default): one job, then the runner deregisters and exits;
-#                                  0: jobs until stopped, files persisting between them
+#                                  0: jobs until stopped, each from a cleaned home
 #
 # A stop (rm's TERM, tmux's HUP) stops the container; the runner stays registered offline (an
 # ephemeral one only if it took no job) until deleted on GitHub.
