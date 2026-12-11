@@ -36,6 +36,7 @@ publish a tag with no section here.
 - Provider `provision` on a session that already records handle and address is a no-op, so a replay after an ambiguous failure cannot ask the plugin for a second machine; a plugin that breaks the stdout contract reports the protocol error beside its exit status.
 - `agy` release names the tmux session and the log path it failed on.
 - `doctor` reports a missing home directory instead of stat'ing backend files under a temp dir.
+- The Grok environment's whitespace nonce renders its counter and random halves in fixed-width binary, so no field's leading zeros shift bits into the next one and two different runs can never spell the same mark, which Grok would drop as an unchanged write.
 - `grok-keepalive.sh` accepts the legacy `MMDD-HHMMSS` session ID stored sessions still carry and names a `SORTIE_KEEPALIVE_BIN` missing from `PATH` before the loop; the headscale-forward, tailscale-CNI and pod-route helpers name a missing tool and exit before any side effect.
 
 ## 0.14.0
