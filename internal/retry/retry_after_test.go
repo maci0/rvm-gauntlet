@@ -36,14 +36,11 @@ func TestParseRetryAfter(t *testing.T) {
 // Policy.Max still caps a long server hint so a hostile header cannot park
 // the caller forever. errors.Is still reaches the wrapped failure.
 func TestDoHonorsRetryAfter(t *testing.T) {
-	old := sleep
-	defer func() { sleep = old }()
 	var waits []time.Duration
-	sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
 	boom := errors.New("boom")
 
 	waits = nil
-	err := Do(context.Background(), Policy{Attempts: 3, Base: time.Second, Max: 30 * time.Second}, func() error {
+	err := Do(context.Background(), Policy{Attempts: 3, Base: time.Second, Max: 30 * time.Second, Sleep: record(&waits)}, func() error {
 		return After(boom, 7*time.Second)
 	})
 	if !errors.Is(err, boom) {
@@ -54,7 +51,7 @@ func TestDoHonorsRetryAfter(t *testing.T) {
 	}
 
 	waits = nil
-	_ = Do(context.Background(), Policy{Attempts: 2, Base: 5 * time.Second, Max: 30 * time.Second}, func() error {
+	_ = Do(context.Background(), Policy{Attempts: 2, Base: 5 * time.Second, Max: 30 * time.Second, Sleep: record(&waits)}, func() error {
 		return After(boom, time.Second)
 	})
 	if want := []time.Duration{5 * time.Second}; !reflect.DeepEqual(waits, want) {
@@ -62,7 +59,7 @@ func TestDoHonorsRetryAfter(t *testing.T) {
 	}
 
 	waits = nil
-	_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Second, Max: 4 * time.Second}, func() error {
+	_ = Do(context.Background(), Policy{Attempts: 2, Base: time.Second, Max: 4 * time.Second, Sleep: record(&waits)}, func() error {
 		return After(boom, time.Hour)
 	})
 	if want := []time.Duration{4 * time.Second}; !reflect.DeepEqual(waits, want) {

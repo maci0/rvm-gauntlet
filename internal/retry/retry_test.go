@@ -11,6 +11,11 @@ import (
 
 var fast = Policy{Attempts: 3, Base: time.Millisecond, Max: time.Millisecond}
 
+// record returns a Policy sleep that appends every wait to dst.
+func record(dst *[]time.Duration) func(context.Context, time.Duration) error {
+	return func(_ context.Context, d time.Duration) error { *dst = append(*dst, d); return nil }
+}
+
 func TestDo(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
@@ -54,17 +59,14 @@ func TestDo(t *testing.T) {
 	}
 }
 
-// TestDoVirtualSleep proves backoff uses the injected sleep seam, not real timers: a 1h base
-// with a recording fake completes instantly. This is the seam a simulator steps virtually.
-// Not parallel: it swaps the package sleep var.
+// TestDoVirtualSleep proves backoff uses Policy.Sleep, not real timers: a 1h base
+// with a recording fake completes instantly. This is the seam github/vm/grok thread
+// cli.App.Sleep through, so a seeded run replays by attempt count.
 func TestDoVirtualSleep(t *testing.T) {
-	old := sleep
-	defer func() { sleep = old }()
 	var waits []time.Duration
-	sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
 	boom := errors.New("boom")
 	calls := 0
-	err := Do(context.Background(), Policy{Attempts: 4, Base: time.Hour, Max: 90 * time.Minute}, func() error { calls++; return boom })
+	err := Do(context.Background(), Policy{Attempts: 4, Base: time.Hour, Max: 90 * time.Minute, Sleep: record(&waits)}, func() error { calls++; return boom })
 	if !errors.Is(err, boom) || calls != 4 {
 		t.Fatalf("err %v after %d calls, want boom after 4", err, calls)
 	}
@@ -74,15 +76,22 @@ func TestDoVirtualSleep(t *testing.T) {
 	}
 	// Zero Max is uncapped, not a cap at zero: waits keep doubling from Base.
 	waits = nil
-	_ = Do(context.Background(), Policy{Attempts: 4, Base: time.Hour, Max: 0}, func() error { return boom })
+	_ = Do(context.Background(), Policy{Attempts: 4, Base: time.Hour, Max: 0, Sleep: record(&waits)}, func() error { return boom })
 	want = []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour}
 	if !reflect.DeepEqual(waits, want) {
 		t.Errorf("zero-Max waits = %v, want uncapped %v", waits, want)
 	}
-	// A sleep error joins the operation error, like a cancelled real timer.
-	sleep = func(_ context.Context, _ time.Duration) error { return context.Canceled }
+	// Zero wait still goes through Policy.Sleep (d<=0 is Sleep's shortcut,
+	// not the injected seam's): a simulator counting steps sees it.
+	waits = nil
+	_ = Do(context.Background(), Policy{Attempts: 2, Sleep: record(&waits)}, func() error { return boom })
+	if len(waits) != 1 || waits[0] != 0 {
+		t.Errorf("zero-base waits = %v, want [0s] through the seam", waits)
+	}
+	// A sleep error joins the operation error, as a cancelled timer does.
 	calls = 0
-	if err := Do(context.Background(), Policy{Attempts: 3, Base: time.Hour, Max: time.Hour}, func() error { calls++; return boom }); !errors.Is(err, boom) || !errors.Is(err, context.Canceled) || calls != 1 {
+	sleepErr := func(context.Context, time.Duration) error { return context.Canceled }
+	if err := Do(context.Background(), Policy{Attempts: 3, Base: time.Hour, Max: time.Hour, Sleep: sleepErr}, func() error { calls++; return boom }); !errors.Is(err, boom) || !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Errorf("cancelled sleep: err %v after %d calls, want joined boom+canceled after 1", err, calls)
 	}
 }

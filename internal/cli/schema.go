@@ -31,7 +31,6 @@ type schemaArg struct {
 	Name        string   `json:"name"`
 	Short       string   `json:"short,omitempty"`
 	Type        string   `json:"type"`
-	Required    bool     `json:"required,omitempty"`
 	Default     any      `json:"default,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
 	Description string   `json:"description"`

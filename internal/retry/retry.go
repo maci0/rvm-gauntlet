@@ -4,7 +4,6 @@ package retry
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 )
 
@@ -16,10 +15,10 @@ type Policy struct {
 	Base time.Duration
 	// Max caps a single wait. Zero means uncapped (not zero waits).
 	Max time.Duration
-	// Sleep waits between tries; nil uses the package sleep var. A
-	// simulator sets it to advance virtual time, so a seeded run's retries
-	// replay by attempt count, not host speed. It receives every computed
-	// wait, zero included, and must honor ctx like the real timer.
+	// Sleep waits between tries; nil uses Sleep. A simulator sets it to
+	// advance virtual time, so a seeded run's retries replay by attempt
+	// count, not host speed. It receives every computed wait, zero included,
+	// and must honor ctx like the real timer.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
@@ -44,8 +43,7 @@ func Permanent(err error) error {
 // Sleep waits d or until ctx ends. A non-positive d still reports an
 // already-ended ctx (no race against an immediate timer), so callers that
 // exit on ctx.Err() after a nil wait stay bounded even when an injected
-// wait returns nil past the deadline. Policy.Sleep, when set, overrides
-// the sleep var, the process-wide test seam, which defaults to Sleep.
+// wait returns nil past the deadline.
 func Sleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		select {
@@ -63,22 +61,6 @@ func Sleep(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
-}
-
-// sleep is Sleep behind a var so tests and a simulator can advance virtual
-// time; production leaves it as Sleep. sleepMu guards it: Do runs on
-// ls/status worker goroutines while a test (or a second dispatch) swaps
-// it, and an unguarded read races that write (torn interface). Snapshot
-// under the lock, call outside it so a slow fake cannot stall a swap, as
-// the vm/backend seam guards do.
-var sleep = Sleep
-
-var sleepMu sync.Mutex
-
-func sleepFn() func(context.Context, time.Duration) error {
-	sleepMu.Lock()
-	defer sleepMu.Unlock()
-	return sleep
 }
 
 // maxDuration is the largest representable wait; doubling past it would
@@ -110,7 +92,7 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 		}
 		waitFn := p.Sleep
 		if waitFn == nil {
-			waitFn = sleepFn()
+			waitFn = Sleep
 		}
 		if serr := waitFn(ctx, w); serr != nil {
 			return errors.Join(err, serr)
