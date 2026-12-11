@@ -132,6 +132,9 @@ for the gauntlet profile, or a script profile's own arguments.
   -h, --help           show this help
 `
 
+// listUsageBody is ls's help after its usage line, shared with its alias list.
+const listUsageBody = "\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n"
+
 // cmdUsage is per-command help for commands without a flag.FlagSet: a "Usage: ..." line plus a
 // short note, printed by every help path (CMD --help, CMD -h, help CMD) instead of the global
 // text. wait, rm and update use their FlagSet usage instead, so flag defaults cannot drift; up and
@@ -143,8 +146,8 @@ var cmdUsage = map[string]string{
 	"status":  "Usage: sortie status [ID]\n\nMachine state and whether the profile still runs. ID defaults as for attach.\n",
 	"pull":    "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n",
 	"ssh":     "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
-	"ls":      "Usage: sortie ls\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
-	"list":    "Usage: sortie list\n\nList sessions: machine state (running, finished, stopped, refused, failed, unknown), deploy key, and versions: the sortie that launched it, and the gauntlet and microagent installed on it, read from each running machine (the last ones read for a stopped one; n/a where none was recorded, as for profiles without gauntlet).\n",
+	"ls":      "Usage: sortie ls" + listUsageBody,
+	"list":    "Usage: sortie list" + listUsageBody,
 	"prune":   "Usage: sortie prune\n\nForget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are preserved.\n",
 	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
 	"version": "Usage: sortie version|--version|-version\n\nPrint the version.\n",

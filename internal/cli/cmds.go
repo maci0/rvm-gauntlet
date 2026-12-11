@@ -1089,21 +1089,14 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
 		}
 		// A cloud session whose agent launched but whose address never
-		// arrived: the VM may hold a checkout and log rm can never
-		// inspect: the same unverified destruction as an unreachable
-		// machine with an address. Record durable evidence before
-		// Release archives the agent and the session file (the only
-		// pointer to that work) is deleted, exactly as the unreachable
-		// arm below does. No Agent means nothing was launched, so
-		// there is nothing remote to lose.
-		logDir := filepath.Join(a.Store.Dir, "logs")
-		if werr := ensureLogDir(logDir); werr != nil {
-			return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+		// arrived may hold a checkout and log rm can never inspect: the
+		// same unverified destruction as an unreachable machine with an
+		// address. No Agent means nothing was launched, so there is no
+		// remote work to lose.
+		if werr := a.recordUnverifiedDrop(s, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected",
+			"no address recorded, releasing without saving its log"); werr != nil {
+			return werr
 		}
-		if werr := writeDroppedWorkAt(logDir, s.ID, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected", a.now()); werr != nil {
-			return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
-		}
-		fmt.Fprintf(a.Err, "==> %s: no address recorded, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 	}
 	if s.Runs() && s.Addr != "" {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -1116,16 +1109,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 			// --force forgets an unreachable session (ssh or cloud; cloud
 			// Release destroys the remote-only checkout too) whose
 			// checkout, log and unpushed work were never inspected: leave
-			// the same durable evidence as a checked drop, fsynced before
-			// the session file (the only pointer to that work) is deleted.
-			logDir := filepath.Join(a.Store.Dir, "logs")
-			if werr := ensureLogDir(logDir); werr != nil {
-				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
+			// the same durable evidence as a checked drop.
+			if werr := a.recordUnverifiedDrop(s, "unreachable: "+err.Error(), "machine unreachable, releasing without saving its log"); werr != nil {
+				return werr
 			}
-			if werr := writeDroppedWorkAt(logDir, s.ID, "unreachable: "+err.Error(), a.now()); werr != nil {
-				return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, werr)
-			}
-			fmt.Fprintf(a.Err, "==> %s: machine unreachable, releasing without saving its log (--force); recorded in %s\n", s.ID, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
 		default:
 			err := a.drain(ctx, v, s, b.Cloud(), force)
 			v.Close()
@@ -1138,6 +1125,22 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 		return fmt.Errorf("release: %w", err)
 	}
 	return a.forgetSession(ctx, s, gh)
+}
+
+// recordUnverifiedDrop fsyncs a dropped-work record for s before Release
+// deletes the session file, the only pointer to its remote work, then reports
+// where it went. notice names what could not be inspected. A write failure
+// returns before anything is removed.
+func (a *App) recordUnverifiedDrop(s *session.Session, reason, notice string) error {
+	logDir := filepath.Join(a.Store.Dir, "logs")
+	if err := ensureLogDir(logDir); err != nil {
+		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
+	}
+	if err := writeDroppedWorkAt(logDir, s.ID, reason, a.now()); err != nil {
+		return fmt.Errorf("record unverified removal of session %s: %w (nothing was removed)", s.ID, err)
+	}
+	fmt.Fprintf(a.Err, "==> %s: %s (--force); recorded in %s\n", s.ID, notice, textbound.DisplayPath(filepath.Join(logDir, s.ID+".dropped")))
+	return nil
 }
 
 func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client) error {

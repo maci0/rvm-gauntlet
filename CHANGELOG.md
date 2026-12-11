@@ -24,6 +24,7 @@ publish a tag with no section here.
   transaction instead of a process per ref, and the profile list is built once, not on every
   loaded session.
 - The registered backend list is built per call instead of cached behind a `sync.Once`, the GitHub client's test override is one retry policy instead of a count beside it, and a remote run goes through `vm.RunCtx` alone; `TERM` validation tests only the whitespace `textbound.HasControl` does not already cover.
+- `ls` and its `list` alias share one help body, the pull's ref sync sorts directories with `slices.SortFunc` and stats `packed-refs` directly, and `rm --force`'s two unverified-removal arms go through one evidence writer.
 - The `bench` report names the CPU model, the load average before and after its timed steps,
   the `python3` version and the SHA-256 implementation, so a saved rate is read against the
   machine and library behind it instead of as a provider difference alone. Its all-vCPU hash
