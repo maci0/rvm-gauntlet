@@ -260,6 +260,13 @@ func (a *App) errWriter() io.Writer {
 // concurrently; the lock keeps a non-goroutine-safe sink (bytes.Buffer)
 // intact.
 func (a *App) writeErrLocked(s string) {
+	// A nil sink (an App built without Err, which errWriter already
+	// tolerates) is discarded: fmt.Fprint on a nil writer panics, and
+	// resumeAgent writes from its own goroutine, where that panic ends the
+	// process.
+	if a.Err == nil {
+		return
+	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	fmt.Fprint(a.Err, s)
