@@ -33,6 +33,9 @@ publish a tag with no section here.
   dirty from one `git status --porcelain=v2` process, in place of three more `rev-parse`/`rev-list`
   runs.
 - A session file's no-follow open reuses `textbound.OpenNoFollowRegular`, `rm`'s two unverified-removal arms share one `.dropped` writer, and the cloud prompt's base-URL rejection is one error value.
+- `make release` builds the four `dist/` binaries concurrently, as `make cross` does, so a tag's
+  pipeline waits for the slowest target instead of their sum; a failed or killed target still
+  stops the run before `LICENSE` and the SBOM are copied.
 
 ### Fixed
 

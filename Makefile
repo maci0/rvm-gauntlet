@@ -343,14 +343,25 @@ cross:
 # The checksum glob is piped through LC_ALL=C sort on the sort itself, since a
 # command-line LC_ALL override reaches the recipe shell: checksum order must not
 # depend on locale. make-sbom.py writes the SBOM and THIRD-PARTY-LICENSES.txt.
-# release runs `race` itself, since `check` does not.
+# release runs `race` itself, since `check` does not. The dist builds run
+# concurrently as `cross` does (separate output paths and object files, so
+# nothing is shared); a target's log is dumped only when it fails, and one
+# killed before it writes its status counts as failed.
 release: check
 	$(MAKE) race
 	rm -rf dist && mkdir -p dist
+	@mkdir -p $(SCRATCH); gd=$(SCRATCH)/.release.$$$$; mkdir -p "$$gd"; trap 'rm -rf "$$gd"' EXIT; \
+	pids=""; \
 	for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-	  GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \
-	    -o dist/sortie_$(VERSION)_$${p%/*}_$${p#*/} ./cmd/sortie || exit 1; \
-	done
+	  n=$$(printf '%s' "$$p" | tr '/' '_'); \
+	  ( GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -buildvcs=false -buildmode=pie -ldflags '$(LDFLAGS)' \
+	      -o "dist/sortie_$(VERSION)_$${p%/*}_$${p#*/}" ./cmd/sortie >"$$gd/$$n.out" 2>&1; \
+	    echo $$? >"$$gd/$$n.ec" ) & \
+	  pids="$$pids $$n:$$!"; \
+	done; \
+	failed=0; \
+	for spec in $$pids; do _n=$${spec%%:*}; _p=$${spec##*:}; wait $$_p; _e=1; read _e <"$$gd/$$_n.ec" || :; if [ $$_e -ne 0 ]; then cat "$$gd/$$_n.out"; echo "release $$_n: (FAILED)"; failed=1; fi; done; \
+	[ $$failed -eq 0 ]
 	cp LICENSE dist/LICENSE
 	@command -v python3 >/dev/null || { echo "make release: python3 not found on PATH; install it (apt install python3, or brew install python3) and re-run" >&2; exit 1; }
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }

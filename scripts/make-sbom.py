@@ -11,6 +11,7 @@ Usage: make-sbom.py <output.json> <licenses.txt> <version>
 """
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -105,8 +106,8 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
     m = re.search(r"(?:^|\s)-tags=([^\s]+)", os.environ.get("GOFLAGS", ""))
     if m:
         tags = " -tags=" + m.group(1)
-    mods = {}
-    for goos, goarch in PLATFORMS:
+
+    def list_one(goos: str, goarch: str) -> str:
         env = dict(
             os.environ,
             GOOS=goos,
@@ -115,12 +116,20 @@ def compiled_modules() -> "dict[str, tuple[str, str]]":
             GOWORK="off",
             GOENV="off",
         )
-        out = subprocess.run(
+        return subprocess.run(
             ["go", "list", "-deps", "-f",
              "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
              "./cmd/sortie"],
             capture_output=True, text=True, encoding="utf-8", check=True, env=env,
         ).stdout
+
+    # One `go list -deps` per target, concurrently (each pins its own env and
+    # reads the shared module cache); the results merge in PLATFORMS order so
+    # the inventory does not depend on which target finished first.
+    with ThreadPoolExecutor(max_workers=len(PLATFORMS)) as ex:
+        outs = list(ex.map(lambda p: list_one(*p), PLATFORMS))
+    mods = {}
+    for out in outs:
         for line in out.splitlines():
             parts = line.split("|", 2)
             if len(parts) != 3 or parts[0] == MAIN:
