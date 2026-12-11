@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/maci0/sortie/internal/httpguard"
 	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
@@ -231,27 +232,7 @@ func rpcClient(blocked *atomic.Bool) *http.Client {
 		base = &http.Client{Timeout: rpcTimeout}
 	}
 	hc := *base
-	prev := base.CheckRedirect
-	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if prev != nil {
-			if err := prev(req, via); err != nil {
-				return err
-			}
-		}
-		if len(via) >= 10 {
-			return errors.New("too many redirects")
-		}
-		first := via[0].URL
-		if req.URL.Host != first.Host {
-			blocked.Store(true)
-			return fmt.Errorf("refusing RPC redirect to different host %q", req.URL.Host)
-		}
-		if first.Scheme == "https" && req.URL.Scheme != "https" {
-			blocked.Store(true)
-			return fmt.Errorf("refusing RPC redirect downgrade to %q", req.URL.Scheme)
-		}
-		return nil
-	}
+	hc.CheckRedirect = httpguard.SameHost("RPC", blocked, base.CheckRedirect)
 	return &hc
 }
 
