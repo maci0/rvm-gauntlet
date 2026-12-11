@@ -105,7 +105,7 @@ Script profiles run in tmux, logging to `run.log`, so `logs`, `wait` and `rm` wo
 | `ssh` | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | `provider` | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
-On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and `attach` ask Grok to resume it while a run is active. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
+On a cloud backend the agent starts [tailcat](https://github.com/tailscale/tailcat), an SSH server reached over WireGuard, and posts its address to a random ntfy topic; sortie connects there. The agent can end its turn early; `status`, `wait`, and interactive `ssh` or `attach` ask Grok to hold the VM again. Nothing polls a detached `shell` or worker session, so keep it awake from a host you control:
 
 ```sh
 scripts/grok-keepalive.sh "$id"   # 10 minutes between checks by default

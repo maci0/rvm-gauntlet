@@ -77,7 +77,7 @@ Pod routing is IPv4. Kubernetes NetworkPolicy enforcement and automatic VM repla
 
 Run [the keepalive script](../scripts/grok-keepalive.sh) on the control host with the Grok session IDs. It runs `sortie status` every 10 minutes by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval or `SORTIE_KEEPALIVE_BIN` to use the launcher that owns an existing session.
 
-`status` can send a follow-up to a finished VM-only session and skips it while the agent is running. Keep the Grok credential on the control host so recovery can continue while the guest is paused. In one idle probe, outbound heartbeats stopped about 15 minutes after the turn ended and resumed on the same boot after a follow-up. Grok publishes no idle timeout. [Grok runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security#what-data-is-stored-where-and-for-how-long)
+`status` sends a follow-up when the agent has finished while the session's profile still runs, or the session runs no profile, and skips it while the agent is running. Keep the Grok credential on the control host so recovery can continue while the guest is paused. In one idle probe, outbound heartbeats stopped about 15 minutes after the turn ended and resumed on the same boot after a follow-up. Grok publishes no idle timeout. [Grok runtime lifecycle](https://docs.grok.com/build/agents-window/cloud-agent/security#what-data-is-stored-where-and-for-how-long)
 
 Check `journalctl --user -u sortie-grok-keepalive` and Kubernetes Node readiness separately. On permanent VM loss, remove the stale Kubernetes Node and Headscale route, then enroll a replacement with a fresh node identity and approve its pod CIDR.
 
