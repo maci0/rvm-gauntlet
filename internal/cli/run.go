@@ -173,8 +173,7 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if f.profile != "" {
 		return l, l.readProfile()
 	}
-	l.microagentConfig = microagentConfig()
-	if err := microagentConfigErr(); err != nil {
+	if l.microagentConfig, err = microagentConfig(); err != nil {
 		return nil, err
 	}
 	if err := checkMicroagentConfig(l.microagentConfig); err != nil {
@@ -247,36 +246,22 @@ func parseGitIdentity(cfg string) (name, email string) {
 	return name, email
 }
 
-func microagentConfig() string {
-	// A path env: ASCII trim only, like SORTIE_SSH_KEY/XDG_CACHE_HOME
-	// (vm.KeyPath). A Unicode trim would rewrite a leading-NBSP path onto
-	// a different file; untrimmed, checkMicroagentConfig refuses it as
-	// relative.
+// microagentConfig returns the config path and, for a default config with no
+// home, the cause. A path env: ASCII trim only, like SORTIE_SSH_KEY and
+// XDG_CACHE_HOME (vm.KeyPath). A Unicode trim would rewrite a leading-NBSP path
+// onto a different file; untrimmed, checkMicroagentConfig refuses it as
+// relative. With no home the path is a nonexistent temp-dir anchor: it names no
+// operator file, so checkMicroagentConfig fails on it and nothing is uploaded.
+func microagentConfig() (string, error) {
 	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
-		return p
+		return p, nil
 	}
-	home, herr := textbound.HomeDir()
-	if herr != nil {
-		// No home: a plain temp-dir anchor would upload whatever config
-		// sits there. A nonexistent path makes checkMicroagentConfig fail
-		// naming the default; microagentConfigErr reports the cause.
-		return filepath.Join(os.TempDir(), "sortie-no-home", ".microagent", "config.toml")
+	home, err := textbound.HomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "sortie-no-home", ".microagent", "config.toml"),
+			fmt.Errorf("no home directory for the default microagent config (set HOME or MICROAGENT_CONFIG to an absolute path)")
 	}
-	return filepath.Join(home, ".microagent", "config.toml")
-}
-
-// microagentConfigErr reports a default microagent config with no home
-// (MICROAGENT_CONFIG unset/blank and HomeDir failing): microagentConfig's
-// temp-dir anchor names no operator config, so a launch refuses rather
-// than upload an unrelated file.
-func microagentConfigErr() error {
-	if p := strings.Trim(os.Getenv("MICROAGENT_CONFIG"), " \t\r\n"); p != "" {
-		return nil
-	}
-	if _, err := textbound.HomeDir(); err != nil {
-		return fmt.Errorf("no home directory for the default microagent config (set HOME or MICROAGENT_CONFIG to an absolute path)")
-	}
-	return nil
+	return filepath.Join(home, ".microagent", "config.toml"), nil
 }
 
 // checkMicroagentConfig requires p to be an absolute path to a readable

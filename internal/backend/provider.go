@@ -385,12 +385,7 @@ func validProviderHandle(h string) bool {
 	if strings.HasPrefix(h, "-") || strings.ContainsAny(h, " /@;") || strings.IndexFunc(h, unicode.IsSpace) >= 0 {
 		return false
 	}
-	for _, r := range h {
-		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
-			return false
-		}
-	}
-	return true
+	return !textbound.HasVariationSelector(h)
 }
 
 func providerStderrSummary(s string) string {

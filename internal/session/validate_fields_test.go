@@ -27,7 +27,7 @@ func TestLoadRejectsCraftedFields(t *testing.T) {
 		"0112-000000": `{"id":"0112-000000","backend":"grok","topic":"evil/topic;rm"}`,
 		"0113-000000": `{"id":"0113-000000","backend":"grok","topic":"sortie-XYZ"}`,
 		// Right length and prefix, bad char at each end of the hex tail:
-		// a validTopic that only spot-checks the shape would route the
+		// a ntfy.ValidTopic that only spot-checks the shape would route the
 		// address wait at an attacker-chosen topic.
 		"0116-000000": `{"id":"0116-000000","backend":"grok","topic":"sortie-;` + strings.Repeat("a", 31) + `"}`,
 		"0117-000000": `{"id":"0117-000000","backend":"grok","topic":"sortie-` + strings.Repeat("a", 31) + `G"}`,
@@ -70,7 +70,7 @@ func TestSaveRejectsCraftedFields(t *testing.T) {
 
 // The acceptance side of the crafted-topic/version rows above: a topic
 // in ntfy.NewTopicFrom's exact shape and a version at the 64-byte bound
-// must round-trip, or tightening validTopic/validVersion to reject
+// must round-trip, or tightening ntfy.ValidTopic/validVersion to reject
 // everything would pass the rejection tests while breaking every real
 // cloud session's Load.
 func TestValidTopicAndVersionRoundTrip(t *testing.T) {

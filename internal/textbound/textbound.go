@@ -470,3 +470,17 @@ func stripControls(b []byte) []byte {
 func dropRune(r rune) bool {
 	return (r < 0x20 && r != '\t') || (r >= 0x7f && r <= 0x9f) || isFormat(r)
 }
+
+// HasVariationSelector reports whether s carries a variation selector
+// (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
+// distinct code point, so "bo" + U+FE0F is not the login "bo". HasControl
+// allows them for emoji, so a caller that refuses them (a login user or agent
+// name, a provider handle) asks here.
+func HasVariationSelector(s string) bool {
+	for _, r := range s {
+		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
+			return true
+		}
+	}
+	return false
+}

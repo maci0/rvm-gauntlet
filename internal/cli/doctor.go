@@ -145,7 +145,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	if cacheErr == nil {
 		cacheName = "release cache dir " + textbound.DisplayPath(cache)
 	}
-	keyPath, microCfg := vm.KeyPath(), microagentConfig()
+	keyPath := vm.KeyPath()
 	// A relative SORTIE_SSH_KEY resolves against the cwd: report that in
 	// both key checks (as a launch does) instead of reading a cwd key.
 	if kerr := vm.KeyPathErr(); kerr != nil {
@@ -169,7 +169,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		// A default microagent config with no home names no operator file:
 		// report the cause instead of probing the temp-dir anchor (a planted
 		// file there would pass while a launch refuses).
-		microErr := microagentConfigErr()
+		microCfg, microErr := microagentConfig()
 		if microErr == nil {
 			microErr = checkMicroagentConfig(microCfg)
 		}

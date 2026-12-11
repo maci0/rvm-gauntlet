@@ -177,21 +177,21 @@ func TestDispatchVersionHelpAndListEmpty(t *testing.T) {
 
 func TestCacheDirAndMicroagentConfig(t *testing.T) {
 	t.Setenv("MICROAGENT_CONFIG", "/somewhere/custom.toml")
-	if got := microagentConfig(); got != "/somewhere/custom.toml" {
+	if got, _ := microagentConfig(); got != "/somewhere/custom.toml" {
 		t.Errorf("microagentConfig env = %q", got)
 	}
 	t.Setenv("MICROAGENT_CONFIG", "")
-	if got := microagentConfig(); !strings.HasSuffix(got, filepath.Join(".microagent", "config.toml")) {
+	if got, _ := microagentConfig(); !strings.HasSuffix(got, filepath.Join(".microagent", "config.toml")) {
 		t.Errorf("microagentConfig default = %q", got)
 	}
 	// Path env: ASCII trim only (like SORTIE_SSH_KEY). A leading NBSP is a
 	// path character: trimming it would silently point at another file.
 	t.Setenv("MICROAGENT_CONFIG", "\u00a0/somewhere/custom.toml")
-	if got := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
+	if got, _ := microagentConfig(); got != "\u00a0/somewhere/custom.toml" {
 		t.Errorf("microagentConfig NBSP-led = %q, want the NBSP kept", got)
 	}
 	t.Setenv("MICROAGENT_CONFIG", "  /somewhere/custom.toml ")
-	if got := microagentConfig(); got != "/somewhere/custom.toml" {
+	if got, _ := microagentConfig(); got != "/somewhere/custom.toml" {
 		t.Errorf("microagentConfig ASCII-padded = %q, want trimmed", got)
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())

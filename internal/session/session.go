@@ -81,18 +81,6 @@ const maxHostKeyLen = 16 << 10
 // oversized file.
 const maxSessionFileBytes = 1 << 20
 
-// hasVariationSelector reports whether s carries a variation selector
-// (U+FE00-U+FE0F or U+E0100-U+E01EF): invisible in most renderers yet a
-// distinct code point, so "bo" + U+FE0F is not the login "bo".
-func hasVariationSelector(s string) bool {
-	for _, r := range s {
-		if (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0xe0100 && r <= 0xe01ef) {
-			return true
-		}
-	}
-	return false
-}
-
 // hasLoneSurrogateEscape reports whether raw JSON bytes contain a \uXXXX
 // escape in D800-DFFF not paired with a following low-surrogate escape.
 // encoding/json decodes a lone surrogate to U+FFFD, silently corrupting
@@ -228,7 +216,7 @@ func (s *Session) validate() error {
 	// (and the prompt splice) at an attacker-chosen topic. Shape only. A topic
 	// beside a recorded Addr is stale (cleared when Addr lands) and ignored by
 	// provisionCloud's rerun guard.
-	if s.Topic != "" && !validTopic(s.Topic) {
+	if s.Topic != "" && !ntfy.ValidTopic(s.Topic) {
 		return fmt.Errorf("bad topic")
 	}
 	if s.Repo != "" {
@@ -288,7 +276,7 @@ func (s *Session) validate() error {
 		// but not in a login user or agent name: backend.parseHost refuses a
 		// VS-bearing user, so such a file would load and fail cryptically at
 		// dial time. Reject at ingestion, matching parseHost's user rule.
-		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || hasVariationSelector(f.val) {
+		if strings.HasPrefix(f.val, "-") || strings.ContainsAny(f.val, " /@;") || strings.IndexFunc(f.val, unicode.IsSpace) >= 0 || textbound.HasVariationSelector(f.val) {
 			return fmt.Errorf("bad %s", f.name)
 		}
 	}
@@ -315,11 +303,6 @@ func (s *Session) validate() error {
 	}
 	return nil
 }
-
-// validTopic reports whether topic has the shape ntfy.NewTopicFrom produces:
-// "sortie-" plus 32 lowercase hex chars (16 random bytes). Delegating to
-// ntfy.ValidTopic keeps the minted shape and the file gate in sync.
-func validTopic(topic string) bool { return ntfy.ValidTopic(topic) }
 
 // canonicalSSHAddr returns host:port as parseHost stores it, or "" if host
 // is not in that form: IP literals via net.IP.String, ASCII hosts already
