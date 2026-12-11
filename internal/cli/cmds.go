@@ -691,12 +691,15 @@ func (a *App) list(ctx context.Context) error {
 					probeErrs[i] = err
 					continue
 				}
-				// An ssh session's Status is an SSH dial: probe once and
+				// The ssh backend's Status is an SSH dial: probe once and
 				// refresh versions over that connection. A successful dial
-				// is exactly the ssh backend's Running (ssh.go StatusErr)
-				// and a failed one names the same cause. Cloud/agy
-				// statuses never dial: StatusErrOf, then refreshVersions.
-				if all[i].Transport == session.TransportSSH {
+				// is exactly its Running (ssh.go StatusErr) and a failed one
+				// names the same cause. A provider session also carries
+				// transport ssh, but its provider owns the machine state (a
+				// stopped machine may still answer SSH), so it takes the
+				// StatusErrOf path below. Cloud/agy statuses never dial
+				// either: StatusErrOf, then refreshVersions.
+				if all[i].Backend == "ssh" {
 					// versionProbeTimeout (20s), the ssh backend's own
 					// Status bound, not probeTimeout (a minute).
 					pctx, pcancel := context.WithTimeout(ctx, versionProbeTimeout)

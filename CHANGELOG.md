@@ -75,6 +75,7 @@ publish a tag with no section here.
 - `rm`'s work check sizes its `git cat-file` capture from the widest reply (`<64-hex id> missing`, not 64 bytes a query), so a full 4096-commit batch of objects this checkout lacks no longer overflows it and reports local commits as machine-only work.
 - The `bench` report names the CPU window it could not take: a run with no `/proc/stat` reading on both sides of its timed steps, or counters that went backwards across them, says so instead of leaving `cpu_window_s` out where a reader cannot tell it from a report written before the field existed.
 - `textbound.RedactHome` matches `$HOME` as given beside its cleaned spelling and renders one separator, so a padded `$HOME`, or one holding `//`, no longer leaves the username-bearing path unredacted in a shareable snippet nor renders it as `~//proj`.
+- `ls` takes a provider session's machine state from its provider instead of an SSH dial, so a machine the provider stopped no longer reads `running` while it still answers SSH, and a stopped row no longer waits on a handshake.
 
 ## 0.14.0
 
