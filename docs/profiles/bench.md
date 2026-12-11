@@ -4,9 +4,15 @@
 flowchart LR
     A["Benchmark worker"]
     B["Timed workloads"]
-    C["JSON report"]
+    C["JSON report in run log"]
+    D["sortie logs ID"]
     A -->|run CPU, memory, disk and HTTPS tests| B
     B -->|record metrics and errors| C
+    C -->|read over SSH| D
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class D localTool
+    class A,B,C machine
 ```
 
 ```sh

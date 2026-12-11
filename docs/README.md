@@ -7,7 +7,13 @@ flowchart LR
     cli["sortie up"] -->|select backend| host["Provision or connect to machine"]
     host -->|launch profile| run["Shell, worker or batch job"]
     run -->|inspect session| ops["SSH, logs and status"]
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class cli,ops localTool
+    class host,run machine
 ```
+
+Diagram colors: blue for the launcher, amber for outside services and storage, green for the remote machine and what runs on it.
 
 ## Backends · where it runs
 

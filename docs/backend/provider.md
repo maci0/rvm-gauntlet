@@ -8,6 +8,10 @@ flowchart LR
     A -->|call provision| B
     B -->|return on stdout| C
     C -->|connect over SSH| D["Profile on worker"]
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A,B,C localTool
+    class D machine
 ```
 
 With `sortie-provider-lab` on the launcher's PATH, run:

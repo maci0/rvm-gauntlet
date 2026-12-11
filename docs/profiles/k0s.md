@@ -7,6 +7,12 @@ flowchart LR
     C["Kubernetes controller"]
     A -->|install over SSH| B
     B -->|register node| C
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A localTool
+    class C service
+    class B machine
 ```
 
 Use one Linux x86_64 worker per host, with root or passwordless sudo and a network path to the controller. Generate a worker token on the controller. On the launcher, save `K0S_TOKEN=VALUE` in a mode-600 file:

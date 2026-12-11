@@ -20,6 +20,12 @@ flowchart LR
     a -->|write PNGs 1–50| out
     b -->|write PNGs 51–100| out
     out -->|read via shared mount| host
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class host localTool
+    class scene,out service
+    class a,b machine
 ```
 
 Blender writes the main render as numbered PNGs. Sortie carries commands and logs over SSH. You supply the storage and file transfers.

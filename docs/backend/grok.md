@@ -4,11 +4,19 @@
 flowchart LR
     A["Sortie"]
     B["Grok Cloud Agent"]
+    D["Cloud VM · tailcat SSH"]
     C["Private ntfy topic"]
     A -->|request VM| B
+    B -->|start tailcat| D
     B -->|publish tailcat address| C
     C -->|poll address| A
-    A -->|SSH over WireGuard| B
+    A -->|SSH over WireGuard| D
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class A localTool
+    class B,C service
+    class D machine
 ```
 
 ```sh
