@@ -232,11 +232,12 @@ def load_average(path: str = "/proc/loadavg") -> list[float]:
 CPU_JIFFY_HZ = 100
 
 
-def parse_cpu_seconds(text: str) -> tuple[float, float] | None:
-    """(busy, steal) CPU-seconds from /proc/stat's aggregate 'cpu' line, or None when it is not
-    the eight fields expected: user nice system idle iowait irq softirq steal. busy is every
-    field but idle and iowait; steal is time this machine wanted a vCPU the hypervisor ran
-    another guest on, which is another tenant's work reading as this machine being slower."""
+def parse_cpu_seconds(text: str) -> tuple[float, float, float] | None:
+    """(busy, steal, total) CPU-seconds from /proc/stat's aggregate 'cpu' line, or None when it
+    is not the eight fields expected: user nice system idle iowait irq softirq steal. busy is
+    every field but idle and iowait; steal is time this machine wanted a vCPU the hypervisor ran
+    another guest on, which is another tenant's work reading as this machine being slower; total
+    is all eight, so a reading that went backwards at boot is told from a live one."""
     for line in text.split("\n"):
         fields = line.split()
         if fields[:1] != ["cpu"]:
@@ -247,11 +248,12 @@ def parse_cpu_seconds(text: str) -> tuple[float, float] | None:
             return None
         if len(n) != 8:
             return None
-        return (sum(n) - n[3] - n[4]) / CPU_JIFFY_HZ, n[7] / CPU_JIFFY_HZ
+        return ((sum(n) - n[3] - n[4]) / CPU_JIFFY_HZ, n[7] / CPU_JIFFY_HZ,
+                sum(n) / CPU_JIFFY_HZ)
     return None
 
 
-def cpu_seconds() -> tuple[float, float] | None:
+def cpu_seconds() -> tuple[float, float, float] | None:
     """The live /proc/stat reading, or None with the reason said: the rates stay valid without it."""
     try:
         with open("/proc/stat", encoding="utf-8") as f:
@@ -264,24 +266,27 @@ def cpu_seconds() -> tuple[float, float] | None:
     return got
 
 
-def cpu_window(start: tuple[float, float] | None, end: tuple[float, float] | None,
+def cpu_window(start: tuple[float, float, float] | None,
+               end: tuple[float, float, float] | None,
                wall: float) -> dict[str, float] | None:
     """Busy and steal CPU-seconds between two readings, with the wall seconds they cover: busy
     near wall times the vCPUs means every vCPU was busy, and the steal inside it is another
     tenant's work, not this chip's cost."""
     if start is None or end is None:
         return None
-    if end[0] < start[0] or end[1] < start[1]:
-        # /proc/stat counts from zero at boot, so a field that went backwards
-        # is a reboot between the readings: no window, not negative CPU time.
+    if end[0] < start[0] or end[1] < start[1] or end[2] < start[2]:
+        # /proc/stat counts from zero at boot, so a field that went backwards is a reboot
+        # between the readings: no window, not negative CPU time. total is checked because a
+        # reboot can leave busy and steal above their old values on their own.
         return None
     return {"busy": round(end[0] - start[0], 3),
             "steal": round(end[1] - start[1], 3),
             "wall": round(wall, 3)}
 
 
-def record_cpu_window(report: dict[str, Any], start: tuple[float, float] | None,
-                      end: tuple[float, float] | None, wall: float) -> dict[str, float] | None:
+def record_cpu_window(report: dict[str, Any], start: tuple[float, float, float] | None,
+                      end: tuple[float, float, float] | None,
+                      wall: float) -> dict[str, float] | None:
     """Save the busy and stolen CPU-seconds of the timed steps, or say on stderr why the report
     has none: the JSON line carries no marker, so the log is what tells it from a line written
     before the field existed."""

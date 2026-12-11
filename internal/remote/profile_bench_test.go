@@ -78,8 +78,8 @@ sys.path.insert(0, sys.argv[1])
 import profile_bench
 for text, want in [
     # 100+100+800+50+25 = 1075 jiffies; busy drops idle (800) and iowait (50) = 225, steal 25.
-    ("cpu  100 0 100 800 50 0 0 25 0 0\ncpu0 1 0 1 8 0 0 0 0 0 0\n", (2.25, 0.25)),
-    ("cpu 0 0 0 0 0 0 0 0 0 0\n", (0.0, 0.0)),
+    ("cpu  100 0 100 800 50 0 0 25 0 0\ncpu0 1 0 1 8 0 0 0 0 0 0\n", (2.25, 0.25, 10.75)),
+    ("cpu 0 0 0 0 0 0 0 0 0 0\n", (0.0, 0.0, 0.0)),
     ("", None),
     ("cpu 1 2 3\n", None),
     ("cpu a b c d e f g h\n", None),
@@ -90,13 +90,16 @@ for text, want in [
         print(repr(got), "want", repr(want), "for", repr(text))
         sys.exit(1)
 for start, end, wall, want in [
-    ((1.0, 0.5), (3.25, 0.75), 2.0, {"busy": 2.25, "steal": 0.25, "wall": 2.0}),
-    (None, (3.25, 0.75), 2.0, None),
-    ((1.0, 0.5), None, 2.0, None),
+    ((1.0, 0.5, 100.0), (3.25, 0.75, 105.0), 2.0, {"busy": 2.25, "steal": 0.25, "wall": 2.0}),
+    (None, (3.25, 0.75, 105.0), 2.0, None),
+    ((1.0, 0.5, 100.0), None, 2.0, None),
     # /proc/stat counters restart at boot: a window across a reboot is no
     # window, not negative CPU time.
-    ((3.0, 0.5), (1.0, 0.75), 2.0, None),
-    ((3.0, 0.75), (4.0, 0.5), 2.0, None),
+    ((3.0, 0.5, 100.0), (1.0, 0.75, 105.0), 2.0, None),
+    ((3.0, 0.75, 100.0), (4.0, 0.5, 105.0), 2.0, None),
+    # A reboot whose fresh counters already exceed the old busy and steal is
+    # still a reboot: the totals fall, so it is no window.
+    ((1.0, 0.5, 10.0), (2.0, 0.6, 3.0), 2.0, None),
 ]:
     got = profile_bench.cpu_window(start, end, wall)
     if got != want:
@@ -117,7 +120,7 @@ import profile_bench
 report = {"system": {}}
 buf = io.StringIO()
 with contextlib.redirect_stderr(buf):
-    got = profile_bench.record_cpu_window(report, (1.0, 0.5), (3.25, 0.75), 2.0)
+    got = profile_bench.record_cpu_window(report, (1.0, 0.5, 100.0), (3.25, 0.75, 105.0), 2.0)
 if got != {"busy": 2.25, "steal": 0.25, "wall": 2.0} or report["system"]["cpu_window_s"] != got:
     print("window", got, report)
     sys.exit(1)
@@ -125,7 +128,7 @@ if "CPU_WINDOW busy=2.25s steal=0.25s wall=2.00s" not in buf.getvalue():
     print("stderr", repr(buf.getvalue()))
     sys.exit(1)
 
-for start, end in (((3.0, 0.5), (1.0, 0.75)), (None, (3.25, 0.75)), ((1.0, 0.5), None)):
+for start, end in (((3.0, 0.5, 100.0), (1.0, 0.75, 105.0)), (None, (3.25, 0.75, 105.0)), ((1.0, 0.5, 100.0), None)):
     report = {"system": {}}
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
