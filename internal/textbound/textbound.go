@@ -288,16 +288,16 @@ func DrainBody(r io.Reader) {
 	_, _ = io.Copy(io.Discard, io.LimitReader(r, drainCapBytes))
 }
 
-// StatusSnippetMaxBytes bounds an HTTP status error's display body text.
-const StatusSnippetMaxBytes = 512
+// statusSnippetMaxBytes bounds an HTTP status error's display body text.
+const statusSnippetMaxBytes = 512
 
 // StatusSnippet reads r's display snippet for an HTTP status error: the
-// StatusSnippetMaxBytes head, home-redacted, plus the read error to join
+// statusSnippetMaxBytes head, home-redacted, plus the read error to join
 // next to the status. Shared by every status-error type
 // (github.statusError, ntfy.pollStatusError, backend's grok RPC).
 func StatusSnippet(r io.Reader) (string, error) {
-	msg, err := readSnippet(r, StatusSnippetMaxBytes)
-	return RedactHome(TruncateBytes(msg, StatusSnippetMaxBytes)), err
+	msg, err := readSnippet(r, statusSnippetMaxBytes)
+	return RedactHome(TruncateBytes(msg, statusSnippetMaxBytes)), err
 }
 
 // ErrOverflow reports that a BoundedWriter reached its cap.
