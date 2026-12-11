@@ -8,6 +8,12 @@ Releases are tagged `vX.Y.Z`; the tag, embedded version string and
 section here match, and `.github/workflows/release.yml` refuses to
 publish a tag with no section here.
 
+## Unreleased
+
+### Added
+
+- `ls -o json` items carry `dir`, the local checkout `pull` writes into, and `host`, the machine's `host:port` when sortie reaches it over SSH (`null` for a tailcat relay, whose address is a credential), so a dashboard can group machines by host and show where work lands.
+
 ## 0.16.0
 
 ### Added
