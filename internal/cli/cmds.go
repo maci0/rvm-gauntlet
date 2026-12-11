@@ -1073,9 +1073,9 @@ func ensureLogDir(logDir string) error {
 	return nil
 }
 
-// removeOne saves the run log locally, refuses to drop unpushed work, wipes the session from the
-// machine, releases it, deletes the deploy key and forgets the session. State goes last, so a failed
-// step can be retried.
+// removeOne saves the run log locally, refuses to drop unpushed work, wipes
+// the session from the machine, releases it, deletes the deploy key and
+// forgets the session. State goes last, so a failed step can be retried.
 func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool) error {
 	b, err := backendFor(s)
 	if err != nil {

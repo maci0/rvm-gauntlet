@@ -106,10 +106,9 @@ func TestTokenEnvPrecedence(t *testing.T) {
 	}
 }
 
-// TestDownloadAndCacheHelpers exercises Client.download against a local server. Asset URLs
-// must be https on a trusted host, so the test passes https://github.com URLs and rewrites
-// the transport to the local server; FetchLatest itself is covered below the same way.
-func TestDownloadAndCacheHelpers(t *testing.T) {
+// TestDownloadFetchesAndValidatesURL exercises Client.download against a local
+// server: a body, a 404 status error, and a refused untrusted host.
+func TestDownloadFetchesAndValidatesURL(t *testing.T) {
 	content := []byte("binary-bytes")
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/releases/ok" {
@@ -124,8 +123,6 @@ func TestDownloadAndCacheHelpers(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := tlsTestClient(srv, "tok")
-	// download validates the URL before fetching, so use the production shape
-	// (https on github.com); the transport rewrites the dial to the test server.
 	b, err := c.download(context.Background(), "https://github.com/releases/ok")
 	if err != nil || string(b) != string(content) {
 		t.Errorf("download ok = %q, %v", b, err)
