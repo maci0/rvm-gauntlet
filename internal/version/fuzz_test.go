@@ -125,19 +125,19 @@ func FuzzParseAndCompare(f *testing.F) {
 		}
 		// Ordering: oracle via big.Int (missing component = 0);
 		// Compare must match it, be antisymmetric and reflexive.
-		pa, oka := Parse(tag)
-		pb, okb := Parse(other)
+		pa, _ := Parse(tag)
+		pb, _ := Parse(other)
 		_, okaW := oracle(tag)
 		pbW, okbW := oracle(other)
-		ab := Compare(pa, oka, pb, okb)
-		ba := Compare(pb, okb, pa, oka)
+		ab := Compare(pa, pb)
+		ba := Compare(pb, pa)
 		if ab < -1 || ab > 1 {
 			t.Fatalf("Compare(%q,%q) = %d, want -1/0/1", tag, other, ab)
 		}
 		if ab != -ba {
 			t.Fatalf("Compare(%q,%q) = %d not antisymmetric (%d)", tag, other, ab, ba)
 		}
-		if c := Compare(pa, oka, pa, oka); c != 0 {
+		if c := Compare(pa, pa); c != 0 {
 			t.Fatalf("Compare(%q,%q) = %d, want 0 (reflexive)", tag, tag, c)
 		}
 		if okaW && okbW {

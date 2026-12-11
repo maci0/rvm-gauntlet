@@ -231,10 +231,10 @@ func replaceFileAt(src, dst string, now time.Time) (bool, error) {
 // older: update falls back to its inequality check. The three-component
 // rule is the self-update contract; version.Parse is variable-length.
 func olderThree(tag, vers string) bool {
-	pa, oka := version.Parse(tag)
-	pb, okb := version.Parse(vers)
-	if !oka || !okb || len(pa) != 3 || len(pb) != 3 {
+	pa, _ := version.Parse(tag)
+	pb, _ := version.Parse(vers)
+	if len(pa) != 3 || len(pb) != 3 { // an unparseable tag has no components
 		return false
 	}
-	return version.Compare(pa, true, pb, true) == -1
+	return version.Compare(pa, pb) == -1
 }

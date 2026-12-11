@@ -118,13 +118,13 @@ func FuzzReleaseTag(f *testing.F) {
 		// Ordering must be antisymmetric and reflexive even on junk pairs:
 		// pruneReleaseCache feeds it raw directory names, parsed here the
 		// same way prune parses them.
-		pa, oka := version.Parse(tag)
-		pb, okb := version.Parse(other)
-		ab, ba := version.Compare(pa, oka, pb, okb), version.Compare(pb, okb, pa, oka)
+		pa, _ := version.Parse(tag)
+		pb, _ := version.Parse(other)
+		ab, ba := version.Compare(pa, pb), version.Compare(pb, pa)
 		if ab != -ba {
 			t.Fatalf("version.Compare(%q,%q)=%d not antisymmetric (%d)", tag, other, ab, ba)
 		}
-		if c := version.Compare(pa, oka, pa, oka); c != 0 {
+		if c := version.Compare(pa, pa); c != 0 {
 			t.Fatalf("version.Compare(%q,%q)=%d, want 0", tag, tag, c)
 		}
 		if ab < -1 || ab > 1 {

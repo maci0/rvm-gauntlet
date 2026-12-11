@@ -4,6 +4,7 @@
 package version
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 )
@@ -38,33 +39,29 @@ func Parse(tag string) ([]int64, bool) {
 	return out, true
 }
 
-// Compare orders pre-parsed tags: an unparseable tag sorts below a parseable one,
-// and missing components count as zero (1.2 equals 1.2.0).
-// Parsed input lets a sort parse each tag once.
-func Compare(pa []int64, oka bool, pb []int64, okb bool) int {
-	if oka && okb {
-		for i := range max(len(pa), len(pb)) {
-			var x, y int64
-			if i < len(pa) {
-				x = pa[i]
-			}
-			if i < len(pb) {
-				y = pb[i]
-			}
-			if x < y {
-				return -1
-			}
-			if x > y {
-				return 1
-			}
-		}
+// Compare orders pre-parsed tags, nil being the unparseable tag Parse returns:
+// nil sorts below a parsed one, and missing components count as zero (1.2
+// equals 1.2.0). Parsed input lets a sort parse each tag once.
+func Compare(pa, pb []int64) int {
+	switch {
+	case pa == nil && pb == nil:
 		return 0
-	}
-	if oka != okb {
-		if oka {
-			return 1
-		}
+	case pa == nil:
 		return -1
+	case pb == nil:
+		return 1
+	}
+	for i := range max(len(pa), len(pb)) {
+		var x, y int64
+		if i < len(pa) {
+			x = pa[i]
+		}
+		if i < len(pb) {
+			y = pb[i]
+		}
+		if c := cmp.Compare(x, y); c != 0 {
+			return c
+		}
 	}
 	return 0
 }
@@ -72,10 +69,10 @@ func Compare(pa []int64, oka bool, pb []int64, okb bool) int {
 // CompareTags parses and compares two tags, returning -1, 0 or 1, or 2 if
 // either side does not parse.
 func CompareTags(a, b string) int {
-	pa, oka := Parse(a)
-	pb, okb := Parse(b)
-	if !oka || !okb {
+	pa, _ := Parse(a)
+	pb, _ := Parse(b)
+	if pa == nil || pb == nil {
 		return 2
 	}
-	return Compare(pa, oka, pb, okb)
+	return Compare(pa, pb)
 }

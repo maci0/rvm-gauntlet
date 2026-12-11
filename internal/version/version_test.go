@@ -44,24 +44,22 @@ func TestCompare(t *testing.T) {
 	cases := []struct {
 		name string
 		pa   []int64
-		oka  bool
 		pb   []int64
-		okb  bool
 		want int
 	}{
-		{"equal", []int64{1, 2, 3}, true, []int64{1, 2, 3}, true, 0},
-		{"newer patch", []int64{1, 2, 4}, true, []int64{1, 2, 3}, true, 1},
-		{"older patch", []int64{1, 2, 3}, true, []int64{1, 2, 4}, true, -1},
-		{"numeric not lexical", []int64{0, 10, 0}, true, []int64{0, 9, 9}, true, 1},
-		{"missing component zero", []int64{1, 2}, true, []int64{1, 2, 0}, true, 0},
-		{"longer gains component", []int64{1, 2, 1}, true, []int64{1, 2}, true, 1},
-		{"parseable first", []int64{1}, true, nil, false, 1},
-		{"unparseable second", nil, false, []int64{1}, true, -1},
-		{"both unparseable", nil, false, nil, false, 0},
+		{"equal", []int64{1, 2, 3}, []int64{1, 2, 3}, 0},
+		{"newer patch", []int64{1, 2, 4}, []int64{1, 2, 3}, 1},
+		{"older patch", []int64{1, 2, 3}, []int64{1, 2, 4}, -1},
+		{"numeric not lexical", []int64{0, 10, 0}, []int64{0, 9, 9}, 1},
+		{"missing component zero", []int64{1, 2}, []int64{1, 2, 0}, 0},
+		{"longer gains component", []int64{1, 2, 1}, []int64{1, 2}, 1},
+		{"parseable first", []int64{1}, nil, 1},
+		{"unparseable second", nil, []int64{1}, -1},
+		{"both unparseable", nil, nil, 0},
 	}
 	for _, c := range cases {
-		if got := Compare(c.pa, c.oka, c.pb, c.okb); got != c.want {
-			t.Errorf("%s: Compare(%v,%v,%v,%v) = %d, want %d", c.name, c.pa, c.oka, c.pb, c.okb, got, c.want)
+		if got := Compare(c.pa, c.pb); got != c.want {
+			t.Errorf("%s: Compare(%v,%v) = %d, want %d", c.name, c.pa, c.pb, got, c.want)
 		}
 	}
 }

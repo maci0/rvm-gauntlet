@@ -626,7 +626,6 @@ func pruneReleaseCache(repoDir, keep string) {
 	type versionDir struct {
 		name  string
 		parts []int64
-		ok    bool
 	}
 	var vers []versionDir
 	for _, e := range ents {
@@ -636,8 +635,8 @@ func pruneReleaseCache(repoDir, keep string) {
 			// download's temp looks the same, and unlinking it would make
 			// that fetch's rename fail.
 			textbound.PruneStaleTemps(filepath.Join(repoDir, e.Name()), ".download-*", textbound.StaleTempMaxAge)
-			p, ok := version.Parse(e.Name())
-			vers = append(vers, versionDir{name: e.Name(), parts: p, ok: ok})
+			p, _ := version.Parse(e.Name())
+			vers = append(vers, versionDir{name: e.Name(), parts: p})
 		}
 	}
 	if len(vers) <= keepCacheTags {
@@ -645,7 +644,7 @@ func pruneReleaseCache(repoDir, keep string) {
 	}
 	// Newest version first; ties break by name.
 	slices.SortFunc(vers, func(a, b versionDir) int {
-		if c := version.Compare(b.parts, b.ok, a.parts, a.ok); c != 0 {
+		if c := version.Compare(b.parts, a.parts); c != 0 {
 			return c
 		}
 		return strings.Compare(a.name, b.name)

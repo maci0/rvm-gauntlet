@@ -103,10 +103,10 @@ func FuzzCompareVersion(f *testing.F) {
 // versions (cli's self-update contract): any other component count is
 // unparseable here even though version.Parse accepts it for the cache.
 func compareThree(a, b string) int {
-	pa, oka := version.Parse(a)
-	pb, okb := version.Parse(b)
-	if !oka || !okb || len(pa) != 3 || len(pb) != 3 {
+	pa, _ := version.Parse(a)
+	pb, _ := version.Parse(b)
+	if len(pa) != 3 || len(pb) != 3 {
 		return 2
 	}
-	return version.Compare(pa, true, pb, true)
+	return version.Compare(pa, pb)
 }
