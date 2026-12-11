@@ -1394,6 +1394,16 @@ func notLocalCtx(ctx context.Context, repoDir, lines string) string {
 	return strings.Join(kept, "\n")
 }
 
+// catFileReplyBytes is one `cat-file --batch-check=%(objectname)` reply line at its widest: a git
+// object id is at most 64 hex digits, then " missing" when this repo lacks the object, then the
+// newline.
+const catFileReplyBytes = 64 + len(" missing\n")
+
+// catFileBudget sizes the capture of n such replies. Charging less than a widest line overflows on
+// a batch of missing objects and fails closed as "keep every line", which reports local commits as
+// machine-only work.
+func catFileBudget(n int) int64 { return int64(n)*int64(catFileReplyBytes) + 4096 }
+
 // localObjectsCtx reports which of the SHAs exist in repoDir; a run failure or a short reply returns nil,
 // which the caller reads as "unknown, keep all".
 func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[string]bool {
@@ -1409,7 +1419,7 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 	var out bytes.Buffer
 	// One reply line per query bounds the output; overflow fails closed
 	// below (nil = keep every line).
-	outW := textbound.NewBoundedWriter(&out, int64(len(shas))*64+4096)
+	outW := textbound.NewBoundedWriter(&out, catFileBudget(len(shas)))
 	c.Stdout = outW
 	if err := c.Run(); err != nil || outW.Err() != nil {
 		return nil

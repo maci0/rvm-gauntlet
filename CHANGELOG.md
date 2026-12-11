@@ -46,6 +46,7 @@ publish a tag with no section here.
 - `doctor` reports a missing home directory instead of stat'ing backend files under a temp dir.
 - The Grok environment's whitespace nonce renders its counter and random halves in fixed-width binary, so no field's leading zeros shift bits into the next one and two different runs can never spell the same mark, which Grok would drop as an unchanged write.
 - `grok-keepalive.sh` accepts the legacy `MMDD-HHMMSS` session ID stored sessions still carry and names a `SORTIE_KEEPALIVE_BIN` missing from `PATH` before the loop; the headscale-forward, tailscale-CNI and pod-route helpers name a missing tool and exit before any side effect.
+- `rm`'s work check sizes its `git cat-file` capture from the widest reply (`<64-hex id> missing`, not 64 bytes a query), so a full 4096-commit batch of objects this checkout lacks no longer overflows it and reports local commits as machine-only work.
 
 ## 0.14.0
 
