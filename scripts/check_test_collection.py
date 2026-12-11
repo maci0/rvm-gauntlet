@@ -14,7 +14,6 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -131,7 +130,17 @@ def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
     return constraints, _DECL.findall(text)
 
 
+# _pkg_by_dir and _decls memoize the two pure inputs of the guard: one run
+# reads the tree once and runs `go list` once, where _declared and
+# _collected would each re-walk every _test.go file and re-list the module.
+_pkg_by_dir: dict[str, str] | None = None
+_decls: list[tuple[str, str | None, list[str], list[str]]] | None = None
+
+
 def _pkg_import_paths() -> dict[str, str]:
+    global _pkg_by_dir
+    if _pkg_by_dir is not None:
+        return _pkg_by_dir
     # Map each directory (relative to ROOT), the only stable key for a
     # declared test, to its import path, which matches the nm symbols.
     pkgs = subprocess.run(
@@ -149,14 +158,20 @@ def _pkg_import_paths() -> dict[str, str]:
         # realpath both sides: `go list` reports the symlink-resolved Dir
         # while os.walk(ROOT) walks the logical path.
         out[os.path.relpath(os.path.realpath(d.strip()), root_real)] = pkg.strip()
+    _pkg_by_dir = out
     return out
 
 
-def _test_decls(pkg_by_dir: dict[str, str]) -> Iterator[tuple[str, str | None, list[str], list[str]]]:
+def _test_decls() -> list[tuple[str, str | None, list[str], list[str]]]:
     # Every _test.go file that declares tests: (path relative to ROOT, import
     # path or None when no main-module package admits the directory, build
     # constraints, declared names). .git and .scratch are not walked.
+    global _decls
+    if _decls is not None:
+        return _decls
     root_real = os.path.realpath(ROOT)
+    pkg_by_dir = _pkg_import_paths()
+    _decls = []
     for base, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in (".git", ".scratch")]
         for name in files:
@@ -167,26 +182,26 @@ def _test_decls(pkg_by_dir: dict[str, str]) -> Iterator[tuple[str, str | None, l
             if not names:
                 continue
             pkg = pkg_by_dir.get(os.path.relpath(os.path.realpath(base), root_real))
-            yield os.path.relpath(path, ROOT), pkg, constraints, names
+            _decls.append((os.path.relpath(path, ROOT), pkg, constraints, names))
+    return _decls
 
 
-def _needed_gooses(pkg_by_dir: dict[str, str]) -> dict[str, set[str]]:
+def _needed_gooses() -> dict[str, set[str]]:
     # Per package, the GOOSes admitting some declared test in it. Any other
     # GOOS would only re-collect names already collected (a file admitted
     # for GOOS X is collected in X's binary), so pruning it keeps the same
     # `collected` set with fewer compiles. Packages without declared tests
     # are absent (no compile).
     needed: dict[str, set[str]] = {}
-    for _rel, pkg, constraints, _names in _test_decls(pkg_by_dir):
+    for _rel, pkg, constraints, _names in _test_decls():
         if pkg is not None:
             needed.setdefault(pkg, set()).update(g for g in GOOSES if _admitted(constraints, g))
     return needed
 
 
 def _declared() -> dict[str, list[str]]:
-    pkg_by_dir = _pkg_import_paths()
     out: dict[str, list[str]] = {}
-    for rel, pkg, constraints, names in _test_decls(pkg_by_dir):
+    for rel, pkg, constraints, names in _test_decls():
         if pkg is None:
             # A directory `go list ./...` misses (nested module,
             # excluded dir) is collected nowhere; key by path.
@@ -224,7 +239,7 @@ def _collected() -> set[str]:
     if pkgs.returncode != 0:
         raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
     pkglist = [ln.strip() for ln in pkgs.stdout.splitlines() if ln.strip()]
-    needed = _needed_gooses(_pkg_import_paths())
+    needed = _needed_gooses()
     # Compile only (pkg, GOOS) pairs some declared test admits, in
     # parallel (the Go build cache is concurrency-safe; serially ~37s for
     # 36 compiles). A failed linux leg aborts (the host build must work);
