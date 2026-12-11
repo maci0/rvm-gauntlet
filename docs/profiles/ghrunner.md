@@ -15,7 +15,11 @@ sortie run -d --env-file=gh.env ghrunner
 
 For an organization, use `https://github.com/ORG` and `orgs/ORG/actions/runners/registration-token`. `GH_RUNNER_LABELS` adds labels to `self-hosted,Linux,X64,sortie`. Arguments after `--` go to the runner's `config.sh` (e.g. `--runnergroup NAME`). The token reaches the container on stdin, never an argv, and no process the job can see holds it.
 
-The runner is named `sortie-ID`, takes one job, deregisters and exits. `sortie rm` stops it gracefully; a runner stopped before it took a job stays listed offline on GitHub until you delete it there.
+The runner is named `sortie-ID`. By default it takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm`, and files one job leaves stay for the next. `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
+
+```sh
+gh api -X DELETE repos/OWNER/REPO/actions/runners/$(gh api repos/OWNER/REPO/actions/runners --jq '.runners[]|select(.name=="sortie-ID").id')
+```
 
 Do not attach a runner to a public repository: a pull request from a fork can run its workflow on it.
 

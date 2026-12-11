@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# ghrunner profile: runs one ephemeral GitHub Actions self-hosted runner in a rootless Podman
+# ghrunner profile: runs one GitHub Actions self-hosted runner in a rootless Podman
 # container (crun) owned by the unprivileged sortie-runner user, so job code reaches neither the
 # login user's files (~/.sortie, keys, env files) nor sudo. Run as `bash profile_ghrunner.sh
 # [ARGS...]` with cwd = the session dir; ARGS go to the runner's config.sh. Runs as the login user
 # with passwordless `sudo -n`, or as root. Safe to re-run.
 #
 # Env (the session's env file):
-#   GH_RUNNER_URL     required  https://github.com/OWNER/REPO, or https://github.com/ORG
-#   GH_RUNNER_TOKEN   required  registration token (valid 1 hour), e.g.
-#                               `gh api -X POST repos/OWNER/REPO/actions/runners/registration-token`.
-#                               Piped to the container's stdin, never on this machine's argv.
-#   GH_RUNNER_LABELS  optional  extra labels, comma list; `sortie` is always added
+#   GH_RUNNER_URL        required  https://github.com/OWNER/REPO, or https://github.com/ORG
+#   GH_RUNNER_TOKEN      required  registration token (valid 1 hour), e.g.
+#                                  `gh api -X POST repos/OWNER/REPO/actions/runners/registration-token`.
+#                                  Piped to the container's stdin, never on this machine's argv.
+#   GH_RUNNER_LABELS     optional  extra labels, comma list; `sortie` is always added
+#   GH_RUNNER_EPHEMERAL  optional  1 (default): one job, then the runner deregisters and exits;
+#                                  0: jobs until stopped, files persisting between them
 #
-# The runner takes one job, deregisters and exits. A stop (rm's TERM, tmux's HUP) stops the
-# container; a runner stopped before its job stays registered offline until GitHub removes it.
+# A stop (rm's TERM, tmux's HUP) stops the container; the runner stays registered offline (an
+# ephemeral one only if it took no job) until deleted on GitHub.
 # Jobs get root inside the container (sudo works) but no Docker, and no cgroup limits on machines
 # without systemd. The container network is slirp4netns: outbound only, no host loopback.
 set -euo pipefail
@@ -33,6 +35,11 @@ if ! [[ $GH_RUNNER_TOKEN =~ ^[A-Za-z0-9_]+$ ]]; then
   echo "ghrunner profile: GH_RUNNER_TOKEN has a character outside [A-Za-z0-9_]" >&2
   exit 2
 fi
+case ${GH_RUNNER_EPHEMERAL:-1} in
+  0) ephemeral=() ;;
+  1) ephemeral=(--ephemeral) ;;
+  *) echo "ghrunner profile: GH_RUNNER_EPHEMERAL must be 0 or 1" >&2; exit 2 ;;
+esac
 if [ -n "${GH_RUNNER_LABELS:-}" ] && ! [[ $GH_RUNNER_LABELS =~ ^[A-Za-z0-9_.,-]+$ ]]; then
   echo "ghrunner profile: GH_RUNNER_LABELS has a character outside [A-Za-z0-9_.,-]" >&2
   exit 2
@@ -85,7 +92,7 @@ labels=sortie${GH_RUNNER_LABELS:+,$GH_RUNNER_LABELS}
 # runs inherit neither it nor stdin.
 # shellcheck disable=SC2016 # expanded by the container's bash
 inner='IFS= read -r t; exec </dev/null; url=$1 name=$2 labels=$3; shift 3
-./config.sh --unattended --ephemeral --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
+./config.sh --unattended --disableupdate --replace --url "$url" --token "$t" --name "$name" --labels "$labels" "$@" || exit 1
 unset t; exec ./run.sh'
 
 echo "ghrunner profile: starting runner $name"
@@ -95,7 +102,7 @@ stopped='' pid=''
 stop() { "${as_runner[@]}" podman stop -t "$STOP_TIMEOUT" "$name" >>"$D/run.log" 2>&1 || true; }
 trap 'stopped=1; [ -z "$pid" ] || stop' TERM HUP INT
 printf '%s\n' "$GH_RUNNER_TOKEN" | "${as_runner[@]}" podman run --rm -i --replace --init --name "$name" \
-  --runtime crun --stop-signal SIGINT "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "$@" \
+  --runtime crun --stop-signal SIGINT "$RUNNER_IMAGE" bash -c "$inner" _ "$GH_RUNNER_URL" "$name" "$labels" "${ephemeral[@]}" "$@" \
   >>"$D/run.log" 2>&1 &
 pid=$!
 unset GH_RUNNER_TOKEN

@@ -6,7 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ### Added
 
-- `ghrunner` profile: one ephemeral GitHub Actions self-hosted runner in a rootless Podman container owned by an unprivileged `sortie-runner` user. Needs `GH_RUNNER_URL` and a registration token in `GH_RUNNER_TOKEN`.
+- `ghrunner` profile: a GitHub Actions self-hosted runner, ephemeral unless `GH_RUNNER_EPHEMERAL=0`, in a rootless Podman container owned by an unprivileged `sortie-runner` user. Needs `GH_RUNNER_URL` and a registration token in `GH_RUNNER_TOKEN`.
 
 ### Fixed
 

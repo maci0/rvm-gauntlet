@@ -36,11 +36,10 @@ func TestGHRunnerProfileRejectsInput(t *testing.T) {
 	}
 }
 
-// TestGHRunnerProfileRun drives the script with stub sudo, runuser and podman: the container gets
-// the token on stdin only, and labels, name and ARGS reach config.sh.
-func TestGHRunnerProfileRun(t *testing.T) {
-	machineOnly(t)
-	stub := bashStubDir(t, map[string]string{
+// ghRunnerStubs stubs sudo, runuser and podman; podman run records its argv and stdin in $HOME.
+// It sits before the podman guard on PATH.
+func ghRunnerStubs(t *testing.T) string {
+	return bashStubDir(t, map[string]string{
 		"id":      `case "$*" in "-u") echo 1000 ;; "-u sortie-runner") echo 1001 ;; *) exit 0 ;; esac` + "\n",
 		"uname":   "echo 'Linux x86_64'\n",
 		"crun":    "exit 0\n",
@@ -55,9 +54,14 @@ printf 'ARGV %s\n' "$*" >"$HOME/argv"
 cat >"$HOME/stdin"
 `,
 	})
-	// The podman guard sits behind the stub dir, so only the stub above runs.
+}
+
+// TestGHRunnerProfileRun checks that the container gets the token on stdin only, and labels, name
+// and ARGS reach config.sh.
+func TestGHRunnerProfileRun(t *testing.T) {
+	machineOnly(t)
 	home := t.TempDir()
-	r := runProfile(t, "profile_ghrunner.sh", stub, home, []string{ghURL, ghToken, "GH_RUNNER_LABELS=gpu,big"}, []string{"--runnergroup", "ci"})
+	r := runProfile(t, "profile_ghrunner.sh", ghRunnerStubs(t), home, []string{ghURL, ghToken, "GH_RUNNER_LABELS=gpu,big"}, []string{"--runnergroup", "ci"})
 	if r.code != 0 {
 		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 	}
@@ -68,7 +72,7 @@ cat >"$HOME/stdin"
 	if strings.Contains(string(argv), "AAATOKEN123") {
 		t.Error("token on podman's argv")
 	}
-	for _, want := range []string{"--runtime crun", "--name sortie-sess1", "https://github.com/o/r sortie-sess1 sortie,gpu,big --runnergroup ci"} {
+	for _, want := range []string{"--runtime crun", "--name sortie-sess1", "https://github.com/o/r sortie-sess1 sortie,gpu,big --ephemeral --runnergroup ci"} {
 		if !strings.Contains(string(argv), want) {
 			t.Errorf("argv %q lacks %q", argv, want)
 		}
@@ -76,4 +80,32 @@ cat >"$HOME/stdin"
 	if b, err := os.ReadFile(filepath.Join(home, "stdin")); err != nil || string(b) != "AAATOKEN123\n" {
 		t.Errorf("stdin %q (err %v), want the token", b, err)
 	}
+}
+
+// GH_RUNNER_EPHEMERAL=0 drops --ephemeral from config.sh's arguments; anything but 0 or 1 is refused.
+func TestGHRunnerProfileEphemeral(t *testing.T) {
+	machineOnly(t)
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{{"", true}, {"1", true}, {"0", false}} {
+		home := t.TempDir()
+		env := []string{ghURL, ghToken}
+		if tc.value != "" {
+			env = append(env, "GH_RUNNER_EPHEMERAL="+tc.value)
+		}
+		r := runProfile(t, "profile_ghrunner.sh", ghRunnerStubs(t), home, env, nil)
+		argv, err := os.ReadFile(filepath.Join(home, "argv"))
+		if r.code != 0 || err != nil {
+			t.Fatalf("%q: exit %d stderr %q (argv err %v)", tc.value, r.code, r.stderr, err)
+		}
+		if got := strings.Contains(string(argv), " sortie --ephemeral"); got != tc.want {
+			t.Errorf("%q: argv %q, want --ephemeral %v", tc.value, argv, tc.want)
+		}
+	}
+	r := runProfile(t, "profile_ghrunner.sh", "", t.TempDir(), []string{ghURL, ghToken, "GH_RUNNER_EPHEMERAL=yes"}, nil)
+	if want := "ghrunner profile: GH_RUNNER_EPHEMERAL must be 0 or 1\n"; r.code != 2 || r.stderr != want {
+		t.Errorf("exit %d stderr %q, want 2 and %q", r.code, r.stderr, want)
+	}
+	assertOnlySessionDir(t, r)
 }
