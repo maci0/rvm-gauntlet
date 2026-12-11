@@ -24,13 +24,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWLIST: dict[str, str] = {}
 
 
+# Every non-identifier byte of a package path or symbol becomes a dot.
+_NON_IDENT = re.compile(r"[^A-Za-z0-9_]")
+
+
 def _qualified(pkg: str, name: str) -> str:
     # Every non-identifier byte of the package path becomes a dot, so the
     # go list form and the nm symbol form agree after the same
     # normalization in `_collected`. Never key by bare name: one package's
     # collected test (FuzzReleaseTag is in internal/github and internal/cli)
     # would mask another's uncollected declaration.
-    return re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "." + name
+    return _NON_IDENT.sub(".", pkg) + "." + name
 
 _DECL = re.compile(
     r"^func\s+(Test[A-Za-z0-9_]*|Fuzz[A-Za-z0-9_]*|Benchmark[A-Za-z0-9_]*|Example[A-Za-z0-9_]*)\s*\(",
@@ -266,14 +270,17 @@ def _collected() -> set[str]:
                 ["go", "tool", "nm", out], capture_output=True, text=True, timeout=120,
             )
             found: set[str] = set()
+            # The package prefix is the same for every symbol of a run that
+            # can span 100k nm lines, so normalize it once.
+            prefix = _NON_IDENT.sub(".", pkg) + "."
             for line in nm.stdout.splitlines():
-                sym = line.rsplit(None, 1)[-1] if line.split() else ""
+                fields = line.rsplit(None, 1)
+                sym = fields[-1] if fields else ""
                 # Symbols are `pkg.TestX` (and `...TestX.func1`
                 # closures); keep the base name under this package's
                 # qualified key, never bare. Normalize the whole symbol
                 # like `_qualified`, since nm keeps `-` in package paths.
-                norm = re.sub(r"[^A-Za-z0-9_]", ".", sym)
-                prefix = re.sub(r"[^A-Za-z0-9_]", ".", pkg) + "."
+                norm = _NON_IDENT.sub(".", sym)
                 if norm.startswith(prefix):
                     base = norm[len(prefix):].split(".")[0]
                     if base and (base.startswith(("Test", "Fuzz", "Benchmark", "Example"))):

@@ -17,7 +17,9 @@ Usage: check_workflow_shell.py [workflow.yml ...]  (default .github/workflows/*.
 Exit: 0 = every run block clean, 1 = shellcheck finding or extraction gap.
 """
 
+import contextlib
 import glob
+import io
 import os
 import subprocess
 import sys
@@ -118,28 +120,41 @@ def check_file(path: str) -> int:
         for error in timeout_errors:
             print(f"{path}: {error}", file=sys.stderr)
         return 1
-    failures = 0
-    for lineno, script in blocks:
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".sh", prefix="runblock-", delete=False, encoding="utf-8"
-        ) as fh:
-            fh.write("#!/usr/bin/env bash\n")
-            fh.write(script)
-            tmp = fh.name
-        try:
-            r = subprocess.run(
-                ["shellcheck", *SHELLCHECK_FLAGS, "-f", "gcc", tmp],
-                capture_output=True, text=True, encoding="utf-8",
-            )
-        finally:
+    # One shellcheck for every block of the file: a process per block pays its
+    # startup (~25 ms here) once per run block, over 5x the batched run.
+    temps: "list[tuple[int, str]]" = []
+    try:
+        for lineno, script in blocks:
+            with tempfile.NamedTemporaryFile(
+                "w", suffix=".sh", prefix="runblock-", delete=False, encoding="utf-8"
+            ) as fh:
+                fh.write("#!/usr/bin/env bash\n")
+                fh.write(script)
+                temps.append((lineno, fh.name))
+        r = subprocess.run(
+            ["shellcheck", *SHELLCHECK_FLAGS, "-f", "gcc", *[tmp for _lineno, tmp in temps]],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+    finally:
+        for _lineno, tmp in temps:
             os.unlink(tmp)
-        if r.returncode != 0:
-            failures += 1
-            # Reported at the workflow's run: line; shellcheck's own line numbers
-            # count the temp script, whose line 1 is the added shebang.
-            for out in (r.stdout + r.stderr).splitlines():
-                print(f"{path}:{lineno}: {out}", file=sys.stderr)
-    return 1 if failures else 0
+    if r.returncode == 0:
+        return 0
+    _report_findings(path, temps, r.stdout + r.stderr)
+    return 1
+
+
+def _report_findings(path: str, temps: "list[tuple[int, str]]", output: str) -> None:
+    """Print shellcheck output at each block's run: line.
+
+    A gcc-format finding starts with the temp's path; shellcheck's own line
+    numbers count the temp script, whose line 1 is the added shebang. A
+    failure carrying no per-file finding is reported once against the file.
+    """
+    block_of = {tmp: lineno for lineno, tmp in temps}
+    for out in output.splitlines():
+        lineno = next((block_of[tmp] for tmp in block_of if out.startswith(tmp + ":")), None)
+        print(f"{path}:{lineno}: {out}" if lineno is not None else f"{path}: {out}", file=sys.stderr)
 
 
 def _assert_flags_match_makefile() -> None:
@@ -263,6 +278,20 @@ def _run_tests() -> None:
         "jobs:\n  a:\n    runs-on: x\n    strategy:\n"
         "      timeout-minutes: 5\n"
     ) == ["job a has no timeout-minutes (6h default)"]
+    # A batched finding lands on its own block's run: line; a failure with no
+    # per-file finding is reported once against the workflow.
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        _report_findings(
+            "wf.yml",
+            [(4, "/t/a.sh"), (9, "/t/b.sh")],
+            "/t/a.sh:2:6: warning: x [SC2154]\n/t/b.sh:3:1: note: y [SC2086]\nboom\n",
+        )
+    assert err.getvalue().splitlines() == [
+        "wf.yml:4: /t/a.sh:2:6: warning: x [SC2154]",
+        "wf.yml:9: /t/b.sh:3:1: note: y [SC2086]",
+        "wf.yml: boom",
+    ], err.getvalue()
     _assert_flags_match_makefile()
 
 
