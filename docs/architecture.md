@@ -54,7 +54,7 @@ flowchart LR
 | `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
 | `internal/github` | REST calls: latest release, verified downloads, deploy keys |
 | `internal/gitrepo` | local repo preconditions, GitHub remote parsing, `RepoOfDir` (a checkout's repo identity), and git invocation: the `GitCtx` runner, the `SafeConfigArgs` pins (`cli`'s direct `cat-file` call included) and the `GIT_CONFIG_*` strip |
-| `internal/httpguard` | the `CheckRedirect` that holds a client's hops to its initial host and scheme, shared by the GitHub API, grok RPC and ntfy poll clients |
+| `internal/httpguard` | the `CheckRedirect` that holds a client's hops to its initial host and refuses an https-to-http downgrade, shared by the GitHub API, grok RPC and ntfy poll clients |
 | `internal/ntfy` | waits for the VM's tailcat address on a random ntfy topic |
 | `internal/session` | one JSON file per session in `$XDG_STATE_HOME/sortie` (`~/.local/state/sortie` when unset); `KnownBackend`, the one check both stored-file validation and `backend.Register` use. Branch/topic shapes delegate to `gitrepo.ValidBranch`/`ntfy.ValidTopic`; the Resolve restore fallback identifies a moved checkout's repo through `gitrepo.RepoOfDir` |
 | `internal/execctx` | `exec.CommandContext` with process-group cancellation on unix, plain on Windows; for local `git`/`gh`, Antigravity's tmux calls and the external provider subprocess, which must not leave grandchildren holding the output pipes |

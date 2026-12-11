@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// validVersionShape is the oracle for parseVersion's contract: a.b.c with
-// optional leading v, decimal digits only.
+// validVersionShape is the shape parseableVersion accepts: a.b.c with optional
+// leading v, decimal digits only.
 func validVersionShape(s string) bool {
 	parts := strings.Split(strings.TrimPrefix(s, "v"), ".")
 	if len(parts) != 3 {
@@ -43,7 +43,7 @@ func parseableVersion(s string) bool {
 	return true
 }
 
-// bigVersionCompare is the oracle compareVersion must match for parseable
+// bigVersionCompare is the oracle compareThree must match for parseable
 // inputs: arbitrary precision, so an overflowing component cannot wrap and
 // flip the ordering.
 func bigVersionCompare(a, b string) int {

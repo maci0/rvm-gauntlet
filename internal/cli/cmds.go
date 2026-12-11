@@ -1055,7 +1055,7 @@ func (a *App) removeGrokAgent(ctx context.Context, id string, force bool) error 
 
 // ensureLogDir creates logDir (0700, plus missing store ancestors), tightens
 // a wider existing one, then fsyncs each parent a creation entered.
-// saveRunLog/writeDroppedWork fsync the file and the logs dir, but without
+// saveRunLog/writeDroppedWorkAt fsync the file and the logs dir, but without
 // the parent sync the logs dir's entry can roll back on power loss, losing
 // the log and dropped-work evidence after rm wiped the only remote copy
 // (docs/recovery.md relies on this). A sync failure fails closed.
