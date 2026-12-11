@@ -397,6 +397,70 @@ else:
 	probePython(t, "run_step", []string{"HOME=/home/janeq"}, probe)
 }
 
+// TestBenchUnrecordedStepRefused: a timed step that returns without raising and records none
+// of its metrics measured nothing, so it is named in errors (a refused run) instead of leaving a
+// report with fewer numbers than the workload names; a step already named keeps its own error,
+// and a skipped step is not judged.
+func TestBenchUnrecordedStepRefused(t *testing.T) {
+	const probe = `import sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+metrics = [
+    {"name": "cpu_sha256_1_thread", "unit": "MiB/s", "value": 1.0},
+    {"name": "memory_copy", "unit": "MiB/s", "value": 1.0},
+]
+got = profile_bench.unrecorded({"disk": "short direct write"}, metrics, ["cpu", "memory", "disk"])
+if got != {"cpu": "recorded no cpu_sha256_all_vcpus"}:
+    print("partial step", got)
+    sys.exit(1)
+want_https = "recorded no " + ", ".join(profile_bench.STEP_METRICS["https"])
+got = profile_bench.unrecorded({}, metrics, ["https"])
+if got != {"https": want_https}:
+    print("empty step", got)
+    sys.exit(1)
+if profile_bench.unrecorded({}, metrics, []) != {}:
+    print("a skipped step was judged", profile_bench.unrecorded({}, metrics, []))
+    sys.exit(1)
+gone = profile_bench.STEP_METRICS["cpu"] + profile_bench.STEP_METRICS["https"]
+full = metrics + [{"name": name, "unit": "x", "value": 1.0} for name in gone]
+if profile_bench.unrecorded({}, full, ["cpu", "memory", "https"]) != {}:
+    print("complete run refused", profile_bench.unrecorded({}, full, ["cpu", "memory", "https"]))
+    sys.exit(1)
+`
+	probePython(t, "unrecorded", nil, probe)
+}
+
+// TestBenchProfileRefusesEmptySteps runs the report path with every timed step stubbed out: a
+// run whose steps measured nothing must exit 1 with each step named, not print a report of
+// fewer numbers that reads as a run that did less work.
+func TestBenchProfileRefusesEmptySteps(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("bench profile runs only on Linux x86_64")
+	}
+	const probe = `import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+import profile_bench
+
+for name in ("bench_cpu", "bench_memory", "bench_disk"):
+    setattr(profile_bench, name, lambda *a, **k: None)
+os.environ["BENCH_SCALE"] = "small"
+os.environ["BENCH_SKIP_NET"] = "1"
+os.environ.pop("GEEKBENCH", None)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    code = profile_bench.main()
+report = json.loads(buf.getvalue().strip().splitlines()[-1])
+if code != 1 or set(report["errors"]) != {"cpu", "memory", "disk"}:
+    print("steps that measured nothing", code, report["errors"])
+    sys.exit(1)
+if report["metrics"]:
+    print("metrics from no work", report["metrics"])
+    sys.exit(1)
+`
+	probePython(t, "empty steps", []string{"HOME=" + t.TempDir()}, probe)
+}
+
 func TestBenchProfileRejectsEnv(t *testing.T) {
 	for _, c := range []struct {
 		env  []string

@@ -5,9 +5,11 @@ Run with cwd = the session dir ~/.sortie/<id>. The geekbench profile runs this s
 --geekbench-only, which skips the workloads and runs only Geekbench; any other extra arguments are
 ignored with a warning. Human-readable lines go to stderr; the last stdout line is one JSON object
 with system facts, the workload sizes, this script's SHA-256 (so a saved run names the code that
-made it) and every metric (name, unit, value). Linux x86_64 only, Python 3.9+, stdlib only; the
-HTTPS step runs curl, as the measurements did, so its numbers stay comparable. A download that is
-not HTTP 200 or not the pinned asset's exact size is reported in errors, never as a rate.
+made it) and every metric (name, unit, value). A timed step that raises, or returns without
+its metrics, is named in errors and the run exits 1. Linux x86_64 only, Python 3.9+, stdlib
+only; the HTTPS step runs curl, as the measurements did, so its numbers stay comparable. A
+download that is not HTTP 200 or not the pinned asset's exact size is reported in errors,
+never as a rate.
 
 Env (the session's env file), all optional:
   BENCH_SCALE              full (default, the documented sizes) or small (tiny sizes for
@@ -75,6 +77,17 @@ class Scale(NamedTuple):
 SCALES = {
     "full": Scale(hash_blocks=128, mem_mib=64, mem_reps=64, disk_mib=256, random_reads=4096),
     "small": Scale(hash_blocks=2, mem_mib=1, mem_reps=4, disk_mib=4, random_reads=64),
+}
+
+# The metrics each timed step records when it succeeds. A step that returns without them did
+# not measure what the report says it did, so the run is refused instead of saved with fewer
+# numbers than the workload names.
+STEP_METRICS = {
+    "cpu": ("cpu_sha256_1_thread", "cpu_sha256_all_vcpus"),
+    "memory": ("memory_copy",),
+    "disk": ("disk_seq_write_direct_sync", "disk_seq_read_direct",
+             "disk_4k_random_read_qd1", "disk_4k_random_read_qd1_latency"),
+    "https": ("https_download", "https_time_to_first_byte", "https_total_time", "https_bytes"),
 }
 
 
@@ -445,6 +458,22 @@ def run_geekbench(email: str, key: str) -> dict[str, Any]:
     return result
 
 
+def unrecorded(errors: dict[str, str], metrics: list[dict[str, Any]],
+               steps: list[str]) -> dict[str, str]:
+    """The steps that ran without raising and left some of their metrics out, named as
+    errors. A step already named keeps its own message; a step not in `steps` (a skipped
+    one) is not judged."""
+    have = {m["name"] for m in metrics}
+    out: dict[str, str] = {}
+    for step in steps:
+        if step in errors:
+            continue
+        gone = [name for name in STEP_METRICS[step] if name not in have]
+        if gone:
+            out[step] = "recorded no " + ", ".join(gone)
+    return out
+
+
 def run_step(errors: dict[str, str], name: str, step: Callable[[], None]) -> None:
     """Run one timed step, naming a failure instead of ending the run: a report naming the steps
     that ran and the ones that did not is a refused verdict, where a traceback is no result to
@@ -491,16 +520,23 @@ def main() -> int:
         # beside the rates instead of reading as a slow chip.
         window_wall = time.perf_counter()
         window_start = cpu_seconds()
+        steps = ["cpu", "memory", "disk", "https"]
         run_step(errors, "cpu", lambda: bench_cpu(metrics, scale, cpus))
         run_step(errors, "memory", lambda: bench_memory(metrics, scale))
         run_step(errors, "disk", lambda: bench_disk(metrics, scale))
         if os.environ.get("BENCH_SKIP_NET") == "1":
+            steps.remove("https")
             # Named in the report too: a saved line without the HTTPS metrics must say it
             # skipped them, not read as a run that measured fewer steps.
             report["skipped"] = ["https"]
             say("HTTPS skipped (BENCH_SKIP_NET=1)")
         else:
             run_step(errors, "https", lambda: bench_https(metrics))
+        # A step that returned without its metrics measured nothing: named here, so the
+        # report cannot read as a run that did less work than the workload names.
+        for step, message in unrecorded(errors, metrics, steps).items():
+            errors[step] = message
+            say(f"{step.upper()}_ERROR {message}")
         # The timed steps are done: the same readings again, so a saved rate can say whether
         # another tenant's work arrived while they ran. The load average moves over a minute,
         # far slower than these steps, so the CPU window names the busy and stolen seconds

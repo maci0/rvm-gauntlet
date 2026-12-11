@@ -229,7 +229,6 @@ def _collected() -> set[str]:
     # package path (`go tool nm`): a name absent there runs nowhere.
     import tempfile
 
-    collected: set[str] = set()
     # Keep the ambient GOFLAGS: `make check` exports
     # GOFLAGS=-mod=readonly -tags=<TAILCAT_TAGS> (Makefile), and without
     # the ts_omit_* tags this would compile a different set than every

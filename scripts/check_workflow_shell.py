@@ -21,6 +21,7 @@ import contextlib
 import glob
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -155,6 +156,38 @@ def _report_findings(path: str, temps: "list[tuple[int, str]]", output: str) -> 
     for out in output.splitlines():
         lineno = next((block_of[tmp] for tmp in block_of if out.startswith(tmp + ":")), None)
         print(f"{path}:{lineno}: {out}" if lineno is not None else f"{path}: {out}", file=sys.stderr)
+
+
+def _assert_batched_findings() -> None:
+    """One shellcheck for every block keeps the per-block verdict: a finding in each block is
+    reported at its own run: line, and a clean block cannot hide a noisy one. Batched is only a
+    speed-up if it loses nothing, so this runs the real shellcheck.
+    """
+    if shutil.which("shellcheck") is None:
+        return  # the gate itself needs shellcheck; CONTRIBUTING.md names it
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "wf.yml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(
+                "jobs:\n"
+                "  j:\n"
+                "    timeout-minutes: 5\n"
+                "    steps:\n"
+                "      - run: echo clean\n"
+                "      - run: echo $first_undefined\n"
+                "      - run: |\n"
+                '          echo "$second_undefined"\n'
+            )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = check_file(path)
+    lines = err.getvalue().splitlines()
+    assert rc == 1, (rc, lines)
+    for lineno, name in ((6, "first_undefined"), (7, "second_undefined")):
+        assert any(
+            line.startswith(f"{path}:{lineno}: ") and name in line and "SC2154" in line
+            for line in lines
+        ), (lineno, lines)
 
 
 def _assert_flags_match_makefile() -> None:
@@ -292,6 +325,7 @@ def _run_tests() -> None:
         "wf.yml:9: /t/b.sh:3:1: note: y [SC2086]",
         "wf.yml: boom",
     ], err.getvalue()
+    _assert_batched_findings()
     _assert_flags_match_makefile()
 
 
