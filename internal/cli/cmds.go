@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/tabwriter"
 	"time"
 
@@ -1468,14 +1469,7 @@ func localObjectsCtx(ctx context.Context, repoDir string, shas []string) map[str
 // worktreeCmd enters the checkout and sets $t to the tree of everything in it, untracked files included
 // and ignored ones not, through a scratch index so the machine's own index and files stay untouched.
 func worktreeCmd(s *session.Session) string {
-	idx, err := wipIndexPath(s)
-	if err != nil {
-		// rand failure breaks an invariant: fall back to the fixed name
-		// rather than fail pull/rm; concurrent callers then share (and
-		// can race on) the scratch index.
-		idx = sessionDirPath(s) + "/wip-index"
-	}
-	q := remote.Path(idx)
+	q := remote.Path(wipIndexPath(s))
 	// The EXIT trap removes the scratch index and the <idx>.lock git leaves
 	// on failure, so a failed cp/add/write-tree leaks neither. The success
 	// path also removes them explicitly. The path reaches the trap via
@@ -1486,16 +1480,20 @@ func worktreeCmd(s *session.Session) string {
 		`GIT_INDEX_FILE=%[2]s git add -A && t=$(GIT_INDEX_FILE=%[2]s git write-tree) && rm -f %[2]s %[2]s.lock`, remote.Path(s.Workdir), q)
 }
 
+// wipIndexSeq disambiguates wipIndexPath's fallback name within one process.
+var wipIndexSeq atomic.Uint64
+
 // wipIndexPath returns a per-call unique scratch-index path in the session
 // dir, so concurrent pulls (or pull and rm's work check) cannot collide on
 // one index's .lock or read a half-built index. worktreeCmd's EXIT trap
-// removes it.
-func wipIndexPath(s *session.Session) (string, error) {
+// removes it. A rand failure keeps the name unique (pid plus a per-process
+// counter) instead of sharing one fixed index that concurrent callers race on.
+func wipIndexPath(s *session.Session) string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
+		return fmt.Sprintf("%s/wip-index-%d-%d", sessionDirPath(s), os.Getpid(), wipIndexSeq.Add(1))
 	}
-	return sessionDirPath(s) + "/wip-index-" + hex.EncodeToString(b[:]), nil
+	return sessionDirPath(s) + "/wip-index-" + hex.EncodeToString(b[:])
 }
 
 // resumer is a backend whose agent can end its turn early and be asked to hold its VM again (grok).
