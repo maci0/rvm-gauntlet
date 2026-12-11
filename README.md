@@ -12,14 +12,16 @@ sortie rm                             # stop the run and release the machine
 
 ## Install
 
-Install Sortie from `main`. Keep the original launcher for sessions created before the rename.
+Install Sortie from `main`. Sessions created by the pre-rename launcher stay in its own store; finish or `rm` them with that launcher first.
 
 ```sh
 go install github.com/maci0/sortie/cmd/sortie@main
 sortie doctor
 ```
 
-Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default, and the SSH backend also accepts ssh-agent keys. The gauntlet profile also needs a clean, pushed GitHub branch, a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), and microagent config at `~/.microagent/config.toml`. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
+Sortie runs locally on Linux and macOS, amd64 and arm64, and provisions Linux x86_64 machines only. Windows is compile-only: the binary is cross-compiled and vetted in CI, `update` refuses there, and a new version needs another `go install`.
+
+Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default; the `ssh` and `provider` backends also accept ssh-agent keys. The gauntlet profile also needs a clean, pushed GitHub branch, a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), and microagent config at `~/.microagent/config.toml`. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
 
 ## Usage
 
@@ -83,7 +85,7 @@ sortie schema status
 | `k0s` | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
 | `nomad` | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
 | `geekbench` | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY`; unlicensed runs upload publicly |
-| `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`; unlicensed Geekbench uploads its results publicly |
+| `bench` | the CPU, memory, disk and HTTPS benchmark from [VM benchmarks](docs/vm-benchmarks.md), ending with one JSON line | optional `GEEKBENCH=6`, plus `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed Geekbench uploads its results publicly |
 
 Create a worker token on the controller with `k0s token create --role=worker`. Store it as `K0S_TOKEN=VALUE` in a local `k0s.env` file with mode 600. Optional labels and taints go in the same file.
 

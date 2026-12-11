@@ -75,11 +75,11 @@ GLOBAL FLAGS (before the command)
 ENVIRONMENT
   SORTIE_BACKEND       default backend (grok, agy, provider or ssh, case-insensitive; default grok)
   SORTIE_PROVIDER      default external provider name for --backend=provider (runs sortie-provider-<NAME>)
-  SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); for cloud backends it must be
-                       unencrypted (its public half is derived from it), for ssh, ssh-agent keys
-                       (SSH_AUTH_SOCK) are offered too
-  SSH_AUTH_SOCK        ssh-agent socket for the ssh backend; ignored for cloud backends
-                       (a relative value is an error: absolute path only)
+  SORTIE_SSH_KEY       SSH private key (default ~/.ssh/id_ed25519); cloud backends need it
+                       unencrypted (its public half is derived from it); ssh and provider also
+                       accept an ssh-agent key (SSH_AUTH_SOCK)
+  SSH_AUTH_SOCK        ssh-agent socket for the ssh and provider backends; ignored for cloud
+                       backends (a relative value is an error: absolute path only)
   MICROAGENT_CONFIG    microagent config to copy to the machine (default ~/.microagent/config.toml)
   GH_TOKEN, GITHUB_TOKEN
                        GitHub token, else the gh CLI's
