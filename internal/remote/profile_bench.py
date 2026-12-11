@@ -255,8 +255,13 @@ def cpu_seconds() -> tuple[float, float] | None:
 def cpu_window(start: tuple[float, float] | None, end: tuple[float, float] | None,
                wall: float) -> dict[str, float] | None:
     """Busy and steal CPU-seconds between two readings, with the wall seconds they cover: busy
-    well above wall times the vCPUs is another tenant's work, not this chip's cost."""
+    near wall times the vCPUs means every vCPU was busy, and the steal inside it is another
+    tenant's work, not this chip's cost."""
     if start is None or end is None:
+        return None
+    if end[0] < start[0] or end[1] < start[1]:
+        # /proc/stat counts from zero at boot, so a field that went backwards
+        # is a reboot between the readings: no window, not negative CPU time.
         return None
     return {"busy": round(end[0] - start[0], 3),
             "steal": round(end[1] - start[1], 3),

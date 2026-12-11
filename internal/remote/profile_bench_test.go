@@ -93,6 +93,10 @@ for start, end, wall, want in [
     ((1.0, 0.5), (3.25, 0.75), 2.0, {"busy": 2.25, "steal": 0.25, "wall": 2.0}),
     (None, (3.25, 0.75), 2.0, None),
     ((1.0, 0.5), None, 2.0, None),
+    # /proc/stat counters restart at boot: a window across a reboot is no
+    # window, not negative CPU time.
+    ((3.0, 0.5), (1.0, 0.75), 2.0, None),
+    ((3.0, 0.75), (4.0, 0.5), 2.0, None),
 ]:
     got = profile_bench.cpu_window(start, end, wall)
     if got != want:
