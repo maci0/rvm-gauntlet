@@ -7,3 +7,7 @@ Deferred forwarding the host’s GitHub token over SSH for jobs that need API ac
 ## Launcher-generated tailcat key
 
 Deferred generating the VM's tailcat key on the launcher so its address is known before boot and needs no rendezvous. Delivery goes through the Grok boot terminal, which stores a private key with Cursor, outside the SSH-only secrets rule. [Lab report](labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy)
+
+## Grok dashboard calls
+
+Not built: sortie setting `TS_AUTHKEY` through `DashboardService/CreateBackgroundComposerSecretBatch` for `--rendezvous=tailnet`, and starting an environment Build (`TriggerEnvironmentBuild`) after it rewrites the install command, so the next VM boots with the cache. Both work with the grok CLI login but are undocumented. [Dashboard API lab](labs/grok-dashboard-api.md)

@@ -4,9 +4,17 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ## Unreleased
 
+### Added
+
+- Added `ps` and `inspect` aliases, command examples and `logs --tail N --follow=false` for snapshots.
+
 ### Changed
 
 - Grok: the environment's `install` command also caches the pinned tailcat and Tailscale tarballs in the Build, so the boot copies them instead of downloading (checksums still checked).
+
+### Fixed
+
+- Grok environment Builds failed (`INSTALL_FAILED`) in repositories with shell scripts: `toolchains.sh` installed shellcheck before any `apt-get update`, and the VM image has no package lists. It now updates them and retries.
 
 ### Added
 

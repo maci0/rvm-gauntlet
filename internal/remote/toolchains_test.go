@@ -123,3 +123,29 @@ esac
 		t.Error("go installed despite the checksum mismatch")
 	}
 }
+
+// A fresh VM's apt has no package lists: shellcheck installs only after apt-get update. Builds
+// failed with "Unable to locate package shellcheck" before toolchains.sh refreshed them.
+func TestToolchainsUpdatesAptLists(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
+	t.Parallel()
+	apt := "#!/bin/sh\necho \"$*\" >> \"$HOME/apt-calls\"\ncase \"$*\" in *update*) : > \"$HOME/lists\";; *install*) [ -e \"$HOME/lists\" ] || exit 100;; esac\n"
+	home, dir, path := toolchainsEnv(t, map[string]string{"x.sh": "true\n"}, map[string]string{
+		"sudo":    "#!/bin/sh\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n",
+		"apt-get": apt,
+	})
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", dir, "add", "x.sh").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, out)
+	}
+	if out, err := runToolchains(t, home, dir, path); err != nil {
+		t.Fatalf("toolchains.sh: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "apt-calls")); !strings.Contains(string(b), "update") {
+		t.Errorf("apt calls = %q, want an update before the install", b)
+	}
+}

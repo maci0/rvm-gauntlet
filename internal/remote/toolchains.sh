@@ -125,7 +125,12 @@ if [ -f Cargo.toml ] || [ -f rust-toolchain ] || [ -f rust-toolchain.toml ]; the
 fi
 shfiles=$(git ls-files "*.sh" 2>/dev/null) || shfiles=""
 if [ -n "$shfiles" ] && ! command -v shellcheck >/dev/null; then
-  step shellcheck sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q shellcheck
+  # A fresh VM image ships no apt package lists, so the first install needs an update.
+  install_shellcheck() {
+    local apt=(sudo -n env DEBIAN_FRONTEND=noninteractive apt-get)
+    "${apt[@]}" install -y -q shellcheck || { "${apt[@]}" update -q && "${apt[@]}" install -y -q shellcheck; }
+  }
+  step shellcheck install_shellcheck
 fi
 
 # Login shells (run.sh loads ~/.profile) see what landed in ~/.local/bin and ~/.cargo/bin.

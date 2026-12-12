@@ -24,7 +24,7 @@ grok login
 sortie run --backend=grok -d shell
 ```
 
-Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses the local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, or with `--rendezvous=gitref` to a hidden ref in your private repository ([rendezvous](../rendezvous/README.md)). Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
+Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses the local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard); see [rendezvous](../rendezvous/README.md). Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
 For a detached session, run the polling script on a host you control, replacing ID with the printed session ID:
 
@@ -39,5 +39,7 @@ The login sortie uses is the `cursor::session` token in `~/.grok/auth.json`, a 6
 A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a turn and refreshes the idle timer; the agent may re-enter its `sleep 3500` loop. Poking every 30 minutes left a hibernation gap; 5-10 minutes keeps SSH reachable. The tokens visible in a running VM (`exec-daemon --trace-auth-token`, `--auth-token`) are OTLP and local-daemon credentials, not composer logins.
 
 Reauthenticate with `grok login` if the login expires. Explicit `sortie rm` releases the VM and permanently deletes its conversation. Cloud shell removal needs `--force`.
+
+Sortie writes the repo's personal environment (`SetPersonalEnvironmentJson`): an `install` command that caches the pinned tailcat and Tailscale tarballs and runs `toolchains.sh`, so Builds snapshot them, and the boot terminal. Grok runtime secrets reach the VM as environment variables, redacted from the transcript; sortie does not set them. The dashboard's other calls, including secrets CRUD, are mapped in the [dashboard API lab](../labs/grok-dashboard-api.md).
 
 [Observed capacity](../labs/vm-benchmarks.md) · [Keepalive service](../labs/grok-tailscale-kubernetes.md#keep-grok-sessions-active)
