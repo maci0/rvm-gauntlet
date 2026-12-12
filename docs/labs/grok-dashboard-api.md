@@ -298,3 +298,221 @@ Read from the dashboard scripts and `dashboard/integrations/tailscale`, 2026-12-
 - **Cloud Agents docs** ([vpn](https://docs.grok.com/build/agents-window/cloud-agent/vpn)): the VM runs `tailscaled --tun=userspace-networking` from the environment's scripts and then `tailscale up`; default networking mode does not work. They cover reaching tailnet services from the VM and say nothing about reaching the VM from the tailnet, auth keys, or team requirements. The [Grok Bot page](https://docs.grok.com/grok-bot/private-networks) says the company tailnet needs a Tailscale plan with custom node attributes and is "not the Cloud Agents setup".
 
 `--rendezvous=tailnet` (userspace `tailscaled`, `TS_AUTHKEY` runtime secret) matches the documented Cloud Agents path and needs no team.
+
+## Tried
+
+With the grok CLI token on api2, 2026-12-12 (throwaway Go test, deleted):
+
+| Call | Body | Result |
+|---|---|---|
+| `BackgroundComposerService/GetEnvironment` | `{"publicId"}` | 200: scope, owner, `repoConfig`, `vmAccess` |
+| `GetEnvironmentBuildSettings` | `{"environmentPublicId"}` | 200: incremental build flags and refresh intervals |
+| `ListEnvironmentBuilds` | `{"environmentPublicId"}` | 200: `rows[]` (`buildId`, `status`, `triggerType`, `failureType`, `failureCode`, `repoCommits`) |
+| `GetEnvironmentActiveBuild` | `{"environmentPublicId"}` | 200: the snapshot new agents boot from |
+| `GetEnvironmentBuild` | `{"buildId"}` | 200: one row; no log |
+| `TriggerEnvironmentBuild` | `{"environmentPublicId"}` | 200 `{"buildId","row"}`; the build ran 85 s and succeeded |
+| `GetRepositoryDefaultBranch` | `{"repoUrl"}` | 200 `{"defaultBranch":"main"}` |
+| `GetRepositoryBranches` | `{"repoUrl","query"}` | 200 `{"branches":[{"name","isDefault"}],"page"}` |
+| `CreateKeyring` | `{"name"}` | 404 "Keyrings are not available" on this account; `ListKeyrings` returns `{}` |
+| `dashboard/cloud-agent-tailscale` (dashboard only) | `{"statusOnly":true}` | 200 `{}` |
+| `auth/attachEnvironmentBuildLog` (dashboard session only) | `{"buildId"}` | 200: newline-delimited JSON chunks, `data.text` holds the build log |
+
+The build log is how the failing sortie environment was diagnosed: every Build since 00:42 UTC ended `E: Unable to locate package shellcheck` (fixed in `toolchains.sh`; the triggered Build above shows `toolchains: shellcheck ok`).
+
+## Request fields
+
+From the protobuf descriptors in the dashboard scripts (3,719 messages; `9` string, `8` bool, `5` int32, `3` int64, `#N` message or enum, `?` optional, `*` repeated). JSON names are the lowerCamelCase of each field. One row per route whose `<Method>Request` was found.
+
+| RPC | Request |
+|---|---|
+| `ArchiveRepoBackgroundComposers` | `1 repo_urls 9* · 2 team_id 5? · 3 source #0 · 4 dry_run 8 · 5 remove_repo_environment_json 8 · 6 environment_scope #1? · 7 include_sources #0*` |
+| `AvailableModels` | `1 is_nightly 8 · 2 include_long_context_models 8 · 3 exclude_max_named_models 8 · 4 additional_model_names 9* · 5 use_model_parameters 8? · 6 include_hidden_models 8? · 7 do_not_use_markdown 8? · 8 variants_will_be_shown_in_exploded_list 8? · 9 for_automations 8? · 10 scope #0? · 11 use_react_model_picker 8? · 12 use_cloud_agent_effort_modes 8? · 15 use_parameterized_automations_models 8? · 13 admin_settings_group_public_id 9? · 16 expected_scope #1 · 17 client_llm_gateway_credential #2? · 18 refresh_llm_gateway_models 8? · 19 include_cloud_agent_default_model 8?` |
+| `CancelEnvironmentBuild` | `1 build_id 9` |
+| `CheckHttpMcpStatus` | `1 server_ids 5* · 2 oauth_redirect_uri 9 · 3 team_id 5? · 4 service_account_id 9? · 5 force_reauth 8 · 6 service_account_type 9? · 7 post_auth_return_url 9? · 8 account_key 9 · 9 server_identifiers 9* · 10 grok_bot_plugin_scope #0? · 11 grok_bot_agent_id 9? · 12 status_only 8 · 13 show_mcp_access_disabled_status 8 · 14 user_initiated 8? · 15 data_center 9? · 16 share_with_bot_agent_id 9? · 17 share_with_bot_plugin_id 3? · 18 share_acknowledged_warning_version 5? · 19 texted_sign_in 8? · 20 grok_bot_session_id 9? · 21 connector_suite_capable 8? · 22 connector_suite #1? · 23 hosted_loopback_callback_capable 8? · 24 cloud_agents 8?` |
+| `CopyTeamSecretsToKeyring` | `1 keyring_public_id 9 · 2 secret_names 9*` |
+| `CreateBackgroundComposerSecretBatch` | `1 secrets #0* · 2 team_scope 8 · 3 scoped_to_repos 9* · 4 owner #1 · 5 surface #2 · 6 app_scope #3 · 7 create_only 8` |
+| `CreateKeyring` | `1 name 9` |
+| `CreateKeyringFromTeamSecrets` | `1 name 9 · 2 secret_names 9* · 3 initial_grants #0*` |
+| `CreateKeyringSecret` | `1 keyring_public_id 9 · 2 name 9 · 3 value 9 · 4 level #0` |
+| `CreatePrivateWorkerPoolTrust` | `1 pool_name 9 · 2 service_account_id 9 · 3 issuer 9 · 4 subject 9 · 5 repo_urls 9* · 6 target_member_user_id 3? · 7 environment_id 9? · 8 all_members 8 · 9 repo_less 8` |
+| `DeleteKeyring` | `1 public_id 9` |
+| `DeletePersonalEnvironmentJson` | `1 id 3 · 2 environment_public_id 9? · 3 write_source #0?` |
+| `DeletePrivateWorkerPoolTrust` | `1 id 9` |
+| `DeleteTeamEnvironment` | `1 id 3 · 2 environment_public_id 9? · 3 write_source #0?` |
+| `DeregisterPrivateWorkerPool` | `1 scope #0 · 2 pool_name 9 · 3 repo_owner 9? · 4 repo_name 9?` |
+| `GetAvailableMcpServers` | `1 grok_bot_plugin_scope #0? · 2 grok_bot_agent_id 9? · 3 team_tailnet_rows_per_team 8 · 4 service_account_id 9? · 5 grok_bot_session_id 9?` |
+| `GetBackgroundComposerUserSettings` | `1 expected_scope #0` |
+| `GetEnvironment` | `1 public_id 9 · 2 include_environment_json 8?` |
+| `GetEnvironmentActiveBuild` | `1 environment_public_id 9` |
+| `GetEnvironmentBuild` | `1 build_id 9` |
+| `GetEnvironmentBuildSettings` | `1 environment_public_id 9` |
+| `GetEnvironmentComposableLayer` | `1 owner_kind #0 · 2 owner_id 3 · 3 owner_public_id 9? · 4 linked_team_id 5?` |
+| `GetKeyring` | `1 public_id 9` |
+| `GetMcpConfig` | `1 team_scope 8 · 2 team_id 5 · 3 redact_secrets 8 · 4 expand_plugin_variables 8 · 5 local_override_rows_only 8` |
+| `GetPrivateWorkerPoolAccess` | `1 pool_name 9?` |
+| `GetRepositoryBranches` | `1 repo_url 9 · 2 page 5? · 3 query 9? · 4 only_user_branches 8? · 5 team_id 5?` |
+| `GetRepositoryDefaultBranch` | `1 repo_url 9 · 2 team_id 5?` |
+| `GrantKeyringPermissions` | `1 keyring_public_id 9 · 2 principal_type #0 · 3 principal_id 9 · 4 access_level #1` |
+| `ListBackgroundComposerSecrets` | `1 team_scope 8 · 2 owner #0 · 3 surface #1 · 4 include_member_secrets 8` |
+| `ListEnvironmentBuilds` | `1 environment_public_id 9 · 2 cursor #0?` |
+| `ListEnvironmentComposableLayerVersions` | `1 owner_kind #0 · 2 owner_id 3 · 3 page_size 5 · 4 page_token 9 · 5 owner_public_id 9? · 6 linked_team_id 5?` |
+| `ListEnvironments` | `1 limit 5? · 6 page_token 9? · 7 search_query 9? · 2 include_environment_json 8? · 3 repository_scope_repo_urls 9* · 4 include_repository_scope_environments 8? · 5 include_environments_without_repo_access 8? · 9 filter_repo_urls 9* · 11 default_kind_only 8?` |
+| `ListKeyringGrants` | `1 keyring_public_id 9` |
+| `ListKeyringSecrets` | `1 keyring_public_id 9` |
+| `ListKeyrings` | `1 mode #0` |
+| `ListPersonalEnvironments` | `1 limit 5?` |
+| `ListPrivateWorkers` | `1 status_filter #0 · 2 page_size 5 · 3 page_token 9? · 4 list_scope #1` |
+| `ListTeamEnvironments` | `1 limit 5? · 2 existence_only 8?` |
+| `MoveUserMcpServerToTeam` | `1 server_name 9 · 2 team_id 5` |
+| `PreviewTeamMcpTools` | `1 team_id 5 · 2 server_id 3 · 3 oauth_redirect_uri 9` |
+| `RegisterPrivateWorkerPool` | `1 scope #0 · 2 pool_name 9 · 3 repo_owner 9? · 4 repo_name 9? · 5 repo_url 9? · 6 worker_ready_timeout_seconds 5?` |
+| `RenameKeyring` | `1 public_id 9 · 2 name 9` |
+| `ResolveOrCreateDraftEnvironment` | `1 bc_id 9 · 2 target_scope #0 · 3 repo_url 9 · 4 repo_config #1?` |
+| `ResolveOrCreateMultiRepoEnvironment` | `1 user_id 5 owner_id · 2 team_id 5 owner_id · 3 service_account_id 9 owner_id · 4 repo_config #0 · 5 write_source #1 · 6 reuse_policy #2` |
+| `RestoreEnvironmentComposableLayerVersion` | `1 owner_kind #0 · 2 owner_id 3 · 3 version_id 9 · 4 expected_current_version_id 9? · 5 owner_public_id 9?` |
+| `RevokeBackgroundComposerSecret` | `1 name 9 · 2 team_scope 8 · 3 id 5 · 4 owner #0 · 5 surface #1` |
+| `RevokeKeyringPermissions` | `1 keyring_public_id 9 · 2 principal_type #0 · 3 principal_id 9` |
+| `RevokeKeyringSecret` | `1 keyring_public_id 9 · 2 name 9` |
+| `SetGrokConnectorEnabled` | `1 server_identifier 9 · 2 enabled 8` |
+| `SetMcpConfig` | `1 team_scope 8 · 2 team_id 5 · 3 config_json 9 · 4 server_renames 9,9 · 5 server_ids_by_name 9,3` |
+| `SetPersonalEnvironmentJson` | `1 environment_json 9 · 2 repo_url 9 · 3 write_source #0 · 4 source_bc_id 9? · 5 environment_name 9? · 6 repo_config #1? · 7 environment_id 3? · 8 environment_public_id 9? · 9 create_only 8 · 10 apply_rename 8 · 11 expected_current_version_id 9?` |
+| `SetTeamEnvironmentJson` | `1 environment_json 9 · 2 repo_url 9 · 3 scm_repo_node_id 9 · 4 git_enterprise_uuid 9? · 5 delete_personal_environment 8 · 6 write_source #0 · 7 source_bc_id 9? · 8 environment_name 9? · 9 repo_config #1? · 10 environment_id 3? · 11 environment_public_id 9? · 12 delete_personal_environment_public_id 9? · 13 create_only 8 · 14 apply_rename 8 · 15 source_personal_environment_public_id 9? · 16 expected_current_version_id 9?` |
+| `TriggerEnvironmentBuild` | `1 environment_public_id 9 · 2 is_draft 8? · 3 refs #0* · 4 write_source #1? · 5 build_mode #2 · 6 source_build_id 9?` |
+| `UpdateBackgroundComposerSecret` | `1 name 9 · 2 team_scope 8 · 3 scoped_to_repos 9* · 4 level #0 · 5 value 9? · 6 id 5 · 7 owner #1 · 8 surface #2 · 9 app_scope #3 · 10 http_scheme #4 · 11 http_host 9? · 12 http_username 9? · 13 http_header_name 9? · 14 http_value_prefix 9?` |
+| `UpdateBackgroundComposerUserSettings` | `1 model_name 9? · 2 slack_notifications_for_web_enabled 8? · 3 ci_failure_followup_enabled 8? · 4 browser_use_enabled 8? · 5 auto_create_pr_setting #0? · 6 pr_review_open_destination #1? · 7 github_artifact_posting #2? · 8 egress_protection_mode #3? · 9 egress_policy #4? · 10 branch_prefix 9? · 11 quick_action_settings #5? · 12 allow_private_workers 8? · 13 bc_id 9? · 14 default_environment_public_id 9? · 15 default_environment_settings #6* · 16 remote_control_enabled 8? · 17 pr_review_open_surface #7? · 18 sidebar_named_agent_ids 9* · 19 sidebar_named_agent_ids_explicitly_set 8? · 20 default_model_selection #8? · 21 ask_question_auto_answer_timeout_minutes 5? · 22 expected_scope #9 · 23 critical_tier_opt_out 8? · 24 project_default_coordinator_model_selection #8? · 25 project_default_worker_model_selection #8?` |
+| `UpdateEnvironmentBuild` | `1 build_id 9 · 2 is_draft 8?` |
+| `UpdateEnvironmentBuildSettings` | `1 environment_public_id 9 · 2 fast_forward_default_branch 8? · 3 clear_fast_forward_default_branch 8 · 4 builds_enabled 8? · 5 clear_builds_enabled 8 · 6 auto_fast_forward_staleness_hours 5? · 7 clear_auto_fast_forward_staleness_hours 8 · 8 install_timeout_minutes 5? · 9 clear_install_timeout_minutes 8 · 10 incremental_builds_enabled 8? · 11 incremental_builds_full_refresh_interval_hours 5? · 12 clear_incremental_builds_full_refresh_interval_hours 8` |
+| `UpdateEnvironmentComposableLayer` | `1 owner_kind #0 · 2 owner_id 3 · 3 config_json 9 · 4 expected_current_version_id 9? · 5 owner_public_id 9?` |
+| `UpdateKeyringPermissions` | `1 keyring_public_id 9 · 2 principal_type #0 · 3 principal_id 9 · 4 access_level #1` |
+| `UpdateKeyringSecret` | `1 keyring_public_id 9 · 2 name 9 · 3 value 9? · 4 level #0?` |
+| `UpdatePrivateWorkerPoolAccess` | `1 pool_name 9 · 2 mode #0 · 3 entries #1* · 4 expected_state_token 9` |
+| `UpdatePrivateWorkerPoolTrust` | `1 id 9 · 2 pool_name 9 · 3 service_account_id 9 · 4 issuer 9 · 5 subject 9 · 6 repo_urls 9* · 7 repo_less 8?` |
+| `ClientAction` | `1 action 9 · 2 args 9,9` |
+| `CreateGrokApiKey` | `1 team_id 5 · 2 name 9 · 3 expires_at 3? · 4 acls 9* · 5 requests_per_minute 5? · 6 requests_per_second 5? · 7 tokens_per_minute 3? · 8 castle_request_token 9?` |
+| `CreateServiceToken` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 name 9 · 5 permission_ids 9* · 6 expires_at 3? · 7 castle_request_token 9? · 8 apps #0*` |
+| `CreateSlackRepoRoutingRule` | `1 team_id 5 · 2 pattern 9 · 3 repo 9 · 4 target_type #0 · 5 environment_public_id 9?` |
+| `CreateXaiManagementApiKey` | `1 team_id 5 · 2 name 9 · 3 acls 9* · 4 ip_ranges 9*` |
+| `DeleteGithubEnterpriseApp` | `1 uuid 9` |
+| `DeleteGrokApiKey` | `1 team_id 5 · 2 api_key_id 9` |
+| `DeleteScimTargetMapping` | `1 organization_id 9 · 2 scim_target_mapping_id 3` |
+| `DeleteSlackDefaultWorkerRule` | `1 repo 9` |
+| `DeleteSlackRepoRoutingRule` | `1 team_id 5 · 2 rule_id 9` |
+| `DeleteXaiManagementApiKey` | `1 team_id 5 · 2 api_key_id 9` |
+| `DisconnectBitbucketForge` | `1 team_id 5 · 2 cloud_id 9?` |
+| `FetchAllInstallationRepos` | `1 installation_id 3 · 2 total_pages 5? · 4 include_all_team_owned_repos 8? · 5 ghe_application 9? · 6 skip_cache 8? · 7 viewer_credentials_only 8?` |
+| `GetBitbucketForgeStatus` | `1 team_id 5` |
+| `GetGithubInstallations` | `2 include_team_owned_repos 8? · 3 ghe_application 9? · 4 search 9? · 5 team_id 5? · 6 viewer_credentials_only 8?` |
+| `GetGrokApiKeyAccess` | `1 team_id 5` |
+| `GetGrokApiKeyPropagation` | `1 team_id 5 · 2 api_key_id 9` |
+| `GetInstallationRepos` | `1 installation_id 3 · 2 start_page 5 · 4 ghe_application 9? · 5 page_size 5? · 6 search 9? · 7 include_all_team_owned_repos 8? · 8 viewer_credentials_only 8? · 9 bugbot_enabled_only 8? · 10 exact_repo_match 8?` |
+| `GetLinearAuthUrl` | `1 actor #0 · 2 use_portal_callback 8` |
+| `GetMe` | `1 team_id 5? · 2 source_site_hostname 9? · 3 include_mobile_app_status 8? · 4 include_individual_plan 8? · 5 include_context 8? · 6 include_unification 8? · 7 include_synced_settings 8?` |
+| `GetSlackConversationsByIds` | `1 conversation_ids 9*` |
+| `GetSlackInstallUrl` | `1 team_id 5 · 2 repo_url 9? · 3 source #0? · 4 attempt_id 9? · 5 grok_bot_callback_url 9? · 6 site #1? · 7 reconnect_slack_team_id 9?` |
+| `GetSlackLinkPreview` | `1 slack_team_id 9` |
+| `GetSlackRepoRoutingRules` | `1 team_id 5` |
+| `GetSlackTeamSettings` | `1 team_id 5` |
+| `GetSlackUserSettings` | `1 team_id 5` |
+| `GetStepUpStatus` | `1 challenge_id 9` |
+| `GetTeamAgenticSettings` | `1 team_id 5` |
+| `GetTeamBackgroundAgentSettings` | `1 team_id 5` |
+| `GetTeamGrokApiKeyAdminsOnly` | `1 team_id 5` |
+| `GetTeamInviteMetadata` | `1 invite_code 9` |
+| `GetTeamXAccountLinking` | `1 team_id 5` |
+| `GetUserPrivacyMode` | `1 inferred_privacy_mode #0 · 2 team_id 5?` |
+| `GetXaiCommerceBearerToken` | `1 purpose #0` |
+| `GetXaiCreditTransferStatus` | `1 organization_id 9 · 2 transfer_id 9` |
+| `GetXaiTeamLinkStatus` | `1 organization_id 9` |
+| `ListDashboardApps` | `1 scope #0 · 2 search 9 · 3 page_size 5 · 4 page_token 9` |
+| `ListGithubEnterpriseApps` | `1 team_id 5?` |
+| `ListGitlabEnterpriseInstances` | `1 team_id 5? · 2 hostnames_only 8?` |
+| `ListGrokApiKeyAclOptions` | `1 team_id 5` |
+| `ListGrokApiKeys` | `1 team_id 5 · 2 page_size 5? · 3 page_token 9` |
+| `ListMicrosoftTeamsChannels` | `1 search 9?` |
+| `ListServiceTokenApps` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 public_id 9` |
+| `ListServiceTokens` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 app #0` |
+| `ListSlackConversations` | `1 search 9? · 2 include_private 8? · 3 skip_cache 8? · 4 allow_partial 8?` |
+| `ListTeamServiceAccounts` | `1 team_id 5 · 2 include_archived 8? · 3 include_creators 8? · 4 page_size 5? · 5 page_token 9 · 6 query 9?` |
+| `ListXaiCreditTransfers` | `1 organization_id 9 · 2 page_size 5` |
+| `ListXaiManagementApiKeyEndpointAcls` | `1 team_id 5` |
+| `ListXaiManagementApiKeys` | `1 team_id 5` |
+| `RevokeServiceToken` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 public_id 9` |
+| `RotateGrokApiKey` | `1 team_id 5 · 2 api_key_id 9 · 3 old_secret_grace_seconds 5? · 4 castle_request_token 9?` |
+| `RotateServiceToken` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 public_id 9 · 5 castle_request_token 9? · 6 old_secret_grace_seconds 5?` |
+| `SetGrokApiKeyAcls` | `1 team_id 5 · 2 api_key_id 9 · 3 acls 9* · 4 castle_request_token 9?` |
+| `SetOriginReviewPreferences` | `1 schema_version 5 · 2 prefs_json 9` |
+| `SetServiceTokenApps` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 public_id 9 · 5 app_ids 9* · 6 castle_request_token 9?` |
+| `SetSlackCursorTeam` | `1 cursor_team_id 5?` |
+| `SetSlackDefaultWorkerRule` | `1 repo 9 · 2 worker_name 9` |
+| `SetTeamAgenticSettings` | `1 team_id 5 · 2 enabled 8` |
+| `SetTeamGrokApiKeyAdminsOnly` | `1 team_id 5 · 2 enabled 8` |
+| `SetTeamXAccountLinking` | `1 team_id 5 · 2 allowed 8?` |
+| `SetUserPrivacyMode` | `1 privacy_mode #0 · 2 castle_request_token 9?` |
+| `StartStepUp` | `1 challenge_id 9 · 2 browser_binding 9 · 3 surface_origin 9` |
+| `StartTeamInviteGrokBind` | `1 invite_code 9 · 2 redirect_uri 9` |
+| `TransferXaiCredits` | `1 organization_id 9 · 2 amount_cents 3 · 3 transfer_id 9` |
+| `UnlinkSlackAccess` | `1 slack_team_id 9? · 2 all_workspaces 8` |
+| `UnlinkXaiTeam` | `1 organization_id 9` |
+| `UpdateAllGithubRepoSettings` | `1 installation_id 3 · 2 bug_bot_enabled 8 · 3 total_pages 5? · 5 include_all_team_owned_repos 8? · 6 ghe_application 9? · 7 team_id 5?` |
+| `UpdateGithubInstallationSettings` | `1 installation_id 3 · 2 settings #0 · 4 ghe_application 9? · 5 team_id 5?` |
+| `UpdateGithubInstallationTeamScope` | `1 installation_id 3 · 2 ghe_application 9? · 3 team_id 5` |
+| `UpdateGithubRepoSettings` | `1 repo #0 · 2 settings #1 · 3 skip_write_access_check 8? · 4 ghe_application 9? · 5 team_id 5?` |
+| `UpdateGrokApiKey` | `1 team_id 5 · 2 api_key_id 9 · 3 name 9 · 4 update_fields 9* · 5 requests_per_minute 5? · 6 requests_per_second 5? · 7 tokens_per_minute 3? · 8 expires_at 3? · 9 disabled 8? · 10 castle_request_token 9?` |
+| `UpdateSelfGithubAllowlist` | `1 installation_id 3 · 2 operation #0 · 4 ghe_application 9?` |
+| `UpdateServiceTokenPermissions` | `1 current_user 8 owner · 2 team_id 5 owner · 3 organization_id 9 owner · 4 public_id 9 · 5 permission_ids 9* · 6 castle_request_token 9?` |
+| `UpdateSlackRepoRoutingRule` | `1 team_id 5 · 2 rule_id 9 · 3 pattern 9 · 4 repo 9 · 5 target_type #0 · 6 environment_public_id 9?` |
+| `UpdateSlackTeamSettings` | `1 team_id 5 · 2 default_repo 9 · 3 default_branch 9 · 4 default_model 9 · 5 share_summary 8 · 6 share_summary_in_external_channel 8 · 7 channel_repo_mappings #0* · 8 use_github_app_for_auto_draft_prs 8? · 9 branch_prefix 9 · 10 default_model_selection #1? · 12 default_environment_public_id 9?` |
+| `UpdateSlackUserSettings` | `1 team_id 5 · 2 default_repo 9 · 3 default_branch 9 · 4 default_model 9 · 5 open_pr_by_default 8 · 6 use_github_app_for_auto_draft_prs 8? · 7 ci_failure_followup_enabled 8 · 8 branch_prefix 9 · 9 default_model_selection #0? · 10 default_environment_public_id 9? · 11 origin_link_unfurls_enabled 8?` |
+| `UpdateTeamBackgroundAgentSettings` | `1 team_id 5 · 2 settings #0` |
+| `UpdateXaiManagementApiKey` | `1 team_id 5 · 2 api_key_id 9 · 3 name 9 · 4 acls 9* · 5 ip_ranges #0` |
+| `UploadOrganizationIcon` | `1 organization_id 9 · 2 content_type 9 · 3 bytes 12` |
+| `UploadTeamIcon` | `1 team_id 5 · 2 content_type 9 · 3 bytes 12` |
+| `UploadXaiProfilePicture` | `1 content_type 9 · 2 bytes 12` |
+| `CreatePrivateNetwork` | `1 private_network #0` |
+| `DeletePrivateNetwork` | `1 name 9` |
+| `ListCloudflareTunnels` | `1 page_size 5 · 2 page_token 9` |
+| `ListPrivateNetworkBindings` | `1 page_size 5 · 2 page_token 9` |
+| `ListPrivateNetworks` | `1 page_size 5 · 2 page_token 9` |
+| `UpdatePrivateNetwork` | `1 private_network #0 · 2 update_mask #1` |
+| `AddNamespaceOriginCiSecretRepositories` | `1 namespace_slug 9 · 2 name 9 · 3 repo_ids 9*` |
+| `AddNamespaceSshCertificateAuthority` | `1 namespace_slug 9 · 2 public_key 9 · 3 name 9` |
+| `AddSshPublicKey` | `1 public_key 9 · 2 name 9` |
+| `AddUserSigningKey` | `1 key 9 · 2 name 9` |
+| `CloseNamespaceSecretScanningAlerts` | `1 namespace_id 9 · 2 alert_id 9 · 3 close_reason #0` |
+| `CreateNamespaceCiOptimizerToken` | `1 namespace_id 9 · 2 github_owner_login 9` |
+| `DeleteNamespaceOriginCiSecret` | `1 namespace_slug 9 · 2 name 9` |
+| `DeleteSshPublicKey` | `1 id 9` |
+| `DeleteUserSigningKey` | `1 id 9` |
+| `DoesNamespaceExistForTeam` | `1 team_id 3` |
+| `GetAuthorizedNamespaces` | `1 include_explicit_grant_namespaces 8 · 2 include_all_teams 8 · 3 include_granted_namespaces 8 · 4 include_reviewer_group_management 8` |
+| `GetNamespaceAccessChangeEmailsSetting` | `1 namespace_id 9` |
+| `GetNamespaceInboundIpAllowlist` | `1 namespace_slug 9` |
+| `GetNamespaceSecretScanningSetting` | `1 namespace_id 9` |
+| `GetNamespaceSshCertificateAuthorities` | `1 namespace_slug 9` |
+| `GetOriginUserNotificationPreferences` | `1 origin_namespace_id 9` |
+| `GetRepoNamespace` | `1 owner_type #0 · 2 owner_entity_id 3` |
+| `HasOriginPermission` | `1 scope 9 · 2 namespace_slug 9 resource · 3 repository #0 resource · 4 app_id 9 resource` |
+| `ImportGraphiteCiOptimizerSettings` | `1 namespace_id 9 · 2 github_owner_login 9 · 3 graphite_token 9 · 4 dry_run 8` |
+| `ListAppInstallRequests` | `1 namespace_id 9 · 2 page_size 13 · 3 page_token 9` |
+| `ListGroupGrantsInNamespace` | `1 namespace_slug 9 · 2 group_id 9` |
+| `ListHostedRepos` | `1 page_size 13 · 2 page_token 9 · 3 search 9 · 4 order_by #0 · 5 namespace 9 · 6 include_github_mirror_info 8 · 7 apply_repository_picker_policy 8 · 8 include_external_collaborator_repos 8 · 9 viewer_scoped 8 · 10 namespaces 9*` |
+| `ListNamespaceAuditEvents` | `1 namespace_slug 9 · 2 start_time #0 · 3 end_time #0 · 4 event_types 9* · 5 page_size 5 · 6 page_token 9` |
+| `ListNamespaceCiOptimizerSettings` | `1 namespace_id 9 · 2 page_size 5 · 3 page_token 9` |
+| `ListNamespaceCiOptimizerTokens` | `1 namespace_id 9` |
+| `ListNamespaceInstallations` | `1 namespace_slug 9 · 2 page_size 13 · 3 page_token 9` |
+| `ListNamespaceOriginCiSecretRepositories` | `1 namespace_slug 9 · 2 name 9 · 3 page_size 5 · 4 page_token 9` |
+| `ListNamespaceOriginCiSecrets` | `1 namespace_slug 9` |
+| `ListNamespaceSecretScanningAlerts` | `1 namespace_id 9 · 2 status #0 · 3 page_size 5 · 4 page_token 9` |
+| `RemoveNamespaceOriginCiSecretRepositories` | `1 namespace_slug 9 · 2 name 9 · 3 repo_ids 9*` |
+| `RemoveNamespaceSshCertificateAuthority` | `1 namespace_slug 9 · 2 id 9` |
+| `RenameOriginNamespace` | `1 namespace_id 9 · 2 current_namespace_slug 9 · 3 new_namespace_slug 9` |
+| `RevokeNamespaceCiOptimizerToken` | `1 namespace_id 9 · 2 github_owner_login 9` |
+| `SetNamespaceOriginCiSecret` | `1 namespace_slug 9 · 2 name 9 · 3 value 9 · 4 release_to_pull_requests 8? · 5 selected_repositories 8 · 6 repo_ids 9*` |
+| `SetNamespaceOriginCiSecretPullRequestRelease` | `1 namespace_slug 9 · 2 name 9 · 3 release_to_pull_requests 8` |
+| `SetNamespaceSshRequireCertificates` | `1 namespace_slug 9 · 2 require_certificates 8` |
+| `SetupTeamNamespace` | `1 owner_type #0 · 2 owner_entity_id 3 · 3 namespace 9` |
+| `UpdateNamespaceAccessChangeEmailsSetting` | `1 namespace_id 9 · 2 access_change_emails_enabled 8?` |
+| `UpdateNamespaceSecretScanningSetting` | `1 namespace_id 9 · 2 secret_scanning_enabled 8` |
+| `UpdateOriginUserNotificationPreferences` | `1 updates #0* · 2 origin_namespace_id 9` |
+| `UpdateRepoCiOptimizerSetting` | `1 identifier #0 · 2 enabled 8 · 3 bottom_n_prs 5 · 4 run_on_top_pr 8` |
+| `UpdateRepoSecretScanningAlert` | `1 repo_id 9 · 2 alert_id 9 · 3 status #0 · 4 close_reason #1` |
