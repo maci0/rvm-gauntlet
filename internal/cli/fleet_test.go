@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -78,6 +79,18 @@ func TestSavedLogAndHistory(t *testing.T) {
 }
 
 func TestCopyRoundTrip(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		// The loopback fixture plays a Linux worker with GNU mv -nT.
+		mv, err := exec.LookPath("gmv")
+		if err != nil {
+			t.Fatal("install GNU mv with brew install coreutils")
+		}
+		bin := t.TempDir()
+		if err := os.Symlink(mv, filepath.Join(bin, "mv")); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	a, s, _ := streamCmdFixture(t)
 	s.Name = "copytest"
 	if err := a.Store.Save(s); err != nil {

@@ -51,7 +51,7 @@ IFS= read -r password < "${5#--pwfile=}"
 mkdir -p "$2"
 echo 16 > "$2/PG_VERSION"
 echo initialized`,
-		"postgres": `[[ ! -v POSTGRES_PASSWORD ]] || exit 6
+		"postgres": `[[ -z ${POSTGRES_PASSWORD+x} ]] || exit 6
 printf '%s\n' "$@"`,
 	})
 	for i := range 2 {

@@ -8,6 +8,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 - Reserve predecessor session IDs across rolling updates so fast replacements cannot reuse a removed replica's directory.
 - Validate documentation links when the repository path includes a symlink, including macOS temporary directories.
+- Support Bash 3.2 when launching an image without a pull policy. Use GNU mv in macOS copy tests and preserve the working directory in profile fixtures.
 
 ## 0.20.0
 

@@ -5,6 +5,7 @@
 - `go.mod` is the sole Go version pin. CI reads it via `go-version-file`.
 - `shellcheck` on PATH (`apt install shellcheck`, `brew install shellcheck`); `make check` names it if missing.
 - `git` (tests shell out to it).
+- macOS needs GNU `mv` (`brew install coreutils`) for the loopback copy test.
 - `python3` 3.10+ on PATH for `make check` (workflow-shell, test-collection, SBOM LF, makefile-pins, changelog, and the per-step timings) and `make release` (`scripts/make-sbom.py` emits the CycloneDX SBOM and `THIRD-PARTY-LICENSES.txt`; stdlib only, no pip installs), and for the timing summary of `make test`/`make race`/`make cross`. Each target names it if missing.
 - A C compiler for `make race` (nightly CI and `make release`, not per-push `make check`; the shipped binary stays `CGO_ENABLED=0`).
 

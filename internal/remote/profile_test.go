@@ -67,7 +67,7 @@ func runProfile(t *testing.T, script, stub, home string, env, args []string) pro
 	if stub != "" {
 		path = stub + string(os.PathListSeparator) + path
 	}
-	cmd.Env = append([]string{"HOME=" + home, "PATH=" + path, "SORTIE_TEST_GUARD_LOG=" + guardLog}, env...)
+	cmd.Env = append([]string{"HOME=" + home, "PWD=" + d, "PATH=" + path, "SORTIE_TEST_GUARD_LOG=" + guardLog}, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	r := profileRun{home: home, d: d}

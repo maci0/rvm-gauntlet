@@ -49,9 +49,9 @@ if [ -n "$IMAGE" ]; then
   docker=(docker)
   docker info >/dev/null 2>&1 || docker=(sudo -n docker)
   # Privileged with host networking: cluster agents manage the host's interfaces and cgroups.
-  pull=()
-  if [ -n "${PULL:-}" ]; then pull=(--pull "$PULL"); fi
-  "${docker[@]}" run "${pull[@]}" --rm --name "sortie-$ID" --privileged --network host \
+  docker+=(run)
+  if [ -n "${PULL:-}" ]; then docker+=(--pull "$PULL"); fi
+  "${docker[@]}" --rm --name "sortie-$ID" --privileged --network host \
     -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
 else
   (
