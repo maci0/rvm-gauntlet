@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -195,7 +196,7 @@ const toolchainsMark = " # sortie toolchains"
 // toolchainsInstall is the environment's install command: remote.Toolchains, inline as base64 so it
 // needs no file in the repository.
 func toolchainsInstall() string {
-	return "echo " + base64.StdEncoding.EncodeToString(remote.Toolchains()) + " | base64 -d | bash" + toolchainsMark
+	return prefetchCmd() + "; echo " + base64.StdEncoding.EncodeToString(remote.Toolchains()) + " | base64 -d | bash" + toolchainsMark
 }
 
 func bootEnvCommand(envJSON string) string {
@@ -378,4 +379,29 @@ func jsonValuesEqual(a, b any) bool {
 	default:
 		return a == b
 	}
+}
+
+// downloadCache is where the Build keeps the tailcat and Tailscale tarballs; the bootstrap copies
+// them from there and still checks their SHA-256, so a stale or tampered file is refetched.
+const downloadCache = `"$HOME/.cache/sortie"`
+
+func tailcatURL() string {
+	return "https://github.com/tailscale/tailcat/releases/download/v" + tailcatVersion + "/tailcat_" + tailcatVersion + "_linux_amd64.tar.gz"
+}
+
+func tailscaleURL() string {
+	return "https://pkgs.tailscale.com/stable/tailscale_" + tailscaleVersion + "_amd64.tgz"
+}
+
+// fetchCmd copies the cached tarball for url to dst, else downloads it.
+func fetchCmd(url, dst string) string {
+	return `{ cp ` + downloadCache + `/` + path.Base(url) + ` ` + dst + ` 2>/dev/null || curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 -o ` + dst + ` ` + url + `; }`
+}
+
+// prefetchCmd fills downloadCache during a Build. A failure only costs the boot a download.
+func prefetchCmd() string {
+	dl := func(url string) string {
+		return `curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 -o ` + downloadCache + `/` + path.Base(url) + ` ` + url
+	}
+	return `{ mkdir -p ` + downloadCache + ` && ` + dl(tailcatURL()) + ` && ` + dl(tailscaleURL()) + `; } || true`
 }

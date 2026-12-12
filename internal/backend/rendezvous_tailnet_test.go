@@ -90,3 +90,35 @@ func TestTailnetWaitAddress(t *testing.T) {
 		t.Fatalf("WaitAddress = %q, %v", got, err)
 	}
 }
+
+// TestFetchCmdUsesCache: a tarball the Build cached is copied, with no download.
+func TestFetchCmdUsesCache(t *testing.T) {
+	home := t.TempDir()
+	cache := filepath.Join(home, ".cache", "sortie")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, filepath.Base(tailscaleURL())), []byte("cached"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cp, err := exec.LookPath("cp")
+	if err != nil {
+		t.Skip("cp not on PATH")
+	}
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cp, filepath.Join(bin, "cp")); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(home, "ts.tgz")
+	cmd := exec.Command("sh", "-c", fetchCmd(tailscaleURL(), dst))
+	cmd.Env = []string{"HOME=" + home, "PATH=" + bin} // cp only, no curl: only the cache can satisfy it
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fetch: %v %s", err, out)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "cached" {
+		t.Errorf("dst = %q", b)
+	}
+}

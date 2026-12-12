@@ -4,6 +4,10 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ## Unreleased
 
+### Changed
+
+- Grok: the environment's `install` command also caches the pinned tailcat and Tailscale tarballs in the Build, so the boot copies them instead of downloading (checksums still checked).
+
 ### Added
 
 - `run --rendezvous=tailnet` (grok): the VM joins your tailnet with a `TS_AUTHKEY` Grok runtime secret and serves its tailcat address over Tailscale Serve; sortie reads it by MagicDNS name. See `docs/rendezvous/tailnet.md`.
