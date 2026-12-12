@@ -36,5 +36,10 @@ The VM downloads the pinned Tailscale release (`tailscaleVersion`, checksum from
 - Needs a Tailscale account, a provider secret and the launcher on the tailnet; Grok only (Antigravity has no secret store, so the VM has no `TS_AUTHKEY`).
 - The VM holds a tailnet auth key: anyone with a shell on the VM (the provider, the agent) can join more nodes with it until it expires. Use tags and ACLs to make such nodes worthless.
 - If the name is taken, Tailscale renames the node (`<topic>-1`) and sortie waits until it times out.
-- Not run end to end yet: covered by `TestTailnetPostCmd` (fake `tailscale` CLI) and `TestTailnetWaitAddress` (fake Serve).
 - SSH still goes over tailcat; the tailnet carries only the address.
+
+## Verification
+
+Run `scripts/e2e/tailnet.sh` from the repository root. Two ephemeral Tailscale clients join a local test control server. The guest publishes a synthetic address through Serve. Sortie resolves its short MagicDNS name and reads the address on port 8467. The runner uses a temporary copy of the module files and may download test dependencies. It needs no account, auth key or system daemon.
+
+`TestTailnetPostCmd` exercises the bootstrap with a fake CLI. `TestTailnetWaitAddress` uses a fake Serve endpoint. The [live verification record](../labs/live-verification.md) tracks Grok setup separately.

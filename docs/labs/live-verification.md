@@ -8,7 +8,11 @@ The [live matrix](../testing/README.md) used the working-tree CLI and isolated s
 | SSH to localhost | FFmpeg used Vulkan on an AMD Radeon RX 7900 XTX to scale 120 frames from 1280×720 to 640×360. It exited 0 and Sortie removed the session. |
 | Antigravity with ntfy | The agent declined SSH setup. Interrupting the launch triggered rollback. The local tmux session and saved record were gone. Remote termination was not independently verified. |
 
-GitRef requires a private origin. This checkout uses a public repository. The launcher lacked Tailscale and an external provider executable. A separate private GitHub repository accepted a temporary ref with a synthetic address. Sortie read its commit message and deleted the ref. A second API check found zero matching refs. This exercised the launcher side only.
+GitRef requires a private origin. This checkout uses a public repository. The launcher lacked Tailscale and an external provider executable. A separate private GitHub repository accepted a temporary ref with a synthetic address. Sortie read its commit message and deleted the ref. A second API check found zero matching refs. That first check exercised the launcher side only.
+
+A follow-up used the Grok cloud CLI in a clean private checkout. The cloud agent published an empty commit carrying a synthetic address under a unique `refs/sortie/` ref. Sortie’s `GitRefRendezvous.WaitAddress` returned the expected value and deleted the ref. GitHub reported zero matching refs, and Grok reported the task finished. The synthetic payload tested address delivery without opening an SSH session.
+
+Grok reported no nonempty `TS_AUTHKEY` for that environment. The [private Tailnet test](../rendezvous/tailnet.md#verification) passed with two ephemeral Tailscale clients. A Grok-to-launcher Tailnet run still requires the configured runtime secret and a launcher on the same tailnet.
 
 ## Reboot recovery
 
@@ -28,3 +32,5 @@ The first image failed to install BusyBox applets before launch. The corrected i
 The Sortie Manager collector sampled each Spark host twice over SSH. Both second samples showed 0% utilization and 50 °C. Neither reported dedicated VRAM usage or capacity. Sortie Manager tests replayed the Spark2 sample (0%, 50 °C) and verified that missing VRAM stays unavailable in the readout, chart and stored history.
 
 Spark1 ran the [vLLM profile](../profiles/vllm.md) in a disposable, network-isolated ARM64 container with GPU access. vLLM 0.26.0 served cached Qwen2.5-0.5B-Instruct weights mounted read-only. A test wrapper appended `--gpu-memory-utilization 0.08 --max-model-len 1024 --enforce-eager --max-num-seqs 2` to limit resource use. These are test settings. The loopback API listed the model and generated five completion tokens from one prompt token. The container was removed.
+
+The [experimental Nomad plugin](../testing/spark-nomad.md) assigned the GB10 and reported live utilization, temperature and power. Unsupported framebuffer, BAR1 and ECC readings were absent.

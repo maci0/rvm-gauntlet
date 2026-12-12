@@ -18,7 +18,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Key intentional omissions by `_qualified` name. Each reason must
 # be verifiable from the tree (e.g. a platform no gate runs).
-ALLOWLIST: dict[str, str] = {}
+ALLOWLIST: dict[str, str] = {
+    "scripts.e2e.testdata.tailnet.tailnet_test.go.TestPrivateTailnet":
+        "scripts/e2e/tailnet.sh runs this separate tsnet integration with a temporary module file.",
+}
 
 
 # Every non-identifier byte of a package path or symbol becomes a dot.
