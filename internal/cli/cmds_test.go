@@ -118,9 +118,13 @@ func (f *fixture) droppedEvidence(t *testing.T) string {
 
 func TestStatusWaitSSHList(t *testing.T) {
 	f := newFixture(t)
+	before := f.srv.Conns()
 	if err := f.run("status", f.s.ID); err != nil || !strings.Contains(f.out.String(), "run      exited 3") ||
 		!strings.Contains(f.out.String(), "machine  running") {
 		t.Errorf("status: %v\n%s", err, f.out)
+	}
+	if n := f.srv.Conns() - before; n != 1 {
+		t.Fatalf("status made %d connections", n)
 	}
 	var code exitCode
 	if err := f.run("wait", "--interval", "10ms", f.s.ID); !errors.As(err, &code) || code != 3 {
@@ -374,5 +378,28 @@ func TestNoGauntletSSH(t *testing.T) {
 	}
 	if _, err := os.Stat(f.remoteD); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWaitSharesConnectionAcrossPolls(t *testing.T) {
+	f := newFixture(t)
+	exit := filepath.Join(f.remoteD, "exit-code")
+	if err := os.Remove(exit); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	stub := "#!/bin/sh\necho 7 > \"$HOME/.sortie/" + f.s.ID + "/exit-code\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(stub), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	before := f.srv.Conns()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := f.app.waitSession(ctx, f.s, 10*time.Millisecond, false); err != exitCode(7) {
+		t.Fatalf("wait = %v", err)
+	}
+	if n := f.srv.Conns() - before; n != 1 {
+		t.Fatalf("two polls made %d connections", n)
 	}
 }

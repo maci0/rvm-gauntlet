@@ -2,6 +2,14 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
+## Unreleased
+
+### Changed
+
+- Honor exact .bun-version pins during cloud setup and shorten the boot terminal prompt.
+
+- Reuse one SSH connection across wait polls and share the reachability check with workload status on SSH servers.
+
 ## 0.22.0
 
 ### Added

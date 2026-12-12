@@ -149,3 +149,19 @@ func TestToolchainsUpdatesAptLists(t *testing.T) {
 		t.Errorf("apt calls = %q, want an update before the install", b)
 	}
 }
+
+func TestBunPin(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux x86_64 only")
+	}
+	for _, pin := range []string{"1.4.5", "1.4.6", "bad"} {
+		home, dir, path := toolchainsEnv(t, map[string]string{".bun-version": pin + "\n", "bun.lock": ""}, map[string]string{
+			"bun":  "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.4.5; else echo \"$@\"; fi\n",
+			"curl": "#!/bin/sh\necho \"$@\" >&2; exit 1\n",
+		})
+		out, err := runToolchains(t, home, dir, path)
+		if (err == nil) != (pin == "1.4.5") || strings.Contains(out, "install --frozen-lockfile") != (pin == "1.4.5") || strings.Contains(out, "/download/bun-v1.4.6/") != (pin == "1.4.6") {
+			t.Fatalf("%s: %v %s", pin, err, out)
+		}
+	}
+}

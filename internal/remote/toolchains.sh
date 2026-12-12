@@ -2,7 +2,7 @@
 # Install the current repo's pinned toolchains without a model.
 # Runs as the Grok environment's install command (Builds snapshot the result, so later VMs boot
 # with it) and from run.sh on a cloud VM before gauntlet (a VM booted from an older Build).
-# Idempotent: a tool already on PATH is kept. A repository's own .sortie/install.sh replaces the
+# Idempotent: a matching tool already on PATH is kept. A repository's own .sortie/install.sh replaces the
 # detection below. Exits 1 if any install failed; every other tool is still attempted.
 set -uo pipefail
 
@@ -61,7 +61,16 @@ install_uv() {
 
 # bun from its GitHub release, checked against the release's SHASUMS256.txt.
 install_bun() {
-  local tmp sha base=https://github.com/oven-sh/bun/releases/latest/download
+  local tmp sha v current base=https://github.com/oven-sh/bun/releases
+  if [ -f .bun-version ]; then
+    v=$(<.bun-version) || return 1
+    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid .bun-version" >&2; return 1; }
+    if command -v bun >/dev/null && current=$(bun --version) && [ "$current" = "$v" ]; then return 0; fi
+    base="$base/download/bun-v$v"
+  else
+    command -v bun >/dev/null && return 0
+    base="$base/latest/download"
+  fi
   tmp=$(mktemp -d) || return 1
   fetch -o "$tmp/bun.zip" "$base/bun-linux-x64.zip" &&
     sha=$(fetch "$base/SHASUMS256.txt" | awk '$2 == "bun-linux-x64.zip" {print $1}') && verify "$tmp/bun.zip" "$sha" &&
@@ -113,9 +122,10 @@ for pin in .nvmrc .node-version; do
   step node install_node "$pin"
   break
 done
+if [ -f .bun-version ] && [ ! -f bun.lock ] && [ ! -f bun.lockb ]; then step bun install_bun; fi
 if [ -f bun.lock ] || [ -f bun.lockb ]; then
-  command -v bun >/dev/null || step bun install_bun
-  command -v bun >/dev/null && step "bun install" bun install --frozen-lockfile
+  bun_deps() { install_bun && bun install --frozen-lockfile; }
+  step "bun install" bun_deps
 elif [ -f package-lock.json ] && command -v npm >/dev/null; then
   step "npm ci" npm ci
 fi

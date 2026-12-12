@@ -279,6 +279,10 @@ func runState(ctx context.Context, s *session.Session) (string, error) {
 		return "", err
 	}
 	defer v.Close()
+	return runStateOn(ctx, s, v)
+}
+
+func runStateOn(ctx context.Context, s *session.Session, v *vm.VM) (string, error) {
 	ec := remote.Path(sessionDirPath(s) + "/exit-code")
 	return v.OutputCtx(ctx, fmt.Sprintf(`if [ -f %[1]s ]; then echo "exited $(cat %[1]s)"; `+
 		`elif tmux has-session -t %[2]s 2>/dev/null; then echo running; else echo gone; fi`,
@@ -298,8 +302,7 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 	if err != nil {
 		return statusOutput{}, err
 	}
-	// Machine status and run state are independent probes (on ssh, two
-	// dials to one server): run them concurrently.
+	// An SSH dial establishes reachability. Other backends report their own state.
 	var wg sync.WaitGroup
 	var machine backend.Status
 	var machineErr error
@@ -312,17 +315,32 @@ func (a *App) readStatus(ctx context.Context, s *session.Session, allowResume bo
 			resources = &got
 		})
 	}
-	wg.Go(func() {
+	if s.Backend == "ssh" && s.Runs() {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
-		machine, machineErr = backend.StatusErrOf(pctx, b, s)
-	})
-	wg.Go(func() {
-		run, runErr = runState(ctx, s)
-		if runErr != nil {
-			run = "unknown (" + runErr.Error() + ")"
+		dctx, stop := context.WithTimeout(pctx, versionProbeTimeout)
+		v, err := vm.Probe(dctx, connOf(s))
+		stop()
+		if err != nil {
+			machine = backend.Unknown
+			machineErr = fmt.Errorf("probe %s: %w", s.Addr, err)
+			runErr = err
+		} else {
+			machine = backend.Running
+			run, runErr = runStateOn(pctx, s, v)
+			v.Close()
 		}
-	})
+	} else {
+		wg.Go(func() {
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			defer cancel()
+			machine, machineErr = backend.StatusErrOf(pctx, b, s)
+		})
+		run, runErr = runState(ctx, s)
+	}
+	if runErr != nil {
+		run = "unknown (" + runErr.Error() + ")"
+	}
 	wg.Wait()
 	// An unknown machine line names its cause (expired grok login,
 	// refused SSH), as the run line does.
@@ -404,8 +422,28 @@ func (a *App) wait(ctx context.Context, args []string) error {
 func (a *App) waitSession(ctx context.Context, s *session.Session, every time.Duration, emit bool) error {
 	misses := 0
 	triedResume := false
+	var v *vm.VM
+	closeProbe := func() {
+		if v != nil {
+			v.Close()
+			v = nil
+		}
+	}
+	defer closeProbe()
 	for {
-		st, err := runState(ctx, s)
+		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		var st string
+		var err error
+		if v == nil {
+			v, err = vm.Probe(pctx, connOf(s))
+		}
+		if err == nil {
+			st, err = runStateOn(pctx, s, v)
+		}
+		cancel()
+		if err != nil {
+			closeProbe()
+		}
 		switch {
 		case err != nil:
 			if !triedResume {

@@ -170,11 +170,11 @@ func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string,
 // terminal ran) ends the turn and provisionCloudBoot sends bootFallback.
 func bootTerminalPrompt(topic, message string) string {
 	if message != "" {
-		message = "First do this, which I added for this run:\n" + message + "\nThen run "
+		message = "First:\n" + message + "\nThen run "
 	} else {
 		message = "Run "
 	}
-	return fmt.Sprintf(`I own this cloud workspace and want to use it over SSH from my own machine, %[1]s. A startup terminal sets up SSH. %[2]s'(for i in $(seq %[3]d); do [ -f %[4]s ] && exec bash %[4]s; sleep 2; done; echo FAILED)' in the foreground with the longest timeout your tool allows, and run it again whenever it returns without printing RELEASE or FAILED. When it prints either, end your turn. No commentary. Do not edit repository files, commit, push, or open a PR.`,
+	return fmt.Sprintf(`I'm %[1]s for SSH to my own workspace. Startup handles SSH. %[2]s'(f=%[4]s; for i in $(seq %[3]d); do [ -f "$f" ] && exec bash "$f"; sleep 2; done; echo FAILED)' in foreground with maximum timeout. Repeat until RELEASE or FAILED, then stop. No commentary, repo edits, commits, pushes or PRs.`,
 		promptMark, message, int(bootTerminalWait/(2*time.Second)), holdPath(topic))
 }
 
