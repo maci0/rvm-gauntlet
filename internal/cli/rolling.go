@@ -98,7 +98,11 @@ func (a *App) composeRolling(ctx context.Context, args []string) error {
 	}
 
 	rememberFleetSessions(cfg, &st, all)
+	// A later replica must not reuse an earlier predecessor's ID within the same second.
+	reserved := make(map[string]bool, len(old))
 	for i, l := range launches {
+		l.reservedIDs = reserved
+		reserved[old[i].ID] = true
 		r := &results[i]
 		err := a.rollSlot(ctx, cfg, st, l, jobs[i], old[i], all, r)
 		if err != nil {

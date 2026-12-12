@@ -36,6 +36,7 @@ const setupTimeout = 15 * time.Minute
 
 // launch is everything a run needs that can be checked before any machine starts.
 type launch struct {
+	reservedIDs       map[string]bool
 	nomadIP           string
 	flags             runFlags
 	info              gitrepo.Info
@@ -370,8 +371,13 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// atomically, so an ID a concurrent process wins is retried, not clobbered.
 	var op *operationJournal
 	for range 3600 {
+		id := session.NewID(now)
+		if l.reservedIDs[id] {
+			now = now.Add(time.Second)
+			continue
+		}
 		s = &session.Session{
-			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: id, Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
 			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now, Rendezvous: l.flags.rendezvous,
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 			CachePaths: l.flags.caches,

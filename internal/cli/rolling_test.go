@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestComposeRollingReadiness(t *testing.T) {
@@ -15,6 +16,8 @@ func TestComposeRollingReadiness(t *testing.T) {
 		t.Skip("runs Linux launch scripts")
 	}
 	f := newFixture(t)
+	now := time.Now()
+	f.app.Now = func() time.Time { return now }
 	work := t.TempDir()
 	t.Chdir(work)
 	write := func(path, body string) {
