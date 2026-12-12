@@ -52,7 +52,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 		switch {
 		case env.BootTailcat == nil:
 		case env.BootTailcat():
-			r, block, err := bootTailcat(ctx, s, env)
+			r, err := bootTailcat(ctx, s, env)
 			if err != nil {
 				if env.Log != nil {
 					fmt.Fprintf(env.Log, "warning: tailcat will not start at boot, the agent starts it: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
@@ -61,7 +61,7 @@ func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error 
 				restore = r
 				// The boot terminal runs the block: the prompt only waits for it, and the block
 				// goes out as a follow-up if the terminal posted nothing.
-				prompt, fallback = bootTerminalPrompt(s.Topic, grokWaitS, env.Message, !s.Gauntlet()), bootFallback(block)
+				prompt, fallback = bootTerminalPrompt(s.Topic, env.Message), bootFallback(prompt)
 			}
 		default:
 			// A peer launch's boot terminal would start the peer's tailcat block on this VM and post

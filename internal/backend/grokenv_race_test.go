@@ -74,11 +74,11 @@ func TestBootTailcatRestoreKeepsPeerTerminal(t *testing.T) {
 	sess := func(id, topic string) *session.Session {
 		return &session.Session{ID: id, Backend: "grok", Repo: "o/r", Dir: t.TempDir(), Topic: topic}
 	}
-	restoreA, _, err := bootTailcat(ctx, sess("20261208-020101", "sortie-topicaaaa"), env)
+	restoreA, err := bootTailcat(ctx, sess("20261208-020101", "sortie-topicaaaa"), env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restoreB, _, err := bootTailcat(ctx, sess("20261208-020102", "sortie-topicbbbb"), env)
+	restoreB, err := bootTailcat(ctx, sess("20261208-020102", "sortie-topicbbbb"), env)
 	if err != nil {
 		t.Fatal(err)
 	}

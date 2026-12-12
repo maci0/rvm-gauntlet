@@ -29,12 +29,13 @@ const (
 	// a provider slot: closing the local CLI does not end a remote agy turn.
 	ConnectedFile = "~/.sortie-connected"
 	orphanAfter   = 20 * time.Minute
-	// bootTerminalWait bounds how long step 1 of bootTerminalPrompt waits for the boot terminal's
-	// posted address before the agent reports FAILED.
-	bootTerminalWait = 3 * time.Minute
 	// MaxMessage bounds --message: it travels in the provider CLI's argv and the agent's prompt.
 	MaxMessage = 4000
 )
+
+// bootTerminalWait bounds how long the hold script and bootTerminalPrompt's command wait for the boot
+// terminal: the posted address, and the hold script file. A var so tests can shrink it.
+var bootTerminalWait = 3 * time.Minute
 
 // AddressTimeout bounds boot, tailcat start and the address report (with its ntfy retries).
 // A var so tests can shrink it (like vm.DialRetry).
@@ -159,49 +160,68 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, gene
 	if err != nil {
 		return "", err
 	}
-	step1 := fmt.Sprintf("1. Run the SSH bootstrap below. If a startup terminal already ran it, the block reuses that server. It verifies tailcat v%s, accepts only my public key for SSH, and sends the address to my private ntfy.sh topic. Run this shell block as written:\n%s", tailcatVersion, block)
+	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and sends the address to my private ntfy.sh topic:\n%s", tailcatVersion, block)
 	return holdPrompt(step1, waitS, message, general), nil
 }
 
-// bootTerminalPrompt is cloudPrompt for a launch whose Grok environment runs the bootstrap block in a
-// boot terminal (bootTailcat): step 1 only waits for that terminal's posted address, so the block
-// stays out of the context the agent resends on every turn. If the terminal did not run, the agent
-// ends its turn on FAILED and provisionCloud sends bootFallback. topic was validated by bootTailcat.
-func bootTerminalPrompt(topic string, waitS int, message string, general bool) string {
-	step1 := fmt.Sprintf("1. A startup terminal starts my SSH server. Confirm it by running '(i=0; while [ $i -lt %d ]; do test -s /tmp/sortie-tailcat-%s.current/posted && { echo STARTED; exit 0; }; sleep 2; i=$((i + 1)); done; echo FAILED)'. If it prints FAILED, end your turn.",
-		int(bootTerminalWait/(2*time.Second)), topic)
-	return holdPrompt(step1, waitS, message, general)
+// bootTerminalPrompt is the launch prompt when the Grok environment's boot terminal runs the
+// bootstrap (bootTailcat): the agent runs one command, the hold script the terminal writes
+// (holdScript), so the prompt carries no shell logic beyond waiting for that file. FAILED (no
+// terminal ran) ends the turn and provisionCloudBoot sends bootFallback.
+func bootTerminalPrompt(topic, message string) string {
+	if message != "" {
+		message = "First do this, which I added for this run:\n" + message + "\nThen run "
+	} else {
+		message = "Run "
+	}
+	return fmt.Sprintf(`I own this cloud workspace and want to use it over SSH from my own machine, %[1]s. A startup terminal sets up SSH. %[2]s'(for i in $(seq %[3]d); do [ -f %[4]s ] && exec bash %[4]s; sleep 2; done; echo FAILED)' in the foreground with the longest timeout your tool allows, and run it again whenever it returns without printing RELEASE or FAILED. When it prints either, end your turn. No commentary. Do not edit repository files, commit, push, or open a PR.`,
+		promptMark, message, int(bootTerminalWait/(2*time.Second)), holdPath(topic))
 }
 
-// bootFallback is the follow-up that has the agent run the bootstrap block itself when the boot
-// terminal did not post an address.
-func bootFallback(block string) string {
-	return "The startup terminal did not start my SSH server. Run this shell block as written, then continue with step 3 of my first message:\n" + block
+// holdPath is where the boot terminal writes the hold script for topic.
+func holdPath(topic string) string { return "/tmp/sortie-hold-" + topic + ".sh" }
+
+// holdScript waits for the boot terminal's posted address, then returns RELEASE once the run is
+// finished (ReleaseFile) or no machine connected within orphanAfter of tailcat's start, checking
+// every 30 s with no upper bound: the agent's tool may cut it off, and the agent reruns it.
+// FAILED means the terminal posted no address within bootTerminalWait.
+func holdScript(topic string) string {
+	return fmt.Sprintf(`posted=/tmp/sortie-tailcat-%[1]s.current/posted
+i=0
+until [ -s "$posted" ]; do i=$((i + 1)); [ "$i" -gt %[2]d ] && { echo FAILED; exit 1; }; sleep 2; done
+tc_mtime() { stat -c %%Y "$1" 2>/dev/null || date +%%s; }
+while :; do
+  if [ -e %[3]s ] || { [ ! -e %[4]s ] && [ $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[5]d ]; }; then echo RELEASE; exit 0; fi
+  sleep 30
+done
+`, topic, int(bootTerminalWait/(2*time.Second)), ReleaseFile, ConnectedFile, int(orphanAfter/time.Second))
+}
+
+// bootFallback is the follow-up sent when the boot terminal did not run: the full launch prompt,
+// whose step 1 runs the bootstrap block itself.
+func bootFallback(prompt string) string {
+	return "The startup terminal did not run. Follow these steps instead:\n" + prompt
 }
 
 // holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
 // release.
 func holdPrompt(step1 string, waitS int, message string, general bool) string {
-	if message != "" {
-		message = "\nAlso do this, which I added for this run:\n" + message + "\n"
-	}
 	purpose := "to run my code-review tool, gauntlet, on this VM from my own machine over SSH"
 	if general {
 		purpose = "a general-purpose VM that I can use over SSH"
 	}
-	step2 := "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
+	steps := step1 + "\n"
+	if message != "" {
+		steps += "2. Then do this, which I added for this run:\n" + message + "\n"
+	}
 	// One Duration, two renderings: the check compares whole seconds, so the minutes the
 	// prompt describes it in round up rather than truncate, or the prompt names a shorter
 	// wait than the shell waits.
 	orphanSecs := int(orphanAfter / time.Second)
 	orphanMins := (orphanSecs + 59) / 60
-	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[9]s. Keep your turn open until step 3 releases the VM.
-%[2]s
-%[3]s
-3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[4]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[5]s || { test ! -e %[6]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[7]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[8]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
-Do not edit repository files, commit, push, or open a PR.`,
-		purpose, step1, step2, waitS, ReleaseFile, ConnectedFile,
-		orphanSecs, orphanMins, promptMark)
+	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[8]s.
+%[2]sFinally, only if step 1 succeeded, run 'sleep %[3]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[4]s || { test ! -e %[5]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[6]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest timeout your tool allows, and run it again whenever it returns without printing RELEASE. It prints RELEASE when my run is finished or my machine has not connected within %[7]d minutes; then end your turn. No commentary. If step 1 failed, end your turn with its error. Do not edit repository files, commit, push, or open a PR.`,
+		purpose, steps, waitS, ReleaseFile, ConnectedFile, orphanSecs, orphanMins, promptMark)
 }
 
 // tailcatBlock is the shell that starts tailcat on a cloud VM and posts its address to topic. Rerunning

@@ -116,14 +116,15 @@ func acquireGrokEnvLock(repo string) (*trustLock, error) {
 // the environment back as it was; call it once the address is in (the VM has booted) or the launch
 // failed. The agent's step 1 stays as the fallback when the environment does not apply (a team
 // environment, an older grok).
-func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func(), block string, err error) {
-	block, err = tailcatBlock(env.Notify.Base, s.Topic, env.PubKey)
+func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func(), err error) {
+	block, err := tailcatBlock(env.Notify.Base, s.Topic, env.PubKey)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	// Grok types a terminal's command into a shell after one round of shell expansion, which empties
 	// every $variable in the block; base64 has no character a shell expands.
-	command := "echo " + base64.StdEncoding.EncodeToString([]byte(block)) + " | base64 -d | bash"
+	command := "echo " + base64.StdEncoding.EncodeToString([]byte(holdScript(s.Topic))) + " | base64 -d > " + holdPath(s.Topic) +
+		" && echo " + base64.StdEncoding.EncodeToString([]byte(block)) + " | base64 -d | bash"
 	repo := "github.com/" + s.Repo
 	// Serialize the read-modify-write: unlocked, two launches for one repo
 	// read the same original and each deploys over the other's terminal.
@@ -131,23 +132,23 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	// replaying this snapshot.
 	lock, lerr := acquireGrokEnvLock(repo)
 	if lerr != nil {
-		return nil, "", fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
+		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
 	}
 	lctx, cancel := lock.bound(ctx)
 	defer cancel()
 	original, err := grokEnvJSON(lctx, repo)
 	if err != nil {
 		lock.release()
-		return nil, "", err
+		return nil, err
 	}
 	withBoot, err := withBootTerminal(original, command)
 	if err != nil {
 		lock.release()
-		return nil, "", err
+		return nil, err
 	}
 	if err := deployGrokEnvFrom(lctx, repo, withBoot, original); err != nil {
 		lock.release()
-		return nil, "", err
+		return nil, err
 	}
 	lock.release()
 	return func() {
@@ -156,7 +157,7 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 		if rerr := restoreGrokEnv(rctx, repo, command); rerr != nil && env.Log != nil {
 			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(rerr.Error())))
 		}
-	}, block, nil
+	}, nil
 }
 
 // restoreGrokEnv removes the boot terminal only if its command is still

@@ -91,13 +91,13 @@ exit 0
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := strings.Index(prompt, "as written:\n")
-	end := strings.Index(prompt, "\n2. Once SSH is ready")
+	start := strings.Index(prompt, "ntfy.sh topic:\n")
+	end := strings.Index(prompt, "\nFinally,")
 	if start < 0 || end < 0 || end <= start {
 		t.Fatalf("prompt shape changed; cannot extract step 1:\n%s", prompt)
 	}
 	blockPath := filepath.Join(home, "block.sh")
-	if err := os.WriteFile(blockPath, []byte(prompt[start+len("as written:\n"):end]+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(blockPath, []byte(prompt[start+len("ntfy.sh topic:\n"):end]+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	link := "/tmp/sortie-tailcat-" + topic + ".current"
