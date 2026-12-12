@@ -4,6 +4,8 @@
 
 ## Managed server
 
+![sortie run nomad uploads NOMAD_SERVERS over SSH; the worker's Nomad client registers on private TCP 4647 with the managed server on the launcher, whose HTTP API stays on loopback.](../assets/diagrams/profiles-nomad.svg)
+
 On Linux or macOS (amd64 or arm64), use a trusted private network. Sortie selects the local `tailscale0` IPv4 address when available. Otherwise set the server's private IPv4 address in the **local shell**. Workers must already have a private route to TCP 4647. [Tailnet rendezvous](../rendezvous/tailnet.md) alone does not create that route. By default RPC has no TLS or authentication. See [managed TLS and ACLs](../nomad/security.md). Restrict that port to trusted workers. HTTP and gossip stay on loopback. Reserve ports 4646–4648 and use a trusted single-user host.
 
 ```sh
