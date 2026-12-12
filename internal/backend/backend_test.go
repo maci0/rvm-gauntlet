@@ -201,41 +201,53 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 	}
 }
 
-// Step 2 asks for the repo's dependencies
-// and the ready file; a --message lands in step 2 before the ready file and
-// hold loop, so the agent acts on it before holding.
-func TestCloudPromptInstallAndMessage(t *testing.T) {
+// The agent installs nothing: step 2 only carries a --message, which lands before the hold loop so
+// the agent acts on it before holding. Gauntlet and general VMs differ only in the stated purpose.
+func TestCloudPromptMessageAndNoInstall(t *testing.T) {
 	t.Parallel()
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	plain, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"2. Then, only if step 1 succeeded", "language toolchains", "~/.profile", "to ~/.sortie-ready", "3. Then keep this turn open"} {
-		if !strings.Contains(plain, want) {
-			t.Errorf("prompt lacks %q", want)
+	for _, unwanted := range []string{"install", "toolchain", "which I added for this run"} {
+		if strings.Contains(strings.ToLower(plain), unwanted) {
+			t.Errorf("prompt without a message mentions %q:\n%s", unwanted, plain)
 		}
 	}
-	if strings.Contains(plain, "which I added for this run") {
-		t.Error("prompt without a message has the message header")
-	}
 	msg := "Also install wine64.\nUse Python 3.12."
-	p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, msg, false)
+	for _, general := range []bool{false, true} {
+		p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, msg, general)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, hold := strings.Index(p, msg), strings.Index(p, "3. Then keep")
+		if at < 0 || at > hold || !strings.Contains(p, ReleaseFile) || strings.Contains(p, "general-purpose VM") != general {
+			t.Errorf("general=%v: message at %d, hold at %d:\n%s", general, at, hold, p)
+		}
+	}
+}
+
+// With a boot terminal, step 1 only waits for the terminal's posted address: the bootstrap block
+// is left out of the prompt and goes in the fallback follow-up instead.
+func TestBootTerminalPromptLeavesOutBlock(t *testing.T) {
+	t.Parallel()
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	block, err := tailcatBlock("https://ntfy.sh/", "sortie-abc", key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, ready, hold := strings.Index(p, msg), strings.Index(p, "to ~/.sortie-ready"), strings.Index(p, "3. Then keep")
-	if at < 0 || at > ready || ready > hold {
-		t.Errorf("message at %d, ready file at %d, hold loop at %d: want message < ready < hold", at, ready, hold)
-	}
-	vm, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, msg, true)
+	full, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(vm, "general-purpose VM") || !strings.Contains(vm, msg) ||
-		!strings.Contains(vm, ReleaseFile) || strings.Contains(vm, ReadyFile) ||
-		strings.Contains(vm, "language toolchains") {
-		t.Fatalf("unexpected VM-only prompt: %s", vm)
+	short := bootTerminalPrompt("sortie-abc", 540, "", false)
+	if strings.Contains(short, block) || !strings.Contains(short, "/tmp/sortie-tailcat-sortie-abc.current/posted") ||
+		!strings.Contains(short, "3. Then keep this turn open") || len(short) >= len(full)/2 {
+		t.Errorf("boot-terminal prompt (%d bytes, full %d):\n%s", len(short), len(full), short)
+	}
+	if !strings.Contains(bootFallback(block), block) {
+		t.Error("fallback lacks the bootstrap block")
 	}
 }
 

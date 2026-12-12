@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/maci0/sortie/internal/remote"
 	"github.com/maci0/sortie/internal/session"
 	"github.com/maci0/sortie/internal/textbound"
 )
@@ -115,10 +116,10 @@ func acquireGrokEnvLock(repo string) (*trustLock, error) {
 // the environment back as it was; call it once the address is in (the VM has booted) or the launch
 // failed. The agent's step 1 stays as the fallback when the environment does not apply (a team
 // environment, an older grok).
-func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func(), err error) {
-	block, err := tailcatBlock(env.Notify.Base, s.Topic, env.PubKey)
+func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func(), block string, err error) {
+	block, err = tailcatBlock(env.Notify.Base, s.Topic, env.PubKey)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// Grok types a terminal's command into a shell after one round of shell expansion, which empties
 	// every $variable in the block; base64 has no character a shell expands.
@@ -130,23 +131,23 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 	// replaying this snapshot.
 	lock, lerr := acquireGrokEnvLock(repo)
 	if lerr != nil {
-		return nil, fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
+		return nil, "", fmt.Errorf("lock the Grok environment of %s: %w", repo, lerr)
 	}
 	lctx, cancel := lock.bound(ctx)
 	defer cancel()
 	original, err := grokEnvJSON(lctx, repo)
 	if err != nil {
 		lock.release()
-		return nil, err
+		return nil, "", err
 	}
 	withBoot, err := withBootTerminal(original, command)
 	if err != nil {
 		lock.release()
-		return nil, err
+		return nil, "", err
 	}
 	if err := deployGrokEnvFrom(lctx, repo, withBoot, original); err != nil {
 		lock.release()
-		return nil, err
+		return nil, "", err
 	}
 	lock.release()
 	return func() {
@@ -155,7 +156,7 @@ func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func
 		if rerr := restoreGrokEnv(rctx, repo, command); rerr != nil && env.Log != nil {
 			fmt.Fprintf(env.Log, "warning: could not restore the Grok environment of %s (it still starts tailcat on boot; rerun a launch to clean it): %s\n", repo, textbound.SingleLine(textbound.RedactHome(rerr.Error())))
 		}
-	}, nil
+	}, block, nil
 }
 
 // restoreGrokEnv removes the boot terminal only if its command is still
@@ -187,6 +188,15 @@ func restoreGrokEnv(ctx context.Context, repo, command string) error {
 
 // bootEnvCommand is restoreGrokEnv's read of the stored document: the
 // boot terminal's command under it, "" when absent or unreadable.
+// toolchainsMark ends the install command sortie writes, so a later write replaces only its own.
+const toolchainsMark = " # sortie toolchains"
+
+// toolchainsInstall is the environment's install command: remote.Toolchains, inline as base64 so it
+// needs no file in the repository.
+func toolchainsInstall() string {
+	return "echo " + base64.StdEncoding.EncodeToString(remote.Toolchains()) + " | base64 -d | bash" + toolchainsMark
+}
+
 func bootEnvCommand(envJSON string) string {
 	var obj struct {
 		Terminals []map[string]string `json:"terminals"`
@@ -229,6 +239,12 @@ func withBootTerminal(envJSON, command string) (string, error) {
 		kept = append(kept, t)
 	}
 	if command != "" {
+		// The install command stays after restore: Builds run it, so later VMs boot with the
+		// toolchains. One the user set (no sortie mark) is theirs and kept.
+		var install string
+		if raw, ok := obj["install"]; !ok || json.Unmarshal(raw, &install) == nil && strings.HasSuffix(install, toolchainsMark) {
+			obj["install"], _ = json.Marshal(toolchainsInstall())
+		}
 		name, _ := json.Marshal(bootTerminal)
 		cmd, _ := json.Marshal(command)
 		kept = append(kept, map[string]json.RawMessage{"name": name, "command": cmd})

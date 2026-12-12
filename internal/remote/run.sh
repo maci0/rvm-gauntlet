@@ -35,33 +35,11 @@ case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
   *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
   *) export LANG=C.UTF-8 LC_ALL=C.UTF-8 ;;
 esac
-# A cloud agent installs the repository's dependencies after posting its address: wait (bounded) for
-# its ready file, then load ~/.profile, where it may have put new tools on PATH. $D/bin stays first.
-if [ -n "$CLOUD" ] && [ -n "${READY:-}" ]; then
-  waited=0
-  # Rounded up: $((READY_WAIT / 60)) truncates, and a message that names fewer
-  # minutes than the loop waits (90s as "1 min") understates the wait.
-  ready_min=$(((READY_WAIT + 59) / 60))
-  [ -e "$READY" ] || echo "sortie: waiting up to $ready_min min for the agent to install the repository's dependencies"
-  while [ ! -e "$READY" ] && [ "$waited" -lt "$READY_WAIT" ]; do
-    sleep 2
-    waited=$((waited + 2))
-  done
-  if [ -e "$READY" ]; then
-    echo "sortie: the agent reports:"
-    # head -c counts bytes and can split a rune at byte 4000; iconv -c
-    # drops the split tail (and any invalid byte). iconv exits 1 on that
-    # tail, so probe for it instead of using its status; without iconv
-    # the raw head shows the split byte.
-    if command -v iconv >/dev/null 2>&1; then
-      summary=$(head -c 4000 "$READY" | iconv -f UTF-8 -t UTF-8 -c 2>/dev/null || true)
-    else
-      summary=$(head -c 4000 "$READY")
-    fi
-    tr -d '\000-\010\013-\037\177' <<< "$summary"
-  else
-    echo "sortie: no report from the agent after $ready_min min; starting gauntlet anyway"
-  fi
+# A cloud VM installs the repository's pinned toolchains here, without the agent (toolchains.sh; a VM
+# booted from a Grok Build that already ran it finds them in place), then loads ~/.profile, where they
+# land on PATH. A failed install is reported and gauntlet starts anyway. $D/bin stays first.
+if [ -n "$CLOUD" ]; then
+  bash "$D/toolchains.sh" || echo "sortie: some toolchains failed to install (above); starting gauntlet anyway"
   # shellcheck source=/dev/null # user's login profile; not in this repo to follow
   [ -r "$HOME/.profile" ] && . "$HOME/.profile"
   export PATH="$D/bin:$PATH"

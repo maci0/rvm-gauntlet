@@ -19,6 +19,9 @@ var run []byte
 //go:embed launch.sh
 var launch []byte
 
+//go:embed toolchains.sh
+var toolchains []byte
+
 // profiles holds the built-in script profiles, profile_NAME.EXT, each run through its shebang.
 //
 //go:embed profile_*.sh profile_*.py
@@ -33,6 +36,10 @@ func Run() []byte { return append([]byte(nil), run...) }
 
 // Launch returns launch.sh, which starts a script profile in tmux on the machine.
 func Launch() []byte { return append([]byte(nil), launch...) }
+
+// Toolchains is toolchains.sh: run.sh runs it on a cloud VM, and the grok backend installs it as the
+// repo environment's install command, so the repository's pinned toolchains need no agent.
+func Toolchains() []byte { return append([]byte(nil), toolchains...) }
 
 // Profile names. gauntlet runs setup.sh and run.sh, shell runs nothing, custom runs the user's own
 // file, and geekbench runs bench's script (ProfileScript) with --geekbench-only.
@@ -98,14 +105,12 @@ type Vars struct {
 	GitName, GitEmail              string
 	HaveKey, Keep, Cloud           bool
 	Release                        string // release file a cloud VM's agent watches
-	Ready                          string // file a cloud agent writes once dependencies are installed; empty: no wait
-	ReadyWait                      int    // seconds run.sh waits for Ready before starting gauntlet anyway
 	Image                          string // container image launch.sh runs the profile in; empty: on the machine
 	Args                           []string
 }
 
 // Render returns Vars as bash assignments: strings are quoted and a leading ~/ becomes "$HOME"/,
-// bools as 1 or an empty string, READY_WAIT as an integer, and Args as an array.
+// bools as 1 or an empty string, and Args as an array.
 func (v Vars) Render() []byte {
 	var b strings.Builder
 	line := func(k, val string) { fmt.Fprintf(&b, "%s=%s\n", k, val) }
@@ -120,8 +125,6 @@ func (v Vars) Render() []byte {
 	line("KEEP", flag(v.Keep))
 	line("CLOUD", flag(v.Cloud))
 	line("RELEASE", Path(v.Release))
-	line("READY", Path(v.Ready))
-	line("READY_WAIT", fmt.Sprint(v.ReadyWait))
 	line("IMAGE", Quote(v.Image))
 	q := make([]string, len(v.Args))
 	for i, a := range v.Args {

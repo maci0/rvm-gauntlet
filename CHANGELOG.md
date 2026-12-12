@@ -6,7 +6,13 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ### Added
 
+- A repository can ship `.sortie/install.sh`: on a cloud VM it runs before gauntlet in place of sortie's toolchain detection.
 - `ghrunner` profile: a GitHub Actions self-hosted runner, ephemeral unless `GH_RUNNER_EPHEMERAL=0`, in a rootless Podman container owned by an unprivileged `sortie-runner` user. Needs `GH_RUNNER_URL` and a registration token in `GH_RUNNER_TOKEN`.
+
+### Changed
+
+- Cloud VMs install the repository's pinned toolchains with a script (`toolchains.sh`, run by `run.sh` and, on Grok, as the environment's install command so Builds keep them) instead of asking the cloud agent to read the repository and install them. The agent no longer writes `~/.sortie-ready`, and `run.sh` no longer waits up to 45 min for it. A gauntlet VM boot took the agent 22 to 50 tool calls, each resending its whole context; it now takes the bootstrap and the hold.
+- On Grok, when the boot terminal is deployed, the launch prompt only waits for that terminal's address instead of carrying the tailcat block. The block is sent as a follow-up if the terminal posted nothing.
 
 ### Fixed
 

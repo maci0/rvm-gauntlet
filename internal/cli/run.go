@@ -413,12 +413,12 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 		ID: s.ID, Dir: d, Repo: s.Repo, Branch: s.Branch, Workdir: s.Workdir,
 		GitName: l.gitName, GitEmail: l.gitEmail, HaveKey: keyPEM != nil, Keep: s.Keep,
 		Cloud: l.backend.Cloud(), Release: backend.ReleaseFile, Args: s.Args,
-		Ready: backend.ReadyFile, ReadyWait: int(backend.ReadyWait.Seconds()),
 	}
 	files := []upload{
 		{d + "/vars", 0o600, vars.Render()},
 		{d + "/setup.sh", 0o700, remote.Setup()},
 		{d + "/run.sh", 0o700, remote.Run()},
+		{d + "/toolchains.sh", 0o700, remote.Toolchains()},
 		{d + "/known_hosts", 0o600, []byte(github.HostKey + "\n")},
 	}
 	if keyPEM != nil {

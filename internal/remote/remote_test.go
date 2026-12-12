@@ -89,36 +89,28 @@ func TestPath(t *testing.T) {
 	}
 }
 
-// On a cloud VM, run.sh starts gauntlet only once the agent's ready file
-// exists, shows its summary without control characters, and loads ~/.profile so tools the agent put on
-// PATH are found. Without the file it gives up after READY_WAIT and starts gauntlet anyway.
-func TestRunScriptWaitsForReady(t *testing.T) {
+// On a cloud VM, run.sh runs toolchains.sh before gauntlet and loads ~/.profile, where the installs
+// put tools on PATH; a failed install is reported and gauntlet starts anyway. Off the cloud
+// (ssh backend) it installs nothing on the user's server.
+func TestRunScriptInstallsToolchains(t *testing.T) {
 	t.Parallel()
-	for _, ready := range []bool{true, false} {
+	for _, cloud := range []bool{true, false} {
 		stub := "#!/bin/bash\ncommand -v mytool > \"$HOME/found\"\nexit 0\n"
 		vars := Vars{ID: "id1", Dir: "~/.sortie/id1", Repo: "o/r", Branch: "main", Workdir: "~/work",
-			Cloud: true, Keep: true, Release: "~/.sortie-release", Ready: "~/.sortie-ready", ReadyWait: 2}
+			Cloud: cloud, Keep: true, Release: "~/.sortie-release"}
 		files := map[string][]byte{
-			"tools/mytool": []byte("#!/bin/sh\n"), ".profile": []byte("PATH=\"$HOME/tools:$PATH\"\n"),
-		}
-		if ready {
-			files[".sortie-ready"] = []byte("installed go 1.27\x1b[2J and zig\n")
+			"tools/mytool":              []byte("#!/bin/sh\n"),
+			".sortie/id1/toolchains.sh": []byte("#!/bin/bash\necho \"PATH=\\\"\\$HOME/tools:\\$PATH\\\"\" >> \"$HOME/.profile\"\necho 'toolchains: go FAILED' >&2\nexit 1\n"),
 		}
 		home, d := sessionHome(t, vars, stub, files)
-		tools := filepath.Join(home, "tools")
 		out, err := runRunScript(t, home, d, "SHELL=/bin/true")
 		if err != nil {
-			t.Fatalf("ready=%v: run.sh: %v\n%s", ready, err, out)
+			t.Fatalf("cloud=%v: run.sh: %v\n%s", cloud, err, out)
 		}
-		want := "no report from the agent"
-		if ready {
-			want = "installed go 1.27[2J and zig"
-		}
-		if !strings.Contains(string(out), want) || strings.Contains(string(out), "\x1b") {
-			t.Errorf("ready=%v: output lacks %q or keeps an escape:\n%q", ready, want, out)
-		}
-		if found, err := os.ReadFile(filepath.Join(home, "found")); err != nil || !strings.Contains(string(found), tools) {
-			t.Errorf("ready=%v: gauntlet did not run with ~/.profile's PATH: %q, %v", ready, found, err)
+		found, _ := os.ReadFile(filepath.Join(home, "found"))
+		ran := strings.Contains(string(out), "starting gauntlet anyway")
+		if cloud != ran || cloud != strings.Contains(string(found), filepath.Join(home, "tools")) {
+			t.Errorf("cloud=%v: install reported %v, gauntlet saw mytool at %q:\n%s", cloud, ran, found, out)
 		}
 	}
 }

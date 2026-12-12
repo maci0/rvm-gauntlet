@@ -1,0 +1,118 @@
+package remote
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// toolchainsEnv returns a home, a repo dir and a PATH holding only the host tools toolchains.sh
+// uses plus stubs, so a host go or uv cannot stand in for an install.
+func toolchainsEnv(t *testing.T, repo, stubs map[string]string) (home, dir, path string) {
+	t.Helper()
+	home, dir = t.TempDir(), t.TempDir()
+	bin := filepath.Join(t.TempDir(), "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"bash", "sed", "head", "cut", "awk", "grep", "jq", "sha256sum", "mktemp", "tar", "rm", "ln", "mkdir", "uname", "cat", "install", "env", "git", "chmod", "gzip", "cp"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("%s not installed", tool)
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range stubs {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, body := range repo {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home, dir, bin
+}
+
+func runToolchains(t *testing.T, home, dir, path string) (string, error) {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "toolchains.sh")
+	if err := os.WriteFile(script, Toolchains(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(path, "bash"), script)
+	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + home, "PATH=" + path}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// A repository's .sortie/install.sh replaces detection: go.mod present, nothing else runs.
+func TestToolchainsRunsRepoHook(t *testing.T) {
+	t.Parallel()
+	home, dir, path := toolchainsEnv(t, map[string]string{
+		".sortie/install.sh": "echo hook > \"$HOME/hook\"\n",
+		"go.mod":             "module x\n\ngo 1.27.4\n",
+	}, map[string]string{"go": "#!/bin/sh\necho \"$@\" >> \"$HOME/go-calls\"\n"})
+	if out, err := runToolchains(t, home, dir, path); err != nil {
+		t.Fatalf("toolchains.sh: %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "hook")); string(b) != "hook\n" {
+		t.Errorf("hook did not run: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(home, "go-calls")); err == nil {
+		t.Error("detection ran beside the repository's hook")
+	}
+}
+
+// A go already on PATH is kept and only warms the module cache; ~/.profile gets the PATH line once
+// over two runs.
+func TestToolchainsKeepsPresentGo(t *testing.T) {
+	t.Parallel()
+	home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": "module x\n\ngo 1.27.4\n"},
+		map[string]string{"go": "#!/bin/sh\necho \"$@\" >> \"$HOME/go-calls\"\n"})
+	for range 2 {
+		if out, err := runToolchains(t, home, dir, path); err != nil {
+			t.Fatalf("toolchains.sh: %v\n%s", err, out)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "go-calls")); string(b) != "mod download\nmod download\n" {
+		t.Errorf("go calls = %q, want two mod downloads", b)
+	}
+	profile, _ := os.ReadFile(filepath.Join(home, ".profile"))
+	if n := strings.Count(string(profile), "# sortie toolchains"); n != 1 {
+		t.Errorf(".profile has the PATH block %d times:\n%s", n, profile)
+	}
+}
+
+// A download whose digest differs from the publisher's list installs nothing and fails the run,
+// naming the tool.
+func TestToolchainsRefusesBadChecksum(t *testing.T) {
+	t.Parallel()
+	zeros := strings.Repeat("0", 64)
+	curl := `#!/bin/bash
+out=
+while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+case $url in
+  *mode=json*) echo '[{"files":[{"filename":"go1.27.4.linux-amd64.tar.gz","sha256":"` + zeros + `"}]}]' ;;
+  *) src=$(mktemp -d); mkdir -p "$src/go/bin"; printf "#!/bin/sh\n" > "$src/go/bin/go"; cp "$src/go/bin/go" "$src/go/bin/gofmt"; tar -czf "$out" -C "$src" go ;;
+esac
+`
+	home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": "module x\n\ngo 1.27.4\n"}, map[string]string{"curl": curl})
+	out, err := runToolchains(t, home, dir, path)
+	if err == nil || !strings.Contains(out, "toolchains: go FAILED") {
+		t.Fatalf("want a go failure, got err=%v:\n%s", err, out)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".local", "bin", "go")); err == nil {
+		t.Error("go installed despite the checksum mismatch")
+	}
+}

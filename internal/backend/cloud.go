@@ -28,11 +28,10 @@ const (
 	// orphanAfter past tailcat's start, so an abandoned launch (address lost, or rolled back) does not hold
 	// a provider slot: closing the local CLI does not end a remote agy turn.
 	ConnectedFile = "~/.sortie-connected"
-	// ReadyFile on a cloud VM holds the agent's summary of the dependencies it installed; run.sh waits
-	// for it (at most ReadyWait) before starting gauntlet.
-	ReadyFile   = "~/.sortie-ready"
-	ReadyWait   = 45 * time.Minute
-	orphanAfter = 20 * time.Minute
+	orphanAfter   = 20 * time.Minute
+	// bootTerminalWait bounds how long step 1 of bootTerminalPrompt waits for the boot terminal's
+	// posted address before the agent reports FAILED.
+	bootTerminalWait = 3 * time.Minute
 	// MaxMessage bounds --message: it travels in the provider CLI's argv and the agent's prompt.
 	MaxMessage = 4000
 )
@@ -148,10 +147,9 @@ const promptMark = "using sortie (https://github.com/maci0/sortie)"
 // deploy key and exit-code marker). tc.pid names the loop, which setsid makes
 // its process group leader.
 //
-// Step 2 has the agent install what the repository needs to build and test,
-// follow message (the user's --message, may be empty), then write ReadyFile.
-// Step 1 already posted the address, so sortie connects and sets up in
-// parallel; run.sh holds gauntlet back until ReadyFile exists.
+// Step 2 carries only message (the user's --message, may be empty): the repository's toolchains
+// are installed without the agent (remote.Toolchains, as the Grok environment's install command and
+// from run.sh), so the agent's turns are the bootstrap and the hold.
 func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, general bool) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
@@ -161,29 +159,49 @@ func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, gene
 	if err != nil {
 		return "", err
 	}
+	step1 := fmt.Sprintf("1. Run the SSH bootstrap below. If a startup terminal already ran it, the block reuses that server. It verifies tailcat v%s, accepts only my public key for SSH, and sends the address to my private ntfy.sh topic. Run this shell block as written:\n%s", tailcatVersion, block)
+	return holdPrompt(step1, waitS, message, general), nil
+}
+
+// bootTerminalPrompt is cloudPrompt for a launch whose Grok environment runs the bootstrap block in a
+// boot terminal (bootTailcat): step 1 only waits for that terminal's posted address, so the block
+// stays out of the context the agent resends on every turn. If the terminal did not run, the agent
+// ends its turn on FAILED and provisionCloud sends bootFallback. topic was validated by bootTailcat.
+func bootTerminalPrompt(topic string, waitS int, message string, general bool) string {
+	step1 := fmt.Sprintf("1. A startup terminal starts my SSH server. Confirm it by running '(i=0; while [ $i -lt %d ]; do test -s /tmp/sortie-tailcat-%s.current/posted && { echo STARTED; exit 0; }; sleep 2; i=$((i + 1)); done; echo FAILED)'. If it prints FAILED, end your turn.",
+		int(bootTerminalWait/(2*time.Second)), topic)
+	return holdPrompt(step1, waitS, message, general)
+}
+
+// bootFallback is the follow-up that has the agent run the bootstrap block itself when the boot
+// terminal did not post an address.
+func bootFallback(block string) string {
+	return "The startup terminal did not start my SSH server. Run this shell block as written, then continue with step 3 of my first message:\n" + block
+}
+
+// holdPrompt is the launch prompt around step 1: step 2 adds message, step 3 holds the VM until
+// release.
+func holdPrompt(step1 string, waitS int, message string, general bool) string {
 	if message != "" {
 		message = "\nAlso do this, which I added for this run:\n" + message + "\n"
 	}
 	purpose := "to run my code-review tool, gauntlet, on this VM from my own machine over SSH"
-	step2 := fmt.Sprintf(`2. Then, only if step 1 succeeded, install the repository's dependencies and pinned language toolchains. Check its build files, CI workflows, README, CONTRIBUTING and AGENTS files. Make the tools available to login shells system-wide or via ~/.profile.%s
-Write a short summary of what installed and what failed to %s, then continue to step 3.`, message, ReadyFile)
 	if general {
 		purpose = "a general-purpose VM that I can use over SSH"
-		step2 = "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
 	}
+	step2 := "2. Once SSH is ready, leave the VM available for my use." + message + "\nGo straight on to step 3."
 	// One Duration, two renderings: the check compares whole seconds, so the minutes the
-	// prompt describes it in round up rather than truncate (as run.sh's ready-wait line
-	// does), or the prompt names a shorter wait than the shell waits.
+	// prompt describes it in round up rather than truncate, or the prompt names a shorter
+	// wait than the shell waits.
 	orphanSecs := int(orphanAfter / time.Second)
 	orphanMins := (orphanSecs + 59) / 60
-	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[10]s. Keep your turn open until step 3 releases the VM.
-1. Run the SSH bootstrap below. If a startup terminal already ran it, the block reuses that server. It verifies tailcat v%[2]s, accepts only my public key for SSH, and sends the address to my private ntfy.sh topic. Run this shell block as written:
+	return fmt.Sprintf(`I own this cloud workspace and want %[1]s %[9]s. Keep your turn open until step 3 releases the VM.
+%[2]s
 %[3]s
-%[4]s
-3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[5]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[6]s || { test ! -e %[7]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[8]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[9]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
+3. Then keep this turn open. Only if step 1 succeeded, run 'sleep %[4]d; tc_mtime() { stat -c %%Y "$1" 2>/dev/null || stat -f %%m "$1" 2>/dev/null || date +%%s; }; if test -e %[5]s || { test ! -e %[6]s && test $(($(date +%%s) - $(tc_mtime /tmp/tc.log))) -gt %[7]d; }; then echo RELEASE; else echo ok; fi' in the foreground with the longest wait your tool allows. Each time it returns or times out, run it again immediately. It prints RELEASE when my run is finished, or when my machine has not connected within %[8]d minutes; then end your turn. No commentary or reasoning between runs. If step 1 failed, end your turn with its error instead of keeping the turn open.
 Do not edit repository files, commit, push, or open a PR.`,
-		purpose, tailcatVersion, block, step2, waitS, ReleaseFile, ConnectedFile,
-		orphanSecs, orphanMins, promptMark), nil
+		purpose, step1, step2, waitS, ReleaseFile, ConnectedFile,
+		orphanSecs, orphanMins, promptMark)
 }
 
 // tailcatBlock is the shell that starts tailcat on a cloud VM and posts its address to topic. Rerunning
@@ -285,6 +303,17 @@ func validPromptTopic(topic string) bool {
 // wait for the VM to report its tailcat address, failing early if the agent dies.
 func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
 	launch func(ctx context.Context, s *session.Session, prompt string) error) error {
+	return provisionCloudBoot(ctx, b, s, env, waitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
+		return "", launch(ctx, s, prompt)
+	})
+}
+
+// provisionCloudBoot is provisionCloud for a launch that may swap the prompt for bootTerminalPrompt:
+// launch returns the follow-up that has the agent run the bootstrap itself, or "" when it sent the
+// prompt as given. That follow-up goes out once, when the agent ends its turn before an address.
+func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env Env, waitS int,
+	launch func(ctx context.Context, s *session.Session, prompt string) (fallback string, err error)) error {
+	fallback := ""
 	// Agent and address recorded: fully provisioned. A retry after an
 	// ambiguous failure converges here instead of launching a second agent
 	// (grok cloud send has no dedup key, counts against the plan limit, and
@@ -320,7 +349,7 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		if err != nil {
 			return err
 		}
-		if err := launch(ctx, s, prompt); err != nil {
+		if fallback, err = launch(ctx, s, prompt); err != nil {
 			return err
 		}
 	}
@@ -351,6 +380,18 @@ func provisionCloud(ctx context.Context, b Backend, s *session.Session, env Env,
 		case Failed, Stopped:
 			return fmt.Errorf("agent %s is %s before its VM came up", s.Agent, st)
 		case Finished:
+			// A boot-terminal launch whose terminal posted nothing: the agent ended its turn on
+			// FAILED. Send it the bootstrap block once; a later Finished falls through to Resume.
+			if f, ok := b.(interface {
+				Followup(context.Context, *session.Session, string) error
+			}); ok && fallback != "" {
+				msg := fallback
+				fallback = ""
+				if err := f.Followup(ctx, s, msg); err != nil {
+					return fmt.Errorf("agent %s found no boot terminal, and sending it the bootstrap failed: %w", s.Agent, err)
+				}
+				return nil
+			}
 			// The agent ended its turn before posting its address (step 1
 			// done or refused, no hold); Grok recycles a finished agent's
 			// VM. Re-open the turn once via Resume; no Resume, a failed

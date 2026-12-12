@@ -92,7 +92,7 @@ exit 0
 		t.Fatal(err)
 	}
 	start := strings.Index(prompt, "as written:\n")
-	end := strings.Index(prompt, "\n2. Then")
+	end := strings.Index(prompt, "\n2. Once SSH is ready")
 	if start < 0 || end < 0 || end <= start {
 		t.Fatalf("prompt shape changed; cannot extract step 1:\n%s", prompt)
 	}

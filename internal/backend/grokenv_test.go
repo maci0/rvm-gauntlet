@@ -272,3 +272,35 @@ func TestGrokProvisionStripsPeerBootTerminal(t *testing.T) {
 		t.Errorf("environment before start = %s, want the user's keys and no boot terminal", got)
 	}
 }
+
+// Deploying the boot terminal adds sortie's install command (Builds run it, so it stays after
+// restore) and replaces an older one of sortie's, but keeps an install the user set.
+func TestWithBootTerminalInstall(t *testing.T) {
+	t.Parallel()
+	install := func(envJSON string) string {
+		var obj struct {
+			Install string `json:"install"`
+		}
+		if err := json.Unmarshal([]byte(envJSON), &obj); err != nil {
+			t.Fatal(err)
+		}
+		return obj.Install
+	}
+	for _, tc := range []struct{ name, env, want string }{
+		{"empty", `{}`, toolchainsInstall()},
+		{"older sortie install", `{"install":"echo old | bash` + toolchainsMark + `"}`, toolchainsInstall()},
+		{"user install", `{"install":"make deps"}`, "make deps"},
+	} {
+		deployed, err := withBootTerminal(tc.env, "true")
+		if err != nil {
+			t.Fatal(err)
+		}
+		restored, err := withBootTerminal(deployed, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, kept := install(deployed), install(restored); got != tc.want || kept != tc.want {
+			t.Errorf("%s: install after deploy %q, after restore %q, want %q", tc.name, got, kept, tc.want)
+		}
+	}
+}

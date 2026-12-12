@@ -47,26 +47,30 @@ func (grok) Workdir() string { return "/workspace" }
 
 func (g grok) Provision(ctx context.Context, s *session.Session, env Env) error {
 	restore := func() {}
-	err := provisionCloud(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) error {
+	err := provisionCloudBoot(ctx, g, s, env, grokWaitS, func(ctx context.Context, s *session.Session, prompt string) (string, error) {
+		fallback := ""
 		switch {
 		case env.BootTailcat == nil:
 		case env.BootTailcat():
-			r, err := bootTailcat(ctx, s, env)
+			r, block, err := bootTailcat(ctx, s, env)
 			if err != nil {
 				if env.Log != nil {
 					fmt.Fprintf(env.Log, "warning: tailcat will not start at boot, the agent starts it: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
 				}
 			} else {
 				restore = r
+				// The boot terminal runs the block: the prompt only waits for it, and the block
+				// goes out as a follow-up if the terminal posted nothing.
+				prompt, fallback = bootTerminalPrompt(s.Topic, grokWaitS, env.Message, !s.Gauntlet()), bootFallback(block)
 			}
 		default:
 			// A peer launch's boot terminal would start the peer's tailcat block on this VM and post
 			// this VM's address to the peer's topic. Strip it; the peer's agent starts tailcat itself.
 			if err := restoreGrokEnv(ctx, "github.com/"+s.Repo, ""); err != nil {
-				return fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)
+				return "", fmt.Errorf("remove another launch's boot terminal from the Grok environment: %w", err)
 			}
 		}
-		return g.launch(ctx, s, prompt)
+		return fallback, g.launch(ctx, s, prompt)
 	})
 	// The VM has booted once the address is in, and a failed launch boots nothing more of ours.
 	restore()
@@ -519,4 +523,10 @@ func (grok) Release(ctx context.Context, s *session.Session) error {
 		}
 		return fmt.Errorf("release agent %s: status unreadable or unrecognized (provider unreachable, login unavailable, or a new provider state); session kept for retry", s.Agent)
 	}
+}
+
+// Followup appends text to the agent's conversation, which starts a turn. One attempt (rpcAttempts):
+// the append is not idempotent.
+func (grok) Followup(ctx context.Context, s *session.Session, text string) error {
+	return rpc(ctx, "AddAsyncFollowupBackgroundComposer", map[string]string{"bcId": s.Agent, "followup": text}, nil)
 }

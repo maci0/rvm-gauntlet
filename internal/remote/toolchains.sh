@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Installs the toolchains the repository in the current directory pins, with no model involved.
+# Runs as the Grok environment's install command (Builds snapshot the result, so later VMs boot
+# with it) and from run.sh on a cloud VM before gauntlet (a VM booted from an older Build).
+# Idempotent: a tool already on PATH is kept. A repository's own .sortie/install.sh replaces the
+# detection below. Exits 1 if any install failed; every other tool is still attempted.
+set -uo pipefail
+
+if [ -f .sortie/install.sh ]; then
+  echo "toolchains: running the repository's .sortie/install.sh"
+  exec bash .sortie/install.sh
+fi
+
+machine=$(uname -sm)
+[ "$machine" = "Linux x86_64" ] || { echo "toolchains: only Linux x86_64 is supported" >&2; exit 1; }
+bin=$HOME/.local/bin
+tools=$HOME/.sortie/tools
+mkdir -p "$bin" "$tools"
+export PATH="$bin:$HOME/.cargo/bin:$PATH"
+failed=()
+fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 300 "$@"; }
+# verify FILE SHA256: a 64-hex digest the caller read from the publisher's own checksum list.
+verify() {
+  case $2 in *[!0-9a-f]* | "") echo "toolchains: bad checksum for $1" >&2; return 1 ;; *) ;; esac
+  [ ${#2} -eq 64 ] && echo "$2  $1" | sha256sum -c --quiet -
+}
+# step NAME CMD...: run one install, record a failure and go on.
+step() {
+  local name=$1
+  shift
+  if "$@"; then echo "toolchains: $name ok"; else echo "toolchains: $name FAILED" >&2; failed+=("$name"); fi
+}
+
+# Go: any go >= 1.21 fetches the go.mod toolchain itself (checksum database), so only a missing go
+# is installed, at go.mod's version.
+install_go() {
+  local v tmp sha
+  command -v jq >/dev/null || { echo "installing Go needs jq" >&2; return 1; }
+  v=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p; s/^go \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' go.mod | head -n 1)
+  [ -n "$v" ] || { echo "go.mod names no full Go version (go X.Y.Z or toolchain)" >&2; return 1; }
+  sha=$(fetch "https://go.dev/dl/?mode=json&include=all" | jq -r --arg f "go$v.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256')
+  tmp=$(mktemp -d) || return 1
+  fetch -o "$tmp/go.tgz" "https://dl.google.com/go/go$v.linux-amd64.tar.gz" && verify "$tmp/go.tgz" "$sha" &&
+    rm -rf "$tools/go" && tar -C "$tools" -xzf "$tmp/go.tgz" &&
+    ln -sfn "$tools/go/bin/go" "$bin/go" && ln -sfn "$tools/go/bin/gofmt" "$bin/gofmt"
+  local rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# uv from its GitHub release, checked against the release's own .sha256.
+install_uv() {
+  local tmp sha url=https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz
+  tmp=$(mktemp -d) || return 1
+  fetch -o "$tmp/uv.tgz" "$url" && sha=$(fetch "$url.sha256" | cut -d' ' -f1) && verify "$tmp/uv.tgz" "$sha" &&
+    tar -C "$tmp" -xzf "$tmp/uv.tgz" && install -m 755 "$tmp"/uv-*/uv "$tmp"/uv-*/uvx "$bin/"
+  local rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# bun from its GitHub release, checked against the release's SHASUMS256.txt.
+install_bun() {
+  local tmp sha base=https://github.com/oven-sh/bun/releases/latest/download
+  tmp=$(mktemp -d) || return 1
+  fetch -o "$tmp/bun.zip" "$base/bun-linux-x64.zip" &&
+    sha=$(fetch "$base/SHASUMS256.txt" | awk '$2 == "bun-linux-x64.zip" {print $1}') && verify "$tmp/bun.zip" "$sha" &&
+    unzip -q -o "$tmp/bun.zip" -d "$tmp" && install -m 755 "$tmp/bun-linux-x64/bun" "$bin/bun" && ln -sfn bun "$bin/bunx"
+  local rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# Node at the .nvmrc/.node-version pin from nodejs.org, checked against its SHASUMS256.txt.
+install_node() {
+  local v tmp sha f first
+  v=$(sed -n '1s/^v\{0,1\}\([0-9][0-9.]*\)[[:space:]]*$/\1/p' "$1")
+  first=$(head -n 1 "$1")
+  case $v in *.*.*) ;; *) echo "$1: want an exact version (X.Y.Z), got: $first" >&2; return 1 ;; esac
+  f=node-v$v-linux-x64.tar.xz
+  tmp=$(mktemp -d) || return 1
+  fetch -o "$tmp/$f" "https://nodejs.org/dist/v$v/$f" &&
+    sha=$(fetch "https://nodejs.org/dist/v$v/SHASUMS256.txt" | awk -v f="$f" '$2 == f {print $1}') && verify "$tmp/$f" "$sha" &&
+    rm -rf "$tools/node" && mkdir -p "$tools/node" && tar -C "$tools/node" --strip-components=1 -xJf "$tmp/$f" &&
+    for x in node npm npx; do ln -sfn "$tools/node/bin/$x" "$bin/$x" || return 1; done
+  local rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# rustup from static.rust-lang.org, checked against its published .sha256; it then installs the
+# rust-toolchain pin itself.
+install_rustup() {
+  local tmp sha url=https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+  tmp=$(mktemp -d) || return 1
+  fetch -o "$tmp/rustup-init" "$url" && sha=$(fetch "$url.sha256" | cut -d' ' -f1) && verify "$tmp/rustup-init" "$sha" &&
+    chmod +x "$tmp/rustup-init" && "$tmp/rustup-init" -y --no-modify-path --default-toolchain none -q
+  local rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+if [ -f go.mod ]; then
+  command -v go >/dev/null || step go install_go
+  command -v go >/dev/null && step "go mod download" go mod download
+fi
+if [ -f uv.lock ] || [ -f pyproject.toml ]; then
+  command -v uv >/dev/null || step uv install_uv
+  [ -f uv.lock ] && command -v uv >/dev/null && step "uv sync" uv sync --frozen
+fi
+for pin in .nvmrc .node-version; do
+  [ -f "$pin" ] || continue
+  step node install_node "$pin"
+  break
+done
+if [ -f bun.lock ] || [ -f bun.lockb ]; then
+  command -v bun >/dev/null || step bun install_bun
+  command -v bun >/dev/null && step "bun install" bun install --frozen-lockfile
+elif [ -f package-lock.json ] && command -v npm >/dev/null; then
+  step "npm ci" npm ci
+fi
+if [ -f Cargo.toml ] || [ -f rust-toolchain ] || [ -f rust-toolchain.toml ]; then
+  command -v rustup >/dev/null || step rustup install_rustup
+  command -v cargo >/dev/null && step "cargo fetch" cargo fetch
+fi
+shfiles=$(git ls-files "*.sh" 2>/dev/null) || shfiles=""
+if [ -n "$shfiles" ] && ! command -v shellcheck >/dev/null; then
+  step shellcheck sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q shellcheck
+fi
+
+# Login shells (run.sh loads ~/.profile) see what landed in ~/.local/bin and ~/.cargo/bin.
+mark='# sortie toolchains'
+# shellcheck disable=SC2016 # $HOME and $PATH expand when ~/.profile runs, not now
+grep -qxF "$mark" "$HOME/.profile" 2>/dev/null ||
+  printf '\n%s\nexport PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"\n' "$mark" >> "$HOME/.profile"
+
+if [ ${#failed[@]} -gt 0 ]; then
+  echo "toolchains: failed: ${failed[*]}" >&2
+  exit 1
+fi
