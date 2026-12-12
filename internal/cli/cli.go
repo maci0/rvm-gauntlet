@@ -113,6 +113,7 @@ SYSTEM
                                        check local prerequisites for a backend and profile
   sortie skill install [DIRECTORY]     install the bundled agent guide
   sortie completion SHELL              print a shell completion script
+  sortie manager                       run the latest Sortie Manager and open the browser
   sortie update [--check]              replace this binary with the latest checksum-verified release
   sortie version|--version|-version    print the version
   sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
@@ -745,7 +746,7 @@ func isHelpArg(args []string) bool {
 // listed: dispatch handles them without the store.
 func storeBackedCmd(cmd string) bool {
 	if _, ok := extraHandlers[cmd]; ok {
-		return cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache" && cmd != "lock"
+		return cmd != "manager" && cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache" && cmd != "lock"
 	}
 	switch cmd {
 	case "attach", "logs", "ps", "inspect", "status", "pull", "ssh", "exec", "wait", "ls", "list", "rm", "prune":

@@ -36,6 +36,12 @@ sortie --help
 
 To use this checkout, run `go install ./cmd/sortie` from the repository root instead. Use this option if the published binary lacks `sortie skill install`.
 
+### Open the dashboard (optional)
+
+Run `sortie manager` on Linux or macOS with Git and [Bun](https://bun.sh) installed. Sortie checks GitHub for the latest [Sortie Manager](https://github.com/maci0/sortie-manager) release, caches its source and locked dependencies by tag, and checks the release’s exact Bun version.
+
+The browser opens when the local server is ready. If opening fails, use the private login link printed in the terminal. Keep the link private and press Ctrl-C to stop the server. Set `SORTIE_MANAGER_PORT` to change the default port (7777).
+
 ### Install the agent skill (optional)
 
 Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline for your account. It directs agents to the installed CLI’s help and schema.
@@ -134,6 +140,7 @@ sortie doctor [--all] [--backend=NAME] [--host=HOST] [--provider=NAME] [--profil
                                      check local prerequisites for a backend and profile
 sortie skill install [DIRECTORY]     install the bundled agent guide
 sortie completion SHELL              print a shell completion script
+sortie manager                       run the latest Sortie Manager and open the browser
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
 sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)

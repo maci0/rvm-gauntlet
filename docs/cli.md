@@ -283,6 +283,10 @@ List sessions with machine state and installed versions.
 
 JSON fields · `items`
 
+## sortie manager
+
+Fetch the latest Sortie Manager release, run it locally and open the browser. Requires Git and the release's pinned Bun on Linux or macOS. Press Ctrl-C to stop.
+
 ## sortie node
 
 List managed Nomad nodes, request a graceful drain, or read a node's host metrics and device inventory.
