@@ -35,6 +35,8 @@ sortie run --backend=ssh --host=render-a -d --name shot blender /shared/shot.ble
 | Measure a machine | [bench](bench.md) | Python 3.9+ and curl. Optional `BENCH_SCALE=small` | Read the final JSON report in the log |
 | Measure a machine | [geekbench](geekbench.md) | Python 3.9+. Unlicensed results are public | Check the report and upload policy |
 
+![Service profiles listen only on the worker's 127.0.0.1. sortie port forwards a launcher loopback port to it through SSH direct-tcpip, for example sortie port ID 5432:5432 for postgres.](../assets/diagrams/profiles-services.svg)
+
 ## Launch and collect
 
 Preview each single-workload SSH [Compose example](../../examples/README.md) with `sortie compose --file PATH config`.
