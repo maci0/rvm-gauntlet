@@ -114,7 +114,23 @@ exit 0
 		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 		return pid
 	}
-	alive := func(pid int) bool { return pid > 1 && syscall.Kill(pid, 0) == nil }
+	alive := func(pid int) bool {
+		if pid <= 1 || syscall.Kill(pid, 0) != nil {
+			return false
+		}
+		// Like the bootstrap, exclude zombies awaiting reaping.
+		stat, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+		return err != nil || !strings.Contains(string(stat), "Z")
+	}
+	crash := func(pid int) {
+		t.Helper()
+		if !alive(pid) {
+			t.Fatalf("expected live fixture process, got PID %d", pid)
+		}
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+	}
 	count := func(name, sub string) int {
 		b, _ := os.ReadFile(filepath.Join(home, name))
 		return strings.Count(string(b), sub)
@@ -190,7 +206,7 @@ exit 0
 
 	// Crash: the loop restarts the server on the same key and address.
 	first := readPID(filepath.Join(home, "server.pid"))
-	_ = syscall.Kill(first, syscall.SIGKILL)
+	crash(first)
 	// The restarted server writes its pid before printing the address, so
 	// wait on the address line, not the new pid.
 	waitFor("the loop to restart tailcat", func() bool {
@@ -210,7 +226,9 @@ exit 0
 	// starts afresh in a new dir.
 	stale := tcDir()
 	orphan := readPID(filepath.Join(home, "server.pid"))
-	_ = syscall.Kill(readPID(filepath.Join(stale, "tc.pid")), syscall.SIGKILL)
+	loop := readPID(filepath.Join(stale, "tc.pid"))
+	crash(loop)
+	waitFor("the loop to exit", func() bool { return !alive(loop) })
 	run()
 	waitFor("the orphaned server to stop", func() bool { return !alive(orphan) })
 	if tcDir() == stale {
