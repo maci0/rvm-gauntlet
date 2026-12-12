@@ -6,7 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Fixed
 
-- Keep predecessor session IDs reserved across a rolling update so fast replacements cannot reuse a removed replica's directory.
+- Reserve predecessor session IDs across rolling updates so fast replacements cannot reuse a removed replica's directory.
 - Validate documentation links when the repository path includes a symlink, including macOS temporary directories.
 
 ## 0.20.0
