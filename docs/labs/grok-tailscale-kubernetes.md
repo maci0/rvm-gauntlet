@@ -46,6 +46,8 @@ flowchart LR
   class client,control,host,headscale,keep localTool
   class api,relay service
   class left,right,podC,podD machine
+  classDef frame fill:#f8fafc,stroke:#94a3b8,color:#334155
+  class local,aws,grok frame
 ```
 
 The EC2 relay carries worker-to-worker packets. Public DERP handles fallback if the peer relay is unavailable. Direct host paths carry worker API traffic, Konnectivity traffic and operator access to pods.

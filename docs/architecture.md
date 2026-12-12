@@ -15,16 +15,17 @@ flowchart LR
     cli --> backends
     cli --> ssh
   end
-  subgraph cloud["Cloud provisioning"]
+  subgraph cloud["Provisioning"]
     grok["Grok RPC"]
     agy["Antigravity terminal"]
     address["address report (rendezvous)"]
+    prov["sortie-provider-NAME<br/>external executable"]
     grok --> address
     agy --> address
   end
   subgraph hosts["Remote machines"]
     tailcat["Cloud VM<br/>Tailcat SSH"]
-    owned["Your server<br/>TCP SSH"]
+    owned["Your server or provider machine<br/>TCP SSH"]
     profile["Gauntlet, shell, or script profile"]
     tailcat --> profile
     owned --> profile
@@ -32,6 +33,8 @@ flowchart LR
   backends --> grok
   backends --> agy
   backends -->|"Direct SSH backend"| owned
+  backends --> prov
+  prov -. "address and host key on stdout" .-> ssh
   address -. "Tailcat address" .-> ssh
   ssh --> tailcat
   ssh --> owned
@@ -39,8 +42,10 @@ flowchart LR
   classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
   classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
   class cli,state,git,backends,ssh localTool
-  class grok,agy,address service
+  class grok,agy,address,prov service
   class tailcat,owned,profile machine
+  classDef frame fill:#f8fafc,stroke:#94a3b8,color:#334155
+  class local,cloud,hosts frame
 ```
 
 ## Packages

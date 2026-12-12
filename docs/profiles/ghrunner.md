@@ -1,5 +1,29 @@
 # GitHub Actions runner
 
+```mermaid
+flowchart LR
+    L["Launcher · gh.env with registration token"]
+    GH["GitHub Actions"]
+    subgraph M["Worker machine"]
+        S["~/.sortie/ID · login user"]
+        subgraph U["sortie-runner user · rootless Podman"]
+            C["Container sortie-ID · runner, job as container root"]
+        end
+    end
+    L -->|upload over SSH| S
+    S -->|token on stdin| C
+    C -->|"register, then poll for jobs (outbound only)"| GH
+    C -. "no access" .-x S
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    class L localTool
+    class GH service
+    class S,C machine
+    classDef frame fill:#f8fafc,stroke:#94a3b8,color:#334155
+    class M,U frame
+```
+
 Runs one ephemeral self-hosted runner from the official `ghcr.io/actions/actions-runner` image, pinned by digest, in a rootless Podman container (crun) owned by the unprivileged `sortie-runner` user. Job code gets root inside the container (so `sudo` works) but cannot reach the login user's home, `~/.sortie`, host sudo, or Docker. The container network is slirp4netns: outbound only, no host loopback.
 
 The container installs `build-essential`, `make`, `pkg-config`, `jq`, `zip`, `unzip`, `xz-utils`, `file`, `python3` with `venv` and `pip`, `pipx`, `shellcheck`, `yamllint` and `rustup` with apt, and a pinned, SHA-256-checked Node 26 from nodejs.org, before it registers, so typical `ubuntu-24.04` jobs run; jobs that need Docker fail. Jobs get `~/.local/bin` on `PATH`, and each starts with the runner's home as registration left it: a job-started hook empties the workspace and deletes everything else except the rest of `_work` (the setup-* tool cache).
