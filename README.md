@@ -178,7 +178,7 @@ PROFILE              see sortie profiles for built-ins and required environment 
 -d, --detach         start the run but do not attach
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
---rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref or tailnet; see docs/rendezvous/README.md
+--rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref or tailnet (Grok only); see docs/rendezvous/README.md
 -h, --help           show help
 ```
 

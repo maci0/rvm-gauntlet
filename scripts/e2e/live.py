@@ -97,6 +97,8 @@ def load_matrix(path: Path, max_cases: int) -> list[Case]:
             raise ValueError(f"{name}: provider_options takes KEY=VALUE entries for provider cases")
         if (backend in CLOUD and rv not in RENDEZVOUS) or (backend not in CLOUD and rv):
             raise ValueError(f"{name}: select a rendezvous only for cloud")
+        if rv == "tailnet" and backend != "grok":
+            raise ValueError(f"{name}: tailnet requires Grok")
         if not NAME.fullmatch(profile) and ("/" not in profile or profile.startswith("-")):
             raise ValueError(f"{name}: choose a built-in profile or a local script path")
         if profile == "shell" and (not check or args or env_file):

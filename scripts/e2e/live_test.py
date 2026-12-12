@@ -86,6 +86,13 @@ class MatrixTest(unittest.TestCase):
         self.assertFalse(self.trace.exists())
         self.assertFalse(self.artifacts.exists())
 
+    def test_tailnet_requires_grok_before_any_launch(self) -> None:
+        self.config.write_text(json.dumps([self.local, dict(self.cloud, backend="agy")]))
+        result = self.run_runner("--execute", "--allow-cloud-shell")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("tailnet requires Grok", result.stderr)
+        self.assertFalse(self.trace.exists())
+
     def test_failed_launch_cleans_record_and_stops_matrix(self) -> None:
         self.config.write_text(json.dumps([self.local, self.cloud]))
         result = self.run_runner("--execute", "--allow-cloud-shell", mode="launch-fails")

@@ -215,8 +215,8 @@ profile verbatim: gauntlet's flags, or a script profile's own arguments.
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
   --rendezvous=NAME    how a cloud VM reports its address: ntfy (default),
-                       gitref (a hidden ref in the private repo) or tailnet (the VM joins your
-                       tailnet with its TS_AUTHKEY secret); see docs/rendezvous
+                       gitref (a hidden ref in the private repo) or tailnet (Grok only,
+                       requires TS_AUTHKEY on the VM and MagicDNS on the launcher); see docs/rendezvous
   -h, --help           show this help
 
 Examples:
@@ -900,7 +900,7 @@ type runFlags struct {
 	provider                        string              // external provider name for --backend=provider
 	providerOpts                    map[string][]string // parsed --provider-opt KEY=VALUE pairs
 	message                         string              // extra instructions for a cloud agent's prompt
-	rendezvous                      string              // backend.RendezvousGitRef, or "" for ntfy
+	rendezvous                      string              // gitref, tailnet or "" for ntfy
 	detach, keep, help              bool
 	profile                         string // session.Profile: "" is gauntlet
 	profileLock                     string
@@ -1209,6 +1209,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 	}
 	if f.rendezvous != "" && (f.backend == "ssh" || f.backend == "provider") {
 		return f, usageErrf("--rendezvous is for cloud backends; the %s backend reports its address directly", f.backend)
+	}
+	if f.rendezvous == backend.RendezvousTailnet && f.backend == "agy" {
+		return f, usageErrf("--rendezvous=tailnet requires Grok; use ntfy or gitref with agy")
 	}
 	return f, nil
 }

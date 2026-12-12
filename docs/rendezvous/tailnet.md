@@ -13,9 +13,12 @@ The Grok VM joins your Tailscale tailnet as host `<topic>` and serves `tailcat=<
 ## Launch
 
 ```sh
+sortie doctor --all --backend=grok --profile=shell
 sortie help rendezvous tailnet
 sortie run --backend=grok --rendezvous=tailnet -d shell
 ```
+
+Before launching, check the local Tailscale and MagicDNS result in `doctor --all`. It cannot verify the Grok runtime secret or VM reachability.
 
 A profile env file arrives over SSH after discovery, too late to configure this step. Check the Grok runtime secret, MagicDNS resolution and access from the launcher to port 8467 if the address never arrives.
 

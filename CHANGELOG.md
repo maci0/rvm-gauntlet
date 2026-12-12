@@ -6,6 +6,8 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Changed
 
+- Reject Tailnet rendezvous on Antigravity before provisioning in the CLI and live test matrix.
+
 - Start a persistent single-node Nomad server on demand for managed workers or `sortie nomad start`. Stop it after the idle timeout. Existing `NOMAD_SERVERS` launches stay external. Inspect the managed server with `nomad status` and `nomad logs`. Use `nomad stop` when idle or `drain ID` to request allocation migration from a verified worker.
 
 - Add the `paseo` profile using the latest stable maci0/paseo-bun release at every start. Enable node and allocation Prometheus metrics on Nomad clients.
