@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -77,6 +78,9 @@ func TestToolchainsRunsRepoHook(t *testing.T) {
 // A go already on PATH is kept and only warms the module cache; ~/.profile gets the PATH line once
 // over two runs.
 func TestToolchainsKeepsPresentGo(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
 	t.Parallel()
 	home, dir, path := toolchainsEnv(t, map[string]string{"go.mod": "module x\n\ngo 1.27.4\n"},
 		map[string]string{"go": "#!/bin/sh\necho \"$@\" >> \"$HOME/go-calls\"\n"})
@@ -97,6 +101,9 @@ func TestToolchainsKeepsPresentGo(t *testing.T) {
 // A download whose digest differs from the publisher's list installs nothing and fails the run,
 // naming the tool.
 func TestToolchainsRefusesBadChecksum(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("toolchains.sh runs only on Linux x86_64")
+	}
 	t.Parallel()
 	zeros := strings.Repeat("0", 64)
 	curl := `#!/bin/bash
