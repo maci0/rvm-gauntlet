@@ -24,6 +24,8 @@ Replace `UUID` with the full node ID from `node ls`. Stats include host metrics 
 
 ## GPU batch example
 
+On GB10, check [Spark device discovery and the experimental plugin patch](../testing/spark-nomad.md) before submitting a job. A host metadata constraint alone reserves no GPU.
+
 Save the jobspec as `gpu-check.nomad.hcl` and submit it with `sortie job run gpu-check.nomad.hcl`. Use the worker's datacenter if it differs from `dc1`. The target worker needs Docker, the NVIDIA driver and container runtime, and a healthy Nomad NVIDIA device plugin. Check the advertised devices with `sortie node stats UUID`. Nomad leaves the job pending until a worker can satisfy the CPU, memory and GPU requests.
 
 ```hcl

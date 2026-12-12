@@ -1,0 +1,40 @@
+diff --git a/nvml/driver_linux.go b/nvml/driver_linux.go
+index 0006deb..042b785 100644
+--- a/nvml/driver_linux.go
++++ b/nvml/driver_linux.go
+@@ -125 +125,5 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-	if code != nvml.SUCCESS {
++	var memoryTotal *uint64
++	if code == nvml.SUCCESS {
++		mib := bytesToMegabytes(memory.Total)
++		memoryTotal = &mib
++	} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -128 +131,0 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-	memoryTotal := bytesToMegabytes(memory.Total)
+@@ -152 +155,5 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-	if code != nvml.SUCCESS {
++	var bar1total *uint64
++	if code == nvml.SUCCESS {
++		mib := bytesToMegabytes(bar1.Bar1Total)
++		bar1total = &mib
++	} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -155 +161,0 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-	bar1total := bytesToMegabytes(bar1.Bar1Total)
+@@ -202 +208,5 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-	if code != nvml.SUCCESS {
++	var memClockU *uint
++	if code == nvml.SUCCESS {
++		mhz := uint(memClock)
++		memClockU = &mhz
++	} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -205 +214,0 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-	memClockU := uint(memClock)
+@@ -220 +229 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-		MemoryMiB:          &memoryTotal,
++		MemoryMiB:          memoryTotal,
+@@ -222 +231 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-		BAR1MiB:            &bar1total,
++		BAR1MiB:            bar1total,
+@@ -226 +235 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
+-		MemoryClockMHz:     &memClockU,
++		MemoryClockMHz:     memClockU,

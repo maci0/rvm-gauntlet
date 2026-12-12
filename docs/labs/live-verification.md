@@ -5,7 +5,7 @@ The [live matrix](../testing/README.md) used the working-tree CLI and isolated s
 | Case | Observed result |
 | --- | --- |
 | Grok with ntfy | The smoke script printed its completion marker and exited 0. Sortie saved the log and removed the session. |
-| SSH to localhost | FFmpeg used Vulkan on an AMD Radeon RX 7900 XTX to scale 120 frames from 1280×720 to 640×360. It exited 0 and Sortie removed the session. NVIDIA telemetry and CUDA remain untested. |
+| SSH to localhost | FFmpeg used Vulkan on an AMD Radeon RX 7900 XTX to scale 120 frames from 1280×720 to 640×360. It exited 0 and Sortie removed the session. |
 | Antigravity with ntfy | The agent declined SSH setup. Interrupting the launch triggered rollback. The local tmux session and saved record were gone. Remote termination was not independently verified. |
 
 GitRef requires a private origin. This checkout uses a public repository. The launcher lacked Tailscale and an external provider executable.
@@ -22,3 +22,9 @@ The first image failed to install BusyBox applets before launch. The corrected i
 - On macOS arm64 the checksum-verified 0.19.0 release passed `--version`, `--help` and `schema` with isolated state.
 - The [external provider fixture](../testing/provider.md) exercised real loopback SSH, workload execution, release and rollback. The [Nomad SSH fixture](../testing/nomad.md) verified mTLS, ACL enforcement, registration, batch execution and cleanup.
 - [Service checks](../testing/services.md) covered PostgreSQL queries, Redis writes and reads, code-server health and Ollama model listing in isolated containers. Two Ollama launches timed out while Docker was creating containers. Both late fixtures were removed and the retry passed. Local Python environments verified JupyterLab status, Playwright server startup and a Ray task returning 42 inside a loopback-only namespace.
+
+## NVIDIA GB10
+
+The Sortie Manager collector sampled each Spark host twice over SSH. Both second samples showed 0% utilization and 50 °C. Neither reported dedicated VRAM usage or capacity. Sortie Manager tests replayed the Spark2 sample (0%, 50 °C) and verified that missing VRAM stays unavailable in the readout, chart and stored history.
+
+Spark1 ran the [vLLM profile](../profiles/vllm.md) in a disposable, network-isolated ARM64 container with GPU access. vLLM 0.26.0 served cached Qwen2.5-0.5B-Instruct weights mounted read-only. A test wrapper appended `--gpu-memory-utilization 0.08 --max-model-len 1024 --enforce-eager --max-num-seqs 2` to limit resource use. These are test settings. The loopback API listed the model and generated five completion tokens from one prompt token. The container was removed.

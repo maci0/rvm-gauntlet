@@ -1,0 +1,64 @@
+# Nomad GPU scheduling on spark1
+
+Verified over SSH on 2026-12-12 with Linux arm64, an NVIDIA GB10, NVIDIA driver
+580.196.07, and Nomad 2.1.1. Each run used a temporary, unprivileged Nomad
+server and client bound to loopback. The only task was
+`/usr/bin/nvidia-smi --query-gpu=name,uuid --format=csv,noheader` via
+`raw_exec`. It ran no GPU compute and allocated no GPU memory. The vLLM
+container was left alone.
+
+## Stock NVIDIA plugin
+
+- [1.0.0](https://releases.hashicorp.com/nomad-device-nvidia/1.0.0/) publishes
+  a Linux arm64 archive. The checksum-verified binary loaded, but
+  `DeviceInfoByIndex()` returned `nvml: Not Supported`.
+- [1.1.0](https://releases.hashicorp.com/nomad-device-nvidia/1.1.0/) publishes
+  only Linux amd64. The Linux arm64 build from the official
+  [v1.1.0 source](https://github.com/hashicorp/nomad-device-nvidia/tree/v1.1.0)
+  loaded, but fingerprinting failed because NVML reported that device memory
+  info was unsupported. Nomad reported `missing devices` and placed no
+  allocation with either stock plugin.
+
+The source checkout matched the official tag and GitHub commit
+`e0db224e1a77c40fc48a402b2ce275ed8cb88ebf` and passed `git fsck --strict`.
+The upstream commit is unsigned. The Nomad archive matched Sortie's pinned
+SHA-256, and each locally built plugin's SHA-256 matched after SSH transfer.
+
+## Placement by detected metadata
+
+A separate cluster published the GPU name and UUID returned by the host's
+read-only query as `meta.gpu_name` and `meta.gpu_uuid`. The task group
+required equality on both fields. The task completed with exit code 0
+and reported the same GB10 UUID. The job had no
+device request and the allocation listed zero assigned devices.
+
+## Experimental device assignment
+
+Apply [gb10.patch](../../scripts/e2e-nomad/gb10.patch) in a temporary checkout
+of the official 1.1.0 commit, then build with an arm64 cross compiler.
+
+```sh
+test "$(git rev-parse HEAD)" = e0db224e1a77c40fc48a402b2ce275ed8cb88ebf || exit 1
+git apply --index --unidiff-zero /absolute/path/to/sortie/scripts/e2e-nomad/gb10.patch
+GOOS=linux GOARCH=arm64 CGO_ENABLED=1 CC=aarch64-linux-gnu-gcc \
+  go build -mod=readonly -trimpath -o /absolute/path/to/temp/plugins/nomad-device-nvidia ./cmd
+```
+
+The patch leaves the device memory, BAR1 memory, and memory clock fingerprint
+fields nil only when the respective NVML call returns `ERROR_NOT_SUPPORTED`.
+Nomad omits those attributes. The patch preserves other error handling and
+the plugin's existing identity and health reporting.
+
+The patched plugin advertised the real GB10 UUID as healthy. A batch job
+requesting one `nvidia/gpu` completed with exit code 0. The allocation's
+assigned device UUID matched both the node fingerprint and the task output.
+
+The health flag is the upstream plugin's default for fingerprinted devices.
+The stats RPC still fails on unsupported memory utilization. The test
+verified device assignment within the temporary cluster. `raw_exec` uses
+host device access, so the result provides no evidence of device access
+isolation or exclusive access relative to vLLM.
+
+The agents were stopped and temporary binaries, configurations, and state
+were removed. No persistent plugin installation or host setup changes were
+needed.
