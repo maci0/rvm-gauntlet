@@ -1,0 +1,47 @@
+# tailnet rendezvous
+
+`sortie run --rendezvous=tailnet`: the VM joins your Tailscale tailnet as host `<topic>` and serves `tailcat=<address>` over Tailscale Serve on port 8467; sortie, running on a host in the same tailnet, reads `http://<topic>:8467/` by MagicDNS name.
+
+```mermaid
+flowchart LR
+    A["Sortie (tailnet member)"]
+    V["Cloud VM · tailcat SSH"]
+    T["Tailnet (control plane + WireGuard)"]
+    S["Provider secret TS_AUTHKEY"]
+    S -->|"environment variable"| V
+    V -->|"tailscale up --hostname=&lt;topic&gt;; serve text:tailcat=&lt;address&gt;"| T
+    T -->|"GET http://&lt;topic&gt;:8467/"| A
+    A -->|SSH over tailcat WireGuard| V
+    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
+    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
+    classDef secret fill:#fee2e2,stroke:#ef4444,color:#7f1d1d
+    class A localTool
+    class T service
+    class V machine
+    class S secret
+```
+
+## Setup
+
+1. Make an auth key in the Tailscale admin console: reusable, ephemeral, pre-approved, tagged (for example `tag:sortie`), short expiry. An ACL that lets `tag:sortie` nodes reach nothing, and lets your launcher host reach `tag:sortie:8467`, limits what a leaked key buys.
+2. Store it as a **Runtime Secret** named `TS_AUTHKEY` in the Grok Cloud Agents dashboard. Grok exposes it to the VM as an environment variable and redacts it from the agent's transcript. Sortie never reads, holds or sends it, so the [secrets rule](../../AGENTS.md#rules) holds: the prompt names `$TS_AUTHKEY`, never its value.
+3. Run sortie on a host in the same tailnet with MagicDNS on, so the bare name `<topic>` resolves.
+
+## Bootstrap
+
+The VM downloads the pinned Tailscale release (`tailscaleVersion`, checksum from pkgs.tailscale.com), runs `tailscaled --tun=userspace-networking --state=mem:` (no root; in-memory state makes the node ephemeral, so the tailnet drops it after the VM goes away), joins with `tailscale up --auth-key="$TS_AUTHKEY" --hostname=<topic>`, and serves the address with `tailscale serve --bg --http=8467 text:tailcat=<address>`. Without `TS_AUTHKEY` the post fails and the bootstrap retries, then gives up as with any rendezvous.
+
+## Pros
+
+- No third-party relay: the address crosses only your tailnet.
+- Only nodes your tailnet admitted can claim the name `<topic>`: a forged report needs a key for your tailnet, not just the topic.
+- No GitHub API use and no repo visibility requirement.
+
+## Cons
+
+- Needs a Tailscale account, a provider secret and the launcher on the tailnet; Grok only (Antigravity has no secret store, so the VM has no `TS_AUTHKEY`).
+- The VM holds a tailnet auth key: anyone with a shell on the VM (the provider, the agent) can join more nodes with it until it expires. Use tags and ACLs to make such nodes worthless.
+- If the name is taken, Tailscale renames the node (`<topic>-1`) and sortie waits until it times out.
+- Not run end to end yet: covered by `TestTailnetPostCmd` (fake `tailscale` CLI) and `TestTailnetWaitAddress` (fake Serve).
+- SSH still goes over tailcat; the tailnet carries only the address.

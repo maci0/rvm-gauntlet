@@ -139,8 +139,9 @@ func TestRunRendezvousFlag(t *testing.T) {
 		wantErr string
 	}{
 		{[]string{"--rendezvous=gitref", "shell"}, "gitref", ""},
+		{[]string{"--rendezvous=tailnet", "shell"}, "tailnet", ""},
 		{[]string{"--rendezvous", "ntfy", "shell"}, "", ""},
-		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "not ntfy or gitref"},
+		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "not ntfy, gitref or tailnet"},
 		{[]string{"--backend=ssh", "--host=h", "--rendezvous=gitref", "shell"}, "", "for cloud backends"},
 	} {
 		f, err := parseRunFlags(tc.args)

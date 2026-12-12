@@ -593,5 +593,8 @@ func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvo
 	if s.Rendezvous == backend.RendezvousGitRef {
 		return backend.GitRefRendezvous{Timing: timing, GH: gh, Repo: s.Repo, Log: a.errWriter()}
 	}
+	if s.Rendezvous == backend.RendezvousTailnet {
+		return backend.TailnetRendezvous{Timing: timing}
+	}
 	return backend.NtfyRendezvous{Client: timing}
 }

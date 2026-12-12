@@ -6,6 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ### Added
 
+- `run --rendezvous=tailnet` (grok): the VM joins your tailnet with a `TS_AUTHKEY` Grok runtime secret and serves its tailcat address over Tailscale Serve; sortie reads it by MagicDNS name. See `docs/rendezvous/tailnet.md`.
 - `exec [ID] [--] COMMAND...`: run one command on the machine and exit with its status, like `docker exec`. Unlike `ssh` it never opens a shell. `ssh ID -- COMMAND` now also works.
 - `run --rendezvous=gitref` (grok, agy): the VM reports its tailcat address by pushing `refs/sortie/<topic>` to the session's private GitHub repository instead of posting to ntfy. Refused for a public repository. Providers are documented in `docs/rendezvous/`.
 

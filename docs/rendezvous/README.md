@@ -24,7 +24,8 @@ Pick one per launch with `sortie run --rendezvous=NAME`; the session records it,
 |---|---|---|---|---|
 | [ntfy](ntfy.md) (default) | none | anyone who learns the topic, and the ntfy.sh operator | yes | Grok, Antigravity |
 | [gitref](gitref.md) | private GitHub repo | holders of a push token for the repo | yes | Grok verified; Antigravity unverified |
+| [tailnet](tailnet.md) | Tailscale auth key as a Grok runtime secret; launcher on the tailnet | nodes holding an auth key for your tailnet | yes | Grok (unverified end to end) |
 
-Both post from the same bootstrap shell, run by the Grok boot terminal or the agent's step 1, so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../THREAT_MODEL.md) T2, B4, B6).
+All post from the same bootstrap shell, run by the Grok boot terminal or the agent's step 1, so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../THREAT_MODEL.md) T2, B4, B6).
 
 The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postCmd` is the shell the bootstrap runs to post, `WaitAddress` the launcher's wait. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy) covers the channels tried, including the Grok agent store (blocked) and a launcher-generated tailcat key ([deferred](../IDEAS.md#launcher-generated-tailcat-key)).

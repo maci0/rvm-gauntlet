@@ -111,7 +111,7 @@ var schemaCommands = []schemaCommand{
 			{Name: "--detach", Short: "-d", Type: "boolean", Description: "start the run but do not attach"},
 			{Name: "--keep", Type: "boolean", Description: "keep a cloud VM after the profile exits"},
 			{Name: "--message", Type: "string", Description: "extra instructions for a cloud agent (no secrets)"},
-			{Name: "--rendezvous", Type: "string", Enum: []string{"ntfy", "gitref"}, Description: "how a cloud VM reports its address (default ntfy; gitref needs a private repo)"},
+			{Name: "--rendezvous", Type: "string", Enum: []string{"ntfy", "gitref", "tailnet"}, Description: "how a cloud VM reports its address (default ntfy; gitref needs a private repo; tailnet needs TS_AUTHKEY on the VM and this host on the tailnet)"},
 			{Name: "PROFILE", Type: "string", Description: "required, after the flags: a launch profile (" + strings.Join(launchProfiles(), ", ") + "), or a path containing / to your own #! script"},
 			{Name: "ARGS", Type: "string[]", Description: "after PROFILE, verbatim: arguments for the profile"},
 		},

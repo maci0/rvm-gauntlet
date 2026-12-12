@@ -137,8 +137,9 @@ profile verbatim: gauntlet's flags, or a script profile's own arguments.
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
-  --rendezvous=NAME    how a cloud VM reports its address: ntfy (default) or gitref (a hidden
-                       ref in the private repo; see docs/rendezvous)
+  --rendezvous=NAME    how a cloud VM reports its address: ntfy (default),
+                       gitref (a hidden ref in the private repo) or tailnet (the VM joins your
+                       tailnet with its TS_AUTHKEY secret); see docs/rendezvous
   -h, --help           show this help
 `
 
@@ -852,10 +853,10 @@ func parseRunFlags(args []string) (runFlags, error) {
 				switch v {
 				case backend.RendezvousNtfy:
 					f.rendezvous = ""
-				case backend.RendezvousGitRef:
+				case backend.RendezvousGitRef, backend.RendezvousTailnet:
 					f.rendezvous = v
 				default:
-					err = usageErrf("--rendezvous: %q is not ntfy or gitref", v)
+					err = usageErrf("--rendezvous: %q is not ntfy, gitref or tailnet", v)
 				}
 			}
 		case "detach":

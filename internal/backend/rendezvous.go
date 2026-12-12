@@ -5,18 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/ntfy"
+	"github.com/maci0/sortie/internal/retry"
 	"github.com/maci0/sortie/internal/textbound"
 )
 
 // Rendezvous names, as recorded in session.Rendezvous ("" is RendezvousNtfy).
 const (
-	RendezvousNtfy   = "ntfy"
-	RendezvousGitRef = "gitref"
+	RendezvousNtfy    = "ntfy"
+	RendezvousGitRef  = "gitref"
+	RendezvousTailnet = "tailnet"
 )
 
 // Rendezvous carries a cloud VM's tailcat address to the launcher under the session's random topic:
@@ -90,4 +95,63 @@ func (g GitRefRendezvous) WaitAddress(ctx context.Context, topic string, timeout
 			textbound.SingleLine(textbound.RedactHome(derr.Error())))
 	}
 	return addr, nil
+}
+
+// Pinned Tailscale release for TailnetRendezvous; the checksum is pkgs.tailscale.com's .sha256.
+const (
+	tailscaleVersion = "1.106.5"
+	tailscaleSHA256  = "260dac5f494b7cac5f15afcf52231295e225d7d4200d3cee5af8ba53bc6ccf60"
+	// TailnetPort is the tailnet HTTP port the VM serves "tailcat=<address>" on.
+	TailnetPort = 8467
+	// tailnetBodyMax caps the bytes read from the served text.
+	tailnetBodyMax = 4096
+)
+
+// TailnetRendezvous has the VM join the launcher's tailnet as host <topic> with the auth key in
+// its TS_AUTHKEY environment variable (a provider secret; sortie never holds it) and serve the
+// address with Tailscale Serve; the launcher, on the same tailnet, reads it by MagicDNS name.
+// docs/rendezvous/tailnet.md.
+type TailnetRendezvous struct {
+	Timing *ntfy.Client // poll interval, sleep and clock for the wait; its server is not used
+	HTTP   *http.Client // nil uses a client with tailnetGetTimeout
+}
+
+// tailnetGetTimeout bounds one poll of the served text.
+const tailnetGetTimeout = 10 * time.Second
+
+func (TailnetRendezvous) describe() string {
+	return "joins my tailnet with the auth key in $TS_AUTHKEY and serves the address there"
+}
+
+func (TailnetRendezvous) postCmd(topic, addr string) (string, error) {
+	// A subshell keeps the cd out of the caller's block. tailscaled runs in userspace mode with
+	// in-memory state, so it needs no root and the node is ephemeral.
+	return fmt.Sprintf(`( [ -n "$TS_AUTHKEY" ] && ts_d="${TMPDIR:-/tmp}/sortie-ts-%[1]s" && mkdir -p "$ts_d" && cd "$ts_d" && { [ -x ./tailscale ] || { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 120 -o ts.tgz https://pkgs.tailscale.com/stable/tailscale_%[2]s_amd64.tgz && echo "%[3]s  ts.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } >/dev/null && tar -xzf ts.tgz --strip-components=1 tailscale_%[2]s_amd64/tailscale tailscale_%[2]s_amd64/tailscaled; }; } && { [ -S ts.sock ] || (setsid nohup ./tailscaled --tun=userspace-networking --state=mem: --statedir="$ts_d" --socket="$ts_d/ts.sock" >> ts.log 2>&1 < /dev/null 9>&- &); } && i=0 && while [ ! -S ts.sock ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done && ./tailscale --socket="$ts_d/ts.sock" up --auth-key="$TS_AUTHKEY" --hostname=%[1]s --timeout=60s >/dev/null 2>&1 && ./tailscale --socket="$ts_d/ts.sock" serve --bg --http=%[4]d "text:tailcat=%[5]s" >/dev/null 2>&1 )`,
+		topic, tailscaleVersion, tailscaleSHA256, TailnetPort, addr), nil
+}
+
+// WaitAddress polls http://<topic>:TailnetPort/ until it serves an address. A name that does not
+// resolve or answer yet is not an error: the VM is still joining.
+func (t TailnetRendezvous) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
+	c := t.HTTP
+	if c == nil {
+		c = &http.Client{Timeout: tailnetGetTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	url := fmt.Sprintf("http://%s/", net.JoinHostPort(topic, strconv.Itoa(TailnetPort)))
+	return t.Timing.WaitWith(ctx, func(ctx context.Context) (string, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return "", retry.Permanent(err)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			return "", nil // not on the tailnet yet; keep polling
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, tailnetBodyMax))
+		if err != nil || resp.StatusCode != http.StatusOK {
+			return "", nil // Serve not configured yet; keep polling
+		}
+		return ntfy.AddressIn(string(b)), nil
+	}, timeout, alive)
 }
