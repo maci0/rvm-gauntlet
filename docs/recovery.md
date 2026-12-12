@@ -30,6 +30,10 @@ Sortie stores session metadata locally. Managed Nomad also persists scheduler st
 | Cloud-prompt tailcat state (`tc.private.json`, `tc.log`, `posted` marker, `tc.pid`) | `/tmp/sortie-tailcat-XXXXXX/` on the cloud VM, reached through the `/tmp/sortie-tailcat-<topic>.current` symlink a later run reuses | Ephemeral by design: the fixed-region key (synced right after `genkey`, so a VM crash cannot roll it back to absent and mint a fresh address under the recorded one) keeps the tailcat address stable across server restarts on that VM only. It does not survive VM recycling, and no backup restores a live cloud VM from it (see Laptop loss) |
 | agy trust entries | `~/.gemini/antigravity-cli/settings.json` | Written by sortie (fsynced temp+rename) but owned by agy; re-created on the next launch if lost. Not sortie state to back up |
 
+For sessions that ran a workload, `rm` saves the run log and any dropped-work record locally before clearing the remote session directory. Without `--force`, a failed inspection, stop or log save aborts before the wipe.
+
+![Removal checks SSH and the session directory, stops the run and saves its log, then checks Gauntlet work. Force can record unreachable, unchecked or dropped work locally. After inspection or the required record, rm wipes any reachable session directory, releases the machine, then deletes the Gauntlet deploy key and local session file.](assets/diagrams/removal.svg)
+
 RPO/RTO (sortie has no backup job of its own to schedule):
 
 - **RPO, local state:** zero for acked session records: every save is

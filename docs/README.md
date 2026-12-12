@@ -4,7 +4,7 @@ A backend supplies the machine. A profile runs the workload. Pair the [SSH backe
 
 ![Select a backend to provision or connect, launch a profile, then inspect the session over SSH.](assets/diagrams/overview.svg)
 
-Blue marks the launcher, amber external services and storage, green the remote machine and workloads.
+Blue marks the launcher, amber external services and storage, green the remote machine and workloads. In the [launch](project/architecture.md#launch) and [removal](recovery.md) flowcharts, blue marks steps, amber decisions, red refusals and dropped work, and green completion.
 
 [Getting started](../README.md#getting-started) · [CLI usage and prerequisites](../README.md#usage) · [CLI reference](cli.md)
 

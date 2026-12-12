@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="790" viewBox="0 0 960 790" role="img" aria-labelledby="title desc">
 <title id="title">Sortie architecture</title>
-<desc id="desc">The CLI manages session JSON, Git and backend selection. Cloud backends report a tailcat address to the SSH client. Remote profiles run on a cloud VM or your TCP SSH server.</desc>
+<desc id="desc">The CLI manages session JSON, Git and backend selection. Grok and Antigravity report a Tailcat address through rendezvous. The external sortie-provider-NAME executable reports the address and optional host key on stdout. Profiles run over Tailcat SSH on cloud VMs or TCP SSH on your server or a provider machine.</desc>
 <defs>
   <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
   <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
@@ -10,8 +10,8 @@
 <g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
 <rect x="18" y="16" width="924" height="235" rx="16" fill="#0b192d" stroke="#68bdff" stroke-opacity="0.38"/>
 <text x="38" y="45" font-size="15" font-weight="700" fill="#68bdff" text-anchor="start">LOCAL WORKSTATION</text>
-<rect x="18" y="304" width="517" height="244" rx="16" fill="#0b192d" stroke="#ffc16a" stroke-opacity="0.38"/>
-<text x="38" y="333" font-size="15" font-weight="700" fill="#ffc16a" text-anchor="start">CLOUD PROVISIONING</text>
+<rect x="18" y="304" width="850" height="244" rx="16" fill="#0b192d" stroke="#ffc16a" stroke-opacity="0.38"/>
+<text x="38" y="333" font-size="15" font-weight="700" fill="#ffc16a" text-anchor="start">PROVISIONING</text>
 <rect x="18" y="604" width="924" height="168" rx="16" fill="#0b192d" stroke="#52e3b1" stroke-opacity="0.38"/>
 <text x="38" y="633" font-size="15" font-weight="700" fill="#52e3b1" text-anchor="start">REMOTE MACHINES</text>
 <rect x="370.0" y="53.0" width="220" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
@@ -74,14 +74,23 @@
 <path transform="translate(278 460) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
 <path d="M424 497H591Q605 497 605 483V232" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-dasharray="6 6"/>
 <path transform="translate(605 232) rotate(-90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
-<text x="620" y="424" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="start">Tailcat</text>
-<text x="620" y="445" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="start">address</text>
+<text x="544" y="424" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="start">Tailcat</text>
+<text x="544" y="445" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="start">address</text>
+<rect x="629" y="361" width="203" height="96" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<text x="730" y="386" font-size="18" font-weight="600" fill="#f4f9ff">sortie-provider-NAME</text>
+<text x="730" y="407" font-size="15" fill="#ffc16a">External executable</text>
+<text x="730" y="430" font-size="15" fill="#ffc16a">Address and optional</text>
+<text x="730" y="448" font-size="15" fill="#ffc16a">host key on stdout</text>
+<path d="M324 232V287Q324 296 333 296H597M613 296H661Q671 296 671 306V359" stroke="#ffc16a" stroke-width="2" fill="none"/>
+<path transform="translate(671 359) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path d="M730 359V285M730 265V232" stroke="#ffc16a" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path transform="translate(730 232) rotate(-90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
 <path d="M366 232V261Q366 275 380 275H888Q902 275 902 289V660Q902 674 888 674H859" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path transform="translate(859 674) rotate(180)" d="M0 0l-10-5v10z" fill="#68bdff"/>
 <g transform="translate(886 456) rotate(-90)">
 <text x="0" y="0" font-size="17" font-weight="500" fill="#68bdff" text-anchor="middle">Direct SSH backend</text>
 </g>
-<path d="M776 232V638M776 573H260Q246 573 246 587V638" stroke="#52e3b1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path d="M785 232V265M785 285V309Q785 319 795 319H840Q850 319 850 329V560Q850 573 837 573H789Q776 573 776 586V638M776 573H260Q246 573 246 587V638" stroke="#52e3b1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <circle cx="776" cy="573" r="4" fill="#52e3b1"/>
 <path transform="translate(776 638) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
 <path transform="translate(246 638) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
@@ -95,8 +104,8 @@
 <g transform="translate(632.5 660.5) scale(0.84375)">
 <path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 </g>
-<text x="756" y="670" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Your server</text>
-<text x="756" y="693" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">TCP SSH</text>
+<text x="755" y="670" font-size="14" font-weight="600" fill="#f4f9ff" text-anchor="middle">Server or provider machine</text>
+<text x="755" y="693" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">TCP SSH</text>
 <rect x="329.0" y="700.0" width="280" height="60" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
 <g transform="translate(344.5 716.5) scale(0.84375)">
 <path d="M11 8l13 8-13 8zM16 2a14 14 0 1 1-.1 0" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>

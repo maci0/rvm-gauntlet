@@ -1,5 +1,7 @@
 # GitHub Actions runner
 
+![The launcher uploads gh.env over SSH to the login user’s session directory. The token reaches the rootless Podman runner on stdin. The container registers and polls GitHub Actions over outbound connections and cannot access the login user’s session directory.](../assets/diagrams/profiles-ghrunner.svg)
+
 Runs one ephemeral self-hosted runner from the official `ghcr.io/actions/actions-runner` image, pinned by digest, in a rootless Podman container (crun) owned by the unprivileged `sortie-runner` user. Job code gets root inside the container (so `sudo` works) but cannot reach the login user's home, `~/.sortie`, host sudo, or Docker. The container network is slirp4netns: outbound only, no host loopback.
 
 The container installs `build-essential`, `make`, `pkg-config`, `jq`, `zip`, `unzip`, `xz-utils`, `file`, `python3` with `venv` and `pip`, `pipx`, `shellcheck`, `yamllint` and `rustup` with apt, and a pinned, SHA-256-checked Node 26 from nodejs.org, before it registers, so typical `ubuntu-24.04` jobs run; jobs that need Docker fail. Jobs get `~/.local/bin` on `PATH`, and each starts with the runner's home as registration left it: a job-started hook empties the workspace and deletes everything else except the rest of `_work` (the setup-* tool cache).

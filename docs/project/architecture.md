@@ -2,7 +2,7 @@
 
 Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach, logs, pull and rm share SSH code.
 
-![The CLI manages session JSON, Git and backend selection. Cloud backends report a tailcat address to the SSH client. Remote profiles run on a cloud VM or your TCP SSH server.](../assets/diagrams/architecture.svg)
+![The CLI manages session JSON, Git and backend selection. Grok and Antigravity report a Tailcat address through rendezvous. The external sortie-provider-NAME executable reports the address and optional host key on stdout. Profiles run over Tailcat SSH on cloud VMs or TCP SSH on your server or a provider machine.](../assets/diagrams/architecture.svg)
 
 ## Packages
 

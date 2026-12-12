@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="510" viewBox="0 0 960 510" role="img" aria-labelledby="title desc">
+<title id="title">GitHub Actions runner isolation</title>
+<desc id="desc">The launcher uploads gh.env over SSH to the login user’s session directory. The token reaches the rootless Podman runner on stdin. The container registers and polls GitHub Actions over outbound connections and cannot access the login user’s session directory.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="510" rx="20" fill="url(#sky)"/>
+<rect width="960" height="510" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<defs>
+<marker id="step" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#68bdff"/></marker>
+<marker id="choice" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#ffc16a"/></marker>
+<marker id="done" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#52e3b1"/></marker>
+<marker id="stop" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#ff958b"/></marker>
+</defs>
+<rect x="64" y="144" width="568" height="346" rx="16" fill="#0b192d" stroke="#52e3b1" stroke-opacity=".38"/>
+<text x="177" y="172" font-size="15" font-weight="700" fill="#52e3b1">WORKER MACHINE</text>
+<rect x="96" y="304" width="504" height="158" rx="16" fill="#0b192d" stroke="#52e3b1" stroke-opacity=".38"/>
+<text x="302" y="332" font-size="15" font-weight="700" fill="#52e3b1">SORTIE-RUNNER USER · ROOTLESS PODMAN</text>
+<path d="M348 86V186" stroke="#68bdff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#step)"/>
+<text x="436" y="121" font-size="15" font-weight="500" fill="#68bdff">Upload over SSH</text>
+<path d="M348 250V291H510V362" stroke="#52e3b1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#done)"/>
+<text x="405" y="280" font-size="15" font-weight="500" fill="#52e3b1">Token on stdin</text>
+<path d="M536 394H711" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<text x="768" y="314" font-size="15" font-weight="500" fill="#ffc16a">Register, then poll</text>
+<text x="768" y="335" font-size="15" font-weight="500" fill="#ffc16a">Outbound only</text>
+<path d="M160 394H122V218H153" stroke="#ff958b" stroke-width="2" stroke-dasharray="6 6" fill="none"/>
+<path d="M149 213l10 10m0-10-10 10" stroke="#ff958b" stroke-width="2"/>
+<text x="198" y="280" font-size="15" font-weight="500" fill="#ff958b">No access</text>
+<rect x="160" y="22" width="376" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity=".68"/>
+<text x="348.0" y="49" font-size="18" font-weight="600" fill="#f4f9ff">Launcher</text>
+<text x="348.0" y="71" font-size="15" font-weight="500" fill="#68bdff">gh.env with registration token</text>
+<rect x="160" y="186" width="376" height="64" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity=".68"/>
+<text x="348.0" y="213" font-size="18" font-weight="600" fill="#f4f9ff">~/.sortie/ID</text>
+<text x="348.0" y="235" font-size="15" font-weight="500" fill="#52e3b1">Login user’s session directory</text>
+<rect x="160" y="362" width="376" height="64" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity=".68"/>
+<text x="348.0" y="389" font-size="18" font-weight="600" fill="#f4f9ff">Container sortie-ID</text>
+<text x="348.0" y="411" font-size="15" font-weight="500" fill="#52e3b1">Runner and job as container root</text>
+<rect x="711" y="362" width="212" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity=".68"/>
+<text x="817.0" y="400" font-size="18" font-weight="600" fill="#f4f9ff">GitHub Actions</text>
+</g>
+</svg>

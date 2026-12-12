@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1144" viewBox="0 0 960 1144" role="img" aria-labelledby="title desc">
+<title id="title">Session removal and recovery evidence</title>
+<desc id="desc">Removal checks SSH and the session directory, stops the run and saves its log, then checks Gauntlet work. Force can record unreachable, unchecked or dropped work locally. After inspection or the required record, rm wipes any reachable session directory, releases the machine, then deletes the Gauntlet deploy key and local session file.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="1144" rx="20" fill="url(#sky)"/>
+<rect width="960" height="1144" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<defs>
+<marker id="step" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#68bdff"/></marker>
+<marker id="choice" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#ffc16a"/></marker>
+<marker id="done" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#52e3b1"/></marker>
+<marker id="stop" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#ff958b"/></marker>
+</defs>
+<path d="M480 84V116" stroke="#68bdff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#step)"/>
+<path d="M480 180V246" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<path d="M308 148H146V246" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)"/>
+<path d="M652 148H809V246" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)"/>
+<path d="M480 310V376" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<path d="M652 278H671V620M671 636V864M671 880V976Q671 984 663 984H636" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<path d="M308 408H146V310" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)" stroke-dasharray="6 6"/>
+<path d="M480 440V481" stroke="#68bdff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#step)"/>
+<path d="M480 545V596" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<path d="M308 513H282V620M282 636V864Q282 872 290 872H324" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<path d="M308 628H100V310" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)"/>
+<path d="M652 628H809V726" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)"/>
+<path d="M480 660V840" stroke="#ffc16a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#choice)"/>
+<path d="M809 790V872H636" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)"/>
+<path d="M809 310H943V984H636" stroke="#ff958b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#stop)"/>
+<path d="M480 904V952" stroke="#68bdff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#step)"/>
+<path d="M480 1016V1060" stroke="#68bdff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#step)"/>
+<text x="500" y="217" font-size="15" font-weight="500" fill="#ffc16a">Yes</text>
+<text x="222" y="132" font-size="15" font-weight="500" fill="#ff958b">No, without --force</text>
+<text x="762" y="132" font-size="15" font-weight="500" fill="#ff958b">No, with --force</text>
+<text x="500" y="348" font-size="15" font-weight="500" fill="#ffc16a">Yes</text>
+<text x="790" y="455" font-size="15" font-weight="500" fill="#ffc16a">Missing session directory</text>
+<text x="793" y="476" font-size="15" font-weight="500" fill="#ffc16a">An earlier rm may have wiped it</text>
+<text x="224" y="364" font-size="15" font-weight="500" fill="#ff958b">Stop or save failed</text>
+<text x="226" y="386" font-size="15" font-weight="500" fill="#ff958b">Without --force</text>
+<text x="502" y="575" font-size="15" font-weight="500" fill="#ffc16a">Yes</text>
+<text x="264" y="517" font-size="15" font-weight="500" fill="#ffc16a">No</text>
+<text x="190" y="580" font-size="15" font-weight="500" fill="#ff958b">Work found or check failed</text>
+<text x="190" y="605" font-size="15" font-weight="500" fill="#ff958b">Without --force</text>
+<text x="796" y="601" font-size="15" font-weight="500" fill="#ff958b">Work found or check failed</text>
+<text x="858" y="686" font-size="15" font-weight="500" fill="#ff958b">With --force</text>
+<text x="557" y="704" font-size="15" font-weight="500" fill="#ffc16a">No unsaved work</text>
+<rect x="308" y="20" width="344" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity=".68"/>
+<text x="480.0" y="58" font-size="18" font-weight="600" fill="#f4f9ff">sortie rm ID</text>
+<rect x="308" y="116" width="344" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity=".68"/>
+<text x="480.0" y="154" font-size="18" font-weight="600" fill="#f4f9ff">Machine reachable over SSH?</text>
+<rect x="22" y="246" width="248" height="64" rx="13" fill="#102039" stroke="#ff958b" stroke-opacity=".68"/>
+<text x="146.0" y="273" font-size="18" font-weight="600" fill="#f4f9ff">Refuse</text>
+<text x="146.0" y="295" font-size="15" font-weight="500" fill="#ff958b">Nothing wiped or released</text>
+<rect x="308" y="246" width="344" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity=".68"/>
+<text x="480.0" y="284" font-size="18" font-weight="600" fill="#f4f9ff">~/.sortie/ID still on the machine?</text>
+<rect x="684" y="246" width="250" height="64" rx="13" fill="#102039" stroke="#ff958b" stroke-opacity=".68"/>
+<text x="809.0" y="273" font-size="18" font-weight="600" fill="#f4f9ff">Record “unreachable:”</text>
+<text x="809.0" y="295" font-size="15" font-weight="500" fill="#ff958b">logs/ID.dropped</text>
+<rect x="308" y="376" width="344" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity=".68"/>
+<text x="480.0" y="403" font-size="18" font-weight="600" fill="#f4f9ff">Stop the run</text>
+<text x="480.0" y="425" font-size="15" font-weight="500" fill="#68bdff">Save run.log to logs/ID.log</text>
+<rect x="308" y="481" width="344" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity=".68"/>
+<text x="480.0" y="519" font-size="18" font-weight="600" fill="#f4f9ff">Gauntlet checkout?</text>
+<rect x="308" y="596" width="344" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity=".68"/>
+<text x="480.0" y="634" font-size="18" font-weight="600" fill="#f4f9ff">Work neither on GitHub nor pulled?</text>
+<rect x="684" y="726" width="250" height="64" rx="13" fill="#102039" stroke="#ff958b" stroke-opacity=".68"/>
+<text x="809.0" y="753" font-size="16" font-weight="600" fill="#f4f9ff">Record SHAs or “unchecked:”</text>
+<text x="809.0" y="775" font-size="15" font-weight="500" fill="#ff958b">logs/ID.dropped</text>
+<rect x="324" y="840" width="312" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity=".68"/>
+<text x="480.0" y="867" font-size="18" font-weight="600" fill="#f4f9ff">Wipe ~/.sortie/ID</text>
+<text x="480.0" y="889" font-size="15" font-weight="500" fill="#68bdff">Remote session directory</text>
+<rect x="324" y="952" width="312" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity=".68"/>
+<text x="480.0" y="990" font-size="18" font-weight="600" fill="#f4f9ff">Release the machine</text>
+<rect x="288" y="1060" width="384" height="64" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity=".68"/>
+<text x="480.0" y="1087" font-size="18" font-weight="600" fill="#f4f9ff">Delete the local session file</text>
+<text x="480.0" y="1109" font-size="15" font-weight="500" fill="#52e3b1">Remove the Gauntlet deploy key first</text>
+</g>
+</svg>
