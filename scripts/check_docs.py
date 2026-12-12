@@ -89,6 +89,7 @@ def links(line: str) -> Iterator[str]:
 
 
 def check_links(root: Path, source: Path) -> Iterator[str]:
+    resolved_root = root.resolve()
     for number, line in markdown_lines(source):
         for link in links(line):
             location = f"{source.relative_to(root)}:{number}"
@@ -104,7 +105,7 @@ def check_links(root: Path, source: Path) -> Iterator[str]:
             if path.startswith("/"):
                 target = root / path.lstrip("/")
             target = target.resolve()
-            if not target.is_relative_to(root) or not target.exists():
+            if not target.is_relative_to(resolved_root) or not target.exists():
                 yield f"{location}: missing local target {link}"
             elif url.fragment and target.suffix.lower() == ".md":
                 if unquote(url.fragment) not in anchors(target):

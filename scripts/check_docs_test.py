@@ -9,6 +9,8 @@ class DocsCheckTest(unittest.TestCase):
     def test_local_links_and_anchors(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
+            (root / "subdir").mkdir()
+            root = root / "subdir" / ".."
             source = root / "README.md"
             (root / "page name.md").write_text(
                 "## Using `sortie`\n## Using `sortie`\n", encoding="utf-8",
