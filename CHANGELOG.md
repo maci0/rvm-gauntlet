@@ -6,6 +6,7 @@ Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor rel
 
 ### Added
 
+- `exec [ID] [--] COMMAND...`: run one command on the machine and exit with its status, like `docker exec`. Unlike `ssh` it never opens a shell. `ssh ID -- COMMAND` now also works.
 - `run --rendezvous=gitref` (grok, agy): the VM reports its tailcat address by pushing `refs/sortie/<topic>` to the session's private GitHub repository instead of posting to ntfy. Refused for a public repository. Providers are documented in `docs/rendezvous/`.
 
 ## 0.19.0

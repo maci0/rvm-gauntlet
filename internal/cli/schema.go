@@ -140,6 +140,13 @@ var schemaCommands = []schemaCommand{
 		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
 	},
 	{
+		Name: "exec", Description: "Run one command on the machine and exit with its status.",
+		Effects: "non_idempotent", OutputKind: "opaque", MediaType: "application/octet-stream",
+		Args:       []schemaArg{idArg, {Name: "COMMAND", Type: "string[]", Description: "command to run (required)"}},
+		Errors:     errorsOf(kindUsage, kindNotFound),
+		Extensions: map[string]any{"x-idempotency": "runs an arbitrary command", "x-remote-exit-status": true},
+	},
+	{
 		Name: "status", Description: "Machine state and whether the profile still runs; asks a finished Grok agent to resume.",
 		Effects: "idempotent", OutputKind: "data", Cardinality: "single",
 		Args: []schemaArg{idArg},

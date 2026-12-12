@@ -53,6 +53,7 @@ USAGE
   sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
   sortie logs [ID]                     follow the run log
   sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
+  sortie exec [ID] [--] COMMAND...     run one command on the machine, exit with its status
   sortie status [ID]                   machine state and whether the profile still runs
   sortie wait [--interval DUR] [ID]    block until the profile exits; exit with its status
   sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
@@ -156,6 +157,7 @@ var cmdUsage = map[string]string{
 	"pull":    "Usage: sortie pull [ID]\n\nFetch a gauntlet run's commits and uncommitted work (sortie-ID/wip). ID defaults as for attach.\n",
 	"ssh":     "Usage: sortie ssh [ID] [COMMAND...]\n\nShell, or one command, on the machine (in the checkout for the gauntlet profile). The first argument is a session ID when one with that name exists. A shell needs a terminal; COMMAND exits with the remote command's status.\n",
 	"ls":      "Usage: sortie ls" + listUsageBody,
+	"exec":    "Usage: sortie exec [ID] [--] COMMAND...\n\nRun one command on the machine (in the checkout for the gauntlet profile) and exit with its status, like docker exec. Same as sortie ssh with a COMMAND; a missing COMMAND is a usage error, never a shell.\n",
 	"list":    "Usage: sortie list" + listUsageBody,
 	"prune":   "Usage: sortie prune\n\nForget archived or cancelled Grok sessions and delete their deploy keys. Saved logs are preserved.\n",
 	"doctor":  "Usage: sortie doctor [flags]\n\n  --backend=NAME       %s (default: $SORTIE_BACKEND, else %s)\n  --host=[USER@]HOST[:PORT]\n                       server for the ssh backend; its host key must be in ~/.ssh/known_hosts\n  --provider=NAME      external provider for the provider backend (default: $SORTIE_PROVIDER)\n  --profile=NAME       profile to check for: %s (default gauntlet)\n  -h, --help           show this help\n\nCheck local prerequisites for a backend and profile without starting anything.\n",
@@ -432,6 +434,12 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 			return nil
 		}
 		return a.ssh(ctx, rest)
+	case "exec":
+		if isHelpArg(rest) {
+			a.cmdHelp("exec")
+			return nil
+		}
+		return a.exec(ctx, rest)
 	case "wait":
 		return a.wait(ctx, rest)
 	case "ls", "list", "prune":
@@ -604,7 +612,7 @@ func isHelpArg(args []string) bool {
 // listed: dispatch handles them without the store.
 func storeBackedCmd(cmd string) bool {
 	switch cmd {
-	case "attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "prune":
+	case "attach", "logs", "status", "pull", "ssh", "exec", "wait", "ls", "list", "rm", "prune":
 		return true
 	}
 	return false

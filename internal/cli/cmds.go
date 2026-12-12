@@ -156,6 +156,10 @@ func (a *App) ssh(ctx context.Context, args []string) error {
 	id := ""
 	if !forced && len(args) > 0 && a.Store.Exists(args[0]) {
 		id, args = args[0], args[1:]
+		forced = hasDoubleDash(args) // ID -- COMMAND
+		if forced {
+			args = args[1:]
+		}
 	}
 	if !forced && id == "" && len(args) > 0 && isFlagArg(args[0]) {
 		return usageErrf("ssh: unknown flag (see sortie ssh --help)")
@@ -1634,4 +1638,19 @@ func (a *App) resumeAgent(ctx context.Context, s *session.Session, raw bool) boo
 		a.writeErrLocked(fmt.Sprintf("%s==> agent %s had ended its turn while the run goes on; asked it to hold the VM again%s", lead, s.Agent, nl))
 	}
 	return resumed
+}
+
+// exec is ssh with a required COMMAND, so a script never falls into an interactive shell.
+func (a *App) exec(ctx context.Context, args []string) error {
+	rest := args
+	if !hasDoubleDash(rest) && len(rest) > 0 && a.Store.Exists(rest[0]) {
+		rest = rest[1:]
+	}
+	if hasDoubleDash(rest) {
+		rest = rest[1:]
+	}
+	if len(rest) == 0 {
+		return usageErrf("exec: COMMAND required (see sortie exec --help)")
+	}
+	return a.ssh(ctx, args)
 }

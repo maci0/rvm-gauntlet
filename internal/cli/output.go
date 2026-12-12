@@ -119,7 +119,7 @@ func misplacedGlobalOutput(cmd string, args []string) (string, bool) {
 		if name == "-o" || name == "--output" {
 			return arg, true
 		}
-		if (cmd == "ssh" || cmd == "run") && !isFlagArg(arg) {
+		if (cmd == "ssh" || cmd == "exec" || cmd == "run") && !isFlagArg(arg) {
 			return "", false
 		}
 	}

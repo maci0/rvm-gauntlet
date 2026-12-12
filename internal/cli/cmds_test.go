@@ -146,6 +146,23 @@ func TestSSHPipedExitStatus(t *testing.T) {
 	}
 }
 
+// exec runs COMMAND like ssh, accepts ID -- COMMAND, and refuses to open a shell.
+func TestExec(t *testing.T) {
+	f := newFixture(t)
+	var code exitCode
+	if err := f.run("exec", f.s.ID, "--", "exit", "7"); !errors.As(err, &code) || code != 7 {
+		t.Errorf("exec ID -- exit 7 = %v, want exitCode 7", err)
+	}
+	if err := f.run("exec", f.s.ID, "echo hi"); err != nil || !strings.Contains(f.out.String(), "hi") {
+		t.Errorf("exec echo = %v, %q", err, f.out)
+	}
+	for _, args := range [][]string{{"exec"}, {"exec", f.s.ID}, {"exec", f.s.ID, "--"}} {
+		if err := f.run(args...); err == nil || !strings.Contains(err.Error(), "COMMAND required") {
+			t.Errorf("%q = %v, want COMMAND required", args, err)
+		}
+	}
+}
+
 func TestPullThenRemove(t *testing.T) {
 	f := newFixture(t)
 	if err := f.run("rm", f.s.ID); err == nil || !strings.Contains(err.Error(), "neither on GitHub nor pulled") || strings.Contains(err.Error(), "made on the machine") {

@@ -36,6 +36,7 @@ sortie run [OPTIONS] PROFILE [ARGS...]
 sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
 sortie logs [ID]                     follow the run log
 sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
+sortie exec [ID] [--] COMMAND...      run one command on the machine, exit with its status
 sortie status [ID]                   machine state and whether the profile still runs
 sortie wait [--interval DUR] [ID]    block until the profile exits; exit with its status
 sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
