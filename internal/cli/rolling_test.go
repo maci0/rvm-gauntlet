@@ -1,0 +1,110 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestComposeRollingReadiness(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runs Linux launch scripts")
+	}
+	f := newFixture(t)
+	work := t.TempDir()
+	t.Chdir(work)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tmux", "#!/bin/sh\ncase $1 in new-session) shift; while [ $# -gt 2 ]; do case $1 in -d) shift ;; -s|-x|-y) shift 2 ;; *) exit 2 ;; esac; done; exec \"$@\" ;; esac\nexit 1\n")
+	write("worker.sh", "#!/bin/sh\nexit 0\n")
+	t.Setenv("PATH", work+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SHELL", "/bin/true")
+	manifest := func(label, check string, cap int) {
+		write("sortie.yaml", fmt.Sprintf("services:\n  worker:\n    backend: ssh\n    host: tester@%s\n    profile: ./worker.sh\n    replicas: 2\n    labels: {rolling: %q}\n    healthcheck:\n      command: %q\n      interval: 20ms\n      timeout: 250ms\nprovisioning:\n  max_sessions: %d\n", f.srv.Addr, label, check, cap))
+	}
+	manifest("true", "true", 3)
+	if err := f.run("compose", "up"); err != nil {
+		t.Fatalf("compose up: %v\n%s", err, f.err)
+	}
+	first, err := f.app.Store.Named("worker-1")
+	if err != nil || first == nil {
+		t.Fatalf("first predecessor: %v, %v", first, err)
+	}
+	second, err := f.app.Store.Named("worker-2")
+	if err != nil || second == nil {
+		t.Fatalf("second predecessor: %v, %v", second, err)
+	}
+	run := func(want string, args ...string) {
+		t.Helper()
+		f.out.Reset()
+		f.err.Reset()
+		err := f.app.dispatch(t.Context(), append(append([]string{"compose", "rolling-update"}, args...), "worker"))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Fatalf("rolling %v: %v\n%s\n%s", args, err, f.out, f.err)
+		}
+	}
+	manifest("false", "true", 3)
+	run("requires a script service", "--yes")
+	manifest("true", "true", 2)
+	run("one spare session", "--yes")
+	manifest("true", "false", 3)
+	before := f.srv.Conns()
+	run("")
+	if !strings.Contains(f.out.String(), "check readiness") {
+		t.Fatalf("preview: %s", f.out)
+	}
+	run("", "--yes", "--dry-run")
+	if f.srv.Conns() != before {
+		t.Fatal("preview contacted the host")
+	}
+	run("operations failed", "--yes")
+	if !strings.Contains(f.out.String(), "readiness failed") || !f.app.Store.Exists(first.ID) || !f.app.Store.Exists(second.ID) {
+		t.Fatalf("failed readiness affected predecessors: %s", f.out)
+	}
+	// Each readiness check sees its predecessor. The second sees the first already removed.
+	manifest("true", fmt.Sprintf("first=\"$HOME/.sortie/%s\"; second=\"$HOME/.sortie/%s\"; test -d \"$second\"; if [ -f \"$HOME/roll-checked\" ]; then test ! -e \"$first\"; else test -d \"$first\" && touch \"$HOME/roll-checked\"; fi", first.ID, second.ID), 3)
+	run("", "--yes")
+	if strings.Count(f.out.String(), "replacement ready, removed predecessor") != 2 || f.app.Store.Exists(first.ID) || f.app.Store.Exists(second.ID) {
+		t.Fatalf("rolling update: %s", f.out)
+	}
+	run("")
+	if strings.Count(f.out.String(), "check readiness") != 2 {
+		t.Fatalf("replacement slots: %s", f.out)
+	}
+	current, err := f.app.Store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("result.txt", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range current {
+		if slices.Contains(old.Labels, "compose-slot=worker-1") {
+			write(filepath.Join("result.txt", "worker-1."+old.ID), "unverified result")
+		}
+	}
+	manifest("true", "true", 4)
+	body, err := os.ReadFile("sortie.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("sortie.yaml", strings.Replace(string(body), "    replicas: 2", "    replicas: 2\n    download: [result.txt:./result.txt]", 1))
+	run("operations failed", "--yes")
+	for _, old := range current {
+		if !f.app.Store.Exists(old.ID) {
+			t.Fatalf("lost predecessor %s without a collection receipt", old.ID)
+		}
+	}
+	if !strings.Contains(f.out.String(), "collect all declared downloads") {
+		t.Fatalf("removal failure: %s", f.out)
+	}
+	run("resolve the retained predecessor", "--yes")
+}

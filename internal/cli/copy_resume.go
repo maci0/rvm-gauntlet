@@ -1,0 +1,275 @@
+package cli
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+func init() {
+	addCommand((*App).cp, "cp [-r | --resume] SOURCE DESTINATION",
+		"Copy over SSH. Use ID:PATH on one side. Destination must be new.",
+		"cp --resume worker:/tmp/report.tar ./report.tar", "non_idempotent", []schemaArg{
+			{Name: "-r", Type: "boolean", Description: "include directory contents, refusing links"},
+			{Name: "--resume", Type: "boolean", Description: "reuse verified partial data for a regular file"},
+			{Name: "SOURCE", Type: "path", Description: "local path or ID:PATH"},
+			{Name: "DESTINATION", Type: "path", Description: "new local path or ID:PATH"},
+		}, str("id"))
+}
+
+func resumeCopy(ctx context.Context, v *vm.VM, t transfer, down bool, id string) error {
+	p, err := copyRemotePath(t.remote)
+	if err != nil {
+		return err
+	}
+	if down {
+		return resumeDownload(ctx, v, filepath.Clean(t.local), p, id)
+	}
+	return resumeUpload(ctx, v, t.local, p)
+}
+
+type copyFingerprint struct {
+	size int64
+	sum  string
+}
+
+func parseCopyFingerprint(out string) (copyFingerprint, error) {
+	fields := strings.Fields(out)
+	if len(fields) < 2 {
+		return copyFingerprint{}, errors.New("invalid remote copy fingerprint")
+	}
+	size, err := strconv.ParseInt(fields[0], 10, 64)
+	sum, sumErr := hex.DecodeString(fields[1])
+	if err != nil || size < 0 || sumErr != nil || len(sum) != sha256.Size {
+		return copyFingerprint{}, errors.New("invalid remote copy fingerprint")
+	}
+	return copyFingerprint{size, fields[1]}, nil
+}
+
+func copyHash(r io.Reader) (string, int64, error) {
+	h := sha256.New()
+	n, err := io.Copy(h, r)
+	return hex.EncodeToString(h.Sum(nil)), n, err
+}
+
+func copyCheckpoint(key string) string {
+	return fmt.Sprintf(".sortie-resume-%x", sha256.Sum256([]byte(key)))
+}
+
+func newCopyDestination(p string) error {
+	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return errors.New("copy destination must be new")
+	}
+	return nil
+}
+
+func resumeDownload(ctx context.Context, v *vm.VM, local, p, id string) error {
+	parent := filepath.Dir(local)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	if err := newCopyDestination(local); err != nil {
+		return err
+	}
+	source := remote.Path(p)
+	regular := "test -f " + source + " && test ! -L " + source + " && "
+	out, err := v.OutputCtx(ctx, regular+"wc -c < "+source+" && "+copySHA+" < "+source+" && if test -x "+source+"; then echo executable; fi")
+	if err != nil {
+		return fmt.Errorf("fingerprint remote regular file: %w", err)
+	}
+	want, err := parseCopyFingerprint(out)
+	if err != nil {
+		return err
+	}
+	checkpoint := filepath.Join(parent, copyCheckpoint(id+"\x00"+p+"\x00"+filepath.Base(local)))
+	f, err := os.CreateTemp(parent, ".sortie-part-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	offset, err := loadDownloadPrefix(ctx, v, regular, source, checkpoint, f, want.size)
+	if err != nil {
+		return err
+	}
+	if offset < want.size {
+		cmd := fmt.Sprintf("%shead -c %d < %s | tail -c +%d", regular, want.size, source, offset+1)
+		// Keep a private attempt file until SSH stops writing. Concurrent attempts
+		// can replace the checkpoint, but cannot mutate each other's files.
+		if err := v.RunCtx(ctx, cmd, nil, f, nil); err != nil {
+			return errors.Join(err, saveDownloadPrefix(f, checkpoint, offset))
+		}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	sum, size, err := copyHash(f)
+	if err != nil {
+		return err
+	}
+	if size != want.size || sum != want.sum {
+		return errors.New("download size or checksum mismatch")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if strings.HasSuffix(out, "\nexecutable") {
+		if err := f.Chmod(0700); err != nil {
+			return err
+		}
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := os.Link(f.Name(), local); err != nil {
+		return err
+	}
+	if err := os.Remove(checkpoint); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return textbound.SyncDir(parent)
+}
+
+func loadDownloadPrefix(ctx context.Context, v *vm.VM, regular, source, checkpoint string, f *os.File, size int64) (int64, error) {
+	info, err := os.Lstat(checkpoint)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, errors.New("download checkpoint must be a regular file")
+	}
+	if info.Size() == 0 || info.Size() > size {
+		return 0, nil
+	}
+	part, err := textbound.OpenNoFollowRegular(checkpoint)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer part.Close()
+	sum, n, err := copyHash(io.TeeReader(io.LimitReader(part, size), f))
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	out, err := v.OutputCtx(ctx, fmt.Sprintf("%shead -c %d < %s | %s", regular, n, source, copySHA))
+	if err != nil {
+		return 0, err
+	}
+	if first(strings.Fields(out)) == sum {
+		return n, nil
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	return 0, f.Truncate(0)
+}
+
+func saveDownloadPrefix(f *os.File, checkpoint string, previous int64) error {
+	size, err := f.Seek(0, io.SeekCurrent)
+	if err != nil || size <= previous {
+		return err
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), checkpoint)
+}
+
+func resumeUpload(ctx context.Context, v *vm.VM, local, p string) error {
+	info, err := os.Lstat(local)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return usageErrf("cp --resume requires a regular file")
+	}
+	f, err := textbound.OpenNoFollowRegular(local)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sum, size, err := copyHash(f)
+	if err != nil {
+		return err
+	}
+	dst := remote.Path(p)
+	parent := path.Dir(p)
+	stage := remote.Path(path.Join(parent, copyCheckpoint(path.Base(p))))
+	// Lock the private directory while inspecting or appending to the partial file.
+	setup := `umask 077
+dst=` + dst + "\nstage=" + stage + `
+test ! -e "$dst" && test ! -L "$dst" || exit 1
+mkdir -p ` + remote.Path(parent) + ` || exit
+mkdir "$stage" 2>/dev/null || test -d "$stage" || exit
+test ! -L "$stage" && test "$(stat -c '%u:%a' "$stage")" = "$(id -u):700" || exit 1
+exec 9<"$stage" || exit
+flock -n 9 || exit
+test ! -e "$dst" && test ! -L "$dst" || exit 1
+part="$stage/data"
+test ! -L "$part" || exit 1
+if test ! -e "$part"; then (set -C; : > "$part") || exit; fi
+test -f "$part" && test "$(stat -c '%u:%h' "$part")" = "$(id -u):1" || exit 1
+fingerprint() { wc -c < "$part" && ` + copySHA + ` < "$part"; }
+`
+	// Keep the remote login shell's path expansion and run the script in sh.
+	command := func(body string) string {
+		return "sh -c " + remote.Quote(setup+body)
+	}
+	out, err := v.OutputCtx(ctx, command("fingerprint"))
+	if err != nil {
+		return fmt.Errorf("inspect upload checkpoint (requires flock and GNU stat): %w", err)
+	}
+	partial, err := parseCopyFingerprint(out)
+	if err != nil {
+		return err
+	}
+	offset := int64(0)
+	if partial.size <= size {
+		prefix, n, err := copyHash(io.NewSectionReader(f, 0, partial.size))
+		if err != nil {
+			return err
+		}
+		if n == partial.size && prefix == partial.sum {
+			offset = n
+		}
+	}
+	mode := "600"
+	if info.Mode()&0100 != 0 {
+		mode = "700"
+	}
+	body := `test "$(fingerprint)" = ` + remote.Quote(out) + ` || exit 1
+`
+	if offset == 0 && partial.size != 0 {
+		body += ": > \"$part\" || exit\n"
+	}
+	body += fmt.Sprintf(`head -c %d >> "$part" || exit
+test "$(wc -c < "$part" | tr -d '[:space:]')" = %d || exit 1
+digest=$(%s < "$part") || exit
+test "${digest%%%% *}" = %s || exit 1
+chmod %s "$part" && mv -nT "$part" "$dst" && test ! -e "$part" && rmdir "$stage"
+`, size-offset, size, copySHA, sum, mode)
+	if err := v.RunCtx(ctx, command(body), io.NewSectionReader(f, offset, size-offset), nil, nil); err != nil {
+		return fmt.Errorf("resume upload (destination must be new and checksum must match): %w", err)
+	}
+	return nil
+}

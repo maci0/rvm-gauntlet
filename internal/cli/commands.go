@@ -62,7 +62,6 @@ func init() {
 	const read = "read_only"
 	const write = "non_idempotent"
 	id := []schemaArg{idArg}
-	addCommand((*App).cp, "cp [-r] SOURCE DESTINATION", "Copy one file or directory over SSH. Use ID:PATH on one side. Destination must be new.", "cp -r worker:/tmp/frames ./frames", write, []schemaArg{{Name: "-r", Type: "boolean", Description: "include directory contents, refusing links"}, {Name: "SOURCE", Type: "path", Description: "local path or ID:PATH"}, {Name: "DESTINATION", Type: "path", Description: "new local path or ID:PATH"}}, str("id"))
 	for _, action := range []struct{ name, description string }{
 		{"start", "Rerun a stopped or completed script on its existing machine."},
 		{"stop", "Stop a workload, preserving its machine and files."},
@@ -85,7 +84,6 @@ func init() {
 	}
 	addCommand((*App).keepalive, "keepalive [--interval DUR] ID...", "Poll cloud agents and resume ended turns until interrupted.", "keepalive worker", "idempotent", []schemaArg{{Name: "--interval", Type: "duration", Description: "poll interval (default 10m)"}, {Name: "ID", Type: "string[]", Description: "session IDs or names"}})
 	addCommand((*App).info, "info", "Show the local version, backends, profiles and session count.", "-o json info", read, nil, str("version"), integer("sessions"), stringsField("backends"), stringsField("profiles"))
-	addCommand((*App).stats, "stats [--no-stream] [ID | --all]", "Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one sample per line.", "stats --no-stream worker", read, []schemaArg{idArg, {Name: "--all", Type: "boolean", Description: "sample all saved sessions"}, {Name: "--no-stream", Type: "boolean", Description: "sample once per session and exit"}}, str("id"), integer("cpu_percent"), integer("memory_used_kib"), integer("memory_total_kib"), integer("disk_used_kib"), integer("disk_total_kib"), integer("rx_bytes"), integer("tx_bytes"))
 	work := func(op string) handler {
 		return func(a *App, ctx context.Context, args []string) error { return a.workFiles(ctx, op, args) }
 	}

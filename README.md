@@ -105,7 +105,11 @@ sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed 
 sortie status|inspect [ID]           status may resume Grok, inspect only reads state
 sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
 sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
-sortie stats [--no-stream] [ID]      sample Linux resources for one session or --all
+sortie stats [OPTIONS] [ID|--all]    sample resources or use --watch for a dashboard
+sortie lock PROFILE                  print a Compose profile script digest
+sortie journal [ID]                  inspect local operation records
+sortie budget [OPTIONS]              report machine hours or set launch limits
+sortie diagnose ID                   write a private support bundle
 sortie top [ID]                      list processes by CPU use
 sortie rename ID NAME                change a local session name
 sortie start|stop|restart [ID]       control a workload on its existing machine
@@ -117,7 +121,7 @@ sortie prune [--dry-run]             forget archived or cancelled Grok sessions,
 sortie recover --scan | ID           find untracked Grok agents or save a run log
 sortie history [--since DUR] [ID]    list recorded lifecycle events
 sortie events [--follow] [ID]        follow local lifecycle events
-sortie cp [-r] SOURCE DESTINATION    copy files between this host and a session
+sortie cp [-r|--resume] SOURCE DEST  copy files between this host and a session
 sortie artifacts ls|pull ID [DEST]   list or collect script artifacts
 sortie export ID DEST                download the artifacts directory
 sortie diff [ID]                     show tracked changes since Gauntlet launched
@@ -267,6 +271,10 @@ Local tests covered Paseo Bun startup and cache reuse, a managed Nomad server wi
 The [profile lab](docs/labs/address-discovery-and-profile-e2e.md) verified a k0s worker join and reset on two VMs and an unlicensed Geekbench run on Grok. A cloud join through the built-in Nomad profile, cloud runs with `--image` and Geekbench licensing remain unverified.
 
 ## Docs
+
+- [Create a manifest and watch source files](docs/fleet/watch.md), [lock profile scripts](docs/fleet/locks.md), [roll out replacements](docs/fleet/rolling.md) and [limit machine hours](docs/fleet/budget.md).
+- [Watch resource use](docs/sessions/stats.md), [resume copies](docs/sessions/copy.md) and [recover interrupted operations](docs/sessions/journal.md).
+- [Troubleshoot an SSH session](docs/setup/troubleshooting.md) or [create a private support bundle](docs/sessions/diagnose.md).
 
 [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 

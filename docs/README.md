@@ -29,6 +29,10 @@ See the [profile reference](profiles/README.md#profile-reference) for all worklo
 
 ## Operate and troubleshoot
 
+[SSH walkthrough and troubleshooting](setup/troubleshooting.md) · [Support bundles](sessions/diagnose.md) · [Operation journal](sessions/journal.md)
+
+[Init and watch](fleet/watch.md) · [Rolling updates](fleet/rolling.md) · [Profile locks](fleet/locks.md) · [Budgets](fleet/budget.md) · [Resource dashboard](sessions/stats.md) · [Resumable copies](sessions/copy.md)
+
 | Task | Guides |
 | --- | --- |
 | Configure the launcher | [Backend contexts and launch defaults](setup/README.md) · [Validate and view configuration](setup/README.md#local-configuration-commands) · [Shell completion](setup/completion.md) · [Doctor and release cache](setup/diagnostics.md) |

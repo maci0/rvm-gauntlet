@@ -14,11 +14,19 @@ Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases ma
 
 ### Fixed
 
+- Raise loopback in the Ray namespace before dropping temporary capabilities. Remove ordinary download staging files before streaming.
+
 - A log snapshot immediately after detached launch can read an empty log before the first line arrives.
 
 - Grok environment Builds failed (`INSTALL_FAILED`) in repositories with shell scripts: `toolchains.sh` installed shellcheck before any `apt-get update`, and the VM image has no package lists. It now updates them and retries.
 
 ### Added
+
+- Create manifests with `compose init`, sync sources with `compose watch` and preview health-checked replacements with `compose rolling-update`. Apply with `--yes`.
+- Pin launcher bytes with `lock PROFILE` and Compose `profile_lock`. Paseo still fetches the latest stable release.
+- Track UTC-day reservations and limit new managed launches with `budget`. Existing machines continue running.
+- Resume regular-file transfers with `cp --resume`, monitor resources with `stats --watch` and export private support metadata with `diagnose ID`.
+- Inspect interrupted provisioning and cleanup with `journal`. Removal retries skip confirmed releases.
 
 - Compose scaling, bounded worker pools, templates, setup scripts, dependency checks, readiness checks, restart policies and cache restoration.
 - Job submission, logs, waiting, node statistics, optional Nomad TLS and ACL settings, and worker draining.

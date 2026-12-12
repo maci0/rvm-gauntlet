@@ -1,0 +1,228 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+)
+
+func init() {
+	addCommand((*App).budget, "budget [--daily-hours HOURS] [--max-active N]",
+		"Report today's managed machine-hours and optionally set local launch limits.",
+		"budget --daily-hours 24 --max-active 4", "idempotent",
+		[]schemaArg{
+			{Name: "--daily-hours", Type: "number", Description: "UTC-day machine-hour threshold, 0 disables it"},
+			{Name: "--max-active", Type: "integer", Description: "maximum active managed sessions, 0 disables it"},
+		}, str("utc_day"), schemaField{Name: "machine_hours", Type: "number"}, integer("active"),
+		schemaField{Name: "daily_hours", Type: "number"}, integer("max_active"))
+	schemaCommands[len(schemaCommands)-1].Errors = baseErrors
+}
+
+type budgetState struct {
+	DailyHours float64          `json:"daily_hours"`
+	MaxActive  int              `json:"max_active"`
+	Intervals  []budgetInterval `json:"intervals"`
+}
+
+type budgetInterval struct {
+	ID      string    `json:"id"`
+	Started time.Time `json:"started"`
+	Ended   time.Time `json:"ended"`
+}
+
+type budgetReport struct {
+	Day          string  `json:"utc_day"`
+	MachineHours float64 `json:"machine_hours"`
+	Active       int     `json:"active"`
+	DailyHours   float64 `json:"daily_hours"`
+	MaxActive    int     `json:"max_active"`
+}
+
+func budgetDay(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
+
+func (b *budgetState) report(now time.Time) budgetReport {
+	day := budgetDay(now)
+	report := budgetReport{Day: day.Format(time.DateOnly), DailyHours: b.DailyHours, MaxActive: b.MaxActive}
+	for _, interval := range b.Intervals {
+		end := interval.Ended
+		if end.IsZero() {
+			report.Active++
+			end = now
+		}
+		start := interval.Started
+		if start.Before(day) {
+			start = day
+		}
+		if end.After(now) {
+			end = now
+		}
+		if end.After(start) {
+			report.MachineHours += end.Sub(start).Hours()
+		}
+	}
+	return report
+}
+
+func (a *App) budget(_ context.Context, args []string) error {
+	fs := flag.NewFlagSet("budget", flag.ContinueOnError)
+	daily := fs.Float64("daily-hours", 0, "")
+	active := fs.Int("max-active", 0, "")
+	help, err := a.parseFlagsErr(fs, args)
+	if err != nil || help {
+		return err
+	}
+	if fs.NArg() != 0 || !validBudgetLimits(*daily, *active) {
+		return usageErrf("budget expects non-negative --daily-hours and --max-active limits and no positional arguments")
+	}
+	var report budgetReport
+	err = a.withBudget(func(b *budgetState, now time.Time) (bool, error) {
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "daily-hours":
+				b.DailyHours = *daily
+			case "max-active":
+				b.MaxActive = *active
+			}
+		})
+		report = b.report(now)
+		return fs.NFlag() != 0, nil
+	})
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return a.emit(report)
+	}
+	_, err = fmt.Fprintf(a.Out, "%s UTC: %.6g machine-hours, %d active\nLimits (0 = disabled): %g daily machine-hours, %d active\n",
+		report.Day, report.MachineHours, report.Active, report.DailyHours, report.MaxActive)
+	return err
+}
+
+func validBudgetLimits(daily float64, active int) bool {
+	return daily >= 0 && !math.IsInf(daily, 0) && active >= 0
+}
+
+func (a *App) reserveBudget(s *session.Session) error {
+	if s.Backend == "ssh" {
+		return nil
+	}
+	if !session.ValidID(s.ID) {
+		return errors.New("budget reservation requires a valid session ID")
+	}
+	return a.withBudget(func(b *budgetState, now time.Time) (bool, error) {
+		for _, interval := range b.Intervals {
+			if interval.ID == s.ID && interval.Ended.IsZero() {
+				return false, fmt.Errorf("budget: session %s already has an active reservation", s.ID)
+			}
+		}
+		report := b.report(now)
+		if b.MaxActive > 0 && report.Active >= b.MaxActive {
+			return false, fmt.Errorf("budget: active machine limit reached (%d); see sortie budget", b.MaxActive)
+		}
+		if b.DailyHours > 0 && report.MachineHours >= b.DailyHours {
+			return false, fmt.Errorf("budget: UTC-day machine-hour limit reached (%g hours); see sortie budget", b.DailyHours)
+		}
+		b.Intervals = append(b.Intervals, budgetInterval{ID: s.ID, Started: now})
+		return true, nil
+	})
+}
+
+func (a *App) closeBudget(s *session.Session) error {
+	if s.Backend == "ssh" {
+		return nil
+	}
+	return a.withBudget(func(b *budgetState, now time.Time) (bool, error) {
+		for i := range b.Intervals {
+			interval := &b.Intervals[i]
+			if interval.ID == s.ID && interval.Ended.IsZero() {
+				interval.Ended = now
+				if now.Before(interval.Started) {
+					interval.Ended = interval.Started
+				}
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+}
+
+func (a *App) withBudget(change func(*budgetState, time.Time) (bool, error)) error {
+	if a.Store.Dir == "" {
+		return errors.New("budget requires a session state directory")
+	}
+	dir := filepath.Join(a.Store.Dir, "budget")
+	if err := ensureLogDir(dir); err != nil {
+		return fmt.Errorf("budget directory: %w", textbound.RedactFSErr(err))
+	}
+	unlock, err := lockBudget(dir)
+	if err != nil {
+		return fmt.Errorf("lock budget: %w", textbound.RedactFSErr(err))
+	}
+	defer unlock()
+	path := filepath.Join(dir, "ledger.json")
+	b, err := readBudget(path)
+	if err != nil {
+		return fmt.Errorf("read budget: %w", textbound.RedactFSErr(err))
+	}
+	now := a.now().UTC()
+	changed, err := change(&b, now)
+	if err != nil || !changed {
+		return err
+	}
+	day := budgetDay(now)
+	b.Intervals = slices.DeleteFunc(b.Intervals, func(interval budgetInterval) bool {
+		return !interval.Ended.IsZero() && !interval.Ended.After(day)
+	})
+	if err := writeMonitorJSON(path, b); err != nil {
+		return fmt.Errorf("save budget: %w", textbound.RedactFSErr(err))
+	}
+	return nil
+}
+
+func readBudget(path string) (budgetState, error) {
+	var b budgetState
+	f, err := textbound.OpenNoFollowRegular(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return b, nil
+	}
+	if err != nil {
+		return b, err
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	var decoded *budgetState
+	if err := dec.Decode(&decoded); err != nil {
+		return b, err
+	}
+	if decoded == nil {
+		return b, errors.New("invalid budget ledger")
+	}
+	b = *decoded
+	if err := dec.Decode(new(any)); err != io.EOF || !validBudgetLimits(b.DailyHours, b.MaxActive) {
+		return b, errors.New("invalid budget ledger")
+	}
+	active := make(map[string]bool)
+	for _, interval := range b.Intervals {
+		open := interval.Ended.IsZero()
+		if !session.ValidID(interval.ID) || interval.Started.IsZero() ||
+			(!open && interval.Ended.Before(interval.Started)) || (open && active[interval.ID]) {
+			return b, errors.New("invalid budget interval")
+		}
+		if open {
+			active[interval.ID] = true
+		}
+	}
+	return b, nil
+}

@@ -144,25 +144,17 @@ func uploadAll(ctx context.Context, v *vm.VM, uploads []upload, jobs ...func() e
 // readProfile loads the script a script profile runs and its env file, before any machine starts.
 func (l *launch) readProfile() error {
 	f := l.flags
-	switch f.profile {
-	case remote.ProfileShell:
+	if f.profile == remote.ProfileShell {
 		return nil
-	case remote.ProfileCustom:
-		b, err := readLocalFile(f.profileFile)
-		if err != nil {
-			return fmt.Errorf("profile script: %w", err)
-		}
-		if !bytes.HasPrefix(b, []byte("#!")) {
-			return fmt.Errorf("profile script %s: no #! line; the machine runs it through its interpreter", textbound.DisplayPath(f.profileFile))
-		}
-		l.profileScript = b
-	default:
-		b, ok := remote.ProfileScript(f.profile)
-		if !ok {
-			return fmt.Errorf("profile %s has no script", f.profile)
-		}
-		l.profileScript = b
 	}
+	b, err := loadProfileScript(f.profile, f.profileFile)
+	if err != nil {
+		return err
+	}
+	if err := verifyProfileLock(f.profile, f.profileLock, b); err != nil {
+		return err
+	}
+	l.profileScript = b
 	return l.readEnvFile()
 }
 

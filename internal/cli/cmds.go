@@ -1269,7 +1269,7 @@ func (a *App) prune(ctx context.Context, dry bool) error {
 			if s.DeployKeyID != 0 && client == nil {
 				err = fmt.Errorf("deploy key cleanup requires a GitHub token: %w", gh.cause)
 			} else {
-				err = a.forgetSession(ctx, s, client, keys)
+				err = a.forgetPrunable(ctx, s, client, keys)
 			}
 			if err == nil {
 				removed = append(removed, s.ID)
@@ -1340,50 +1340,67 @@ func ensureLogDir(logDir string) error {
 // the session from the machine, releases it, deletes the deploy key and
 // forgets the session. State goes last, so a failed step can be retried.
 func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Client, force bool, keys *keySweep) error {
+	op, s, err := a.beginCleanup(s, gh)
+	if err != nil || s == nil {
+		return err
+	}
+	defer op.unlock()
+	if err := op.confirmDrain(s, force); err != nil {
+		return err
+	}
+	if op.phase == opReleased {
+		return a.finishCleanup(ctx, op, s, gh, keys)
+	}
 	b, err := backendFor(s)
 	if err != nil {
 		return err
 	}
-	if !s.Runs() && b.Cloud() && s.Agent != "" && !force {
-		return errors.New("releasing this VM deletes its files; copy out what you need, then use rm --force")
-	}
-	if s.Runs() && s.Addr == "" && s.Agent != "" {
-		if !force {
-			return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
+	if op.phase != opDrained {
+		if !s.Runs() && b.Cloud() && s.Agent != "" && !force {
+			return errors.New("releasing this VM deletes its files; copy out what you need, then use rm --force")
 		}
-		// A cloud session whose agent launched but whose address never
-		// arrived may hold a checkout and log rm can never inspect: the
-		// same unverified destruction as an unreachable machine with an
-		// address. No Agent means nothing was launched, so there is no
-		// remote work to lose.
-		if werr := a.recordUnverifiedDrop(s, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected",
-			"no address recorded, releasing without saving its log"); werr != nil {
-			return werr
-		}
-	}
-	if s.Runs() && s.Addr != "" {
-		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		v, err := vm.Probe(pctx, connOf(s))
-		cancel()
-		switch {
-		case err != nil && !force:
-			return fmt.Errorf("machine unreachable, so its files cannot be inspected (use --force to remove the session anyway): %w", err)
-		case err != nil && force:
-			// --force forgets an unreachable session (ssh or cloud; cloud
-			// Release destroys the remote-only checkout too) whose
-			// checkout, log and unpushed work were never inspected: leave
-			// the same durable evidence as a checked drop.
-			if werr := a.recordUnverifiedDrop(s, "unreachable: "+err.Error(), "machine unreachable, releasing without saving its log"); werr != nil {
+		if s.Runs() && s.Addr == "" && s.Agent != "" {
+			if !force {
+				return errors.New("agent has no recorded address, so its files cannot be inspected (use --force to release it anyway)")
+			}
+			// A cloud session whose agent launched but whose address never
+			// arrived may hold a checkout and log rm can never inspect: the
+			// same unverified destruction as an unreachable machine with an
+			// address. No Agent means nothing was launched, so there is no
+			// remote work to lose.
+			if werr := a.recordUnverifiedDrop(s, "unreachable: no address recorded (agent launched, address never arrived); checkout and log never inspected",
+				"no address recorded, releasing without saving its log"); werr != nil {
 				return werr
 			}
-		default:
-			err := a.drain(ctx, v, s, b.Cloud(), force)
-			v.Close()
-			if err != nil {
-				return err
+		}
+		if s.Runs() && s.Addr != "" {
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			v, err := vm.Probe(pctx, connOf(s))
+			cancel()
+			switch {
+			case err != nil && !force:
+				return fmt.Errorf("machine unreachable, so its files cannot be inspected (use --force to remove the session anyway): %w", err)
+			case err != nil && force:
+				// --force forgets an unreachable session (ssh or cloud; cloud
+				// Release destroys the remote-only checkout too) whose
+				// checkout, log and unpushed work were never inspected: leave
+				// the same durable evidence as a checked drop.
+				if werr := a.recordUnverifiedDrop(s, "unreachable: "+err.Error(), "machine unreachable, releasing without saving its log"); werr != nil {
+					return werr
+				}
+			default:
+				err := a.drain(ctx, v, s, b.Cloud(), force)
+				v.Close()
+				if err != nil {
+					return err
+				}
 			}
 		}
+		if err := op.mark(s, opDrained); err != nil {
+			return err
+		}
 	}
+
 	if s.Backend == "grok" && s.Agent != "" {
 		err = backend.DeleteGrokAgent(ctx, s.Agent)
 	} else {
@@ -1392,7 +1409,10 @@ func (a *App) removeOne(ctx context.Context, s *session.Session, gh *github.Clie
 	if err != nil {
 		return fmt.Errorf("release: %w", err)
 	}
-	return a.forgetSession(ctx, s, gh, keys)
+	if err := op.mark(s, opReleased); err != nil {
+		return err
+	}
+	return a.finishCleanup(ctx, op, s, gh, keys)
 }
 
 // recordUnverifiedDrop fsyncs a dropped-work record for s before Release
@@ -1438,6 +1458,9 @@ func (k *keySweep) titleIDs(ctx context.Context, gh *github.Client, repo, title 
 }
 
 func (a *App) forgetSession(ctx context.Context, s *session.Session, gh *github.Client, keys *keySweep) error {
+	if err := a.closeBudget(s); err != nil {
+		return err
+	}
 	// Sweep by session title, not only the recorded id: a kill between the
 	// create POST and saving its ID strands an unrecorded write key, and a
 	// racing retry may have created a second under the same title. The sweep

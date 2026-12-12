@@ -24,6 +24,7 @@ type ServiceExtras struct {
 	Restart         string
 	Healthcheck     *serviceCheck
 	Lock            map[string]string
+	ProfileLock     string `yaml:"profile_lock"`
 }
 
 type serviceCheck struct {
@@ -43,6 +44,19 @@ func (x ServiceExtras) prepareEnvironment(f *runFlags) error {
 		}
 	}
 	f.versions = x.Versions
+	if x.ProfileLock != "" {
+		if f.profile == "" || f.profile == remote.ProfileShell {
+			return usageErrf("profile_lock requires a script profile")
+		}
+		script, err := loadProfileScript(f.profile, f.profileFile)
+		if err != nil {
+			return err
+		}
+		if err := verifyProfileLock(f.profile, x.ProfileLock, script); err != nil {
+			return err
+		}
+		f.profileLock = x.ProfileLock
+	}
 	if x.TTL < 0 {
 		return usageErrf("ttl must be positive")
 	}

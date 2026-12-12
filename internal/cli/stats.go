@@ -1,0 +1,213 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+func init() {
+	addCommand((*App).stats, statsUsage,
+		"Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one sample per line.",
+		"stats --watch --all", "read_only", []schemaArg{
+			idArg,
+			{Name: "--all", Type: "boolean", Description: "sample all saved sessions"},
+			{Name: "--no-stream", Type: "boolean", Description: "sample once per session and exit"},
+			{Name: "--watch", Type: "boolean", Description: statsWatchHelp},
+		}, str("id"), integer("cpu_percent"), integer("memory_used_kib"), integer("memory_total_kib"),
+		integer("disk_used_kib"), integer("disk_total_kib"), integer("rx_bytes"), integer("tx_bytes"))
+}
+
+const statsUsage = "stats [--watch | --no-stream] [ID | --all]"
+const statsWatchHelp = "refresh a terminal dashboard; stream normally with redirected output or JSON"
+
+const sampleLinux = `set -e
+cpu() { awk '/^cpu / {printf "%.0f %.0f\n",$2+$3+$4+$5+$6+$7+$8+$9,$5+$6;exit}' /proc/stat; }
+before=$(cpu); sleep 1; after=$(cpu)
+awk -v a="$before" -v b="$after" 'BEGIN{split(a,x);split(b,y);d=y[1]-x[1];if(d<=0)exit 1;printf "%.0f\n",100*(1-(y[2]-x[2])/d)}'
+awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2;ok=1} END{if(!ok||!t)exit 1; printf "%.0f %.0f\n",t-a,t}' /proc/meminfo
+df -Pk / | awk 'NR==2 {print $3,$2}'
+awk 'NR>2 && $1!="lo:" {r+=$2;t+=$10}END{printf "%.0f %.0f\n",r,t}' /proc/net/dev`
+
+func (a *App) stats(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
+	once := fs.Bool("no-stream", false, "one sample per session and exit")
+	all := fs.Bool("all", false, "sample all saved sessions")
+	watch := fs.Bool("watch", false, statsWatchHelp)
+	a.setUsage(fs, "sortie "+statsUsage, "Press Ctrl-C to stop streaming.")
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
+	}
+	if *watch && *once {
+		return usageErrf("stats --watch cannot be combined with --no-stream")
+	}
+	if *all && fs.NArg() != 0 {
+		return usageErrf("stats --all cannot take an ID")
+	}
+	if *watch && a.statsTerminal() {
+		if *all {
+			return a.watchStats(ctx, a.Store.List, statsTerminalSize)
+		}
+		return a.withTarget(ctx, fs.Args(), func(s *session.Session) error {
+			return a.watchStats(ctx, func() ([]*session.Session, error) {
+				return []*session.Session{s}, nil
+			}, statsTerminalSize)
+		})
+	}
+	if !*all {
+		return a.withTarget(ctx, fs.Args(), func(s *session.Session) error {
+			v, err := vm.Dial(ctx, connOf(s))
+			if err != nil {
+				return err
+			}
+			defer v.Close()
+			for {
+				raw, err := v.OutputCtx(ctx, sampleLinux)
+				if err != nil {
+					return err
+				}
+				sampleErr, writeErr := a.writeSample(s.ID, raw)
+				if err = errors.Join(sampleErr, writeErr); err != nil || *once {
+					return err
+				}
+				if err = a.sleep(ctx, time.Second); err != nil {
+					return err
+				}
+			}
+		})
+	}
+	for {
+		sessions, err := a.Store.List()
+		if err != nil || len(sessions) == 0 {
+			return err
+		}
+		failed := false
+		err = statsRound(ctx, sessions, func(id, raw string, sampleErr error) error {
+			var writeErr error
+			if sampleErr == nil {
+				sampleErr, writeErr = a.writeSample(id, raw)
+			}
+			if sampleErr != nil {
+				fmt.Fprintf(a.Err, "warning: %s: stats unavailable\n", id)
+				failed = true
+			}
+			return writeErr
+		})
+		if err != nil {
+			return err
+		}
+		if *once {
+			if failed {
+				return errors.New("stats unavailable for one or more sessions")
+			}
+			return nil
+		}
+		if err = a.sleep(ctx, time.Second); err != nil {
+			return err
+		}
+	}
+}
+
+func statsRound(ctx context.Context, sessions []*session.Session, report func(id, raw string, sampleErr error) error) (err error) {
+	type result struct {
+		id, raw string
+		err     error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan *session.Session)
+	results := make(chan result)
+	var wg sync.WaitGroup
+	for range min(listProbes, len(sessions)) {
+		wg.Go(func() {
+			for s := range jobs {
+				pctx, stop := context.WithTimeout(ctx, versionProbeTimeout)
+				v, err := vm.Probe(pctx, connOf(s))
+				var raw string
+				if err == nil {
+					raw, err = v.OutputCtx(pctx, sampleLinux)
+					v.Close()
+				}
+				stop()
+				select {
+				case results <- result{s.ID, raw, err}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
+	}
+	go func() {
+		defer func() {
+			close(jobs)
+			wg.Wait()
+			close(results)
+		}()
+		for _, s := range sessions {
+			select {
+			case jobs <- s:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	for r := range results {
+		if ctx.Err() != nil || err != nil {
+			continue
+		}
+		if err = report(r.id, r.raw, r.err); err != nil {
+			cancel()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+var statKeys = [...]string{"cpu_percent", "memory_used_kib", "memory_total_kib", "disk_used_kib", "disk_total_kib", "rx_bytes", "tx_bytes"}
+
+func (a *App) writeSample(id, raw string) (sampleErr, writeErr error) {
+	fields, err := parseStats(raw)
+	if err != nil {
+		return err, nil
+	}
+	if a.json {
+		sample := map[string]any{"id": id}
+		for i, n := range fields {
+			sample[statKeys[i]] = n
+		}
+		return nil, a.emit(sample)
+	}
+	_, err = fmt.Fprintln(a.Out, statsLine(id, fields))
+	return nil, err
+}
+
+func parseStats(raw string) ([len(statKeys)]uint64, error) {
+	var sample [len(statKeys)]uint64
+	fields := strings.Fields(raw)
+	if len(fields) != len(statKeys) {
+		return sample, errors.New("missing Linux metrics")
+	}
+	for i, x := range fields {
+		n, err := strconv.ParseUint(x, 10, 64)
+		if err != nil || i == 0 && n > 100 {
+			return sample, errors.New("invalid Linux reading")
+		}
+		sample[i] = n
+	}
+	return sample, nil
+}
+
+func statsLine(id string, fields [len(statKeys)]uint64) string {
+	return fmt.Sprintf("%s  CPU %d%%  RAM %d/%d KiB  disk %d/%d KiB  RX/TX %d/%d B",
+		id, fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6])
+}

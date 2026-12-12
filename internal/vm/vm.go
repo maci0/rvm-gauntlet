@@ -504,10 +504,9 @@ func dialSSH(ctx context.Context, s Conn, am ssh.AuthMethod, hk ssh.HostKeyCallb
 	if err != nil {
 		return nil, err
 	}
-	return handshake(conn, s.Addr, nil, &ssh.ClientConfig{
+	return handshake(ctx, conn, s.Addr, nil, &ssh.ClientConfig{
 		KeyExchanges: sshKeyExchanges,
 		User:         name, Auth: []ssh.AuthMethod{am}, HostKeyCallback: hk, HostKeyAlgorithms: algos,
-		Timeout: dialTimeout,
 	})
 }
 
@@ -523,14 +522,22 @@ func dialTailcat(ctx context.Context, addr string, am ssh.AuthMethod) (*VM, erro
 	}
 	// The WireGuard tunnel already authenticated the server by the node key in its tailcat address, so
 	// the SSH host key adds nothing; tailcat's own ssh client does the same.
-	return handshake(conn, "tailcat", c, &ssh.ClientConfig{
+	return handshake(dctx, conn, "tailcat", c, &ssh.ClientConfig{
 		KeyExchanges: sshKeyExchanges,
-		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: dialTimeout,
+		Auth:         []ssh.AuthMethod{am}, HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
 }
 
-func handshake(conn net.Conn, addr string, tc io.Closer, cfg *ssh.ClientConfig) (*VM, error) {
+func handshake(ctx context.Context, conn net.Conn, addr string, tc io.Closer, cfg *ssh.ClientConfig) (*VM, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	// NewClientConn has no context and ignores ClientConfig.Timeout.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	stop()
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		if tc != nil {

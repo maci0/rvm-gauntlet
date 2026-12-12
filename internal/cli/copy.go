@@ -2,6 +2,7 @@ package cli
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,10 +36,14 @@ func transferSpec(spec string, down bool) (transfer, error) {
 }
 
 func (a *App) cp(ctx context.Context, args []string) error {
-	recursive := false
-	if first(args) == "-r" {
-		recursive = true
+	recursive, resume := false, false
+	for first(args) == "-r" || first(args) == "--resume" {
+		recursive = recursive || args[0] == "-r"
+		resume = resume || args[0] == "--resume"
 		args = args[1:]
+	}
+	if recursive && resume {
+		return usageErrf("cp --resume requires a regular file and cannot be combined with -r")
 	}
 	args = stripDoubleDash(args)
 	if len(args) != 2 {
@@ -79,7 +84,12 @@ func (a *App) cp(ctx context.Context, args []string) error {
 		return err
 	}
 	defer v.Close()
-	if err = copyPath(ctx, v, transfer{local, r}, down, recursive); err != nil {
+	if resume {
+		err = resumeCopy(ctx, v, transfer{local, r}, down, s.ID)
+	} else {
+		err = copyPath(ctx, v, transfer{local, r}, down, recursive)
+	}
+	if err != nil {
 		return err
 	}
 	if a.json {
@@ -174,32 +184,25 @@ func unpack(ctx context.Context, r io.Reader, dir, base string, recursive bool) 
 	}
 }
 
-func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) error {
-	p := path.Clean(t.remote)
+func copyRemotePath(p string) (string, error) {
+	p = path.Clean(p)
 	if p == "." || p == ".." || p == "/" || p == "~" || path.Base(p) == ".." {
-		return usageErrf("specify a remote file or subdirectory")
+		return "", usageErrf("specify a remote file or subdirectory")
 	}
 	if !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
 		p = "./" + p
 	}
+	return p, nil
+}
+
+const copySHA = "{ if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }"
+
+func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) error {
+	p, err := copyRemotePath(t.remote)
+	if err != nil {
+		return err
+	}
 	parent := path.Dir(p)
-	stage := "/tmp/.sortie-" + rand.Text()
-	if !down {
-		stage = parent + "/.sortie-" + rand.Text()
-	}
-	q := remote.Path(stage)
-	cmd := "umask 077; "
-	if !down {
-		cmd += "mkdir -p " + remote.Path(parent) + " && "
-	}
-	if err := v.RunCtx(ctx, cmd+"mkdir "+q, nil, nil, nil); err != nil {
-		return fmt.Errorf("create transfer directory: %w", err)
-	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = v.RunCtx(cleanup, "rm -rf "+q, nil, nil, nil)
-	}()
 	f, err := os.CreateTemp("", "sortie-copy-*")
 	if err != nil {
 		return err
@@ -209,6 +212,16 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 	sum := sha256.New()
 	w := io.MultiWriter(f, sum)
 	if !down {
+		stage := parent + "/.sortie-" + rand.Text()
+		q := remote.Path(stage)
+		defer func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = v.RunCtx(cleanup, "rm -rf "+q, nil, nil, nil)
+		}()
+		if err = v.RunCtx(ctx, "umask 077; mkdir -p "+remote.Path(parent)+" && mkdir "+q, nil, nil, nil); err != nil {
+			return fmt.Errorf("create transfer directory: %w", err)
+		}
 		if err = pack(ctx, w, t.local, recursive); err != nil {
 			return err
 		}
@@ -216,7 +229,7 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 			return err
 		}
 		dst := remote.Path(p)
-		cmd = "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data"
+		cmd := "tar -xf " + q + "/archive -C " + q + " && test ! -e " + dst + " && test ! -L " + dst + " && mv -nT " + q + "/data " + dst + " && test ! -e " + q + "/data"
 		if err = v.RunCtx(ctx, cmd, nil, nil, nil); err != nil {
 			return fmt.Errorf("publish upload (destination must be new, requires mv -nT): %w", err)
 		}
@@ -231,16 +244,18 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	archive := q + "/archive"
-	digest, err := v.OutputCtx(ctx, "tar -cf "+archive+" -C "+remote.Path(parent)+" -- "+remote.Quote(path.Base(p))+" && { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; } < "+archive)
-	if err != nil {
+	// Unlink the archive before tar runs so cancellation needs no follow-up SSH command.
+	cmd := `(umask 077; stage=$(mktemp -d /tmp/.sortie-XXXXXXXXXX) || exit
+trap 'rm -rf "$stage"' EXIT
+exec 3>"$stage/archive" 4<"$stage/archive" 5<"$stage/archive" || exit
+rm "$stage/archive" && rmdir "$stage" || exit
+trap - EXIT
+tar -cf - -C ` + remote.Path(parent) + " -- " + remote.Quote(path.Base(p)) + " >&3 && " + copySHA + " <&4 && cat <&5)"
+	digest := &copyDigestWriter{body: w}
+	if err = v.RunCtx(ctx, cmd, nil, digest, nil); err != nil {
 		return err
 	}
-	// Open the archive before unlinking it so a broken stream leaves no remote copy.
-	if err = v.RunCtx(ctx, "(rm "+archive+" && rmdir "+q+" && cat) < "+archive, nil, w, nil); err != nil {
-		return err
-	}
-	if first(strings.Fields(digest)) != fmt.Sprintf("%x", sum.Sum(nil)) {
+	if !digest.ready || first(strings.Fields(string(digest.header))) != fmt.Sprintf("%x", sum.Sum(nil)) {
 		return errors.New("download checksum mismatch")
 	}
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
@@ -266,4 +281,31 @@ func copyPath(ctx context.Context, v *vm.VM, t transfer, down, recursive bool) e
 		return err
 	}
 	return textbound.SyncDir(filepath.Dir(local))
+}
+
+type copyDigestWriter struct {
+	body   io.Writer
+	header []byte
+	ready  bool
+}
+
+func (w *copyDigestWriter) Write(p []byte) (int, error) {
+	if w.ready {
+		return w.body.Write(p)
+	}
+	end := bytes.IndexByte(p, '\n')
+	if end < 0 {
+		if len(w.header)+len(p) > 80 {
+			return 0, errors.New("invalid download checksum header")
+		}
+		w.header = append(w.header, p...)
+		return len(p), nil
+	}
+	if len(w.header)+end > 80 {
+		return 0, errors.New("invalid download checksum header")
+	}
+	w.header = append(w.header, p[:end]...)
+	w.ready = true
+	n, err := w.body.Write(p[end+1:])
+	return end + 1 + n, err
 }

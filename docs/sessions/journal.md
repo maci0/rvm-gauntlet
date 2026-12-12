@@ -1,0 +1,23 @@
+# Operation journal
+
+Run `sortie journal` to list pending operations in the current state directory, or `sortie -o json journal ID` to inspect an exact session ID. A listed operation may still be running. Use `sortie history ID` for lifecycle events and `sortie inspect ID` for the saved session.
+
+## Interrupted provisioning
+
+- `claimed` means Sortie reserved the session ID. A deploy key may already exist under the title `sortie ID`.
+- `provision_requested` means the backend may have received the request. If the session has a resource handle, inspect the existing resource. If there is no handle for Grok, Antigravity or an external provider, Sortie preserves the record and refuses removal until the resource is identified. Consult the provider's records using the session ID and launch time. For Grok, `sortie recover --scan` can find untracked agents with recognizable Sortie titles. An interrupted agent may still have its default title.
+- `setup` means provisioning returned successfully and the session was saved. Setup or the workload may already have run. Inspect the existing session and collect files before deciding whether to remove it.
+
+Recovery never replays provisioning or starts a workload. For an unidentified resource, confirm its identity or absence with the provider first. Follow the [manual recovery guidance](../recovery.md) if the resource or deploy key must be cleaned up outside Sortie. Preserve the session and journal records while the outcome is uncertain.
+
+## Interrupted cleanup
+
+After inspecting the session, rerun `sortie rm ID`. `cleanup` retries the existing work and log checks. `drained` means the drain step completed or the existing removal rules allowed it to be skipped. The retry proceeds to release. `released` skips drain and release and retries the remaining cleanup. A session interrupted before a provisioning request can proceed directly to local and deploy-key cleanup. If the process stopped after a release call but before its checkpoint, the release may be retried with the same saved handle. External providers must [accept release after deletion](../backend/provider.md).
+
+The usual `rm` protections apply. If a drain checkpoint was written under `--force`, pass `--force` again to complete its pending release. Force cannot override an unidentified provisioning request. Interrupted Gauntlet provisioning requires a GitHub token so cleanup can search by deploy-key title even if the key ID never reached disk.
+
+## Local records
+
+Checkpoints live in `journal/ID.json` under the Sortie state directory. They contain the ID, creation time, phase, whether a deploy-key sweep is required, whether cleanup used force, and a digest tying cleanup to its target. Resource handles and credentials stay in their existing locations. Sortie writes each checkpoint atomically and syncs it before continuing. Lifecycle events are for history and can be missing.
+
+The per-ID lock is held while Sortie provisions or removes a session and is released when the process exits. Lock files remain so later processes use the same lock. Completed operations clear their checkpoint. If the process stops after removing the session record, a checkpoint can remain for inspection alongside the event history.

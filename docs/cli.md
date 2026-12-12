@@ -40,6 +40,15 @@ Run exec, stats, wait, logs, stop, start, restart or rm on matching sessions. Lo
 
 JSON fields · `results`
 
+## sortie budget
+
+Report today's managed machine-hours and optionally set local launch limits.
+
+- `--daily-hours` (number) UTC-day machine-hour threshold, 0 disables it
+- `--max-active` (integer) maximum active managed sessions, 0 disables it
+
+JSON fields · `utc_day`, `machine_hours`, `active`, `daily_hours`, `max_active`
+
 ## sortie cache
 
 List cached release binaries or preview their removal.
@@ -67,14 +76,21 @@ Print a shell completion script or live local candidates.
 
 ## sortie compose
 
-Manage Compose services. Actions: config, up, ps, logs, wait, down, scale, restart, events and template. Up detaches. Wait downloads results.
+Manage Compose services. Use init to create a manifest or config to preview it. Up detaches. Wait downloads results. Other actions include ps, logs, down, scale, restart, events and template. Use watch SERVICE LOCAL REMOTE to sync changes. Use rolling-update [OPTIONS] SERVICE to preview replacements. Put rolling-update options after the action.
 
 - `--file` (path) manifest path (default sortie.yaml)
 - `--template` (string) use a saved manifest instead of --file
 - `--parallel` (integer) concurrent workers, 1-32
 - `--dry-run` (boolean) preview targets without running
-- `--yes` (boolean) confirm down, scale or restart
+- `--yes` (boolean) confirm down, scale, restart or rolling-update
 - `--follow` (boolean) follow new Compose events
+- `--non-interactive` (boolean) init without prompts
+- `--service` (string) init service name (default worker)
+- `--backend` (string) init backend (default grok)
+- `--profile` (string) init profile (default shell)
+- `--host` (string) init SSH host
+- `--once` (boolean) watch for one sync pass
+- `--interval` (duration) watch delay between passes (default 2s)
 - `ACTION` (string) operation
 - `ARGUMENT` (string[]) scale SERVICE=N, restart [SERVICE], template save NAME or template ls
 - `-d` (boolean) detach on up (default)
@@ -101,13 +117,22 @@ JSON fields · `current_context`, `contexts`, `name`, `backend`, `host`, `provid
 
 ## sortie cp
 
-Copy one file or directory over SSH. Use ID:PATH on one side. Destination must be new.
+Copy over SSH. Use ID:PATH on one side. Destination must be new.
 
 - `-r` (boolean) include directory contents, refusing links
+- `--resume` (boolean) reuse verified partial data for a regular file
 - `SOURCE` (path) local path or ID:PATH
 - `DESTINATION` (path) new local path or ID:PATH
 
 JSON fields · `id`
+
+## sortie diagnose
+
+Write a private local support bundle for a saved session.
+
+- `ID` (string) required session ID or name
+
+JSON fields · `path`
 
 ## sortie diff
 
@@ -214,12 +239,28 @@ Manage jobs in the managed Nomad server's default namespace. Run submits an HCL 
 
 JSON fields · `id`, `status`, `evaluation_id`, `jobs`
 
+## sortie journal
+
+Show pending local operations and their recovery steps.
+
+- `ID` (string) optional exact session ID
+
+JSON fields · `items`
+
 ## sortie keepalive
 
 Poll cloud agents and resume ended turns until interrupted.
 
 - `--interval` (duration) poll interval (default 10m)
 - `ID` (string[]) session IDs or names
+
+## sortie lock
+
+Print a Compose lock for a script profile.
+
+- `PROFILE` (string) built-in script profile or path to a custom script
+
+JSON fields · `profile_lock`
 
 ## sortie logs
 
@@ -438,6 +479,7 @@ Sample Linux CPU, memory, disk and network counters over SSH. JSON streams one s
 - `ID` (string) session ID or name; defaults to the newest session for this repo, or the only session
 - `--all` (boolean) sample all saved sessions
 - `--no-stream` (boolean) sample once per session and exit
+- `--watch` (boolean) refresh a terminal dashboard; stream normally with redirected output or JSON
 
 JSON fields · `id`, `cpu_percent`, `memory_used_kib`, `memory_total_kib`, `disk_used_kib`, `disk_total_kib`, `rx_bytes`, `tx_bytes`
 

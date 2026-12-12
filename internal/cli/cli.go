@@ -76,7 +76,11 @@ MACHINES
   sortie status|inspect [ID]           status may resume Grok, inspect only reads state
   sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
   sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
-  sortie stats [--no-stream] [ID]      sample Linux resources for one session or --all
+  sortie stats [OPTIONS] [ID|--all]    sample resources or use --watch for a dashboard
+  sortie lock PROFILE                  print a Compose profile script digest
+  sortie journal [ID]                  inspect local operation records
+  sortie budget [OPTIONS]              report machine hours or set launch limits
+  sortie diagnose ID                   write a private support bundle
   sortie top [ID]                      list processes by CPU use
   sortie rename ID NAME                change a local session name
 
@@ -92,7 +96,7 @@ WORKLOADS AND CLEANUP
   sortie events [--follow] [ID]        follow local lifecycle events
 
 FILES AND GIT
-  sortie cp [-r] SOURCE DESTINATION    copy files between this host and a session
+  sortie cp [-r|--resume] SOURCE DEST  copy files between this host and a session
   sortie artifacts ls|pull ID [DEST]   list or collect script artifacts
   sortie export ID DEST                download the artifacts directory
   sortie diff [ID]                     show tracked changes since Gauntlet launched
@@ -741,7 +745,7 @@ func isHelpArg(args []string) bool {
 // listed: dispatch handles them without the store.
 func storeBackedCmd(cmd string) bool {
 	if _, ok := extraHandlers[cmd]; ok {
-		return cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache"
+		return cmd != "skill" && cmd != "completion" && cmd != "context" && cmd != "cache" && cmd != "lock"
 	}
 	switch cmd {
 	case "attach", "logs", "ps", "inspect", "status", "pull", "ssh", "exec", "wait", "ls", "list", "rm", "prune":
@@ -898,7 +902,8 @@ type runFlags struct {
 	message                         string              // extra instructions for a cloud agent's prompt
 	rendezvous                      string              // backend.RendezvousGitRef, or "" for ntfy
 	detach, keep, help              bool
-	profile                         string   // session.Profile: "" is gauntlet
+	profile                         string // session.Profile: "" is gauntlet
+	profileLock                     string
 	profileFile                     string   // local script for the custom profile
 	envFile                         string   // local KEY=VALUE file uploaded for gauntlet or a script profile
 	env                             []string // -e names, each set, non-empty and single-line in sortie's environment
@@ -1146,6 +1151,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 	}
 	if f.ttl > 0 && f.keep || f.keep && f.autoRemove {
 		return f, usageErrf("--keep conflicts with --ttl and --rm")
+	}
+	if f.restart == "no" && !f.detach {
+		return f, usageErrf("--restart requires --detach")
 	}
 	if f.restart == "on-failure" {
 		if _, err := restartRetries(); err != nil {

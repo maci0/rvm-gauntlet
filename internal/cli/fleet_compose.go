@@ -31,16 +31,43 @@ func (a *App) compose(ctx context.Context, args []string) error {
 	if *follow && op != "events" {
 		return usageErrf("--follow requires compose events")
 	}
+	if op == "rolling-update" {
+		if fs.NFlag() != 0 {
+			return usageErrf("put rolling-update options after the action")
+		}
+		return a.composeRolling(ctx, rest)
+	}
+	fileSet, templateSet, otherFlags := false, false, false
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "file":
+			fileSet = true
+		case "template":
+			templateSet = true
+		default:
+			otherFlags = true
+		}
+	})
+	if op == "init" {
+		if templateSet || otherFlags {
+			return usageErrf("compose init takes --file and init options")
+		}
+		return a.composeInit(ctx, *file, rest)
+	}
 	if op == "template" {
 		if *template != "" {
 			return usageErrf("template management takes --file, without --template")
 		}
 		return a.composeTemplate(ctx, *file, rest, *dry)
 	}
-	fileSet := false
-	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" })
 	if err := a.composeSource(file, *template, fileSet); err != nil {
 		return err
+	}
+	if op == "watch" {
+		if otherFlags {
+			return usageErrf("compose watch takes --file or --template and watch options")
+		}
+		return a.composeWatch(ctx, *file, rest)
 	}
 	switch op {
 	case "scale":

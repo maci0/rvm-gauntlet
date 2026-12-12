@@ -368,6 +368,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// NewID has second resolution: a collision is a same-second (or clock-stepped-back) run, and
 	// one second per try could spin through a repeated DST hour, hence the bound. SaveNew links
 	// atomically, so an ID a concurrent process wins is retried, not clobbered.
+	var op *operationJournal
 	for range 3600 {
 		s = &session.Session{
 			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
@@ -378,7 +379,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		if s.Gauntlet() {
 			s.Workdir = backend.Workdir(l.backend, s)
 		}
-		err := a.Store.SaveNew(s)
+		op, err = a.claimProvision(s)
 		if err == nil {
 			break
 		}
@@ -391,13 +392,11 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	if s == nil {
 		return nil, errors.New("no free session id after 3600 attempts (clock stuck?)")
 	}
-	defer func() {
-		if err != nil {
-			a.record(s, "launch_failed", nil)
-			err = errors.Join(launchError(err, s, l), a.rollback(s, l))
-		}
-	}()
-
+	defer op.unlock()
+	defer a.finishProvision(op, s, l, &err)
+	if err := a.reserveBudget(s); err != nil {
+		return s, err
+	}
 	a.record(s, "provisioning", nil)
 	if l.nomadIP != "" {
 		if err := a.ensureNomad(ctx, l.nomadIP); err != nil {
@@ -450,6 +449,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 
 		a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	}
+	if err := op.mark(s, opRequested); err != nil {
+		return s, err
+	}
 	perr := l.backend.Provision(ctx, s, backend.Env{
 		PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
 		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, BootTailcat: func() bool { return a.soleLaunch(s) },
@@ -459,6 +461,9 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	if perr != nil {
 		return s, perr
+	}
+	if err := op.mark(s, opSetup); err != nil {
+		return s, err
 	}
 
 	if !s.Gauntlet() {
@@ -583,6 +588,8 @@ func (a *App) rollback(s *session.Session, l *launch) error {
 	}
 	if err := l.backend.Release(ctx, s); err != nil {
 		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
+	} else if err := a.closeBudget(s); err != nil {
+		errs = append(errs, err)
 	}
 	if s.DeployKeyID != 0 {
 		if err := l.gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {

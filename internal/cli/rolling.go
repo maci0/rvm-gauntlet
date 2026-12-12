@@ -1,0 +1,152 @@
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+)
+
+func (a *App) composeRolling(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("compose rolling-update", flag.ContinueOnError)
+	file := fs.String("file", "sortie.yaml", "manifest path")
+	template := fs.String("template", "", "saved manifest")
+	yes := fs.Bool("yes", false, "apply the rolling update")
+	dry := fs.Bool("dry-run", false, "preview the rolling update")
+	a.setUsage(fs, "sortie compose rolling-update [OPTIONS] SERVICE", "Replace one replica at a time after its replacement passes the service healthcheck.")
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return usageErrf("rolling-update expects one service")
+	}
+	fileSet := false
+	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" })
+	if err := a.composeSource(file, *template, fileSet); err != nil {
+		return err
+	}
+	cfg, err := readCompose(*file)
+	if err != nil {
+		return err
+	}
+	name := fs.Arg(0)
+	s := cfg.Services[name]
+	if s.Labels["rolling"] != "true" || s.Healthcheck == nil || s.Profile == "" || s.Profile == remote.ProfileShell {
+		return usageErrf("rolling-update requires a script service with labels.rolling set to \"true\" and a healthcheck")
+	}
+	if s.TTL != 0 || cfg.Pools[name].IdleAfter != 0 {
+		return usageErrf("rolling-update requires a service without ttl or idle_after")
+	}
+
+	preview := !*yes || *dry
+	if !preview {
+		unlock, err := a.lockFleet(cfg)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	st, err := a.readFleetState(cfg)
+	if err != nil {
+		return err
+	}
+	jobs, err := cfg.jobs(st)
+	if err != nil {
+		return err
+	}
+	jobs = slices.DeleteFunc(jobs, func(j job) bool { return j.service != name || !cfg.active(st, j) })
+	if len(jobs) == 0 || len(jobs) > cfg.Provisioning.MaxPerPass {
+		return usageErrf("rolling-update requires at least one active replica and room for all replacements in max_per_pass")
+	}
+	all, err := a.Store.List()
+	if err != nil {
+		return err
+	}
+	if cfg.launchBudget(all) == 0 {
+		return usageErrf("rolling-update requires one spare session in max_sessions")
+	}
+	current := st.current(all)
+	var old []*session.Session
+	var next []job
+	results := make([]outcome, 0, len(jobs))
+	for _, j := range jobs {
+		head, ambiguous := reconcileHead(j, current)
+		if ambiguous || head == nil || !head.Runs() || head.Gauntlet() || head.Addr == "" {
+			return fmt.Errorf("%s: rolling-update requires one addressed script session and no ambiguous replacement", j.run.name)
+		}
+		for _, member := range all {
+			if composeMember(j, member) && head.Name == rollingJob(j, member.ID).run.name && member.ID != head.ID {
+				return fmt.Errorf("%s: resolve the retained predecessor %s before rolling again", j.run.name, member.ID)
+			}
+		}
+		old = append(old, head)
+		next = append(next, rollingJob(j, head.ID))
+		results = append(results, outcome{Target: j.run.name, ID: head.ID, Output: "launch replacement, check readiness, remove predecessor"})
+	}
+	launches, err := a.prepareFleet(ctx, next, preview)
+	if err != nil {
+		return err
+	}
+	if preview {
+		return a.fleetResults(ctx, results)
+	}
+
+	rememberFleetSessions(cfg, &st, all)
+	for i, l := range launches {
+		r := &results[i]
+		err := a.rollSlot(ctx, cfg, st, l, jobs[i], old[i], all, r)
+		if err != nil {
+			r.Code, r.Output = 1, textbound.RedactHome(err.Error())
+			return a.fleetResults(ctx, results[:i+1])
+		}
+	}
+	return a.fleetResults(ctx, results)
+}
+
+func rollingJob(j job, predecessor string) job {
+	key := replacement(j, &session.Session{ID: predecessor}).run.name
+	j.run.name = "rolling-" + strings.TrimPrefix(key, "replacement-")
+	return j
+}
+
+func (a *App) rollSlot(ctx context.Context, cfg composeSpec, st fleetState, l *launch, slot job, old *session.Session, all []*session.Session, result *outcome) error {
+	// Keep both slot records unlinked until start has passed the configured readiness check.
+	step, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	s, err := a.start(step, l)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("replacement launch or readiness failed: %w", err)
+	}
+	result.ID = s.ID
+	a.record(s, "started", nil)
+	if old.Backend != "ssh" && (old.Addr == s.Addr || old.Agent != "" && old.Agent == s.Agent && old.Backend == s.Backend && old.Provider == s.Provider) {
+		return fmt.Errorf("replacement and predecessor %s share a cloud machine identity", old.ID)
+	}
+	// Deleting the predecessor must not make earlier generations eligible again.
+	for _, member := range all {
+		if member.ID != old.ID && composeMember(slot, member) {
+			st.Retired[member.ID] = true
+		}
+	}
+	if err := a.saveFleetState(cfg, st); err != nil {
+		return fmt.Errorf("save rolling-update state: %w", err)
+	}
+	s.Labels = append(slices.Clone(s.Labels), "compose-replaces="+old.ID)
+	if err := a.Store.Save(s); err != nil {
+		return fmt.Errorf("record ready replacement: %w", err)
+	}
+	step, cancel = context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	removed := a.runFleet(step, []job{composeSessionJob(slot, old)}, "rm", nil, 1, false, nil)[0]
+	if removed.Code != 0 {
+		return fmt.Errorf("replacement ready, predecessor %s removal failed: %s", old.ID, removed.Output)
+	}
+	result.Output = "replacement ready, removed predecessor " + old.ID
+	return nil
+}

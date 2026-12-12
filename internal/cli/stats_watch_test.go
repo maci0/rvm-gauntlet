@@ -1,0 +1,149 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/sshtest"
+)
+
+func TestStatsWatchFallback(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux /proc telemetry")
+	}
+	a, s, out := streamCmdFixture(t)
+	if err := a.Store.SaveNew(s); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TERM", "xterm")
+	for _, json := range []bool{false, true} {
+		out.Reset()
+		a.json = json
+		ctx, cancel := context.WithCancel(t.Context())
+		a.Sleep = func(ctx context.Context, _ time.Duration) error {
+			cancel()
+			return ctx.Err()
+		}
+		err := a.stats(ctx, []string{"--watch", s.ID})
+		cancel()
+		want := "CPU "
+		if json {
+			want = `"cpu_percent":`
+		}
+		if !errors.Is(err, context.Canceled) || !strings.Contains(out.String(), want) || strings.Contains(out.String(), "\x1b") {
+			t.Fatalf("watch fallback (JSON %t): %q, %v", json, out, err)
+		}
+	}
+}
+
+func TestStatsWatchUsage(t *testing.T) {
+	var out bytes.Buffer
+	a := &App{Out: &out, Err: &out}
+	for _, args := range [][]string{
+		{"--watch", "--no-stream"},
+		{"--watch", "--all", "worker"},
+	} {
+		var usage usageError
+		if err := a.stats(t.Context(), args); !errors.As(err, &usage) {
+			t.Fatalf("stats %v: %v, want usage error", args, err)
+		}
+	}
+	if err := a.dispatch(t.Context(), []string{"stats", "--help"}); err != nil || !strings.Contains(out.String(), "--watch") {
+		t.Fatalf("stats help: %q, %v", &out, err)
+	}
+}
+
+func TestStatsWatchRefresh(t *testing.T) {
+	var out bytes.Buffer
+	a := &App{Out: &out}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rounds := 0
+	a.Sleep = func(ctx context.Context, _ time.Duration) error {
+		rounds++
+		if rounds == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	targets := func() ([]*session.Session, error) {
+		if rounds == 0 {
+			return nil, nil
+		}
+		return []*session.Session{{ID: "1207-150000", Addr: "invalid address", Transport: session.TransportSSH}}, nil
+	}
+	err := a.watchStats(ctx, targets, func() (int, int, error) { return 60, 3, nil })
+	output := out.String()
+	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(output, statsEnterScreen) ||
+		!strings.HasSuffix(output, statsLeaveScreen) || strings.Count(output, statsClearFrame) != 3 ||
+		!strings.Contains(output, "No saved sessions") || !strings.Contains(output, "1207-150000  stats unavailable") {
+		t.Fatalf("watch refresh: %q, %v", output, err)
+	}
+}
+
+func TestStatsWatchCancelDuringProbe(t *testing.T) {
+	client, server := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", client)
+	t.Setenv("SORTIE_SSH_KEY", filepath.Join(client, ".ssh", "id_ed25519"))
+	t.Setenv("SSH_AUTH_SOCK", "")
+	sshtest.Start(t, client, server)
+	knownHosts, err := os.ReadFile(filepath.Join(client, ".ssh", "known_hosts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, hostKey, _ := strings.Cut(strings.TrimSpace(string(knownHosts)), " ")
+
+	// Accept TCP and stall the SSH handshake until watch is canceled.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			defer conn.Close()
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err = conn.Read(make([]byte, 1)); err != nil {
+				return
+			}
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+			}
+		}
+	}()
+	var out bytes.Buffer
+	a := &App{Out: &out}
+	targets := func() ([]*session.Session, error) {
+		return []*session.Session{{ID: "1207-150000", Addr: listener.Addr().String(), Transport: session.TransportSSH, User: "tester",
+			HostKey: hostKey}}, nil
+	}
+	start := time.Now()
+	err = a.watchStats(ctx, targets, func() (int, int, error) { return 80, 3, nil })
+	if time.Since(start) >= 5*time.Second || !errors.Is(err, context.Canceled) || !strings.HasSuffix(out.String(), statsLeaveScreen) ||
+		strings.Contains(out.String(), "unavailable") {
+		t.Fatalf("watch cancellation: %q, %v", &out, err)
+	}
+}
+
+func TestStatsFrameBounds(t *testing.T) {
+	frame := statsFrame([]string{"1207-150000  CPU 20%", "1207-150001  CPU 50%"}, 15, 2)
+	if frame != statsClearFrame+"Sortie stats  "+"\r\n"+"1207-150000  C" {
+		t.Fatalf("clipped frame: %q", frame)
+	}
+}
