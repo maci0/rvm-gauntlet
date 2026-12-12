@@ -3,9 +3,8 @@
 Verified over SSH on 2026-12-12 with Linux arm64, an NVIDIA GB10, NVIDIA driver
 580.196.07, and Nomad 2.1.1. Each run used a temporary, unprivileged Nomad
 server and client bound to loopback. The only task was
-`/usr/bin/nvidia-smi --query-gpu=name,uuid --format=csv,noheader` via
-`raw_exec`. It ran no GPU compute and allocated no GPU memory. The vLLM
-container was left alone.
+a read-only `/usr/bin/nvidia-smi` query via `raw_exec`. It ran no GPU
+compute and allocated no GPU memory. The vLLM container was left alone.
 
 ## Stock NVIDIA plugin
 
@@ -28,9 +27,9 @@ SHA-256, and each locally built plugin's SHA-256 matched after SSH transfer.
 
 A separate cluster published the GPU name and UUID returned by the host's
 read-only query as `meta.gpu_name` and `meta.gpu_uuid`. The task group
-required equality on both fields. The task completed with exit code 0
-and reported the same GB10 UUID. The job had no
-device request and the allocation listed zero assigned devices.
+required equality on both fields. The task exited 0 and reported the same
+GB10 UUID. The job requested no device and the allocation listed zero
+assigned devices.
 
 ## Experimental device assignment
 
@@ -54,10 +53,36 @@ requesting one `nvidia/gpu` completed with exit code 0. The allocation's
 assigned device UUID matched both the node fingerprint and the task output.
 
 The health flag is the upstream plugin's default for fingerprinted devices.
-The stats RPC still fails on unsupported memory utilization. The test
-verified device assignment within the temporary cluster. `raw_exec` uses
-host device access, so the result provides no evidence of device access
+The test verified device assignment within the temporary cluster. `raw_exec`
+uses host device access, so the result provides no evidence of device access
 isolation or exclusive access relative to vLLM.
+
+### Experimental device statistics
+
+The stats path keeps measurements from successful NVML calls, skips optional
+metrics when NVML returns `ERROR_NOT_SUPPORTED`, and propagates other errors.
+Unsupported metrics are absent from the API, including the memory summary
+when framebuffer usage or capacity is unavailable. Real zero readings are
+preserved. Power draw is converted from milliwatts to whole watts and
+reported without a maximum-power denominator.
+
+The [Nomad client stats API](https://developer.hashicorp.com/nomad/api-docs/client#read-stats)
+returned these GB10 values in `DeviceStats` at 08:48:04 UTC. Its device key
+matched the fingerprint and the assigned device.
+
+| API metric | Value |
+| --- | ---: |
+| Temperature | 48 °C |
+| Power usage | 13 W |
+| GPU utilization | 0% |
+| Memory utilization (bandwidth) | 0% |
+| Encoder utilization | 0% |
+| Decoder utilization | 0% |
+
+Framebuffer memory state, BAR1 buffer state, and the three ECC counters were
+absent. The scheduled read-only query exited 0 and reported 48 °C, 13.26 W,
+and 0% GPU utilization. The patched upstream `go test -mod=readonly ./...`
+suite passed.
 
 The agents were stopped and temporary binaries, configurations, and state
 were removed. No persistent plugin installation or host setup changes were

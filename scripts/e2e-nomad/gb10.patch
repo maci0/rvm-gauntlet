@@ -1,5 +1,5 @@
 diff --git a/nvml/driver_linux.go b/nvml/driver_linux.go
-index 0006deb..042b785 100644
+index 0006deb..5f3cb85 100644
 --- a/nvml/driver_linux.go
 +++ b/nvml/driver_linux.go
 @@ -125 +125,5 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
@@ -38,3 +38,551 @@ index 0006deb..042b785 100644
 @@ -226 +235 @@ func (n *nvmlDriver) DeviceInfoByUUID(uuid string) (*DeviceInfo, error) {
 -		MemoryClockMHz:     &memClockU,
 +		MemoryClockMHz:     memClockU,
+@@ -251,0 +261 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
++	status := &DeviceStatus{}
+@@ -253 +263,4 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	if code != nvml.SUCCESS {
++	if code == nvml.SUCCESS {
++		used := bytesToMegabytes(mem.Used)
++		status.UsedMemoryMiB = &used
++	} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -256 +268,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	memUsedU := bytesToMegabytes(mem.Used)
+@@ -259 +271,4 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	if code != nvml.SUCCESS {
++	if code == nvml.SUCCESS {
++		used := bytesToMegabytes(bar.Bar1Used)
++		status.BAR1UsedMiB = &used
++	} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -262 +276,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	barUsed := bytesToMegabytes(bar.Bar1Used)
+@@ -274,4 +287,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	// MIG devices don't have temperature, power usage or utilization properties
+-	// so just nil them out.
+-	utzGPU, utzMem, utzEncU, utzDecU := uint(0), uint(0), uint(0), uint(0)
+-	powerU, tempU := uint(0), uint(0)
+@@ -280 +290,4 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		if code != nvml.SUCCESS {
++		if code == nvml.SUCCESS {
++			gpu, memory := uint(utz.Gpu), uint(utz.Memory)
++			status.GPUUtilization, status.MemoryUtilization = &gpu, &memory
++		} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -283,2 +295,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		utzGPU = uint(utz.Gpu)
+-		utzMem = uint(utz.Memory)
+@@ -286,2 +297,5 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		utzEnc, _, code := nvml.DeviceGetEncoderUtilization(device)
+-		if code != nvml.SUCCESS {
++		encoder, _, code := nvml.DeviceGetEncoderUtilization(device)
++		if code == nvml.SUCCESS {
++			value := uint(encoder)
++			status.EncoderUtilization = &value
++		} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -290 +303,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		utzEncU = uint(utzEnc)
+@@ -292,2 +305,5 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		utzDec, _, code := nvml.Device.GetDecoderUtilization(device)
+-		if code != nvml.SUCCESS {
++		decoder, _, code := nvml.Device.GetDecoderUtilization(device)
++		if code == nvml.SUCCESS {
++			value := uint(decoder)
++			status.DecoderUtilization = &value
++		} else if code != nvml.ERROR_NOT_SUPPORTED {
+@@ -296 +311,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		utzDecU = uint(utzDec)
+@@ -299,6 +314,5 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		if code != nvml.SUCCESS {
+-			if code == nvml.ERROR_NOT_SUPPORTED {
+-				temp = 0
+-			} else {
+-				return nil, nil, decode("failed to get device temperature", code)
+-			}
++		if code == nvml.SUCCESS {
++			value := uint(temp)
++			status.TemperatureC = &value
++		} else if code != nvml.ERROR_NOT_SUPPORTED {
++			return nil, nil, decode("failed to get device temperature", code)
+@@ -306 +319,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		tempU = uint(temp)
+@@ -309,6 +322,5 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		if code != nvml.SUCCESS {
+-			if code == nvml.ERROR_NOT_SUPPORTED {
+-				power = 0
+-			} else {
+-				return nil, nil, decode("failed to get device power usage", code)
+-			}
++		if code == nvml.SUCCESS {
++			watts := uint(power) / 1000
++			status.PowerUsageW = &watts
++		} else if code != nvml.ERROR_NOT_SUPPORTED {
++			return nil, nil, decode("failed to get device power usage", code)
+@@ -316 +327,0 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-		powerU = uint(power)
+@@ -320,6 +331,7 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	if code != nvml.SUCCESS {
+-		if code == nvml.ERROR_NOT_SUPPORTED {
+-			ecc = nvml.EccErrorCounts{}
+-		} else {
+-			return nil, nil, decode("failed to get device ecc error counts", code)
+-		}
++	if code == nvml.SUCCESS {
++		status.ECCErrorsDevice = &ecc.DeviceMemory
++		status.ECCErrorsL1Cache = &ecc.L1Cache
++		status.ECCErrorsL2Cache = &ecc.L2Cache
++		status.ECCErrorsRegisterFile = &ecc.RegisterFile
++	} else if code != nvml.ERROR_NOT_SUPPORTED {
++		return nil, nil, decode("failed to get device ecc error counts", code)
+@@ -328,14 +340 @@ func (n *nvmlDriver) DeviceInfoAndStatusByUUID(uuid string) (*DeviceInfo, *Devic
+-	return di, &DeviceStatus{
+-		TemperatureC:          &tempU,
+-		GPUUtilization:        &utzGPU,
+-		MemoryUtilization:     &utzMem,
+-		EncoderUtilization:    &utzEncU,
+-		DecoderUtilization:    &utzDecU,
+-		UsedMemoryMiB:         &memUsedU,
+-		PowerUsageW:           &powerU,
+-		BAR1UsedMiB:           &barUsed,
+-		ECCErrorsDevice:       &ecc.DeviceMemory,
+-		ECCErrorsL1Cache:      &ecc.L1Cache,
+-		ECCErrorsL2Cache:      &ecc.L2Cache,
+-		ECCErrorsRegisterFile: &ecc.RegisterFile,
+-	}, nil
++	return di, status, nil
+diff --git a/stats.go b/stats.go
+index 2b6811a..090ad71 100644
+--- a/stats.go
++++ b/stats.go
+@@ -18,4 +18,3 @@ const (
+-	PowerUsageAttr = "Power usage"
+-	PowerUsageUnit = "W"
+-	PowerUsageDesc = "Power usage for this GPU in watts and " +
+-		"its associated circuitry (e.g. memory) / Maximum GPU Power"
++	PowerUsageAttr     = "Power usage"
++	PowerUsageUnit     = "W"
++	PowerUsageDesc     = "Power usage for this GPU and its associated circuitry (e.g. memory)"
+@@ -140,4 +138,0 @@ func (d *NvidiaDevice) writeStatsToChannel(stats chan<- *device.StatsResponse, t
+-func newNotAvailableDeviceStats(unit, desc string) *structs.StatValue {
+-	return &structs.StatValue{Unit: unit, Desc: desc, StringVal: pointer.Of(notAvailable)}
+-}
+-
+@@ -163,24 +158,6 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-	// nvml.StatsData holds pointers to values that can be nil
+-	// In case they are nil return stats with 'notAvailable' constant
+-	var (
+-		powerUsageStat         *structs.StatValue
+-		GPUUtilizationStat     *structs.StatValue
+-		memoryUtilizationStat  *structs.StatValue
+-		encoderUtilizationStat *structs.StatValue
+-		decoderUtilizationStat *structs.StatValue
+-		temperatureStat        *structs.StatValue
+-		memoryStateStat        *structs.StatValue
+-		BAR1StateStat          *structs.StatValue
+-		ECCErrorsL1CacheStat   *structs.StatValue
+-		ECCErrorsL2CacheStat   *structs.StatValue
+-		ECCErrorsDeviceStat    *structs.StatValue
+-	)
+-
+-	if statsItem.PowerUsageW == nil || statsItem.PowerW == nil {
+-		powerUsageStat = newNotAvailableDeviceStats(PowerUsageUnit, PowerUsageDesc)
+-	} else {
+-		powerUsageStat = &structs.StatValue{
+-			Unit:              PowerUsageUnit,
+-			Desc:              PowerUsageDesc,
+-			IntNumeratorVal:   pointer.Of(int64(*statsItem.PowerUsageW)),
+-			IntDenominatorVal: uintToInt64Ptr(statsItem.PowerW),
++	attributes := make(map[string]*structs.StatValue)
++	if statsItem.PowerUsageW != nil {
++		attributes[PowerUsageAttr] = &structs.StatValue{
++			Unit:            PowerUsageUnit,
++			Desc:            PowerUsageDesc,
++			IntNumeratorVal: pointer.Of(int64(*statsItem.PowerUsageW)),
+@@ -189,5 +166,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.GPUUtilization == nil {
+-		GPUUtilizationStat = newNotAvailableDeviceStats(GPUUtilizationUnit, GPUUtilizationDesc)
+-	} else {
+-		GPUUtilizationStat = &structs.StatValue{
++	if statsItem.GPUUtilization != nil {
++		attributes[GPUUtilizationAttr] = &structs.StatValue{
+@@ -199,5 +173,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.MemoryUtilization == nil {
+-		memoryUtilizationStat = newNotAvailableDeviceStats(MemoryUtilizationUnit, MemoryUtilizationDesc)
+-	} else {
+-		memoryUtilizationStat = &structs.StatValue{
++	if statsItem.MemoryUtilization != nil {
++		attributes[MemoryUtilizationAttr] = &structs.StatValue{
+@@ -209,5 +180,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.EncoderUtilization == nil {
+-		encoderUtilizationStat = newNotAvailableDeviceStats(EncoderUtilizationUnit, EncoderUtilizationDesc)
+-	} else {
+-		encoderUtilizationStat = &structs.StatValue{
++	if statsItem.EncoderUtilization != nil {
++		attributes[EncoderUtilizationAttr] = &structs.StatValue{
+@@ -219,5 +187,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.DecoderUtilization == nil {
+-		decoderUtilizationStat = newNotAvailableDeviceStats(DecoderUtilizationUnit, DecoderUtilizationDesc)
+-	} else {
+-		decoderUtilizationStat = &structs.StatValue{
++	if statsItem.DecoderUtilization != nil {
++		attributes[DecoderUtilizationAttr] = &structs.StatValue{
+@@ -229,5 +194,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.TemperatureC == nil {
+-		temperatureStat = newNotAvailableDeviceStats(TemperatureUnit, TemperatureDesc)
+-	} else {
+-		temperatureStat = &structs.StatValue{
++	if statsItem.TemperatureC != nil {
++		attributes[TemperatureAttr] = &structs.StatValue{
+@@ -239,5 +201,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.UsedMemoryMiB == nil || statsItem.MemoryMiB == nil {
+-		memoryStateStat = newNotAvailableDeviceStats(MemoryStateUnit, MemoryStateDesc)
+-	} else {
+-		memoryStateStat = &structs.StatValue{
++	if statsItem.UsedMemoryMiB != nil && statsItem.MemoryMiB != nil {
++		attributes[MemoryStateAttr] = &structs.StatValue{
+@@ -250,5 +209,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.BAR1UsedMiB == nil || statsItem.BAR1MiB == nil {
+-		BAR1StateStat = newNotAvailableDeviceStats(BAR1StateUnit, BAR1StateDesc)
+-	} else {
+-		BAR1StateStat = &structs.StatValue{
++	if statsItem.BAR1UsedMiB != nil && statsItem.BAR1MiB != nil {
++		attributes[BAR1StateAttr] = &structs.StatValue{
+@@ -261,5 +217,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.ECCErrorsL1Cache == nil {
+-		ECCErrorsL1CacheStat = newNotAvailableDeviceStats(ECCErrorsL1CacheUnit, ECCErrorsL1CacheDesc)
+-	} else {
+-		ECCErrorsL1CacheStat = &structs.StatValue{
++	if statsItem.ECCErrorsL1Cache != nil {
++		attributes[ECCErrorsL1CacheAttr] = &structs.StatValue{
+@@ -271,5 +224,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.ECCErrorsL2Cache == nil {
+-		ECCErrorsL2CacheStat = newNotAvailableDeviceStats(ECCErrorsL2CacheUnit, ECCErrorsL2CacheDesc)
+-	} else {
+-		ECCErrorsL2CacheStat = &structs.StatValue{
++	if statsItem.ECCErrorsL2Cache != nil {
++		attributes[ECCErrorsL2CacheAttr] = &structs.StatValue{
+@@ -281,5 +231,2 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-
+-	if statsItem.ECCErrorsDevice == nil {
+-		ECCErrorsDeviceStat = newNotAvailableDeviceStats(ECCErrorsDeviceUnit, ECCErrorsDeviceDesc)
+-	} else {
+-		ECCErrorsDeviceStat = &structs.StatValue{
++	if statsItem.ECCErrorsDevice != nil {
++		attributes[ECCErrorsDeviceAttr] = &structs.StatValue{
+@@ -292 +239 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-		Summary: memoryStateStat,
++		Summary: attributes[MemoryStateAttr],
+@@ -294,13 +241 @@ func statsForItem(statsItem *nvml.StatsData, timestamp time.Time) *device.Device
+-			Attributes: map[string]*structs.StatValue{
+-				PowerUsageAttr:         powerUsageStat,
+-				GPUUtilizationAttr:     GPUUtilizationStat,
+-				MemoryUtilizationAttr:  memoryUtilizationStat,
+-				EncoderUtilizationAttr: encoderUtilizationStat,
+-				DecoderUtilizationAttr: decoderUtilizationStat,
+-				TemperatureAttr:        temperatureStat,
+-				MemoryStateAttr:        memoryStateStat,
+-				BAR1StateAttr:          BAR1StateStat,
+-				ECCErrorsL1CacheAttr:   ECCErrorsL1CacheStat,
+-				ECCErrorsL2CacheAttr:   ECCErrorsL2CacheStat,
+-				ECCErrorsDeviceAttr:    ECCErrorsDeviceStat,
+-			},
++			Attributes: attributes,
+diff --git a/stats_test.go b/stats_test.go
+index ef56e31..be25957 100644
+--- a/stats_test.go
++++ b/stats_test.go
+@@ -461,4 +461,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -555,5 +553,0 @@ func TestStatsForItem(t *testing.T) {
+-						PowerUsageAttr: {
+-							Unit:      PowerUsageUnit,
+-							Desc:      PowerUsageDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -650,3 +644,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:      PowerUsageUnit,
+-							Desc:      PowerUsageDesc,
+-							StringVal: pointer.Of(notAvailable),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -744,9 +738,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
+-						},
+-						GPUUtilizationAttr: {
+-							Unit:      GPUUtilizationUnit,
+-							Desc:      GPUUtilizationDesc,
+-							StringVal: pointer.Of(notAvailable),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -839,4 +827,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -849,5 +835,0 @@ func TestStatsForItem(t *testing.T) {
+-						MemoryUtilizationAttr: {
+-							Unit:      MemoryUtilizationUnit,
+-							Desc:      MemoryUtilizationDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -934,4 +916,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -949,5 +929,0 @@ func TestStatsForItem(t *testing.T) {
+-						EncoderUtilizationAttr: {
+-							Unit:      EncoderUtilizationUnit,
+-							Desc:      EncoderUtilizationDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1029,4 +1005,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1049,5 +1023,0 @@ func TestStatsForItem(t *testing.T) {
+-						DecoderUtilizationAttr: {
+-							Unit:      DecoderUtilizationUnit,
+-							Desc:      DecoderUtilizationDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1124,4 +1094,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1149,5 +1117,0 @@ func TestStatsForItem(t *testing.T) {
+-						TemperatureAttr: {
+-							Unit:      TemperatureUnit,
+-							Desc:      TemperatureDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1210,5 +1173,0 @@ func TestStatsForItem(t *testing.T) {
+-				Summary: &structs.StatValue{
+-					Unit:      MemoryStateUnit,
+-					Desc:      MemoryStateDesc,
+-					StringVal: pointer.Of(notAvailable),
+-				},
+@@ -1218,4 +1177,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1248,5 +1205,0 @@ func TestStatsForItem(t *testing.T) {
+-						MemoryStateAttr: {
+-							Unit:      MemoryStateUnit,
+-							Desc:      MemoryStateDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1303,5 +1255,0 @@ func TestStatsForItem(t *testing.T) {
+-				Summary: &structs.StatValue{
+-					Unit:      MemoryStateUnit,
+-					Desc:      MemoryStateDesc,
+-					StringVal: pointer.Of(notAvailable),
+-				},
+@@ -1311,4 +1259,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1341,5 +1287,0 @@ func TestStatsForItem(t *testing.T) {
+-						MemoryStateAttr: {
+-							Unit:      MemoryStateUnit,
+-							Desc:      MemoryStateDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1405,4 +1347,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1441,5 +1381,0 @@ func TestStatsForItem(t *testing.T) {
+-						BAR1StateAttr: {
+-							Unit:      BAR1StateUnit,
+-							Desc:      BAR1StateDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1499,4 +1435,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1535,5 +1469,0 @@ func TestStatsForItem(t *testing.T) {
+-						BAR1StateAttr: {
+-							Unit:      BAR1StateUnit,
+-							Desc:      BAR1StateDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1593,4 +1523,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1635,5 +1563,0 @@ func TestStatsForItem(t *testing.T) {
+-						ECCErrorsL1CacheAttr: {
+-							Unit:      ECCErrorsL1CacheUnit,
+-							Desc:      ECCErrorsL1CacheDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1688,4 +1612,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1735,5 +1657,0 @@ func TestStatsForItem(t *testing.T) {
+-						ECCErrorsL2CacheAttr: {
+-							Unit:      ECCErrorsL2CacheUnit,
+-							Desc:      ECCErrorsL2CacheDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1783,4 +1701,3 @@ func TestStatsForItem(t *testing.T) {
+-							Unit:              PowerUsageUnit,
+-							Desc:              PowerUsageDesc,
+-							IntNumeratorVal:   pointer.Of(int64(1)),
+-							IntDenominatorVal: pointer.Of(int64(1)),
++							Unit:            PowerUsageUnit,
++							Desc:            PowerUsageDesc,
++							IntNumeratorVal: pointer.Of(int64(1)),
+@@ -1835,5 +1751,0 @@ func TestStatsForItem(t *testing.T) {
+-						ECCErrorsDeviceAttr: {
+-							Unit:      ECCErrorsDeviceUnit,
+-							Desc:      ECCErrorsDeviceDesc,
+-							StringVal: pointer.Of(notAvailable),
+-						},
+@@ -1940,4 +1852,3 @@ func TestStatsForGroup(t *testing.T) {
+-									Unit:              PowerUsageUnit,
+-									Desc:              PowerUsageDesc,
+-									IntNumeratorVal:   pointer.Of(int64(1)),
+-									IntDenominatorVal: pointer.Of(int64(1)),
++									Unit:            PowerUsageUnit,
++									Desc:            PowerUsageDesc,
++									IntNumeratorVal: pointer.Of(int64(1)),
+@@ -2011,4 +1922,3 @@ func TestStatsForGroup(t *testing.T) {
+-									Unit:              PowerUsageUnit,
+-									Desc:              PowerUsageDesc,
+-									IntNumeratorVal:   pointer.Of(int64(2)),
+-									IntDenominatorVal: pointer.Of(int64(2)),
++									Unit:            PowerUsageUnit,
++									Desc:            PowerUsageDesc,
++									IntNumeratorVal: pointer.Of(int64(2)),
+@@ -2082,4 +1992,3 @@ func TestStatsForGroup(t *testing.T) {
+-									Unit:              PowerUsageUnit,
+-									Desc:              PowerUsageDesc,
+-									IntNumeratorVal:   pointer.Of(int64(3)),
+-									IntDenominatorVal: pointer.Of(int64(3)),
++									Unit:            PowerUsageUnit,
++									Desc:            PowerUsageDesc,
++									IntNumeratorVal: pointer.Of(int64(3)),
+@@ -2264,4 +2173,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(1)),
+-											IntDenominatorVal: pointer.Of(int64(1)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(1)),
+@@ -2342,4 +2250,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(2)),
+-											IntDenominatorVal: pointer.Of(int64(2)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(2)),
+@@ -2420,4 +2327,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(3)),
+-											IntDenominatorVal: pointer.Of(int64(3)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(3)),
+@@ -2578,4 +2484,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(1)),
+-											IntDenominatorVal: pointer.Of(int64(1)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(1)),
+@@ -2656,4 +2561,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(3)),
+-											IntDenominatorVal: pointer.Of(int64(3)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(3)),
+@@ -2727,4 +2631,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(2)),
+-											IntDenominatorVal: pointer.Of(int64(2)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(2)),
+@@ -2884,4 +2787,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(1)),
+-											IntDenominatorVal: pointer.Of(int64(1)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(1)),
+@@ -2962,4 +2864,3 @@ func TestWriteStatsToChannel(t *testing.T) {
+-											Unit:              PowerUsageUnit,
+-											Desc:              PowerUsageDesc,
+-											IntNumeratorVal:   pointer.Of(int64(2)),
+-											IntDenominatorVal: pointer.Of(int64(2)),
++											Unit:            PowerUsageUnit,
++											Desc:            PowerUsageDesc,
++											IntNumeratorVal: pointer.Of(int64(2)),
