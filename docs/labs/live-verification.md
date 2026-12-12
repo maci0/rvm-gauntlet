@@ -8,7 +8,7 @@ The [live matrix](../testing/README.md) used the working-tree CLI and isolated s
 | SSH to localhost | FFmpeg used Vulkan on an AMD Radeon RX 7900 XTX to scale 120 frames from 1280×720 to 640×360. It exited 0 and Sortie removed the session. |
 | Antigravity with ntfy | The agent declined SSH setup. Interrupting the launch triggered rollback. The local tmux session and saved record were gone. Remote termination was not independently verified. |
 
-GitRef requires a private origin. This checkout uses a public repository. The launcher lacked Tailscale and an external provider executable.
+GitRef requires a private origin. This checkout uses a public repository. The launcher lacked Tailscale and an external provider executable. A separate private GitHub repository accepted a temporary ref with a synthetic address. Sortie read its commit message and deleted the ref. A second API check found zero matching refs. This exercised the launcher side only.
 
 ## Reboot recovery
 
