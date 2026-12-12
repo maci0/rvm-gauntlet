@@ -52,6 +52,8 @@ Replica names gain a one-based suffix. Batches select an exact label, run at mos
 
 ## Compose
 
+![compose up -d launches labeled replicas from sortie.yaml. compose wait downloads declared outputs and records a SHA-256 receipt. compose down removes a session with declared downloads only when that receipt matches the local outputs.](../assets/diagrams/fleet-compose.svg)
+
 Save a trusted manifest as `sortie.yaml`. Paths resolve from the invoking directory. Review a manifest before use because it can launch scripts and upload files.
 
 ```yaml

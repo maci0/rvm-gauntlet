@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="208" viewBox="0 0 960 208" role="img" aria-labelledby="title desc">
+<title id="title">Compose lifecycle</title>
+<desc id="desc">compose up -d launches labeled replicas from sortie.yaml; compose wait downloads declared outputs and records a SHA-256 receipt; compose down removes sessions only while the receipt matches the local outputs.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="208" rx="20" fill="url(#sky)"/>
+<rect width="960" height="208" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<circle cx="120.0" cy="86" r="43" fill="#68bdff" opacity=".08"/>
+<rect x="86.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#68bdff" stroke-opacity="0.9"/>
+<g transform="translate(100.5 66.5) scale(1.21875)">
+<path d="M7 3h13l6 6v20H7zM19 4v7h6M12 16h9m-9 5h7" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="120.0" y="155" font-size="20" font-weight="700" fill="#68bdff" text-anchor="middle">sortie.yaml</text>
+<text x="120.0" y="181" font-size="16" font-weight="500" fill="#d4dfef" text-anchor="middle">Services, replicas</text>
+<path d="M168.0 86L312.0 86" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(312.0 86) rotate(0)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="240.0" y="70" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">compose up -d</text>
+<circle cx="360.0" cy="86" r="43" fill="#52e3b1" opacity=".08"/>
+<rect x="326.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#52e3b1" stroke-opacity="0.9"/>
+<g transform="translate(340.5 66.5) scale(1.21875)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="360.0" y="155" font-size="20" font-weight="700" fill="#52e3b1" text-anchor="middle">Labeled replicas</text>
+<text x="360.0" y="181" font-size="16" font-weight="500" fill="#d4dfef" text-anchor="middle">Detached, kept</text>
+<path d="M408.0 86L552.0 86" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(552.0 86) rotate(0)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="480.0" y="51" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">compose wait:</text>
+<text x="480.0" y="70" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">download outputs</text>
+<circle cx="600.0" cy="86" r="43" fill="#68bdff" opacity=".08"/>
+<rect x="566.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#68bdff" stroke-opacity="0.9"/>
+<g transform="translate(580.5 66.5) scale(1.21875)">
+<path d="M3 8h10l3 3h13v15H3zM11 19l3 3 6-6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="600.0" y="155" font-size="20" font-weight="700" fill="#68bdff" text-anchor="middle">Local outputs</text>
+<text x="600.0" y="181" font-size="16" font-weight="500" fill="#d4dfef" text-anchor="middle">SHA-256 receipt</text>
+<path d="M648.0 86L792.0 86" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(792.0 86) rotate(0)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="720.0" y="51" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">compose down</text>
+<text x="720.0" y="70" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">checks receipt</text>
+<circle cx="840.0" cy="86" r="43" fill="#ffc16a" opacity=".08"/>
+<rect x="806.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#ffc16a" stroke-opacity="0.9"/>
+<g transform="translate(820.5 66.5) scale(1.21875)">
+<path d="M6 9h20M13 9V5h6v4M8 9l1.5 18h13L24 9M14 14v8m4-8v8" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="840.0" y="155" font-size="20" font-weight="700" fill="#ffc16a" text-anchor="middle">Sessions removed</text>
+<text x="840.0" y="181" font-size="16" font-weight="500" fill="#d4dfef" text-anchor="middle">Needs a matching receipt</text>
+</g>
+</svg>
