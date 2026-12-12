@@ -40,6 +40,7 @@ Diagram colors: blue for the launcher, amber for outside services and storage, g
 - [Grok CNI performance](labs/grok-cni-performance.md)
 - [Grok relay and userspace networking](labs/grok-relay-and-userspace.md)
 - [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
+- [Grok dashboard API](labs/grok-dashboard-api.md): dashboard routes and which the grok CLI login reaches
 - [Rendezvous providers](rendezvous/README.md): how a cloud VM reports its address (ntfy, gitref)
 - [Address discovery without ntfy, and profile end-to-end runs](labs/address-discovery-and-profile-e2e.md)
 
