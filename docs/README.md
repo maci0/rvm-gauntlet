@@ -13,7 +13,7 @@ flowchart LR
     class host,run machine
 ```
 
-Diagram colors: blue for the launcher, amber for outside services and storage, green for the remote machine and what runs on it.
+Diagram colors: blue for the launcher, amber for outside services and storage, green for the remote machine and what runs on it. Command flowcharts ([launch](architecture.md), [`rm`](recovery.md)) use blue for steps, amber for decisions, red for refusals and dropped work, green for the end state.
 
 ## Backends · where it runs
 

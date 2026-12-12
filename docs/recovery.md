@@ -17,6 +17,37 @@ Sortie owns only local durable state. It has no database, queue or object store 
 | Cloud-prompt tailcat state (`tc.private.json`, `tc.log`, `posted` marker, `tc.pid`) | `/tmp/sortie-tailcat-XXXXXX/` on the cloud VM, reached through the `/tmp/sortie-tailcat-<topic>.current` symlink a later run reuses | Ephemeral by design: the fixed-region key (synced right after `genkey`, so a VM crash cannot roll it back to absent and mint a fresh address under the recorded one) keeps the tailcat address stable across server restarts on that VM only. It does not survive VM recycling, and no backup restores a live cloud VM from it (see Laptop loss) |
 | agy trust entries | `~/.gemini/antigravity-cli/settings.json` | Written by sortie (fsynced temp+rename) but owned by agy; re-created on the next launch if lost. Not sortie state to back up |
 
+`rm` saves the run log and any dropped-work record locally before it wipes the machine; without `--force`, a failed step refuses and removes nothing:
+
+```mermaid
+flowchart TD
+  A["sortie rm ID"] --> B{"Machine reachable over SSH?"}
+  B -->|"no, without --force"| X["Refuse · nothing removed"]
+  B -->|"no, --force"| D1["Record unreachable: in logs/ID.dropped"]
+  B -->|yes| C{"~/.sortie/ID still on machine?"}
+  C -->|"no: an earlier rm wiped it"| R
+  C -->|yes| S["Stop the run · save run.log to logs/ID.log"]
+  S -. "stop or save fails, without --force" .-> X
+  S --> G{"Gauntlet checkout?"}
+  G -->|no| W
+  G -->|yes| K{"Work neither on GitHub nor pulled?"}
+  K -->|none| W
+  K -->|"found or check failed, without --force"| X
+  K -->|"found or check failed, --force"| D2["Record SHAs or unchecked: in logs/ID.dropped"]
+  D2 --> W["Wipe ~/.sortie/ID on the machine"]
+  W --> R["Release the machine"]
+  D1 --> R
+  R --> F["Delete deploy key (gauntlet) and session file"]
+  classDef setup fill:#eff6ff,stroke:#4f78b4,color:#162b4a
+  classDef choice fill:#fff4dc,stroke:#ac7626,color:#412d10
+  classDef danger fill:#fff1ef,stroke:#b45d53,color:#5e2722
+  classDef success fill:#e6f5ec,stroke:#448263,color:#15392a
+  class A,S,W,R setup
+  class B,C,G,K choice
+  class X,D1,D2 danger
+  class F success
+```
+
 RPO/RTO (sortie has no backup job of its own to schedule):
 
 - **RPO, local state:** zero for acked session records: every save is
