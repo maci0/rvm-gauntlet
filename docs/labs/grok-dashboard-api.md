@@ -287,4 +287,14 @@ Every API route the Grok dashboard (`grok.com/dashboard`) can call, and whether 
 - **Environment builds** (`TriggerEnvironmentBuild`, `GetEnvironmentActiveBuild`, `ListEnvironmentBuilds`, `CancelEnvironmentBuild`, build settings): sortie could rebuild the environment after writing its install command, so the tarball cache is ready before the next VM.
 - **Keyrings** (`CreateKeyring`, `CreateKeyringSecret`, grants): shareable secret sets; all served on `BackgroundComposerService`.
 - **Private worker pools** (`ListPrivateWorkerPools`, `ListPrivateWorkers`, `RegisterPrivateWorkerPool`): run Grok agents on your own machines.
-- **`dashboard/cloud-agent-tailscale`**: a Tailscale setting for cloud agents; not on api2, request not captured yet. Capture from the dashboard page that uses it before relying on it.
+- **Tailscale** (see below): team-only; the documented Cloud Agents path is the one `--rendezvous=tailnet` already uses.
+
+## Tailscale
+
+Read from the dashboard scripts and `dashboard/integrations/tailscale`, 2026-12-12:
+
+- **Company tailnet** ("Company tailnets for Grok Bot and Cloud Agents"): a team private network. `factory/create-private-network` with `{"privateNetwork":{"displayName","config":{"tailscale":{"tailnetName","advertiseTag","authKey":{"key"}}}}}` (or `"oauthClient":{"clientId","clientSecret"}` in place of `authKey`) and the team ID header; `update-` (with `updateMask`), `delete-` (`{"name"}`) and `list-private-networks` (`{"pageSize","pageToken"}`) complete it. On this account (no team) the page shows "Tailscale connections are added for a team"; nothing was created, since making a team changes the account.
+- **`dashboard/cloud-agent-tailscale`**: per-member sign-in to that company tailnet. `{"statusOnly":true}` lists `statuses[]` (`serverIdentifier` `tailscale_company--<MagicDNS suffix>`, `requiresAuth`, `error`, `authUrl`); `{"serverIdentifiers":[id]}` starts a Tailscale OAuth sign-in and returns its `authUrl`. Returned `{}` here.
+- **Cloud Agents docs** ([vpn](https://docs.grok.com/build/agents-window/cloud-agent/vpn)): the VM runs `tailscaled --tun=userspace-networking` from the environment's scripts and then `tailscale up`; default networking mode does not work. They cover reaching tailnet services from the VM and say nothing about reaching the VM from the tailnet, auth keys, or team requirements. The [Grok Bot page](https://docs.grok.com/grok-bot/private-networks) says the company tailnet needs a Tailscale plan with custom node attributes and is "not the Cloud Agents setup".
+
+`--rendezvous=tailnet` (userspace `tailscaled`, `TS_AUTHKEY` runtime secret) matches the documented Cloud Agents path and needs no team.
