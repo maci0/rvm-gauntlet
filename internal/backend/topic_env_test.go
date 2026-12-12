@@ -23,7 +23,7 @@ func TestProvisionCloudTopicReader(t *testing.T) {
 	seeded := bytes.NewReader(bytes.Repeat([]byte{0x01}, 16))
 	s := &session.Session{ID: "1207-150000"}
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
-		Notify: ntfy.Default(), Log: &bytes.Buffer{}, TopicReader: seeded}
+		Rendezvous: NtfyRendezvous{ntfy.Default()}, Log: &bytes.Buffer{}, TopicReader: seeded}
 	// Cancelled ctx: the prompt is captured, then WaitAddress (no VM posts) aborts
 	// instead of polling 10m.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -36,7 +36,7 @@ func TestProvisionCloudTopicReader(t *testing.T) {
 	// Nil reader: prompt still carries a well-formed random topic.
 	prompt = ""
 	s2 := &session.Session{ID: "1207-150000"}
-	env2 := Env{PubKey: env.PubKey, Notify: ntfy.Default(), Log: &bytes.Buffer{}}
+	env2 := Env{PubKey: env.PubKey, Rendezvous: NtfyRendezvous{ntfy.Default()}, Log: &bytes.Buffer{}}
 	_ = provisionCloud(ctx, grok{}, s2, env2, 540, launch)
 	if !strings.Contains(prompt, "https://ntfy.sh/sortie-") {
 		t.Errorf("nil-reader prompt lacks crypto topic:\n%s", prompt)

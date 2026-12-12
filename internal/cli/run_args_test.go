@@ -128,3 +128,30 @@ func TestUpRemoved(t *testing.T) {
 		}
 	}
 }
+
+// TestRunRendezvousFlag: --rendezvous takes ntfy (the default, recorded as "") or gitref, refuses
+// any other name, and is refused for backends whose machine reports its own address.
+func TestRunRendezvousFlag(t *testing.T) {
+	t.Setenv("SORTIE_BACKEND", "")
+	for _, tc := range []struct {
+		args    []string
+		want    string
+		wantErr string
+	}{
+		{[]string{"--rendezvous=gitref", "shell"}, "gitref", ""},
+		{[]string{"--rendezvous", "ntfy", "shell"}, "", ""},
+		{[]string{"--rendezvous=carrier-pigeon", "shell"}, "", "not ntfy or gitref"},
+		{[]string{"--backend=ssh", "--host=h", "--rendezvous=gitref", "shell"}, "", "for cloud backends"},
+	} {
+		f, err := parseRunFlags(tc.args)
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("%q: err = %v, want %q", tc.args, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil || f.rendezvous != tc.want {
+			t.Errorf("%q: rendezvous = %q, %v; want %q", tc.args, f.rendezvous, err, tc.want)
+		}
+	}
+}

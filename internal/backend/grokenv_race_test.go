@@ -70,7 +70,7 @@ func TestBootTailcatRestoreKeepsPeerTerminal(t *testing.T) {
 	fakeGrokEnvServer(t, `{"install":"make deps"}`)
 	ctx := context.Background()
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
-		Notify: &ntfy.Client{Base: "https://ntfy.sh/"}}
+		Rendezvous: NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}}
 	sess := func(id, topic string) *session.Session {
 		return &session.Session{ID: id, Backend: "grok", Repo: "o/r", Dir: t.TempDir(), Topic: topic}
 	}

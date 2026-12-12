@@ -54,7 +54,7 @@ func TestGrokBootWarningRedactsLog(t *testing.T) {
 	env := Env{
 		PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		Log:    log, BootTailcat: func() bool { return true },
-		Notify: &ntfy.Client{Base: ntfySrv.URL + "/", HTTP: ntfySrv.Client(), PollEvery: time.Millisecond},
+		Rendezvous: NtfyRendezvous{&ntfy.Client{Base: ntfySrv.URL + "/", HTTP: ntfySrv.Client(), PollEvery: time.Millisecond}},
 	}
 	_ = (grok{}).Provision(context.Background(), s, env)
 	got := log.String()

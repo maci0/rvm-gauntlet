@@ -149,7 +149,7 @@ func provisionNoAddress(t *testing.T, s *session.Session, boot bool) (Env, error
 	t.Cleanup(func() { AddressTimeout = old })
 	env := Env{PubKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me",
 		Log: &bytes.Buffer{}, BootTailcat: func() bool { return boot },
-		Notify: &ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}
+		Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}}
 	return env, (grok{}).Provision(context.Background(), s, env)
 }
 
@@ -213,7 +213,7 @@ func TestGrokProvisionBootsAndRestoresEnvironment(t *testing.T) {
 	enc, ok2 := strings.CutSuffix(rest, " | base64 -d | bash")
 	holdText, err1 := base64.StdEncoding.DecodeString(hold)
 	block, err2 := base64.StdEncoding.DecodeString(enc)
-	want, _ := tailcatBlock(env.Notify.Base, s.Topic, env.PubKey)
+	want, _ := tailcatBlock(env.Rendezvous, s.Topic, env.PubKey)
 	if !ok1 || !ok2 || err1 != nil || err2 != nil || string(holdText) != holdScript(s.Topic) || string(block) != want {
 		t.Errorf("terminal command does not decode to this session's hold script and tailcat block: %s", cmd)
 	}

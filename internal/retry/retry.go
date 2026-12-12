@@ -108,3 +108,9 @@ func Do(ctx context.Context, p Policy, fn func() error) error {
 	}
 	return err
 }
+
+// IsPermanent reports whether err carries a Permanent mark.
+func IsPermanent(err error) bool {
+	_, ok := errors.AsType[permanent](err)
+	return ok
+}

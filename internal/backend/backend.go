@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maci0/sortie/internal/ntfy"
 	"github.com/maci0/sortie/internal/session"
 )
 
@@ -51,8 +50,8 @@ type Env struct {
 	// repo still waits for its address: the environment is per repo, and a VM boots with whatever it
 	// holds then.
 	BootTailcat func() bool
-	Notify      *ntfy.Client // address channel for cloud agents
-	Log         io.Writer    // progress output
+	Rendezvous  Rendezvous // carries a cloud VM's tailcat address to the launcher
+	Log         io.Writer  // progress output
 	// Persist, when set, records s (including a just-started cloud Agent) before
 	// provisionCloud's long address wait, so a kill there cannot orphan the VM.
 	Persist func(*session.Session) error

@@ -835,10 +835,10 @@ func (c *Client) AddDeployKey(ctx context.Context, repo, title, pubkey string) (
 	return 0, err
 }
 
-// retrySafeDelete reports whether method+path is a deploy-key DELETE, the
-// only non-GET/HEAD call api retries (a rerun converges: 404 once gone).
+// retrySafeDelete reports whether method+path is a deploy-key or sortie-ref DELETE, the only
+// non-GET/HEAD calls api retries (a rerun converges: 404 or 422 once gone).
 func retrySafeDelete(method, path string) bool {
-	return method == http.MethodDelete && strings.HasPrefix(path, "/repos/") && strings.Contains(path, "/keys/")
+	return method == http.MethodDelete && strings.HasPrefix(path, "/repos/") && (strings.Contains(path, "/keys/") || strings.Contains(path, "/git/refs/sortie/"))
 }
 
 // DeleteDeployKeysByTitle deletes every deploy key in repo titled exactly
@@ -905,4 +905,93 @@ func (c *Client) DeleteDeployKey(ctx context.Context, repo string, id int64) err
 		return nil
 	}
 	return err
+}
+
+// ValidRepo reports whether repo is a well-formed owner/name (see repoEscaped).
+func ValidRepo(repo string) error {
+	_, err := repoEscaped(repo)
+	return err
+}
+
+// RepoPrivate reports whether repo is private.
+func (c *Client) RepoPrivate(ctx context.Context, repo string) (bool, error) {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return false, err
+	}
+	var r struct {
+		Private bool `json:"private"`
+	}
+	if err := c.api(ctx, http.MethodGet, "/repos/"+esc, nil, &r); err != nil {
+		return false, err
+	}
+	return r.Private, nil
+}
+
+// SortieRefMessage returns the commit message at refs/sortie/<name> in repo, or "" when the ref
+// does not exist. A non-retryable status comes back marked retry.Permanent.
+func (c *Client) SortieRefMessage(ctx context.Context, repo, name string) (string, error) {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return "", retry.Permanent(err)
+	}
+	var ref struct {
+		Object struct {
+			Type string `json:"type"`
+			SHA  string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := c.api(ctx, http.MethodGet, "/repos/"+esc+"/git/ref/sortie/"+neturl.PathEscape(name), nil, &ref); err != nil {
+		return "", refErr(err)
+	}
+	if ref.Object.Type != "commit" || !validSHA(ref.Object.SHA) {
+		return "", retry.Permanent(fmt.Errorf("refs/sortie/%s in %s does not name a commit", name, repo))
+	}
+	var commit struct {
+		Message string `json:"message"`
+	}
+	if err := c.api(ctx, http.MethodGet, "/repos/"+esc+"/git/commits/"+ref.Object.SHA, nil, &commit); err != nil {
+		return "", refErr(err)
+	}
+	return commit.Message, nil
+}
+
+// DeleteSortieRef deletes refs/sortie/<name> in repo; a ref already gone counts as deleted.
+func (c *Client) DeleteSortieRef(ctx context.Context, repo, name string) error {
+	esc, err := repoEscaped(repo)
+	if err != nil {
+		return err
+	}
+	err = c.api(ctx, http.MethodDelete, "/repos/"+esc+"/git/refs/sortie/"+neturl.PathEscape(name), nil, nil)
+	// GitHub answers 422 "Reference does not exist" for a deleted ref.
+	if se, ok := errors.AsType[*statusError](err); ok && (se.Code == http.StatusNotFound || se.Code == http.StatusUnprocessableEntity) {
+		return nil
+	}
+	return err
+}
+
+// refErr maps a 404 (no ref yet) to nil and marks other non-retryable statuses permanent; api
+// already retried transient ones.
+func refErr(err error) error {
+	se, ok := errors.AsType[*statusError](err)
+	switch {
+	case ok && se.Code == http.StatusNotFound:
+		return nil
+	case ok && !transient(se.Code):
+		return retry.Permanent(err)
+	}
+	return err
+}
+
+// validSHA reports whether s is a 40-hex-digit object ID.
+func validSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, r := range s {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }

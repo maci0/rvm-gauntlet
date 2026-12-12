@@ -192,6 +192,15 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 		return nil, err
 	}
 	l.gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
+	if l.flags.rendezvous == backend.RendezvousGitRef {
+		// The address is a secret (it carries tailcat's pre-shared key); a public repo's refs are
+		// world-readable.
+		if private, err := l.gh.RepoPrivate(ctx, l.info.Repo); err != nil {
+			return nil, fmt.Errorf("--rendezvous=gitref: read %s: %w", l.info.Repo, err)
+		} else if !private {
+			return nil, fmt.Errorf("--rendezvous=gitref needs a private repo; %s is public", l.info.Repo)
+		}
+	}
 	cache, err := cacheDir()
 	if err != nil {
 		return nil, err
@@ -301,7 +310,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	for range 3600 {
 		s = &session.Session{
 			ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
-			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now,
+			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now, Rendezvous: l.flags.rendezvous,
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
 		}
 		if s.Gauntlet() {
@@ -359,7 +368,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 		a.step("starting a %s machine for %s@%s (session %s)", s.Backend, s.Repo, s.Branch, s.ID)
 	}
 	perr := l.backend.Provision(ctx, s, backend.Env{
-		PubKey: string(l.pubKey), Notify: ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now), Log: a.errWriter(), Persist: a.Store.Save,
+		PubKey: string(l.pubKey), Rendezvous: a.rendezvous(s, l.gh), Log: a.errWriter(), Persist: a.Store.Save,
 		TopicReader: a.TopicReader, Now: a.Now, Message: l.flags.message, BootTailcat: func() bool { return a.soleLaunch(s) },
 	})
 	if err := a.Store.Save(s); err != nil { // records the agent even when Provision failed, for cleanup
@@ -576,4 +585,13 @@ func (a *App) soleLaunch(s *session.Session) bool {
 		}
 	}
 	return true
+}
+
+// rendezvous is the address channel s records: the provider reads it again on a resumed launch.
+func (a *App) rendezvous(s *session.Session, gh *github.Client) backend.Rendezvous {
+	timing := ntfy.Default().WithSleep(a.Sleep).WithNow(a.Now)
+	if s.Rendezvous == backend.RendezvousGitRef {
+		return backend.GitRefRendezvous{Timing: timing, GH: gh, Repo: s.Repo, Log: a.errWriter()}
+	}
+	return backend.NtfyRendezvous{Client: timing}
 }

@@ -2,6 +2,7 @@ package backend
 
 import (
 	"encoding/base64"
+	"github.com/maci0/sortie/internal/ntfy"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -96,7 +97,7 @@ func FuzzValidPubKey(f *testing.F) {
 		}
 		// The value cloudPrompt embeds in a double-quoted shell argument
 		// must not terminate that quoting or expand inside it.
-		prompt, err := cloudPrompt("https://ntfy.sh/", "sortie-fuzz", in, 1, "", false)
+		prompt, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-fuzz", in, 1, "", false)
 		if err != nil {
 			t.Fatalf("validPubkey accepted %q but cloudPrompt rejected it: %v", in, err)
 		}

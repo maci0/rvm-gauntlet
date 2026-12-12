@@ -44,7 +44,7 @@ func TestProvisionPersistsAgentBeforeWait(t *testing.T) {
 	old := AddressTimeout
 	AddressTimeout = 20 * time.Millisecond
 	defer func() { AddressTimeout = old }()
-	env := Env{PubKey: key, Notify: client, Log: io.Discard, Persist: persist}
+	env := Env{PubKey: key, Rendezvous: NtfyRendezvous{client}, Log: io.Discard, Persist: persist}
 	err := provisionCloud(context.Background(), fakeCloud{}, s, env, 540, launch)
 	if err == nil {
 		t.Fatal("expected address wait to time out")

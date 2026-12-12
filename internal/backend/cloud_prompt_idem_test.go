@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/maci0/sortie/internal/ntfy"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,7 +88,7 @@ exit 0
 		t.Fatal(err)
 	}
 	topic := "sortie-test-" + hex.EncodeToString(raw)
-	prompt, err := cloudPrompt("https://ntfy.invalid/", topic, key, 540, "", false)
+	prompt, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.invalid/"}}, topic, key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

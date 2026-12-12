@@ -1,0 +1,72 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/maci0/sortie/internal/retry"
+)
+
+// TestSortieRef drives the git-ref rendezvous calls against a fake API: a missing ref reads as "",
+// a present one returns its commit message, a 403 is permanent, a ref naming a non-commit is
+// refused, and delete treats an already-gone ref (422) as deleted.
+func TestSortieRef(t *testing.T) {
+	const sha = "f2553c5c08eafa5cb68357429674285336ee8e52"
+	var refStatus, delStatus int
+	refType := "commit"
+	deleted := 0
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/git/ref/sortie/sortie-abc":
+			if refStatus != 0 {
+				w.WriteHeader(refStatus)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]string{"type": refType, "sha": sha}})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/git/commits/"+sha:
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": "tailcat=tcADDR\n"})
+		case r.Method == http.MethodDelete && r.URL.Path == "/repos/o/r/git/refs/sortie/sortie-abc":
+			deleted++
+			w.WriteHeader(delStatus)
+		default:
+			w.WriteHeader(http.StatusTeapot)
+		}
+	}))
+	ctx := context.Background()
+
+	refStatus = http.StatusNotFound
+	if msg, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); msg != "" || err != nil {
+		t.Fatalf("missing ref = %q, %v; want \"\", nil", msg, err)
+	}
+	refStatus = http.StatusForbidden
+	if _, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); !retry.IsPermanent(err) {
+		t.Fatalf("403 = %v, want a permanent error", err)
+	}
+	refStatus = 0
+	if msg, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); msg != "tailcat=tcADDR\n" || err != nil {
+		t.Fatalf("present ref = %q, %v", msg, err)
+	}
+	refType = "tag"
+	if _, err := c.SortieRefMessage(ctx, "o/r", "sortie-abc"); !retry.IsPermanent(err) {
+		t.Fatalf("non-commit ref = %v, want a permanent error", err)
+	}
+	if _, err := c.SortieRefMessage(ctx, "o/../r", "sortie-abc"); err == nil {
+		t.Fatal("malformed repo accepted")
+	}
+
+	for _, st := range []int{http.StatusNoContent, http.StatusUnprocessableEntity, http.StatusNotFound} {
+		delStatus = st
+		if err := c.DeleteSortieRef(ctx, "o/r", "sortie-abc"); err != nil {
+			t.Errorf("delete with %d = %v, want nil", st, err)
+		}
+	}
+	delStatus = http.StatusForbidden
+	if err := c.DeleteSortieRef(ctx, "o/r", "sortie-abc"); err == nil {
+		t.Error("delete with 403 = nil, want an error")
+	}
+	if deleted != 4 {
+		t.Errorf("delete calls = %d, want 4", deleted)
+	}
+}

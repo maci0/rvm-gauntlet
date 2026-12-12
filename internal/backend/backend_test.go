@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"github.com/maci0/sortie/internal/ntfy"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,11 +88,11 @@ func TestCloudPrompt(t *testing.T) {
 	// Structurally valid blob (type string + key material); the prompt-shape
 	// assertion needs no real key.
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= me"
-	p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key+"\n", 540, "", false)
+	p, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key+"\n", 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540, "", false); err == nil {
+	if _, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", `ssh-ed25519 AAAA"; rm -rf ~; echo "x`, 540, "", false); err == nil {
 		t.Error("cloud prompt accepted a key with shell metacharacters")
 	}
 	// Key comment ("me", usually user@host) stays out of the cloud prompt.
@@ -146,16 +147,16 @@ func TestCloudPromptRejectsInjectedBaseAndTopic(t *testing.T) {
 		"https://ntfy.sh/?x=1",
 		"",
 	} {
-		if _, err := cloudPrompt(base, "sortie-abc", key, 540, "", false); err == nil {
+		if _, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: base}}, "sortie-abc", key, 540, "", false); err == nil {
 			t.Errorf("cloudPrompt base %q succeeded, want error", base)
 		}
 	}
 	for _, topic := range []string{"sortie-abc; rm -rf ~", "sortie-a/b", "sortie-a?x=1", "evil", "sortie-a b", ""} {
-		if _, err := cloudPrompt("https://ntfy.sh/", topic, key, 540, "", false); err == nil {
+		if _, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, topic, key, 540, "", false); err == nil {
 			t.Errorf("cloudPrompt topic %q succeeded, want error", topic)
 		}
 	}
-	if _, err := cloudPrompt("http://127.0.0.1:1234/", "sortie-abc", key, 540, "", false); err != nil {
+	if _, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "http://127.0.0.1:1234/"}}, "sortie-abc", key, 540, "", false); err != nil {
 		t.Errorf("cloudPrompt loopback http base rejected: %v", err)
 	}
 }
@@ -199,7 +200,7 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 		"ssh-ed25519 AAAA\"; touch pwned",
 		"not-a-key",
 	} {
-		if _, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", bad, 540, "", false); err == nil {
+		if _, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", bad, 540, "", false); err == nil {
 			t.Errorf("cloudPrompt(%q) succeeded, want error", bad)
 		}
 	}
@@ -210,7 +211,7 @@ func TestCloudPromptRejectsInjectedPubkey(t *testing.T) {
 func TestCloudPromptMessageAndNoInstall(t *testing.T) {
 	t.Parallel()
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	plain, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, "", false)
+	plain, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +222,7 @@ func TestCloudPromptMessageAndNoInstall(t *testing.T) {
 	}
 	msg := "Also install wine64.\nUse Python 3.12."
 	for _, general := range []bool{false, true} {
-		p, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, msg, general)
+		p, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key, 540, msg, general)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +238,7 @@ func TestCloudPromptMessageAndNoInstall(t *testing.T) {
 func TestBootTerminalPromptIsShort(t *testing.T) {
 	t.Parallel()
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	full, err := cloudPrompt("https://ntfy.sh/", "sortie-abc", key, 540, "", false)
+	full, err := cloudPrompt(NtfyRendezvous{&ntfy.Client{Base: "https://ntfy.sh/"}}, "sortie-abc", key, 540, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

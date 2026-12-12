@@ -39,7 +39,7 @@ func TestProvisionWaitTimeoutNamesStatusCause(t *testing.T) {
 	old := AddressTimeout
 	AddressTimeout = 20 * time.Millisecond
 	defer func() { AddressTimeout = old }()
-	env := Env{PubKey: key, Notify: client, Log: io.Discard}
+	env := Env{PubKey: key, Rendezvous: NtfyRendezvous{client}, Log: io.Discard}
 	err := provisionCloud(context.Background(), unknownCloud{}, s, env, 540, launch)
 	if err == nil || !strings.Contains(err.Error(), "login expired") {
 		t.Fatalf("provisionCloud error = %v; want the last status cause named", err)

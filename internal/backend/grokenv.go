@@ -117,7 +117,7 @@ func acquireGrokEnvLock(repo string) (*trustLock, error) {
 // failed. The agent's step 1 stays as the fallback when the environment does not apply (a team
 // environment, an older grok).
 func bootTailcat(ctx context.Context, s *session.Session, env Env) (restore func(), err error) {
-	block, err := tailcatBlock(env.Notify.Base, s.Topic, env.PubKey)
+	block, err := tailcatBlock(env.Rendezvous, s.Topic, env.PubKey)
 	if err != nil {
 		return nil, err
 	}

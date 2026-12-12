@@ -18,7 +18,7 @@ A cloud VM reports its tailcat address to a random ntfy.sh topic (`internal/ntfy
 
 **Launcher-generated key.** `tailcat genkey --key=FILE --fixed-region` on the launcher printed the address. `tailcat serve --key=FILE --ssh-authorized-keys=... ssh` on the VM listened on that exact address, and `tailcat ssh ubuntu@<address>` reached it. The relay region is picked near the launcher (Tokyo, region 304, in the test), not near the VM. Delivering the key needs the boot terminal in the Grok environment, which stores a private key with Cursor; the [secrets rule](../../AGENTS.md) allows secret upload only over SSH. Overlapping launches for one repo get no boot terminal, so they would still need a rendezvous.
 
-**Proposal (not built).** Push the git ref from the boot terminal and the prompt's step 1, poll and delete it from sortie with the GitHub token, keep the one-address conflict rule, and keep ntfy as the fallback until both backends are proven.
+**Built** as `--rendezvous=gitref` (opt-in; ntfy stays the default). See [docs/rendezvous/gitref.md](../rendezvous/gitref.md).
 
 ## k0s worker
 

@@ -31,13 +31,14 @@ import (
 type Session struct {
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
-	Provider    string    `json:"provider,omitempty"`  // provider backend: sortie-provider-<name> suffix
-	Agent       string    `json:"agent,omitempty"`     // grok: background composer id; agy: local tmux session; provider: VM handle
-	Transport   string    `json:"transport,omitempty"` // TransportTailcat or TransportSSH
-	Addr        string    `json:"addr,omitempty"`      // tailcat address, or host:port for TransportSSH
-	HostKey     string    `json:"host_key,omitempty"`  // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
-	Topic       string    `json:"topic,omitempty"`     // cloud: ntfy topic awaiting Addr; cleared once Addr is recorded
-	User        string    `json:"user,omitempty"`      // SSH user; empty means the local user name
+	Provider    string    `json:"provider,omitempty"`   // provider backend: sortie-provider-<name> suffix
+	Agent       string    `json:"agent,omitempty"`      // grok: background composer id; agy: local tmux session; provider: VM handle
+	Transport   string    `json:"transport,omitempty"`  // TransportTailcat or TransportSSH
+	Addr        string    `json:"addr,omitempty"`       // tailcat address, or host:port for TransportSSH
+	HostKey     string    `json:"host_key,omitempty"`   // provider only: pinned SSH host public key ("<type> <base64>") replacing known_hosts
+	Topic       string    `json:"topic,omitempty"`      // cloud: rendezvous topic awaiting Addr; cleared once Addr is recorded
+	Rendezvous  string    `json:"rendezvous,omitempty"` // cloud: "gitref", or "" for ntfy; how Addr reaches the launcher
+	User        string    `json:"user,omitempty"`       // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
 	Base        string    `json:"base"`              // commit the run started from; pull bundles what came after it
 	Repo        string    `json:"repo"`              // owner/name on GitHub
@@ -209,13 +210,16 @@ func (s *Session) validate() error {
 	if s.Base != "" && !(len(s.Base) >= 7 && len(s.Base) <= 64 && textbound.IsHex(s.Base)) {
 		return fmt.Errorf("bad base commit")
 	}
-	// Topic is the ntfy secret the cloud prompt carries; a present value must
+	// Topic is the rendezvous secret the cloud prompt carries; a present value must
 	// have NewTopicFrom's shape, or a crafted file routes the address wait
 	// (and the prompt splice) at an attacker-chosen topic. Shape only. A topic
 	// beside a recorded Addr is stale (cleared when Addr lands) and ignored by
 	// provisionCloud's rerun guard.
 	if s.Topic != "" && !ntfy.ValidTopic(s.Topic) {
 		return fmt.Errorf("bad topic")
+	}
+	if s.Rendezvous != "" && s.Rendezvous != "gitref" {
+		return fmt.Errorf("bad rendezvous")
 	}
 	if s.Repo != "" {
 		owner, name, ok := strings.Cut(s.Repo, "/")

@@ -136,6 +136,8 @@ profile verbatim: gauntlet's flags, or a script profile's own arguments.
   --message=TEXT       extra instructions for a cloud agent, carried out after it installs the
                        repository's dependencies and before the profile starts (no secrets: the
                        provider receives it in the agent's prompt)
+  --rendezvous=NAME    how a cloud VM reports its address: ntfy (default) or gitref (a hidden
+                       ref in the private repo; see docs/rendezvous)
   -h, --help           show this help
 `
 
@@ -731,6 +733,7 @@ type runFlags struct {
 	provider           string              // external provider name for --backend=provider
 	providerOpts       map[string][]string // parsed --provider-opt KEY=VALUE pairs
 	message            string              // extra instructions for a cloud agent's prompt
+	rendezvous         string              // backend.RendezvousGitRef, or "" for ntfy
 	detach, keep, help bool
 	profile            string   // session.Profile: "" is gauntlet
 	profileFile        string   // local script for the custom profile
@@ -835,6 +838,18 @@ func parseRunFlags(args []string) (runFlags, error) {
 					err = usageErrf("--message: %v", verr)
 				}
 			}
+		case "rendezvous":
+			var v string
+			if v, err = value(); err == nil {
+				switch v {
+				case backend.RendezvousNtfy:
+					f.rendezvous = ""
+				case backend.RendezvousGitRef:
+					f.rendezvous = v
+				default:
+					err = usageErrf("--rendezvous: %q is not ntfy or gitref", v)
+				}
+			}
 		case "detach":
 			err = boolean(&f.detach)
 		case "env-file":
@@ -903,6 +918,9 @@ func parseRunFlags(args []string) (runFlags, error) {
 	}
 	if f.message != "" && (f.backend == "ssh" || f.backend == "provider") {
 		return f, usageErrf("--message is for cloud backends; the %s backend has no agent to read it", f.backend)
+	}
+	if f.rendezvous != "" && (f.backend == "ssh" || f.backend == "provider") {
+		return f, usageErrf("--rendezvous is for cloud backends; the %s backend reports its address directly", f.backend)
 	}
 	return f, nil
 }

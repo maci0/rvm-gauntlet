@@ -66,7 +66,7 @@ func TestProvisionCloudRerunConverges(t *testing.T) {
 		s.Agent = "agent-new"
 		return nil
 	}
-	env := Env{PubKey: key, Notify: notify, Log: &bytes.Buffer{}}
+	env := Env{PubKey: key, Rendezvous: NtfyRendezvous{notify}, Log: &bytes.Buffer{}}
 
 	// Already provisioned: no launch, no wait, agent and address intact.
 	s := &session.Session{ID: "20261207-150405", Backend: "grok", Agent: "agent-existing",

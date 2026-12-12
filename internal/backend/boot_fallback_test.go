@@ -57,7 +57,7 @@ func TestProvisionBootFallbackSentOnce(t *testing.T) {
 		resumes := 0
 		c := finishedCloud{mu: &sync.Mutex{}, followups: &followups, resumes: &resumes}
 		env := Env{PubKey: key, Log: io.Discard,
-			Notify: &ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}
+			Rendezvous: NtfyRendezvous{&ntfy.Client{Base: srv.URL + "/", HTTP: srv.Client(), PollEvery: time.Millisecond}}}
 		s := &session.Session{ID: "1207-150000", Backend: "grok", Dir: t.TempDir(), Repo: "o/r"}
 		err := provisionCloudBoot(context.Background(), c, s, env, 540, func(_ context.Context, s *session.Session, _ string) (string, error) {
 			s.Agent = "agent-1"

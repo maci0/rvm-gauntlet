@@ -5,7 +5,7 @@ flowchart LR
     A["Sortie"]
     B["Grok Cloud Agent"]
     D["Cloud VM · tailcat SSH"]
-    C["Private ntfy topic"]
+    C["Rendezvous (ntfy topic or private git ref)"]
     A -->|request VM| B
     B -->|start tailcat| D
     B -->|publish tailcat address| C
@@ -24,7 +24,7 @@ grok login
 sortie run --backend=grok -d shell
 ```
 
-Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses the local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
+Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses the local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, or with `--rendezvous=gitref` to a hidden ref in your private repository ([rendezvous](../rendezvous/README.md)). Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
 For a detached session, run the polling script on a host you control, replacing ID with the printed session ID:
 

@@ -41,7 +41,7 @@ func TestProvisionCloudRerunKeepsTopic(t *testing.T) {
 	old := AddressTimeout
 	AddressTimeout = 20 * time.Millisecond
 	defer func() { AddressTimeout = old }()
-	env := Env{PubKey: key, Notify: notify, Log: &bytes.Buffer{}}
+	env := Env{PubKey: key, Rendezvous: NtfyRendezvous{notify}, Log: &bytes.Buffer{}}
 	s := &session.Session{ID: "1207-150000", Backend: "grok"}
 	_ = provisionCloud(context.Background(), fakeCloud{}, s, env, 540, launch)
 	if len(prompts) != 1 {

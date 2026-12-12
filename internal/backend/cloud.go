@@ -151,16 +151,16 @@ const promptMark = "using sortie (https://github.com/maci0/sortie)"
 // Step 2 carries only message (the user's --message, may be empty): the repository's toolchains
 // are installed without the agent (remote.Toolchains, as the Grok environment's install command and
 // from run.sh), so the agent's turns are the bootstrap and the hold.
-func cloudPrompt(ntfyBase, topic, pubkey string, waitS int, message string, general bool) (string, error) {
+func cloudPrompt(rv Rendezvous, topic, pubkey string, waitS int, message string, general bool) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
 	}
-	block, err := tailcatBlockValidated(ntfyBase, topic, key)
+	block, err := tailcatBlockValidated(rv, topic, key)
 	if err != nil {
 		return "", err
 	}
-	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and sends the address to my private ntfy.sh topic:\n%s", tailcatVersion, block)
+	step1 := fmt.Sprintf("1. Run this SSH bootstrap as written. It verifies tailcat v%s, accepts only my public key, and %s:\n%s", tailcatVersion, rv.describe(), block)
 	return holdPrompt(step1, waitS, message, general), nil
 }
 
@@ -227,31 +227,27 @@ func holdPrompt(step1 string, waitS int, message string, general bool) string {
 // tailcatBlock is the shell that starts tailcat on a cloud VM and posts its address to topic. Rerunning
 // it converges on the running server, and flock serializes concurrent runs, so the boot terminal
 // grok's environment starts and the agent's step 1 can both run it.
-func tailcatBlock(ntfyBase, topic, pubkey string) (string, error) {
+func tailcatBlock(rv Rendezvous, topic, pubkey string) (string, error) {
 	key, err := validPubkey(pubkey)
 	if err != nil {
 		return "", err
 	}
-	return tailcatBlockValidated(ntfyBase, topic, key)
+	return tailcatBlockValidated(rv, topic, key)
 }
 
 // tailcatBlockValidated is tailcatBlock for callers that already hold the
 // validPubkey-normalized key (cloudPrompt), so the pubkey parse runs once.
-func tailcatBlockValidated(ntfyBase, topic, key string) (string, error) {
-	// ntfyBase and topic are spliced unquoted into the shell block (curl ...
-	// %[4]s%[5]s): a shell metacharacter, whitespace or newline is command
-	// injection on the VM, and / ? # in a topic reshapes the URL. Production
-	// uses the https://ntfy.sh/ constant and NewTopicFrom's shape; validating
-	// here stops a config/env-driven base or direct caller smuggling shell
-	// syntax. http is allowed only for loopback hosts (tests' srv.URL).
-	if err := validPromptBase(ntfyBase); err != nil {
+func tailcatBlockValidated(rv Rendezvous, topic, key string) (string, error) {
+	// topic is spliced unquoted into the shell block and the post command: a shell metacharacter,
+	// whitespace or newline is command injection on the VM. Production uses NewTopicFrom's shape.
+	if !validPromptTopic(topic) {
+		return "", errors.New("invalid rendezvous topic for cloud prompt")
+	}
+	post, err := rv.postCmd(topic, `$(tc_addr "$tc_dir")`)
+	if err != nil {
 		return "", err
 	}
-	if !validPromptTopic(topic) {
-		return "", errors.New("invalid ntfy topic for cloud prompt")
-	}
-	ntfyBase = strings.TrimSuffix(ntfyBase, "/") + "/"
-	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock"; { flock -w 120 9 || true; } 2>/dev/null; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && sync; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do curl -fsS -m 20 -o /dev/null -d "tailcat=$(tc_addr "$tc_dir")" %[4]s%[5]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, ntfyBase, topic), nil
+	return fmt.Sprintf(`exec 9>"/tmp/sortie-tailcat-%[5]s.lock"; { flock -w 120 9 || true; } 2>/dev/null; tc_addr() { grep -o 'tc[A-Za-z0-9_-]\{40,\}' "$1/tc.log" 2>/dev/null | head -n 1; }; tc_link="/tmp/sortie-tailcat-%[5]s.current"; tc_pid=$(cat "$tc_link/tc.pid" 2>/dev/null || true); if [ -L "$tc_link" ] && [ -n "$tc_pid" ] && kill -0 "$tc_pid" 2>/dev/null && ! ps -o stat= -p "$tc_pid" 2>/dev/null | grep -q Z && [ -n "$(tc_addr "$tc_link")" ]; then tc_dir=$(readlink "$tc_link"); else [ -z "$tc_pid" ] || kill -0 "$tc_pid" 2>/dev/null || kill -TERM -"$tc_pid" 2>/dev/null; old_dir=$(readlink "$tc_link" 2>/dev/null || true); tc_dir=$(mktemp -d /tmp/sortie-tailcat-XXXXXX) && ln -sfn "$tc_dir" "$tc_link" && case "$old_dir" in /tmp/sortie-tailcat-??????) rm -rf "$old_dir";; esac; fi && cd "$tc_dir" && { [ -x ./tailcat ] || { curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -m 60 -o tc.tgz https://github.com/tailscale/tailcat/releases/download/v%[1]s/tailcat_%[1]s_linux_amd64.tar.gz && echo "%[2]s  tc.tgz" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; } && tar -xzf tc.tgz tailcat; }; } && { [ -s tc.private.json ] || { ./tailcat genkey --key="$tc_dir/tc.private.json" --fixed-region > /dev/null 2>&1 && sync; }; } && ln -sfn "$tc_dir/tc.log" "/tmp/tc.log" && { [ -n "$(tc_addr "$tc_dir")" ] || (setsid nohup sh -c 'while :; do ./tailcat serve --key="$PWD/tc.private.json" --ssh-authorized-keys="%[3]s" ssh; sleep 3; done' >> "$tc_dir/tc.log" 2>&1 < /dev/null 9>&- & echo $! > "$tc_dir/tc.pid"); } && i=0 && while [ $i -lt 30 ]; do [ -n "$(tc_addr "$tc_dir")" ] && break; sleep 1; i=$((i + 1)); done && [ -n "$(tc_addr "$tc_dir")" ] && { [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ] || { for i in 1 2 3 4 5 6 7 8; do %[4]s && { printf '%%s' "$(tc_addr "$tc_dir")" > "$tc_dir/posted"; break; }; sleep $((i * 3 + 15)); done; }; } && [ "$(cat "$tc_dir/posted" 2>/dev/null)" = "$(tc_addr "$tc_dir")" ]; tc_rc=$?; exec 9>&-; [ "$tc_rc" -eq 0 ]`, tailcatVersion, tailcatSHA256, key, post, topic), nil
 }
 
 // errPromptBase is validPromptBase's only rejection: every refused shape
@@ -365,7 +361,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}
 	}
 	if s.Agent == "" {
-		prompt, err := cloudPrompt(env.Notify.Base, topic, env.PubKey, waitS, env.Message, !s.Gauntlet())
+		prompt, err := cloudPrompt(env.Rendezvous, topic, env.PubKey, waitS, env.Message, !s.Gauntlet())
 		if err != nil {
 			return err
 		}
@@ -433,7 +429,7 @@ func provisionCloudBoot(ctx context.Context, b Backend, s *session.Session, env 
 		}
 		return nil
 	}
-	addr, err := env.Notify.WaitAddress(ctx, topic, AddressTimeout, alive)
+	addr, err := env.Rendezvous.WaitAddress(ctx, topic, AddressTimeout, alive)
 	if err != nil {
 		if m, ok := b.(interface {
 			LastMessage(context.Context, *session.Session) (string, error)

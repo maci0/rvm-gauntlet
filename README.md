@@ -70,6 +70,7 @@ PROFILE              bench, blender, gauntlet, geekbench, k0s, nomad, shell;
 -d, --detach         start the run but do not attach
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
+--rendezvous=NAME    how a cloud VM reports its address: ntfy (default) or gitref; see [rendezvous providers](docs/rendezvous/README.md)
 -h, --help           show help
 ```
 

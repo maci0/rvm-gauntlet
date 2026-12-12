@@ -91,6 +91,14 @@ func ValidTopic(topic string) bool {
 
 var addrRe = regexp.MustCompile(`tailcat=(tc[A-Za-z0-9_-]{20,})`)
 
+// AddressIn returns the address in text's first "tailcat=<address>", or "".
+func AddressIn(text string) string {
+	if m := addrRe.FindStringSubmatch(text); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // Client reads messages from an ntfy server.
 type Client struct {
 	Base string // server URL with trailing slash
@@ -152,6 +160,12 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 // Failed polls (network errors, 429, 5xx) retry until the timeout; ErrConflict and other 4xx
 // statuses return at once.
 func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Duration, alive func() error) (string, error) {
+	return c.WaitWith(ctx, func(ctx context.Context) (string, error) { return c.poll(ctx, topic) }, timeout, alive)
+}
+
+// WaitWith is WaitAddress over another address source: poll returns the address, "" while none
+// has arrived, or an error. A retry.Permanent error ends the wait at once, like a 4xx poll status.
+func (c *Client) WaitWith(ctx context.Context, poll func(context.Context) (string, error), timeout time.Duration, alive func() error) (string, error) {
 	parent := ctx
 	// With Sleep injected, timeout is a virtual budget (sum of waits), not
 	// a context deadline, so a fake stepping an hour per poll times out on
@@ -183,11 +197,11 @@ func (c *Client) WaitAddress(ctx context.Context, topic string, timeout time.Dur
 		if virtual && elapsed >= timeout && elapsed > 0 {
 			return timeoutErr()
 		}
-		addr, err := c.poll(ctx, topic)
+		addr, err := poll(ctx)
 		if addr != "" {
 			return addr, nil
 		}
-		if errors.Is(err, ErrConflict) {
+		if errors.Is(err, ErrConflict) || retry.IsPermanent(err) {
 			return "", err // another poster owns this topic; waiting cannot resolve it
 		}
 		var pse *pollStatusError
