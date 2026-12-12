@@ -31,7 +31,7 @@ var profiles embed.FS
 // returns a copy, so no caller can mutate the shared embedded bytes.
 func Setup() []byte { return append([]byte(nil), setup...) }
 
-// Run is the run.sh script run on the machine for the gauntlet profile.
+// Run holds the gauntlet profile's remote run.sh script.
 func Run() []byte { return append([]byte(nil), run...) }
 
 // Launch returns launch.sh, which starts a script profile in tmux on the machine.
@@ -99,12 +99,13 @@ func KnownProfile(name string) bool { return slices.Contains(profileNames, name)
 // It lives here, not in a backend: cloud and ssh backends share it.
 const SessionDir = "~/.sortie/{id}"
 
-// Vars is the per-session configuration the scripts source.
+// Vars holds session settings sourced by the scripts.
 type Vars struct {
 	ID, Dir, Repo, Branch, Workdir string
 	GitName, GitEmail              string
 	HaveKey, Keep, Cloud           bool
 	Release                        string // release file a cloud VM's agent watches
+	Pull                           string
 	Image                          string // container image launch.sh runs the profile in; empty: on the machine
 	Args                           []string
 }
@@ -126,6 +127,7 @@ func (v Vars) Render() []byte {
 	line("CLOUD", flag(v.Cloud))
 	line("RELEASE", Path(v.Release))
 	line("IMAGE", Quote(v.Image))
+	line("PULL", Quote(v.Pull))
 	q := make([]string, len(v.Args))
 	for i, a := range v.Args {
 		q[i] = Quote(a)

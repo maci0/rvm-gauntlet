@@ -268,6 +268,8 @@ EOF
   mkdir -p "$HOME/.cache/zig"
 fi
 
+(umask 077; : >> "$D/run.log")
+
 # A racing rerun may have started the session since the guard; tmux then
 # refuses the duplicate name, and that session counts as success (run.sh's
 # one-shot guard is the second defence).

@@ -2,8 +2,8 @@
 """Fail when a declared Go test/fuzz/benchmark/example is not collected.
 
 Build tags or filename suffixes can silently exclude tests from every gate.
-Parse source declarations: each must be collected by a gated host or cross-GOOS
-build or named in ALLOWLIST with a reason. Helper-only _test.go files pass.
+Each source declaration needs collection by a gated host or cross-GOOS build
+or a reason in ALLOWLIST. Helper-only _test.go files pass.
 
 Run: python3 scripts/check_test_collection.py  (or under make check).
 """
@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Key deliberately uncollected tests by `_qualified` name. Each reason must
+# Key intentional omissions by `_qualified` name. Each reason must
 # be verifiable from the tree (e.g. a platform no gate runs).
 ALLOWLIST: dict[str, str] = {}
 

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestResolveRestoredMovedRepo pins the restore path docs/recovery.md
+// TestResolveRestoredMovedRepo checks the restore path docs/recovery.md
 // promises: a state dir restored from a home backup onto a new machine
 // records the old absolute repo path, which no longer exists. Resolve by
 // path then misses, so the restored session must still be reachable from

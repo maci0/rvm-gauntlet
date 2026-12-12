@@ -31,7 +31,7 @@ import (
 	"github.com/maci0/sortie/internal/version"
 )
 
-// apiBase is a var so tests can point the client at a local server.
+// Tests override apiBase to use a local server.
 var apiBase = "https://api.github.com"
 
 // defaultHTTPClient is shared by New and the zero-value fallbacks, so one
@@ -165,7 +165,7 @@ func (c *Client) policy() retry.Policy {
 	return p
 }
 
-// transient reports whether an HTTP status is worth retrying.
+// transient identifies retryable HTTP statuses.
 func transient(code int) bool {
 	return code == http.StatusTooManyRequests || code >= 500
 }
@@ -178,7 +178,7 @@ type statusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
-	// Err is a body read/drain failure, when the snippet was cut short.
+	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
 
@@ -459,7 +459,7 @@ var (
 	}
 )
 
-// Release is the subset of a GitHub release document FetchLatest needs:
+// Release holds the GitHub release fields FetchLatest needs:
 // the tag and the download URL of every asset.
 type Release struct {
 	Tag    string `json:"tag_name"`
@@ -497,13 +497,27 @@ func repoEscaped(repo string) (string, error) {
 // Callers that check the tag then download (update) pass the result to FetchRelease rather
 // than fetching releases/latest twice and racing two documents.
 func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, error) {
+	return c.release(ctx, repo, "")
+}
+
+func (c *Client) release(ctx context.Context, repo, tag string) (Release, error) {
+	ref := "latest"
+	if tag != "" {
+		if !validReleaseTag(tag) {
+			return Release{}, fmt.Errorf("invalid release tag")
+		}
+		ref = "tags/" + tag
+	}
 	esc, err := repoEscaped(repo)
 	if err != nil {
 		return Release{}, err
 	}
 	var rel Release
-	if err := c.api(ctx, http.MethodGet, "/repos/"+esc+"/releases/latest", nil, &rel); err != nil {
+	if err := c.api(ctx, http.MethodGet, "/repos/"+esc+"/releases/"+ref, nil, &rel); err != nil {
 		return Release{}, err
+	}
+	if tag != "" && rel.Tag != tag {
+		return Release{}, fmt.Errorf("release tag mismatch for %s", repo)
 	}
 	if rel.Tag == "" {
 		return Release{}, fmt.Errorf("%s: release response has no tag_name", repo)
@@ -517,14 +531,18 @@ func (c *Client) LatestRelease(ctx context.Context, repo string) (Release, error
 // FetchLatest downloads a's binary from the repo's latest release into cacheDir, verified against the
 // release's checksum file, and returns its path, tag and SHA-256. A cached copy is re-verified.
 func (c *Client) FetchLatest(ctx context.Context, a Asset, cacheDir string) (path, tag, sum string, err error) {
-	rel, err := c.LatestRelease(ctx, a.Repo)
+	return c.FetchVersion(ctx, a, cacheDir, "")
+}
+
+func (c *Client) FetchVersion(ctx context.Context, a Asset, cacheDir, version string) (path, tag, sum string, err error) {
+	rel, err := c.release(ctx, a.Repo, version)
 	if err != nil {
 		return "", "", "", err
 	}
 	return c.FetchRelease(ctx, a, cacheDir, rel)
 }
 
-// FetchRelease is FetchLatest over rel, which must come from LatestRelease
+// FetchRelease is FetchLatest over rel, which must come from release
 // for a.Repo. Its tag is re-validated here.
 func (c *Client) FetchRelease(ctx context.Context, a Asset, cacheDir string, rel Release) (path, tag, sum string, err error) {
 	if rel.Tag == "" {
@@ -740,7 +758,7 @@ type deployKey struct {
 	Key   string `json:"key"`
 }
 
-// deployKeyPageSize is the page size listDeployKeys requests; a shorter
+// deployKeyPageSize sets listDeployKeys' requested page size. A shorter
 // page is the last.
 const deployKeyPageSize = 100
 

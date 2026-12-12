@@ -1,26 +1,44 @@
 # Changelog
 
-Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
+Sortie follows [Semantic Versioning](https://semver.org/). Minor 0.x releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
 ## Unreleased
 
-### Added
-
-- Added `ps` and `inspect` aliases, command examples and `logs --tail N --follow=false` for snapshots.
-
 ### Changed
+
+- Start a persistent single-node Nomad server on demand for managed workers or `sortie nomad start`. Stop it after the idle timeout. Existing `NOMAD_SERVERS` launches stay external. Inspect the managed server with `nomad status` and `nomad logs`. Use `nomad stop` when idle or `drain ID` to request allocation migration from a verified worker.
+
+- Add the `paseo` profile using the latest stable maci0/paseo-bun release at every start. Enable node and allocation Prometheus metrics on Nomad clients.
 
 - Grok: the environment's `install` command also caches the pinned tailcat and Tailscale tarballs in the Build, so the boot copies them instead of downloading (checksums still checked).
 
 ### Fixed
 
+- A log snapshot immediately after detached launch can read an empty log before the first line arrives.
+
 - Grok environment Builds failed (`INSTALL_FAILED`) in repositories with shell scripts: `toolchains.sh` installed shellcheck before any `apt-get update`, and the VM image has no package lists. It now updates them and retries.
 
 ### Added
 
+- Compose scaling, bounded worker pools, templates, setup scripts, dependency checks, readiness checks, restart policies and cache restoration.
+- Job submission, logs, waiting, node statistics, optional Nomad TLS and ACL settings, and worker draining.
+- Session snapshots, export, SSH import and private backup recovery. Add system storage reports, orphan inspection, incremental sync and artifact retention.
+- Opt-in supervisor startup, retry budgets, reconnecting forwards, inspect templates, configuration checks and dynamic completion.
+- BuildKit, Dev Container, JupyterLab, Ollama, vLLM, Ray, Redis, PostgreSQL, Playwright and code-server profiles.
+- Embedded skill installation, generated command documentation, example manifests and an opt-in live test matrix.
+
+- The `docker` profile installs and starts Docker Engine on a worker and verifies local daemon readiness.
+- Named and labeled sessions, filtered `ps`, read-only `inspect`, profile discovery, shell completion and command examples.
+- Verified SSH transfers, run inputs and outputs, artifacts, log snapshots, saved logs, local history and recovery scans.
+- Workload controls, foreground timeouts and cleanup, Linux statistics, port forwarding, bounded batches, replicas and Compose manifests.
+- Unix workload supervision for `run -d` with `--ttl`, `--timeout`, `--publish` or `--supervise`. Use `supervisor status` to inspect monitors and `supervisor start` to restart them.
+- Persistent backend defaults and named contexts. Explicit launch options and Compose service fields override the environment and saved defaults.
+- `health ID` for workload readiness over SSH and `reconcile` for opt-in Compose worker replacement.
+- `doctor --all` for broader launch diagnostics and `cache ls` and `cache prune` for verified release downloads.
+- Session, backend and profile resource attributes for workers with a configured OTLP endpoint.
 - `run --rendezvous=tailnet` (grok): the VM joins your tailnet with a `TS_AUTHKEY` Grok runtime secret and serves its tailcat address over Tailscale Serve; sortie reads it by MagicDNS name. See `docs/rendezvous/tailnet.md`.
 - `exec [ID] [--] COMMAND...`: run one command on the machine and exit with its status, like `docker exec`. Unlike `ssh` it never opens a shell. `ssh ID -- COMMAND` now also works.
-- `run --rendezvous=gitref` (grok, agy): the VM reports its tailcat address by pushing `refs/sortie/<topic>` to the session's private GitHub repository instead of posting to ntfy. Refused for a public repository. Providers are documented in `docs/rendezvous/`.
+- `run --rendezvous=gitref` (grok, agy): the VM reports its tailcat address by pushing `refs/sortie/<topic>` to the session's private GitHub repository instead of posting to ntfy. Preflight checks the GitHub origin, local token and private visibility for every cloud profile. See [rendezvous providers](docs/rendezvous/README.md).
 
 ## 0.19.0
 

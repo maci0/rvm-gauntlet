@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// TestCommandCancelKillsGrandchildren pins the process-group teardown: a
+// TestCommandCancelKillsGrandchildren checks process-group teardown: a
 // cancelled command's children must die with it, not outlive the call
 // holding its output pipes.
 func TestCommandCancelKillsGrandchildren(t *testing.T) {

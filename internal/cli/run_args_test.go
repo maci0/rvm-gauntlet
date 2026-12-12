@@ -106,6 +106,8 @@ func TestRunProfileErrors(t *testing.T) {
 		{[]string{"--env-file=e", "shell"}, "not shell"},
 		{[]string{"--image=alpine", "gauntlet"}, "for script profiles"},
 		{[]string{"--image=alpine", "shell"}, "for script profiles"},
+		{[]string{"--image=alpine", "docker"}, "docker profile runs on the host"},
+		{[]string{"docker", "alpine"}, "takes no arguments"},
 		{[]string{"--image=-v/:/x", "k0s"}, "container image"},
 	} {
 		_, err := parseRunFlags(tc.args)

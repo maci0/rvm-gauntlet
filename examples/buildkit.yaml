@@ -1,0 +1,17 @@
+services:
+  buildkit:
+    backend: ssh
+    host: worker.example.invalid
+    profile: buildkit
+    workdir: /srv/project
+    args:
+      - --frontend
+      - dockerfile.v0
+      - --local
+      - context=src
+      - --local
+      - dockerfile=src
+      - --output
+      - type=oci,dest=/workspace/image.tar
+    download:
+      - /srv/project/image.tar:./image.tar

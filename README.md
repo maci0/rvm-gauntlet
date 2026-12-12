@@ -5,59 +5,162 @@
   </picture>
 </h1>
 
-Sortie launches a machine on Grok, Antigravity, your own SSH server, or through an external provider. Use it for a shell, a [gauntlet](https://github.com/maci0/gauntlet) review, a k0s or Nomad worker, a benchmark, or a custom script.
+Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backend/README.md) to launch a machine on Grok, Antigravity, your SSH server or an external provider. Select a [rendezvous](docs/rendezvous/README.md) for cloud address discovery and a [profile](docs/profiles/README.md) for [Gauntlet](https://github.com/maci0/gauntlet), Paseo Bun, cluster workers, GitHub Actions, Blender, benchmarks, shells or custom scripts.
+
+![Sortie selects a backend, launches a profile on a machine and inspects the session over SSH.](docs/assets/diagrams/overview.svg)
+
+[Agent skill](skills/sortie/SKILL.md) · [Backend contexts](docs/setup/README.md) · [Fleet operations](docs/fleet/README.md) · [Diagnostics](docs/setup/diagnostics.md)
 
 ```sh
 sortie run shell                      # a fresh VM, your terminal attached to it
 sortie run gauntlet review -r project # gauntlet reviews this repo's branch on a VM
 sortie run -d -e K0S_TOKEN k0s        # a k0s worker, its join token from your environment
 sortie ls                             # what is running where
-sortie rm                             # stop the run and release the machine
+sortie rm --dry-run ID                # preview cleanup of a specific session
 ```
 
-## Install
+## Getting started
 
-Install Sortie from `main`. Sessions created by the pre-rename launcher stay in its own store; finish or `rm` them with that launcher first.
+### Install
+
+Run Sortie on Linux or macOS (amd64 or arm64) with Linux x86_64 workers. CI cross-compiles and vets Windows only. Windows rejects `update` and requires another `go install` to upgrade.
+
+If you used the pre-rename launcher, finish or `rm` its sessions with that launcher first. It has a separate store.
+
+With Go installed and its binary directory on `PATH`, install from `main`:
 
 ```sh
 go install github.com/maci0/sortie/cmd/sortie@main
-sortie doctor
+sortie --help
 ```
 
-Sortie runs locally on Linux and macOS, amd64 and arm64, and provisions Linux x86_64 machines only. Windows is compile-only: the binary is cross-compiled and vetted in CI, `update` refuses there, and a new version needs another `go install`.
+To use this checkout, run `go install ./cmd/sortie` from the repository root instead. Use this option if the published binary lacks `sortie skill install`.
 
-Every backend needs an SSH key: cloud VMs use an unencrypted `~/.ssh/id_ed25519` by default; the `ssh` and `provider` backends also accept ssh-agent keys. A `grok` launch and the gauntlet profile need a clean, pushed GitHub branch; the gauntlet profile also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`, or a signed-in `gh`), microagent config at `~/.microagent/config.toml`, and `git config user.name` and `user.email` set. Override paths with `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, and `MICROAGENT_CONFIG`.
+### Install the agent skill (optional)
+
+Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline for your account. It directs agents to the installed CLI’s help and schema.
+
+```sh
+sortie skill install
+```
+
+The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root instead. Reinstalling an identical file is safe. The installer refuses to overwrite local edits.
+
+### Check your backend
+
+Every backend needs an SSH key. Cloud VMs default to an unencrypted `~/.ssh/id_ed25519`. The `ssh` and `provider` backends also accept ssh-agent keys. Override paths with `SORTIE_SSH_KEY` and `SSH_AUTH_SOCK`.
+
+- **Existing [SSH server](docs/backend/ssh.md)** — authorize your public key, verify the server key in `~/.ssh/known_hosts` and check the linked worker prerequisites.
+- **[Grok](docs/backend/grok.md) or [Gauntlet](docs/profiles/gauntlet.md)** — use a clean, pushed GitHub branch. Gauntlet also needs a GitHub token (`GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh`), `~/.microagent/config.toml` (override with `MICROAGENT_CONFIG`), and Git identity (`git config user.name` and `user.email`). Run `sortie doctor` to check the defaults.
+
+### Try an SSH session
+
+Replace `user@worker` with your SSH login and a real hostname or IP. Use an unused session name. Check the host and preview the launch first:
+
+```sh
+sortie doctor --backend=ssh --host=user@worker --profile=shell
+sortie run --dry-run --backend=ssh --host=user@worker -d --name first shell
+```
+
+Start the detached shell session, run a command, then preview and confirm cleanup:
+
+```sh
+sortie run --backend=ssh --host=user@worker -d --name first shell
+sortie health first
+sortie ssh first -- hostname
+sortie rm --dry-run first
+sortie rm first
+```
+
+Removal leaves the SSH server running. For other workloads, run `sortie profiles` and `sortie help profile NAME`. Collect outputs before removal.
 
 ## Usage
+
+See the [generated command reference](docs/cli.md), [example manifests](examples/README.md), [reproducible workers](docs/fleet/environments.md), [Nomad jobs](docs/nomad/README.md) and [supervisor setup](docs/sessions/supervision.md).
 
 ```
 sortie run [OPTIONS] PROFILE [ARGS...]
                                      start a machine, run a profile, attach (see run --help)
+sortie nomad start|status|logs|stop  manage the local Nomad server
+sortie drain ID                      drain a managed Nomad worker
+sortie job ACTION                    submit, follow or stop Nomad jobs
+sortie node ACTION                   list, drain or sample Nomad workers
+sortie session ACTION                export, import or recover sessions
+sortie snapshot ID                   show recorded environment versions
+sortie system df|orphans|prune       inspect state or prune release caches
+sortie sync ID LOCAL REMOTE          upload changed files incrementally
+sortie cache-save ID [REMOTE...]     save build caches for another run
+sortie archive ACTION                save, list or prune local artifacts
+sortie health ID                     check profile readiness
+sortie context ls|show|use           manage backend defaults
+sortie cache ls|prune                list or prune release binaries
+sortie reconcile [OPTIONS]           preview or replace opted-in workers
+sortie supervisor ACTION             inspect, restart or enable monitors
+sortie profiles                      list built-in profiles and environment keys
 sortie attach [ID]                   reattach to the run (detach: Ctrl-b d)
-sortie logs [ID]                     follow the run log
+sortie exec [ID] [--] COMMAND...     run one command on the machine, exit with its status
+sortie logs [OPTIONS] [ID]           show or follow the run log
+sortie wait [OPTIONS] [ID]           block until the profile exits; exit with its status
+sortie ls|list|ps [OPTIONS]          list sessions, machine state and installed versions
+sortie status|inspect [ID]           status may resume Grok, inspect only reads state
 sortie ssh [ID] [COMMAND...]         shell, or one command, on the machine
-sortie exec [ID] [--] COMMAND...      run one command on the machine, exit with its status
-sortie status [ID]                   machine state and whether the profile still runs
-sortie wait [--interval DUR] [ID]    block until the profile exits; exit with its status
-sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
-sortie ls|list                       list sessions, machine state and installed versions
-sortie rm [--force] [ID | AGENT | --all]
+sortie port ID LOCAL:REMOTE          forward a loopback port through SSH
+sortie stats [--no-stream] [ID]      sample Linux resources for one session or --all
+sortie top [ID]                      list processes by CPU use
+sortie rename ID NAME                change a local session name
+sortie start|stop|restart [ID]       control a workload on its existing machine
+sortie resume [ID]                   ask a cloud agent to resume its turn
+sortie keepalive [OPTIONS] ID...     keep cloud agents active until interrupted
+sortie rm [--force] [--dry-run] [ID | AGENT | --all]
                                      stop the run, release the machine, delete its deploy key
-sortie prune                         forget archived or cancelled Grok sessions, delete their deploy keys
-sortie doctor [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
+sortie prune [--dry-run]             forget archived or cancelled Grok sessions, delete their deploy keys
+sortie recover --scan | ID           find untracked Grok agents or save a run log
+sortie history [--since DUR] [ID]    list recorded lifecycle events
+sortie events [--follow] [ID]        follow local lifecycle events
+sortie cp [-r] SOURCE DESTINATION    copy files between this host and a session
+sortie artifacts ls|pull ID [DEST]   list or collect script artifacts
+sortie export ID DEST                download the artifacts directory
+sortie diff [ID]                     show tracked changes since Gauntlet launched
+sortie pull [ID]                     fetch a gauntlet run's commits and uncommitted work (sortie-ID/wip)
+sortie batch [OPTIONS] ACTION        run an action on matching sessions
+sortie compose [OPTIONS] ACTION      manage a sortie.yaml project
+sortie config [validate|view]        check defaults or preview Compose
+sortie info                          show local capabilities and session count
+sortie doctor [--all] [--backend=NAME] [--host=HOST] [--provider=NAME] [--profile=NAME]
                                      check local prerequisites for a backend and profile
+sortie skill install [DIRECTORY]     install the bundled agent guide
+sortie completion SHELL              print a shell completion script
 sortie update [--check]              replace this binary with the latest checksum-verified release
 sortie version|--version|-version    print the version
 sortie schema [COMMAND]              print the capability document (clispec.dev, JSON)
 sortie help [COMMAND]                show help for the whole CLI or one command
+sortie help TYPE NAME                describe a profile, backend or rendezvous
 ```
 
 `run` options (before PROFILE; ARGS after PROFILE go to the profile verbatim):
 
 ```
-PROFILE              bench, blender, gauntlet, geekbench, k0s, nomad, shell;
+PROFILE              see sortie profiles for built-ins and required environment keys.
                      shell opens a shell, the rest run a script. Or a path containing / to
                      your own script (needs a #! line), like cloud-init user data
+--name=NAME          unique session name, usable wherever a live ID is accepted
+-l, --label=K=V      repeatable metadata for selection (never put secrets in labels)
+--upload=LOCAL:REMOTE
+                     copy an input file or directory before launch
+--download=REMOTE:LOCAL
+                     wait for completion and copy results, keeping the machine by default
+-w, --workdir=PATH   absolute working directory for a script or container
+--pull=POLICY        Docker image pull policy (always, missing, never)
+--connect-attempts=N initial SSH attempts, 1-20 (default 5)
+--restart=POLICY     no (default) or on-failure for a detached script
+--supervise          monitor one detached workload locally (Unix)
+-p, --publish=L:R    forward local loopback L to remote loopback R while waiting
+--timeout=DUR        stop a workload after DUR, keeping the session
+--ttl=DUR            request safe cleanup at completion or lifetime limit
+--rm                 request safe removal after a foreground workload finishes
+--dry-run            print a plan without provisioning
+--replicas=N         launch 1-256 detached sessions
+--parallel=N         concurrent replica launches (1-32, default 4)
 --backend=NAME       agy, grok, provider, ssh (default: $SORTIE_BACKEND, else grok)
 --host=[USER@]HOST[:PORT]
                      server for the ssh backend; its host key must be in ~/.ssh/known_hosts
@@ -71,15 +174,36 @@ PROFILE              bench, blender, gauntlet, geekbench, k0s, nomad, shell;
 -d, --detach         start the run but do not attach
 --keep               keep a cloud VM alive after the profile exits
 --message=TEXT       extra instructions for a cloud agent (no secrets: it is part of the prompt)
---rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref or tailnet; see [rendezvous providers](docs/rendezvous/README.md)
+--rendezvous=NAME    how a cloud VM reports its address: ntfy (default), gitref or tailnet; see docs/rendezvous/README.md
 -h, --help           show help
 ```
 
-An ID defaults to the newest session for the current repo, or the only session outside a repo. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 130 interrupted; `wait` and `ssh` pass the remote exit code through.
+Run `sortie profiles` to see required and paired environment keys before launch. Use `sortie ps` to find IDs and `sortie -o json inspect ID` for machine and profile state. `status` can resume a finished Grok agent. `inspect` never requests a resume. See [fleet workflows](docs/fleet/README.md) for Compose, transfers, recovery and telemetry.
+
+`sortie logs` follows from the beginning by default. Use `-f` or `--follow` to follow explicitly, `--follow=false` for a snapshot and `--tail N` for the last N lines (default `all`). After a benchmark finishes, `sortie logs --tail 1 --follow=false ID` prints the final line.
+
+An ID defaults to the newest session for the current repo, or the only session outside a repo. Sessions live in `$XDG_STATE_HOME/sortie` (default `~/.local/state/sortie`), and `rm` keeps each run log as `logs/ID.log` there. Exit codes: 0 success, 1 error, 2 usage error, 3 update available (`update --check`), 130 interrupted; `wait`, `exec` and `ssh` pass the remote exit code through.
+
+See `sortie inspect --format '{{.Machine}}' ID` for one field, `sortie events --follow=false` for a finite event stream and `sortie system orphans` for untracked local artifacts. See [local state](docs/sessions/local-state.md) before importing or recovering sessions.
+
+### Selection and recovery
+
+```sh
+sortie run --name render -l role=worker -d --keep bench
+sortie ps -a --sort name --filter label=role=worker
+sortie ps -q -f backend=grok
+sortie ps --watch
+sortie wait --timeout 30m --interval 10s render
+sortie logs --follow=false --tail 1 render
+sortie rm --dry-run render
+sortie logs --saved 20261212-120000
+```
+
+`ps`, `ls` and `list` take `-a, --all` (default true), `-q, --quiet` (IDs only), repeated `-f, --filter` for backend, name, profile, label or status, `--sort` for created, name, backend or profile, and `--watch`. `batch` takes `--label`, `--parallel`, `--dry-run` and `--yes`. `compose` takes the same options except `--file` replaces `--label`. Compose also accepts `--template`. Put options before the action. Use `sortie COMMAND --help` for examples.
 
 ### Scripting
 
-With `-o json` before the command, data commands print one JSON document; a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
+With `-o json` before the command, data commands print one JSON document (JSON Lines for `events`, streaming `stats` and `ps --watch`); a failure prints `{"error":{"kind":...,"message":...}}` as the last line of stderr. `sortie schema` describes every command, its arguments, output fields, error kinds and exit codes in the [clispec](https://clispec.dev) 0.3 format, without network or credentials.
 
 ```sh
 sortie -o json run -d shell   # prints {"id":…,"backend":…,"profile":…}
@@ -89,12 +213,26 @@ sortie schema status
 
 ## Profiles
 
-| Profile | Runs | Env file |
+See the [profile guide](docs/profiles/README.md) for prerequisites, argument order, outputs and cleanup. Use `sortie help profile NAME` for a built-in profile. Custom scripts use their path as the profile.
+
+| Profile | Runs | Configuration |
 | --- | --- | --- |
-| [`gauntlet`](docs/profiles/gauntlet.md) | clones your branch and runs gauntlet with the ARGS | none |
+| [`gauntlet`](docs/profiles/gauntlet.md) | clones your branch and runs Gauntlet with the supplied arguments | microagent config and GitHub access on the launcher, optional worker env file |
 | [`shell`](docs/profiles/shell.md) | nothing; reconnect with `sortie ssh ID` | none |
+| [`docker`](docs/profiles/docker.md) | starts a local Docker Engine and checks readiness | root or passwordless sudo; use `--keep` on cloud VMs |
+| [`buildkit`](docs/profiles/buildkit.md) | one BuildKit build in a disposable container | Docker and a build context |
+| [`devcontainer`](docs/profiles/devcontainer.md) | opens a configured workspace | Dev Container CLI and Docker |
+| [`jupyter`](docs/profiles/jupyter.md) | JupyterLab on loopback | JupyterLab and `JUPYTER_TOKEN` |
+| [`ollama`](docs/profiles/ollama.md) | local inference server | Ollama and model files |
+| [`vllm`](docs/profiles/vllm.md) | model serving on loopback | vLLM, compatible hardware and `VLLM_MODEL` |
+| [`ray`](docs/profiles/ray.md) | Python job in a local network namespace | Ray and Linux namespaces |
+| [`redis`](docs/profiles/redis.md) | temporary Redis service | redis-server |
+| [`postgres`](docs/profiles/postgres.md) | private PostgreSQL cluster | PostgreSQL tools and `POSTGRES_PASSWORD` |
+| [`playwright`](docs/profiles/playwright.md) | browser server on loopback | Playwright and matching browser binaries |
+| [`code-server`](docs/profiles/code-server.md) | browser editor on loopback | code-server and `PASSWORD` |
 | [`k0s`](docs/profiles/k0s.md) | k0s worker joining an existing controller | `K0S_TOKEN`; optional `NODE_IP`, `NODE_NAME`, `NODE_LABELS`, `NODE_TAINTS` |
-| [`nomad`](docs/profiles/nomad.md) | Nomad client joining existing servers (no TLS: use a private network) | `NOMAD_SERVERS`; optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
+| [`paseo`](docs/profiles/paseo.md) | Latest stable maci0/paseo-bun daemon on Linux x86_64, loopback only | Optional `PASEO_PORT` (6767) |
+| [`nomad`](docs/profiles/nomad.md) | Nomad client with an on-demand or external server. Use trusted private RPC. | Tailscale or `SORTIE_NOMAD_IP` locally, or `NOMAD_SERVERS` in the worker env file. Optional `NOMAD_DATACENTER`, `NOMAD_NODE_CLASS`, `NOMAD_NETWORK_INTERFACE`, `NODE_NAME` |
 | [`ghrunner`](docs/profiles/ghrunner.md) | a GitHub Actions runner (ephemeral by default) in a rootless Podman container, as an unprivileged user | `GH_RUNNER_URL`, `GH_RUNNER_TOKEN` (registration token); optional `GH_RUNNER_LABELS`, `GH_RUNNER_EPHEMERAL=0` |
 | [`blender`](docs/profiles/blender.md) | renders an inclusive animation frame range to numbered PNGs | none |
 | [`geekbench`](docs/profiles/geekbench.md) | Geekbench 6 CPU only, ending with one JSON result line | optional `GEEKBENCH_LICENSE_EMAIL` and `GEEKBENCH_KEY` together; unlicensed runs upload publicly |
@@ -105,6 +243,8 @@ Script profiles run in tmux. Use `sortie logs ID` for output and `sortie wait ID
 
 ## Backends
 
+The [backend guide](docs/backend/README.md) compares prerequisites and removal behavior. Try `sortie help backend ssh` or `sortie doctor --backend=ssh --host=user@server --profile=shell`. Recorded capacity varies by account and date.
+
 | Backend | Needs | Observed capacity |
 | --- | --- | --- |
 | [`grok`](docs/backend/grok.md) | `grok login` | Ultra: at least 544 concurrent agents, 519 VMs verified over SSH, cap unknown. Earlier: 31 VMs on SuperGrok, 10 on Premium. [Measurements](docs/labs/vm-benchmarks.md) |
@@ -112,13 +252,19 @@ Script profiles run in tmux. Use `sortie logs ID` for output and `sortie wait ID
 | [`ssh`](docs/backend/ssh.md) | your server, its host key in `~/.ssh/known_hosts`; bash, git, tmux, curl, sha256sum or shasum | host-dependent |
 | [`provider`](docs/backend/provider.md) | `sortie-provider-<NAME>` on `PATH` returning a direct TCP SSH endpoint (`provision`/`status`/`release`) | provider-dependent |
 
-A cloud profile releases its VM on exit unless launched with `--keep`. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
+Detached cloud workloads request release on exit unless launched with `--keep`. Detaching alone does not preserve the VM. Shell sessions have no exit marker and require explicit removal. [Foreground cleanup and transfers](docs/fleet/README.md#transfers-and-cleanup) follow the selected options. Copy out needed files before forced removal. [Grok keepalive and conversation deletion](docs/backend/grok.md) · [Antigravity session cleanup](docs/backend/agy.md)
+
+## Rendezvous
+
+Grok and Antigravity need a channel to return the VM’s tailcat address. [ntfy](docs/rendezvous/ntfy.md) is the default. [Git ref](docs/rendezvous/gitref.md) needs a private GitHub repository for any cloud profile. [Tailnet](docs/rendezvous/tailnet.md) needs Grok runtime configuration and MagicDNS. SSH and external providers supply the endpoint directly. [Compare trust and setup](docs/rendezvous/README.md).
 
 ## Status
 
 Verified: Gauntlet on Grok and your own SSH server, plus attach, logs, pull, rm and self-update. Antigravity provisions VMs, but its agent refuses SSH setup, leaving them unreachable by Sortie.
 
-The k0s lab verifies the network and worker setup separately. Live joins via the built-in k0s and Nomad profiles, cloud container mode, and Geekbench licensing remain unverified.
+Local tests covered Paseo Bun startup and cache reuse, a managed Nomad server with a separate client, manager submission, allocation statistics and idle shutdown. The Docker profile installed Docker Engine on Grok and ran `hello-world`. [Grok VM capabilities](docs/labs/vm-benchmarks.md#grok-linux-vm-capabilities)
+
+The [profile lab](docs/labs/address-discovery-and-profile-e2e.md) verified a k0s worker join and reset on two VMs and an unlicensed Geekbench run on Grok. A cloud join through the built-in Nomad profile, cloud runs with `--image` and Geekbench licensing remain unverified.
 
 ## Docs
 
@@ -127,6 +273,8 @@ The k0s lab verifies the network and worker setup separately. Live joins via the
 Inspect an untrusted checkout with [sortie-git-safe.sh](scripts/sortie-git-safe.sh) instead of plain git.
 
 ## Developing
+
+Run `make reference` after schema changes. The test suite checks [docs/cli.md](docs/cli.md) for drift.
 
 `make check` runs the full gate; it needs Go, shellcheck, git, and Python 3.10+. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -1,10 +1,23 @@
 # Recovery
 
-Sortie owns only local durable state. It has no database, queue or object store to back up.
+Sortie stores session metadata locally. Managed Nomad also persists scheduler state. Recover remote work and its local records separately.
+
+## First steps
+
+1. Run `sortie ps` and `sortie inspect ID` before relaunching. Use `sortie history --since 24h` for recorded events.
+2. Save reachable workload logs with `sortie recover ID`. Read it with `sortie logs --saved ID` using the numeric ID. For an interrupted Grok launch, `sortie recover --scan` lists untracked agents without changing them.
+3. Use `sortie pull ID` for Gauntlet or `sortie artifacts pull ID ./recovered` for a script that wrote `artifacts/`. Use a new destination. Check collected files before `sortie rm --dry-run ID`.
+4. If a [managed Nomad server](profiles/nomad.md) stopped, restore the same state directory and private address, then run `sortie nomad start`. Check existing jobs before submitting again. A [Paseo](profiles/paseo.md) restart resolves the latest release and reuses its session home. Preserve required history before removing the session.
+
+## State and durability
 
 | State | Where | Durability |
 |---|---|---|
 | Session records (agent id, tailcat/SSH address, deploy-key id) | `$XDG_STATE_HOME/sortie/*.json` | Written via temp + `fsync` + rename/link + directory `fsync` (`internal/session`); a power loss cannot ack a session then lose it |
+| Managed Nomad | `nomad/data/`, `nomad/server.log` inside the state directory | Scheduler data survives idle shutdown. The log is replaced at each server start. Session JSON alone cannot reconstruct jobs. Protect and back up scheduler state separately |
+| Event history | `events/` | Observations made by local commands. Missing events cannot prove a workload never ran |
+| Compose downloads | `ID.collected` and local output paths | Preserve the manifest path and collected files. Re-run `compose wait` on reachable sessions if collection failed. Check nested files before `down` |
+| Paseo daemon home | `~/.sortie/ID/paseo-home/` on the worker with default working directory | Session-local history survives script restart. The version cache outside the session does not contain this history |
 | Saved run logs | `logs/ID.log` beside them | `rm` salvages to a temp in `logs/`, fsyncs it and renames it over `ID.log` with a directory `fsync` before wiping the machine; creating `logs/` also fsyncs each newly created ancestor, so the first-ever `rm` cannot roll back to no `logs/` after the wipe; a failed or empty transfer never truncates a previously saved log |
 | Dropped-work evidence | `logs/ID.dropped` | Fsynced list of shas `rm --force` destroyed, including an unreachable-machine forget (ssh and cloud alike, and a cloud agent whose address never arrived) and a failed work check, both recorded as `unreachable:`/`unchecked:` lines naming no shas; survives the session file |
 | Release binary cache | user cache dir | Disposable: downloaded to a temp, fsynced, checksum-verified, renamed with a directory `fsync` whose failure surfaces (`textbound.SyncDir`, `internal/github/github.go` Client.FetchRelease), re-verified by hash on every fetch, re-downloaded on demand |

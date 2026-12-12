@@ -1,6 +1,6 @@
 # k0s over Tailscale on Grok VMs
 
-The k0s controller runs in local Docker with two preemptible Grok workers. Standard bridge and host-local CNI plugins attach pods on each worker; kernel Tailscale carries the pod CIDRs between workers and to the local host.
+A local Docker container runs the k0s controller for two preemptible Grok workers. Standard bridge and host-local CNI plugins attach pods on each worker; kernel Tailscale carries the pod CIDRs between workers and to the local host.
 
 Grok documents userspace Tailscale for managed agents. The tested k0s workers on Ubuntu 24.04 with kernel 6.18.67 also ran kernel-mode Tailscale with a 1280-byte MTU, and routed pod CIDRs through that interface. Here kernel mode refers to the kernel TUN interface and host routing. The `tailscaled` process still handles WireGuard encryption. This depends on the guest exposing `/dev/net/tun` and granting `CAP_NET_ADMIN` to the process that starts `tailscaled` with a kernel TUN. After a VM image change, check `ip tuntap show`, confirm the peer pod CIDRs appear in `ip route show table 52`, and run a cross-node pod request. [Grok VPN setup](https://docs.grok.com/build/agents-window/cloud-agent/vpn#tailscale)
 
@@ -8,45 +8,7 @@ Paired node and pod benchmarks and regional relay trials: [Grok CNI performance]
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  subgraph local["Local control host"]
-    client["kubectl and HTTP clients"]
-    control["k0s controller<br/>API 26443 · Konnectivity 28132"]
-    host["Tailscale gateway"]
-    headscale["Headscale<br/>loopback TCP 17080"]
-    keep["Keepalive service"]
-    client --> control
-    client --> host
-    host --- control
-  end
-  subgraph aws["AWS us-east-1"]
-    relay["Tailscale peer relay<br/>EC2 · UDP 40000"]
-  end
-  subgraph grok["Grok workers"]
-    left["k0s worker C"]
-    right["k0s worker D"]
-    podC["Pod bridge<br/>10.244.1.0/24"]
-    podD["Pod bridge<br/>10.244.0.0/24"]
-    left --- podC
-    right --- podD
-  end
-  api["Grok session API"]
-  keep -->|"Authenticated follow-up"| api
-  left -. "Tailcat control" .-> headscale
-  right -. "Tailcat control" .-> headscale
-  relay -. "Tailcat control" .-> headscale
-  host <-->|"Direct UDP"| left
-  host <-->|"Direct UDP"| right
-  left <-->|"Encrypted worker traffic"| relay
-  right <-->|"Encrypted worker traffic"| relay
-  classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-  classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
-  classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-  class client,control,host,headscale,keep localTool
-  class api,relay service
-  class left,right,podC,podD machine
-```
+![Local clients use the k0s controller and Tailscale gateway. Workers connect directly to the gateway over UDP, exchange encrypted traffic via an EC2 relay and use Headscale for control. Keepalive calls the Grok session API.](../assets/diagrams/k0s-network.svg)
 
 The EC2 relay carries worker-to-worker packets. Public DERP handles fallback if the peer relay is unavailable. Direct host paths carry worker API traffic, Konnectivity traffic and operator access to pods.
 

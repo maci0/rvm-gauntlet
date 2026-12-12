@@ -1,0 +1,330 @@
+package cli
+
+import (
+	"archive/tar"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+const archiveMarker = ".sortie-archive-v1.json"
+
+func init() {
+	addCommand((*App).archive, "archive save ID | archive ls | archive prune --older-than DUR [--yes]",
+		"Save local artifact snapshots, list them, or prune old snapshots.", "archive save worker", "non_idempotent",
+		[]schemaArg{
+			{Name: "ACTION", Type: "string", Enum: []string{"save", "ls", "prune"}, Description: "archive operation"},
+			{Name: "ID", Type: "string", Description: "session ID or name for save"},
+			{Name: "--older-than", Type: "duration", Description: "positive age threshold for prune"},
+			{Name: "--yes", Type: "boolean", Description: "delete eligible snapshots; otherwise preview"},
+		}, str("action"), boolean("dry_run"), schemaField{Name: "items", Type: "array", Items: &schemaItems{
+			Type: "object", Fields: []schemaField{str("id"), str("path"), str("saved_at"), integer("bytes")},
+		}})
+}
+
+type archiveManifest struct {
+	File    string    `json:"file"`
+	SavedAt time.Time `json:"saved_at"`
+}
+
+type archiveItem struct {
+	ID      string    `json:"id"`
+	Path    string    `json:"path"`
+	SavedAt time.Time `json:"saved_at"`
+	Bytes   int64     `json:"bytes"`
+}
+
+func (a *App) archive(ctx context.Context, args []string) error {
+	if anyHelpArg(args) {
+		a.cmdHelp("archive")
+		return nil
+	}
+	action := first(args)
+	var olderThan time.Duration
+	var confirmed bool
+	switch action {
+	case "save":
+		if len(args) != 2 || args[1] == "" {
+			return usageErrf("archive save needs one session ID or name")
+		}
+	case "ls":
+		if len(args) != 1 {
+			return usageErrf("archive ls takes no arguments")
+		}
+	case "prune":
+		flags := flag.NewFlagSet("archive prune", flag.ContinueOnError)
+		flags.Usage = func() { fmt.Fprint(flags.Output(), cmdUsage["archive"]) }
+		flags.DurationVar(&olderThan, "older-than", 0, "prune snapshots older than this duration")
+		flags.BoolVar(&confirmed, "yes", false, "delete eligible snapshots")
+		if help, err := a.parseFlagsErr(flags, args[1:]); help || err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || olderThan <= 0 {
+			return usageErrf("archive prune needs a positive --older-than duration")
+		}
+	default:
+		return usageErrf("expected archive save, ls or prune")
+	}
+
+	var s *session.Session
+	if action == "save" {
+		var err error
+		s, err = a.resolve(ctx, args[1])
+		if err != nil {
+			return err
+		}
+	}
+	dir, err := filepath.Abs(a.Store.Dir)
+	if err != nil {
+		return err
+	}
+	root, err := openArchiveRoot(dir, action == "save")
+	if err != nil && (action == "save" || !errors.Is(err, os.ErrNotExist)) {
+		return err
+	}
+	items := []archiveItem{}
+	if root != nil {
+		defer root.Close()
+		if action == "save" {
+			item, err := a.saveArchive(ctx, root, s)
+			if err != nil {
+				return err
+			}
+			items = append(items, item)
+		} else {
+			var cutoff time.Time
+			if action == "prune" {
+				cutoff = a.now().Add(-olderThan)
+			}
+			items, err = scanArchives(ctx, root, cutoff, confirmed)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	dryRun := action == "prune" && !confirmed
+	if a.json {
+		return a.emit(struct {
+			Action string        `json:"action"`
+			DryRun bool          `json:"dry_run"`
+			Items  []archiveItem `json:"items"`
+		}{action, dryRun, items})
+	}
+	prefix := ""
+	if action == "prune" {
+		prefix = "removed "
+		if dryRun {
+			prefix = "would remove "
+		}
+	}
+	for _, item := range items {
+		if _, err := fmt.Fprintf(a.Out, "%s%s  %s  %s  %d bytes\n", prefix, item.ID, item.SavedAt.Format(time.RFC3339),
+			textbound.SingleLine(item.Path), item.Bytes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func openArchiveRoot(stateDir string, create bool) (*os.Root, error) {
+	state, err := os.OpenRoot(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	defer state.Close()
+	if create {
+		if err := state.Mkdir("archive", 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+	}
+	info, err := state.Lstat("archive")
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("state/archive must be a directory, without a symlink")
+	}
+	root, err := state.OpenRoot("archive")
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		root.Close()
+		return nil, errors.New("state/archive changed while opening it")
+	}
+	return root, nil
+}
+
+func (a *App) saveArchive(ctx context.Context, root *os.Root, s *session.Session) (archiveItem, error) {
+	v, err := vm.Dial(ctx, connOf(s))
+	if err != nil {
+		return archiveItem{}, err
+	}
+	defer v.Close()
+	stage, err := os.MkdirTemp("", "sortie-artifacts-")
+	if err != nil {
+		return archiveItem{}, err
+	}
+	defer os.RemoveAll(stage)
+	err = copyPath(ctx, v, transfer{filepath.Join(stage, "artifacts"), sessionDirPath(s) + "/artifacts"}, true, true)
+	if err != nil {
+		return archiveItem{}, err
+	}
+	name := s.ID + "-" + rand.Text() + ".tar"
+	savedAt := a.now().UTC()
+	marker, err := json.Marshal(archiveManifest{File: name, SavedAt: savedAt})
+	if err != nil {
+		return archiveItem{}, err
+	}
+	if err := os.WriteFile(filepath.Join(stage, archiveMarker), marker, 0600); err != nil {
+		return archiveItem{}, err
+	}
+	temp := "." + name + ".tmp"
+	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return archiveItem{}, err
+	}
+	defer root.Remove(temp)
+	err = pack(ctx, f, stage, true)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return archiveItem{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return archiveItem{}, err
+	}
+	// Link publishes a complete file without replacing an existing entry.
+	if err := root.Link(temp, name); err != nil {
+		return archiveItem{}, err
+	}
+	info, err := root.Stat(name)
+	if err != nil {
+		return archiveItem{}, err
+	}
+	if err := textbound.SyncDir(root.Name()); err != nil {
+		return archiveItem{}, fmt.Errorf("archive published at %s: %w", name, err)
+	}
+	return archiveItem{s.ID, filepath.Join(root.Name(), name), savedAt, info.Size()}, nil
+}
+
+func scanArchives(ctx context.Context, root *os.Root, cutoff time.Time, confirmed bool) ([]archiveItem, error) {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, err
+	}
+	items := []archiveItem{}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := entry.Name()
+		id := archivedSessionID(name)
+		if id == "" || !entry.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(root.Name(), name)
+		info, savedAt, err := readArchive(root, name)
+		if err != nil {
+			return nil, err
+		}
+		if savedAt.IsZero() || (!cutoff.IsZero() && !savedAt.Before(cutoff)) {
+			continue
+		}
+		if confirmed {
+			current, err := root.Lstat(name)
+			if errors.Is(err, os.ErrNotExist) || (err == nil && !os.SameFile(info, current)) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if err := root.Remove(name); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+		}
+		items = append(items, archiveItem{id, path, savedAt, info.Size()})
+	}
+	if confirmed && len(items) != 0 {
+		if err := textbound.SyncDir(root.Name()); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+func archivedSessionID(name string) string {
+	stem, ok := strings.CutSuffix(name, ".tar")
+	if !ok {
+		return ""
+	}
+	i := strings.LastIndexByte(stem, '-')
+	if i < 0 || len(stem[i+1:]) < 26 || !session.ValidID(stem[:i]) {
+		return ""
+	}
+	for _, c := range stem[i+1:] {
+		if (c < 'A' || c > 'Z') && (c < '2' || c > '7') {
+			return ""
+		}
+	}
+	return stem[:i]
+}
+
+func readArchive(root *os.Root, name string) (os.FileInfo, time.Time, error) {
+	f, err := textbound.OpenNoFollowRegular(filepath.Join(root.Name(), name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, time.Time{}, nil
+	}
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	scoped, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && !os.SameFile(info, scoped)) {
+		return nil, time.Time{}, nil
+	}
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	reader := tar.NewReader(io.LimitReader(f, 8<<10))
+	header, err := reader.Next()
+	if err != nil || strings.TrimSuffix(header.Name, "/") != "data" || header.Typeflag != tar.TypeDir {
+		return nil, time.Time{}, nil
+	}
+	header, err = reader.Next()
+	if err != nil || header.Name != "data/"+archiveMarker || header.Typeflag != tar.TypeReg || header.Size > 1024 {
+		return nil, time.Time{}, nil
+	}
+	data, err := io.ReadAll(reader)
+	var marker archiveManifest
+	if err != nil || json.Unmarshal(data, &marker) != nil || marker.File != name {
+		return nil, time.Time{}, nil
+	}
+	header, err = reader.Next()
+	if err != nil || strings.TrimSuffix(header.Name, "/") != "data/artifacts" || header.Typeflag != tar.TypeDir {
+		return nil, time.Time{}, nil
+	}
+	return info, marker.SavedAt, nil
+}

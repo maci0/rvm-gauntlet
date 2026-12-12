@@ -29,6 +29,8 @@ import (
 
 // Session is one remote run, stored as one JSON file per ID in the store.
 type Session struct {
+	Name        string    `json:"name,omitempty"`
+	Labels      []string  `json:"labels,omitempty"`
 	ID          string    `json:"id"`
 	Backend     string    `json:"backend"`
 	Provider    string    `json:"provider,omitempty"`   // provider backend: sortie-provider-<name> suffix
@@ -40,13 +42,15 @@ type Session struct {
 	Rendezvous  string    `json:"rendezvous,omitempty"` // cloud: "gitref", "tailnet", or "" for ntfy; how Addr reaches the launcher
 	User        string    `json:"user,omitempty"`       // SSH user; empty means the local user name
 	Branch      string    `json:"branch"`
-	Base        string    `json:"base"`              // commit the run started from; pull bundles what came after it
-	Repo        string    `json:"repo"`              // owner/name on GitHub
-	Dir         string    `json:"dir"`               // local repo root
-	Workdir     string    `json:"workdir"`           // repo checkout on the VM
-	Args        []string  `json:"args"`              // gauntlet flags as given
+	Base        string    `json:"base"`    // commit the run started from; pull bundles what came after it
+	Repo        string    `json:"repo"`    // owner/name on GitHub
+	Dir         string    `json:"dir"`     // local repo root
+	Workdir     string    `json:"workdir"` // repo checkout on the VM
+	Args        []string  `json:"args"`    // gauntlet flags as given
+	NomadIP     string    `json:"nomad_ip,omitempty"`
 	Profile     string    `json:"profile,omitempty"` // launch profile (remote.Profiles); empty is gauntlet
 	Image       string    `json:"image,omitempty"`   // container image the profile runs in; empty: on the machine
+	CachePaths  []string  `json:"cache_paths,omitempty"`
 	Keep        bool      `json:"keep,omitempty"`
 	DeployKeyID int64     `json:"deploy_key_id,omitempty"`
 	Created     time.Time `json:"created"`
@@ -138,6 +142,14 @@ func hasDotDotComponent(path string) bool {
 // allowed so minimal/legacy session files still load; a present field must
 // be well-formed.
 func (s *Session) validate() error {
+	if s.Name != "" && !ValidName(s.Name) {
+		return errors.New("invalid session name")
+	}
+	for _, l := range s.Labels {
+		if !ValidLabel(l) {
+			return errors.New("invalid label")
+		}
+	}
 	if !ValidID(s.ID) {
 		return fmt.Errorf("bad session id")
 	}
@@ -363,7 +375,7 @@ func ValidID(id string) bool {
 	return err == nil
 }
 
-// Store is a directory of session files, one <id>.json each.
+// Store holds one <id>.json per session.
 type Store struct{ Dir string }
 
 // DefaultStore is $XDG_STATE_HOME/sortie, else ~/.local/state/sortie. A
@@ -405,7 +417,7 @@ func StateDirErr() error {
 	return nil
 }
 
-// KnownBackend reports whether name is a backend this build can load sessions for.
+// KnownBackend checks whether this build can load sessions for backend name.
 // backend imports session, so the list lives here and backend.Register panics on any
 // other name, keeping the session file contract and the registry in one place. The
 // slice is private so no caller can change it and desync the two checks.
@@ -436,6 +448,32 @@ func validTransportForBackend(backend, transport, addr string) bool {
 		return transport == TransportSSH
 	}
 	return transport == TransportTailcat
+}
+
+func ValidName(s string) bool { return sessionName.MatchString(s) && !strings.HasPrefix(s, "bc-") }
+
+var sessionName = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_.-]{0,62}$")
+
+func ValidLabel(s string) bool {
+	k, v, ok := strings.Cut(s, "=")
+	return ok && sessionName.MatchString(k) && v != "" && len(v) <= 256 && !textbound.HasControl(v) && utf8.ValidString(v)
+}
+
+func (st Store) Named(name string) (*Session, error) {
+	all, err := st.List()
+	if err != nil {
+		return nil, err
+	}
+	var found *Session
+	for _, s := range all {
+		if s.Name == name {
+			if found != nil {
+				return nil, errors.New("ambiguous session name, use an ID")
+			}
+			found = s
+		}
+	}
+	return found, nil
 }
 
 // ValidProviderName reports whether name is a valid sortie-provider-<name> suffix.
@@ -480,7 +518,7 @@ func validUTF8(field, v string) error {
 // ErrExists reports a session file already present; SaveNew fails rather than clobbering it.
 var ErrExists = errors.New("session already exists")
 
-// checkID is the ID gate of every store entry point (Save/SaveNew/Load/Remove/Exists).
+// checkID validates IDs for every store entry point (Save/SaveNew/Load/Remove/Exists).
 func checkID(id string) error {
 	if !ValidID(id) {
 		return fmt.Errorf("invalid session id")
@@ -606,12 +644,44 @@ func (st Store) Save(s *Session) error {
 // its file. Later saves for a claimed session use Save.
 func (st Store) SaveNew(s *Session) error {
 	return st.save(s, func(tmp string) error {
-		err := os.Link(tmp, st.path(s.ID))
-		if errors.Is(err, os.ErrExist) {
-			return ErrExists
-		}
-		return err
+		return st.claimName(s, func() error {
+			err := os.Link(tmp, st.path(s.ID))
+			if errors.Is(err, os.ErrExist) {
+				return ErrExists
+			}
+			return err
+		})
 	})
+}
+
+func (st Store) claimName(s *Session, publish func() error) error {
+	if s.Name != "" {
+		lock := filepath.Join(st.Dir, ".name-"+s.Name)
+		if err := os.Mkdir(lock, 0700); err != nil {
+			return fmt.Errorf("lock session name: %w", err)
+		}
+		defer os.Remove(lock)
+		existing, err := st.Named(s.Name)
+		if err != nil {
+			return err
+		}
+		if existing != nil && existing.ID != s.ID {
+			return errors.New("session name already in use")
+		}
+	}
+	return publish()
+}
+
+func (st Store) Rename(id, name string) error {
+	if !ValidName(name) {
+		return errors.New("invalid session name")
+	}
+	s, err := st.Load(id)
+	if err != nil {
+		return err
+	}
+	s.Name = name
+	return st.claimName(s, func() error { return st.Save(s) })
 }
 
 // Remove deletes the session file; a missing file is not an error.
@@ -635,7 +705,7 @@ func (st Store) Remove(id string) error {
 	return nil
 }
 
-// Exists reports whether a session with this id is stored.
+// Exists checks for a stored session with this id.
 func (st Store) Exists(id string) bool {
 	if checkID(id) != nil {
 		return false
@@ -894,7 +964,7 @@ func validVersion(v string) bool {
 // Gauntlet reports whether the session runs gauntlet on a checkout of its repo: the default profile.
 func (s *Session) Gauntlet() bool { return s.Profile == "" }
 
-// ProfileName is the launch profile s runs, with the gauntlet default spelled out.
+// ProfileName returns the launch profile, including the explicit gauntlet default.
 func (s *Session) ProfileName() string {
 	if s.Gauntlet() {
 		return remote.ProfileGauntlet
@@ -902,7 +972,7 @@ func (s *Session) ProfileName() string {
 	return s.Profile
 }
 
-// Runs reports whether the session runs a profile in tmux on the machine: every profile but shell.
+// Runs reports whether the profile uses remote tmux (all except shell).
 func (s *Session) Runs() bool { return s.Profile != remote.ProfileShell }
 
 // ValidImage reports whether ref is a container image reference a session may record.

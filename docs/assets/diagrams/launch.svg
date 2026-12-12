@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="848" viewBox="0 0 960 848" role="img" aria-labelledby="title desc">
+<title id="title">Launch and rollback</title>
+<desc id="desc">Sortie validates inputs, saves a session, prepares a managed Nomad leader or Gauntlet deploy key when needed, provisions the machine and connects over SSH. Shell, Gauntlet and script launches have distinct outcomes. Setup errors or cancellation trigger rollback.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="848" rx="20" fill="url(#sky)"/>
+<rect width="960" height="848" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<rect x="168.0" y="20.0" width="624" height="72" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(183.5 42.5) scale(0.84375)">
+<path d="M5 13a9 9 0 1 0 18 0 9 9 0 1 0-18 0M21 20l8 8M10 13l3 3 5-6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="52" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Resolve defaults and validate inputs</text>
+<text x="499" y="75" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Prepare artifacts</text>
+<path d="M480 94L480 120" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(480 120) rotate(90)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<rect x="316.0" y="122.0" width="328" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(331.5 140.5) scale(0.84375)">
+<path d="M7 3h13l6 6v20H7zM19 4v7h6M12 16h9m-9 5h7" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="160" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Save session</text>
+<path d="M480 188L480 218" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(480 218) rotate(90)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<rect x="330.0" y="220.0" width="300" height="62" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(345.5 237.5) scale(0.84375)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="257" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Managed Nomad worker?</text>
+<rect x="696.0" y="220.0" width="228" height="62" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(711.5 237.5) scale(0.84375)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="829" y="247" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Local leader</text>
+<text x="829" y="270" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Start or reuse</text>
+<path d="M632 251L694 251" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(694 251) rotate(0)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="663" y="237" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Yes</text>
+<path d="M810 284V309H480" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="480" cy="309" r="4" fill="#68bdff"/>
+<path d="M480 284L480 332" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(480 332) rotate(90)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="454" y="309" font-size="15" font-weight="500" fill="#91accb" text-anchor="middle">No</text>
+<rect x="330.0" y="334.0" width="300" height="62" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(345.5 351.5) scale(0.84375)">
+<path d="M9 11v11m0-1c0-8 14-2 14-10M9 11a4 4 0 1 0-.1 0M9 30a4 4 0 1 0-.1 0M23 11a4 4 0 1 0-.1 0" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="371" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Gauntlet profile?</text>
+<rect x="696.0" y="334.0" width="228" height="62" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(711.5 351.5) scale(0.84375)">
+<path d="M14 14A8 8 0 1 1 19 19L15 23H11V27H4V23Z M23 9h.4" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="829" y="361" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Deploy key</text>
+<text x="829" y="384" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Try to add</text>
+<path d="M632 365L694 365" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(694 365) rotate(0)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="663" y="351" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Yes</text>
+<path d="M810 398V423H480" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="480" cy="423" r="4" fill="#68bdff"/>
+<path d="M480 398L480 447" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(480 447) rotate(90)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="454" y="423" font-size="15" font-weight="500" fill="#91accb" text-anchor="middle">No</text>
+<rect x="285.0" y="449.0" width="390" height="76" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(300.5 473.5) scale(0.84375)">
+<path d="M9 25h14a6 6 0 0 0 1-12A9 9 0 0 0 7 11 7.1 7.1 0 0 0 9 25Z" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="483" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Provision with selected backend</text>
+<text x="499" y="506" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Save provider address and dial SSH</text>
+<path d="M480 527L480 553" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(480 553) rotate(90)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<rect x="347.0" y="555.0" width="266" height="60" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(362.5 571.5) scale(0.84375)">
+<path d="M11 8l13 8-13 8zM16 2a14 14 0 1 1-.1 0" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="591" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Launch profile</text>
+<path d="M480 617V639H161V673M480 639H799V673M480 639V673" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="480" cy="639" r="4" fill="#ffc16a"/>
+<path transform="translate(161 673) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="174" y="663" font-size="16" font-weight="600" fill="#ffc16a" text-anchor="start">Shell</text>
+<path transform="translate(480 673) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="493" y="663" font-size="16" font-weight="600" fill="#ffc16a" text-anchor="start">Gauntlet</text>
+<path transform="translate(799 673) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="812" y="663" font-size="16" font-weight="600" fill="#ffc16a" text-anchor="start">Script</text>
+<rect x="28.0" y="676.0" width="266" height="72" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(43.5 698.5) scale(0.84375)">
+<path d="M3 6h26v20H3zM3 11h26M8 15l4 4-4 4m8-1h6" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="180" y="708" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Return session</text>
+<text x="180" y="731" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">or open shell</text>
+<rect x="346.0" y="676.0" width="268" height="72" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(361.5 698.5) scale(0.84375)">
+<path d="M3 26V6h10l4 4h12v16H3zM3 14h26" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="708" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Upload files</text>
+<text x="499" y="731" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Run setup.sh</text>
+<rect x="664.0" y="676.0" width="270" height="72" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(679.5 698.5) scale(0.84375)">
+<path d="M9 9l-7 7 7 7M23 9l7 7-7 7M19 5l-6 22" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="818" y="708" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Upload profile</text>
+<text x="818" y="731" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Run launch.sh in tmux</text>
+<rect x="435.0" y="771.0" width="410" height="60" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(450.5 787.5) scale(0.84375)">
+<path d="M4 16l8 8L28 7" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="659" y="807" font-size="17" font-weight="600" fill="#f4f9ff" text-anchor="middle">Return session or attach to tmux</text>
+<path d="M480 750V769M799 750V769" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(480 769) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<path transform="translate(799 769) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<rect x="28" y="222" width="224" height="186" rx="17" fill="#301f31" stroke="#ff8587" stroke-opacity="0.68"/>
+<g transform="translate(124.0 244.0) scale(1.0)">
+<path d="M10 5l-7 7 7 7M4 12h15a8 8 0 0 1 0 16h-6" stroke="#ff8587" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="140" y="302" font-size="19" font-weight="600" fill="#ff8587" text-anchor="middle">Roll back session</text>
+<text x="140" y="326" font-size="19" font-weight="600" fill="#ff8587" text-anchor="middle">resources</text>
+<text x="140" y="362" font-size="16" font-weight="500" fill="#ffd6d5" text-anchor="middle">On setup error</text>
+<text x="140" y="384" font-size="16" font-weight="500" fill="#ffd6d5" text-anchor="middle">or cancellation</text>
+<path d="M140 223V154H314M140 410V487H283" stroke="#ff8587" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-dasharray="5 6"/>
+<path d="M926 251H944V102H140V154M926 365H944V251M936 712H944V365M344 712H328V606H88V410" stroke="#ff8587" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-dasharray="5 6"/>
+<path transform="translate(88 410) rotate(-90)" d="M0 0l-10-5v10z" fill="#ff8587"/>
+<path transform="translate(140 220) rotate(90)" d="M0 0l-10-5v10z" fill="#ff8587"/>
+<path transform="translate(140 410) rotate(-90)" d="M0 0l-10-5v10z" fill="#ff8587"/>
+</g>
+</svg>

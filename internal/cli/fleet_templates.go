@@ -1,0 +1,143 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+)
+
+func (a *App) composeSource(file *string, template string, fileSet bool) error {
+	if template == "" {
+		return nil
+	}
+	if fileSet || !session.ValidName(template) {
+		return usageErrf("choose --file or a valid --template NAME")
+	}
+	*file = filepath.Join(a.Store.Dir, "templates", template+".yaml")
+	return nil
+}
+
+func (a *App) composeTemplate(ctx context.Context, file string, args []string, dry bool) error {
+	dir := filepath.Join(a.Store.Dir, "templates")
+	switch {
+	case slices.Equal(args, []string{"ls"}):
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		results := []outcome{}
+		for _, entry := range entries {
+			if name, ok := strings.CutSuffix(entry.Name(), ".yaml"); ok && session.ValidName(name) && entry.Type().IsRegular() {
+				results = append(results, outcome{Target: name})
+			}
+		}
+		return a.fleetResults(ctx, results)
+	case len(args) == 2 && args[0] == "save" && session.ValidName(args[1]):
+		cfg, err := readCompose(file)
+		if err != nil {
+			return err
+		}
+		jobs, err := cfg.jobs(newFleetState())
+		if err != nil {
+			return err
+		}
+		if err := a.preflightFleet(ctx, jobs, true); err != nil {
+			return err
+		}
+		path := filepath.Join(dir, args[1]+".yaml")
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			if err == nil {
+				return usageErrf("template name already exists")
+			}
+			return err
+		}
+		action := "save template"
+		if !dry {
+			if err := publishFleetFile(path, cfg.source, true); err != nil {
+				return err
+			}
+			action = "saved template"
+		}
+		return a.fleetResults(ctx, []outcome{{Target: args[1], Output: action}})
+	default:
+		return usageErrf("template expects save NAME or ls")
+	}
+}
+
+func (a *App) composeEvents(ctx context.Context, cfg composeSpec, follow bool) error {
+	seen := map[string]bool{}
+	for {
+		st, err := a.readFleetState(cfg)
+		if err != nil {
+			return err
+		}
+		sessions, err := a.Store.List()
+		if err != nil {
+			return err
+		}
+		results, err := a.composeEventSnapshot(ctx, cfg, st, sessions, seen)
+		if err != nil {
+			return err
+		}
+		if !follow || len(results) > 0 {
+			if err := a.fleetResults(ctx, results); err != nil || !follow {
+				return err
+			}
+		}
+		if err := a.sleep(ctx, 2*time.Second); err != nil {
+			return err
+		}
+	}
+}
+
+func (a *App) composeEventSnapshot(ctx context.Context, cfg composeSpec, st fleetState, sessions []*session.Session, seen map[string]bool) ([]outcome, error) {
+	target := map[string]string{}
+	rememberFleetSessions(cfg, &st, sessions)
+	for _, s := range sessions {
+		target[s.ID] = s.Name
+	}
+	dir := filepath.Join(a.Store.Dir, "events")
+	files, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	results := []outcome{}
+	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if seen[file.Name()] || !strings.HasSuffix(file.Name(), ".json") {
+			continue
+		}
+		b, err := readLocalFile(filepath.Join(dir, file.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var e event
+		if err := json.Unmarshal(b, &e); err != nil {
+			return nil, fmt.Errorf("invalid lifecycle record: %w", err)
+		}
+		if !st.Sessions[e.ID] {
+			continue
+		}
+		if _, err := time.Parse(time.RFC3339Nano, e.Time); err != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action) {
+			return nil, errors.New("invalid lifecycle record")
+		}
+		seen[file.Name()] = true
+		r := outcome{Target: target[e.ID], ID: e.ID, Output: e.Time + " " + e.Action}
+		if e.Code != nil {
+			r.Output += fmt.Sprintf(" exit=%d", *e.Code)
+		}
+		results = append(results, r)
+	}
+	return results, nil
+}

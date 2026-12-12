@@ -1,0 +1,204 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+type event struct {
+	Time    string `json:"time"`
+	ID      string `json:"id"`
+	Action  string `json:"action"`
+	Backend string `json:"backend"`
+	Profile string `json:"profile"`
+	Code    *int   `json:"exit_code"`
+}
+
+func init() {
+	for _, cmd := range []string{"events", "history"} {
+		f := integer("exit_code")
+		f.Nullable = true
+		fields := []schemaField{str("time"), str("id"), str("action"), str("backend"), str("profile"), f}
+		if cmd == "history" {
+			fields = []schemaField{{Name: "items", Type: "array", Items: &schemaItems{Type: "object", Fields: fields}}}
+		}
+		args := []schemaArg{{Name: "--since", Type: "duration", Description: "include records from the last DUR"}, {Name: "ID", Type: "string", Description: "optional numeric ID"}}
+		usage, summary := cmd+" [--since DUR] [ID]", "Read local lifecycle records by numeric ID."
+		if cmd == "events" {
+			usage = "events [--follow] [--since DUR] [ID]"
+			summary = "Stream lifecycle records as JSON Lines with -o json. Use --follow=false for one pass."
+			args = append(args, schemaArg{Name: "--follow", Type: "boolean", Default: true, Description: "keep reading new events"})
+		}
+		addCommand(func(a *App, ctx context.Context, args []string) error { return a.history(ctx, args, cmd == "events") }, usage, summary, cmd+" --since 1h", "read_only", args, fields...)
+	}
+	addCommand((*App).recoverRun, "recover --scan | recover ID", "Find untracked Grok agents or save a reachable workload log without removing the session.", "recover --scan", "idempotent", []schemaArg{{Name: "--scan", Type: "boolean", Description: "list untracked Grok agent IDs"}, idArg}, stringsField("agents"), optStr("saved"))
+}
+
+func (a *App) record(s *session.Session, action string, code *int) {
+	if a.Store.Dir == "" {
+		return
+	}
+	dir := filepath.Join(a.Store.Dir, "events")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		a.writeErrLocked("warning: cannot create event directory\n")
+		return
+	}
+	t := a.now().UTC()
+	f, err := os.CreateTemp(dir, t.Format("20060102T150405.000000000-")+"*")
+	if err == nil {
+		defer os.Remove(f.Name())
+		err = errors.Join(json.NewEncoder(f).Encode(event{t.Format(time.RFC3339Nano), s.ID, action, s.Backend, s.ProfileName(), code}), f.Close())
+		if err == nil {
+			err = os.Rename(f.Name(), f.Name()+".json")
+		}
+	}
+	if err != nil {
+		a.writeErrLocked("warning: could not save lifecycle event\n")
+	}
+}
+
+func (a *App) history(ctx context.Context, args []string, follow bool) error {
+	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	stream := follow
+	if stream {
+		fs.BoolVar(&follow, "follow", true, "continue reading events")
+	}
+	since := fs.Duration("since", 0, "lookback")
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
+	}
+	if fs.NArg() > 1 || fs.NArg() == 1 && !session.ValidID(fs.Arg(0)) || *since < 0 {
+		return usageErrf("expected a nonnegative duration and optional numeric ID")
+	}
+	dir := filepath.Join(a.Store.Dir, "events")
+	cutoff := time.Time{}
+	if *since > 0 {
+		cutoff = a.now().Add(-*since)
+	}
+	seen := map[string]bool{}
+	items := []event{}
+	for {
+		files, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		for _, entry := range files {
+			if seen[entry.Name()] || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			seen[entry.Name()] = true
+			f, err := textbound.OpenNoFollowRegular(filepath.Join(dir, entry.Name()))
+			if err != nil {
+				return err
+			}
+			var e event
+			err = json.NewDecoder(io.LimitReader(f, 4096)).Decode(&e)
+			f.Close()
+			t, parseErr := time.Parse(time.RFC3339Nano, e.Time)
+			if err != nil || parseErr != nil || !session.ValidID(e.ID) || textbound.HasControl(e.Action+e.Backend+e.Profile) {
+				return errors.New("invalid event record")
+			}
+			if t.Before(cutoff) || fs.NArg() > 0 && fs.Arg(0) != e.ID {
+				continue
+			}
+			if a.json {
+				if stream {
+					if err = a.emit(e); err != nil {
+						return err
+					}
+				} else {
+					items = append(items, e)
+				}
+			} else {
+				if _, err = fmt.Fprint(a.Out, e.Time, " ", e.ID, " ", e.Backend, " ", e.Profile, " ", e.Action); err != nil {
+					return err
+				}
+				if e.Code != nil {
+					fmt.Fprintf(a.Out, " exit=%d", *e.Code)
+				}
+				fmt.Fprintln(a.Out)
+			}
+		}
+		if !follow {
+			if a.json && !stream {
+				return a.emit(map[string]any{"items": items})
+			}
+			return nil
+		}
+		if err = a.sleep(ctx, 2*time.Second); err != nil {
+			return err
+		}
+	}
+}
+
+func (a *App) recoverRun(ctx context.Context, args []string) error {
+	if len(args) != 1 || args[0] == "" {
+		return usageErrf("recover expects --scan or ID")
+	}
+	agents := []string{}
+	saved := ""
+	if args[0] == "--scan" {
+		all, err := a.Store.List()
+		if err != nil {
+			return err
+		}
+		tracked := map[string]bool{}
+		for _, s := range all {
+			if s.Backend == "grok" {
+				tracked[s.Agent] = true
+			}
+		}
+		live, err := grokSortieAgents(ctx)
+		if err != nil {
+			return err
+		}
+		for _, ag := range live {
+			if !tracked[ag.ID] {
+				agents = append(agents, ag.ID)
+				if !a.json {
+					fmt.Fprintln(a.Out, ag.ID)
+				}
+			}
+		}
+	} else {
+		s, err := a.resolve(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		if !s.Runs() {
+			return usageErrf("no log for shell sessions")
+		}
+		v, err := vm.Dial(ctx, connOf(s))
+		if err != nil {
+			return err
+		}
+		defer v.Close()
+		dir := filepath.Join(a.Store.Dir, "logs")
+		if err = ensureLogDir(dir); err != nil {
+			return err
+		}
+		if err = a.saveRunLog(ctx, v, dir, filepath.Join(dir, s.ID+".log"), s); err != nil {
+			return err
+		}
+		saved = s.ID
+		if !a.json {
+			fmt.Fprintln(a.Out, "sortie logs --saved", saved)
+		}
+	}
+	if a.json {
+		return a.emit(map[string]any{"agents": agents, "saved": optional(saved)})
+	}
+	return nil
+}

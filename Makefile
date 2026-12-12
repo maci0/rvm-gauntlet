@@ -335,9 +335,9 @@ cross:
 # dist/: one binary per platform plus checksums.txt, named as update expects.
 # checksums.txt is "<hex>  <name>" lines (`update` parses by name) from sha256sum, or
 # shasum -a 256 on stock macOS/BSD, which lacks GNU coreutils.
-# The checksum glob is piped through LC_ALL=C sort on the sort itself, since a
-# command-line LC_ALL override reaches the recipe shell: checksum order must not
-# depend on locale. make-sbom.py writes the SBOM and THIRD-PARTY-LICENSES.txt.
+# Pipe the checksum glob through LC_ALL=C sort for locale-independent order
+# even when a command-line LC_ALL reaches the recipe shell.
+# make-sbom.py writes the SBOM and THIRD-PARTY-LICENSES.txt.
 # release runs `race` itself, since `check` does not. The dist builds run
 # concurrently as `cross` does (separate output paths and object files, so
 # nothing is shared); a target's log is dumped only when it fails, and one
@@ -362,3 +362,7 @@ release: check
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/sortie_$(VERSION).cdx.json dist/THIRD-PARTY-LICENSES.txt $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; fi
+
+.PHONY: reference
+reference:
+	SORTIE_GENERATE_REFERENCE=1 go test -count=1 -run '^TestCommandReference$$' ./internal/cli

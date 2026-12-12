@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="368" viewBox="0 0 960 368" role="img" aria-labelledby="title desc">
+<title id="title">Tailnet</title>
+<desc id="desc">The VM receives TS_AUTHKEY from the provider, joins the tailnet and serves its address. Sortie reads it over port 8467 and connects via tailcat WireGuard.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="368" rx="20" fill="url(#sky)"/>
+<rect width="960" height="368" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<rect x="28.0" y="17.0" width="258" height="62" rx="13" fill="#102039" stroke="#b69aff" stroke-opacity="0.68"/>
+<g transform="translate(43.5 34.5) scale(0.84375)">
+<path d="M6 14h20v15H6zM10 14V9a6 6 0 0 1 12 0v5M16 20v3" stroke="#b69aff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="176" y="44" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Provider secret</text>
+<text x="176" y="67" font-size="15" font-weight="500" fill="#b69aff" text-anchor="middle">TS_AUTHKEY</text>
+<path d="M157 80L157 146" stroke="#b69aff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(157 146) rotate(90)" d="M0 0l-10-5v10z" fill="#b69aff"/>
+<text x="172" y="118" font-size="16" font-weight="500" fill="#b69aff" text-anchor="start">Environment variable</text>
+<rect x="28.0" y="148.0" width="258" height="72" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(43.5 170.5) scale(0.84375)">
+<path d="M9 25h14a6 6 0 0 0 1-12A9 9 0 0 0 7 11 7.1 7.1 0 0 0 9 25Z" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="176" y="180" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Cloud VM</text>
+<text x="176" y="203" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">tailcat SSH</text>
+<rect x="351.0" y="148.0" width="258" height="72" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(366.5 170.5) scale(0.84375)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="180" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Tailnet</text>
+<text x="499" y="203" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Control plane + WireGuard</text>
+<rect x="674.0" y="148.0" width="258" height="72" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(689.5 170.5) scale(0.84375)">
+<path d="M5 8l8 8-8 8M15 24h11M17 15Q24 14 27 6m-6 1 6-1 0 6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="822" y="180" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Sortie</text>
+<text x="822" y="203" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Tailnet member</text>
+<path d="M288 184L349 184" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(349 184) rotate(0)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path d="M611 184L672 184" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(672 184) rotate(0)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<text x="318" y="252" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">tailscale up --hostname=&lt;topic&gt;</text>
+<text x="318" y="274" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">serve text:tailcat=&lt;address&gt;</text>
+<text x="642" y="252" font-size="16" font-weight="500" fill="#68bdff" text-anchor="middle">GET http://&lt;topic&gt;:8467/</text>
+<path d="M803 222v80q0 16-16 16H173q-16 0-16-16v-78" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(157 222) rotate(-90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<rect x="361.0" y="301" width="238" height="34" rx="17" fill="#0c2e35" stroke="#52e3b1" stroke-opacity="0.55"/>
+<text x="480" y="324" font-size="16" font-weight="600" fill="#52e3b1" text-anchor="middle">SSH over tailcat WireGuard</text>
+</g>
+</svg>

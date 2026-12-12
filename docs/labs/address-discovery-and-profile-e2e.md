@@ -4,7 +4,7 @@ Tested 2026-12-11 against Grok Cloud Agent VMs and local libvirt VMs.
 
 ## Address discovery without ntfy
 
-A cloud VM reports its tailcat address to a random ntfy.sh topic (`internal/ntfy`). Anyone who learns the topic, or the ntfy operator, can post a different address, and the tailcat path checks no SSH host key ([threat model](../THREAT_MODEL.md) T2, B4, B6). Three model-free channels from the VM were tried.
+A cloud VM reports its tailcat address to a random ntfy.sh topic (`internal/ntfy`). Anyone who learns the topic, or the ntfy operator, can post a different address, and the tailcat path checks no SSH host key ([threat model](../project/THREAT_MODEL.md) T2, B4, B6). Three model-free channels from the VM were tried.
 
 | Channel | Result | Writers | Retries and resume |
 |---|---|---|---|

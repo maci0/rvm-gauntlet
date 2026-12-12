@@ -1,0 +1,9 @@
+services:
+  ray:
+    backend: ssh
+    host: worker.example.invalid
+    profile: ray
+    workdir: /srv/jobs
+    args:
+      - task.py
+      - input.json

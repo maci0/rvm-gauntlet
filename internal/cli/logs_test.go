@@ -71,3 +71,29 @@ func TestStreamCmdCancel(t *testing.T) {
 		t.Fatalf("cancelled streamCmd took %v; cancel must unblock promptly, not wait out the remote sleep", d)
 	}
 }
+
+func TestLogSnapshot(t *testing.T) {
+	app, s, out := streamCmdFixture(t)
+	s.Profile = "bench"
+	if err := app.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := qSessionDir(s)
+	if err := app.streamCmd(ctx, s, "mkdir -p "+dir+" && printf 'first\\nlast\\n' > "+dir+"/run.log"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ tail, want string }{{"1", "last\n"}, {"0", ""}, {"all", "first\nlast\n"}} {
+		out.Reset()
+		if err := app.dispatch(ctx, []string{"logs", "--tail", tc.tail, "--follow=false", s.ID}); err != nil || out.String() != tc.want {
+			t.Fatalf("tail %s: %q, %v", tc.tail, out, err)
+		}
+	}
+	for _, bad := range []string{"-1", "1;exit", "1.2"} {
+		var usage usageError
+		if err := app.dispatch(ctx, []string{"logs", "--tail", bad, s.ID}); !errors.As(err, &usage) {
+			t.Errorf("tail %q: %v", bad, err)
+		}
+	}
+}

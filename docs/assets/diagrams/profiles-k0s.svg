@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="184" viewBox="0 0 960 184" role="img" aria-labelledby="title desc">
+<title id="title">k0s registration</title>
+<desc id="desc">Install the worker token over SSH and register the k0s node with the Kubernetes controller.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="184" rx="20" fill="url(#sky)"/>
+<rect width="960" height="184" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<circle cx="160.0" cy="86" r="43" fill="#68bdff" opacity=".08"/>
+<rect x="126.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#68bdff" stroke-opacity="0.9"/>
+<g transform="translate(140.5 66.5) scale(1.21875)">
+<path d="M14 14A8 8 0 1 1 19 19L15 23H11V27H4V23Z M23 9h.4" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="160.0" y="155" font-size="20" font-weight="700" fill="#68bdff" text-anchor="middle">Worker token</text>
+<path d="M208.0 86L432.0 86" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(432.0 86) rotate(0)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="320.0" y="70" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">Install over SSH</text>
+<circle cx="480.0" cy="86" r="43" fill="#52e3b1" opacity=".08"/>
+<rect x="446.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#52e3b1" stroke-opacity="0.9"/>
+<g transform="translate(460.5 66.5) scale(1.21875)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="480.0" y="155" font-size="20" font-weight="700" fill="#52e3b1" text-anchor="middle">k0s worker</text>
+<path d="M528.0 86L752.0 86" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(752.0 86) rotate(0)" d="M0 0l-10-5v10z" fill="#91accb"/>
+<text x="640.0" y="70" font-size="16" font-weight="500" fill="#c2d5eb" text-anchor="middle">Register node</text>
+<circle cx="800.0" cy="86" r="43" fill="#ffc16a" opacity=".08"/>
+<rect x="766.0" y="52" width="68" height="68" rx="19" fill="#11233b" stroke="#ffc16a" stroke-opacity="0.9"/>
+<g transform="translate(780.5 66.5) scale(1.21875)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="800.0" y="155" font-size="20" font-weight="700" fill="#ffc16a" text-anchor="middle">Kubernetes controller</text>
+</g>
+</svg>

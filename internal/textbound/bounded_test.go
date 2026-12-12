@@ -39,7 +39,7 @@ func TestBoundedWriterCapsGrowth(t *testing.T) {
 	}
 }
 
-// TestBoundedWriterZeroCap accepts nothing; negative treated as zero.
+// TestBoundedWriterZeroCap checks that nonpositive caps accept nothing.
 func TestBoundedWriterZeroCap(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -52,7 +52,7 @@ func TestBoundedWriterZeroCap(t *testing.T) {
 	}
 }
 
-// TestBoundedWriterConcurrentWrite pins concurrent safety: x/crypto/ssh
+// TestBoundedWriterConcurrentWrite checks concurrency: x/crypto/ssh
 // copies stdout/stderr from separate goroutines onto one writer, so
 // concurrent Write must serialize the cap check and the inner buffer
 // (a bytes.Buffer race corrupts the capture and overruns the cap).

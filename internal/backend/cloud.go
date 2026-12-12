@@ -178,7 +178,7 @@ func bootTerminalPrompt(topic, message string) string {
 		promptMark, message, int(bootTerminalWait/(2*time.Second)), holdPath(topic))
 }
 
-// holdPath is where the boot terminal writes the hold script for topic.
+// holdPath locates the boot terminal's hold script for topic.
 func holdPath(topic string) string { return "/tmp/sortie-hold-" + topic + ".sh" }
 
 // holdScript waits for the boot terminal's posted address, then returns RELEASE once the run is

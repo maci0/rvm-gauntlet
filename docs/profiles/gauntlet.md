@@ -1,27 +1,25 @@
 # Gauntlet review
 
-```mermaid
-flowchart LR
-    A["Local branch and config"]
-    B["Remote checkout"]
-    C["Gauntlet review"]
-    D["Fetched changes"]
-    A -->|prepare over SSH| B
-    B -->|run in tmux| C
-    C -->|sortie pull| D
-    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-    class A,D localTool
-    class B,C machine
-```
+![Prepare a remote checkout over SSH, run Gauntlet in tmux, then fetch changes with sortie pull.](../assets/diagrams/profiles-gauntlet.svg)
 
 From a clean, pushed GitHub branch, run:
 
 ```sh
 sortie doctor --profile=gauntlet
-sortie run --keep -d gauntlet
+sortie run --keep -d --name review gauntlet review -r project
 ```
 
 Sortie checks out your branch, sets the checkout’s `user.name` and `user.email` from the host repository, and uploads the microagent config, deploy key and any env file (`--env-file`, `-e NAME`) over SSH. On a cloud VM, `run.sh` first installs the toolchains the repository pins (`internal/remote/toolchains.sh`): the repository's own `.sortie/install.sh` if it has one, else Go, uv, Node, bun, rustup and shellcheck as its files call for. On Grok the same script is the environment's install command, so Builds bake the tools in. The cloud agent installs nothing. Gauntlet runs in tmux with the arguments after `gauntlet` and the env file's `NAME=VALUE` lines (such as `OTEL_EXPORTER_OTLP_ENDPOINT`) in its environment. The GitHub token stays on the host for GitHub API calls. [Local setup](../../README.md#install)
 
 Use the printed session ID with `sortie logs ID` and `sortie wait ID`. With `--keep`, the cloud VM stays available for `sortie pull ID` to fetch commits and uncommitted work. Inspect the fetched refs before removing the session with `sortie rm ID`.
+
+## Collect a review
+
+```sh
+sortie logs --tail 30 --follow=false review
+sortie wait review
+sortie pull review
+sortie rm --dry-run review
+```
+
+Inspect the fetched branches and the optional `wip` ref under `refs/remotes/sortie-ID/` using the numeric session ID. Remove the session only after confirming the work is safe. Start another run for a new review. Gauntlet cannot use `--image` or `--workdir`. For trace correlation, see [worker telemetry](../fleet/README.md#telemetry).

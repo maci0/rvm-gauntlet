@@ -1,31 +1,34 @@
 # Rendezvous providers
 
-A cloud VM (Grok, Antigravity) starts a tailcat SSH server whose address sortie cannot know in advance. A rendezvous provider carries that address from the VM to the launcher under the session’s random topic. ssh-backend and external-provider sessions report their address directly and use none.
+Grok and Antigravity VMs start tailcat SSH servers with addresses unknown before launch. A rendezvous provider carries that address from the VM to the launcher under the session’s random topic. [SSH](../backend/ssh.md) and [provider](../backend/provider.md) sessions receive a TCP endpoint directly. Omit `--rendezvous` for those backends.
 
-```mermaid
-flowchart LR
-    A["Sortie"]
-    V["Cloud VM · tailcat SSH"]
-    R["Rendezvous provider"]
-    V -->|"post tailcat=&lt;address&gt; under topic"| R
-    R -->|"wait for topic"| A
-    A -->|SSH over WireGuard| V
-    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
-    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-    class A localTool
-    class R service
-    class V machine
-```
+![The VM posts its tailcat address under the topic. Sortie waits for it, then connects to the VM over WireGuard.](../assets/diagrams/rendezvous-overview.svg)
 
 Pick one per launch with `sortie run --rendezvous=NAME`; the session records it, so a resumed launch waits on the same channel.
 
 | Provider | Setup | Who can post an address | Model-free | Backends |
 |---|---|---|---|---|
 | [ntfy](ntfy.md) (default) | none | anyone who learns the topic, and the ntfy.sh operator | yes | Grok, Antigravity |
-| [gitref](gitref.md) | private GitHub repo | holders of a push token for the repo | yes | Grok verified; Antigravity unverified |
+| [gitref](gitref.md) | private GitHub origin, launcher token and VM push access | holders of a push token for the repo | yes | Grok channel verified in the lab. Antigravity push access unverified |
 | [tailnet](tailnet.md) | Tailscale auth key as a Grok runtime secret; launcher on the tailnet | nodes holding an auth key for your tailnet | yes | Grok (unverified end to end) |
 
-All post from the same bootstrap shell, run by the Grok boot terminal or the agent's step 1, so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../THREAT_MODEL.md) T2, B4, B6).
+## Choose a channel
 
-The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postCmd` is the shell the bootstrap runs to post, `WaitAddress` the launcher's wait. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy) covers the channels tried, including the Grok agent store (blocked) and a launcher-generated tailcat key ([deferred](../IDEAS.md#launcher-generated-tailcat-key)).
+```sh
+sortie help rendezvous ntfy
+sortie run --backend=grok --rendezvous=ntfy -d shell
+```
+
+Use ntfy when public relay trust is acceptable. Choose gitref when the GitHub origin is private and the VM can push to it. Git ref preflight applies to every cloud profile. Use ntfy for the documented Antigravity workflow.
+
+## What the channel controls
+
+All post from the same bootstrap shell, run by the Grok boot terminal or the agent's step 1, so no model writes the address. Whoever can post an address decides where sortie sends the deploy key and microagent config: the tailcat path checks no SSH host key, so the address alone authenticates the VM ([threat model](../project/THREAT_MODEL.md) T2, B4, B6).
+
+The interface is `backend.Rendezvous` (`internal/backend/rendezvous.go`): `postCmd` is the shell the bootstrap runs to post, `WaitAddress` the launcher's wait. [Lab report](../labs/address-discovery-and-profile-e2e.md#address-discovery-without-ntfy) covers the channels tried, including the Grok agent store (blocked) and a launcher-generated tailcat key ([deferred](../project/IDEAS.md#launcher-generated-tailcat-key)).
+
+## If launch stalls
+
+`sortie doctor --all --profile=shell` checks local prerequisites. Git ref launch preflight also verifies repository visibility. The default address wait is ten minutes. Check provider provisioning and bootstrap output first, then the selected channel's prerequisites. A missing address precedes SSH and profile startup. A failure after SSH connects belongs to machine setup or the workload. Keep topics, address reports and raw session records private.
+
+Check `sortie ps` before starting another VM. On Grok, `sortie recover --scan` lists untracked agents. Follow [recovery](../recovery.md) if cancellation left resources behind. `sortie keepalive` works on existing sessions and does not repair an incomplete address exchange.

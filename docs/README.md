@@ -2,18 +2,22 @@
 
 A backend supplies the machine. A profile runs the workload. Pair the [SSH backend](backend/ssh.md) with the [Blender profile](profiles/blender.md) to render on existing workers.
 
-```mermaid
-flowchart LR
-    cli["sortie run"] -->|select backend| host["Provision or connect to machine"]
-    host -->|launch profile| run["Shell, worker or batch job"]
-    run -->|inspect session| ops["SSH, logs and status"]
-    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-    class cli,ops localTool
-    class host,run machine
+![Select a backend to provision or connect, launch a profile, then inspect the session over SSH.](assets/diagrams/overview.svg)
+
+Blue marks the launcher, amber external services and storage, green the remote machine and workloads.
+
+[Getting started](../README.md#getting-started) · [CLI usage and prerequisites](../README.md#usage) · [CLI reference](cli.md)
+
+## Choose a launch
+
+```sh
+sortie run [OPTIONS] PROFILE [ARGS...]
 ```
 
-Diagram colors: blue for the launcher, amber for outside services and storage, green for the remote machine and what runs on it.
+1. [Choose a backend](backend/README.md), optionally save it in a [context](setup/README.md), and check the launcher with `sortie doctor --backend=grok --profile=shell`.
+2. For a cloud agent, [choose a rendezvous](rendezvous/README.md) to discover the SSH endpoint. Direct SSH and provider launches skip this step.
+3. [Choose a profile](profiles/README.md). Use `sortie profiles` for environment keys and `sortie run --help` for options.
+4. [Operate the session](fleet/README.md) by name or ID. Run `sortie health ID` to check workload readiness. Keep cloud machines until you have collected the outputs.
 
 ## Backends · where it runs
 
@@ -21,17 +25,22 @@ Diagram colors: blue for the launcher, amber for outside services and storage, g
 
 ## Profiles · what it runs
 
-- **Review or inspect:** [Gauntlet](profiles/gauntlet.md) · [Shell](profiles/shell.md)
-- **Join a cluster:** [k0s](profiles/k0s.md) · [Nomad](profiles/nomad.md)
-- **Run a job:** [Blender](profiles/blender.md) · [Custom script](profiles/custom.md)
-- **Measure a machine:** [Bench](profiles/bench.md) · [Geekbench](profiles/geekbench.md)
+See the [profile reference](profiles/README.md#profile-reference) for all workloads, prerequisites and launch examples.
 
 ## Operate and troubleshoot
 
-- [CLI usage and prerequisites](../README.md#usage)
-- [Recovery and failure handling](recovery.md)
-- [Architecture and provider protocol](architecture.md)
-- [Threat model](THREAT_MODEL.md) and [security reporting](../SECURITY.md)
+| Task | Guides |
+| --- | --- |
+| Configure the launcher | [Backend contexts and launch defaults](setup/README.md) · [Validate and view configuration](setup/README.md#local-configuration-commands) · [Shell completion](setup/completion.md) · [Doctor and release cache](setup/diagnostics.md) |
+| Manage sessions | [Inspection](sessions/README.md) · [Supervision](sessions/supervision.md) · [Archives](sessions/archive.md) · [Local state](sessions/local-state.md) · [Recovery and failure handling](recovery.md) |
+| Run fleets | [Compose, transfers and telemetry](fleet/README.md) · [Reproducible environments](fleet/environments.md) · [Sync and build caches](fleet/sync.md) · [Automatic replacement for opted-in workers](fleet/reconcile.md) · [Single-profile Compose examples](../examples/README.md) |
+| Manage Nomad | [Jobs and nodes](nomad/README.md) · [TLS and ACLs](nomad/security.md) |
+| Verify deployments | [End-to-end testing](testing/README.md) · [Nomad integration test](testing/nomad.md) · [Live verification](labs/live-verification.md) |
+| Understand the design | [Architecture and provider protocol](project/architecture.md) · [Threat model](project/THREAT_MODEL.md) · [Security reporting](../SECURITY.md) |
+
+## Detached deadlines and ports
+
+See [supervision](sessions/supervision.md#detached-deadlines-and-ports) for a timed benchmark and monitor recovery.
 
 ## Measurements and deployment notes
 
@@ -41,9 +50,8 @@ Diagram colors: blue for the launcher, amber for outside services and storage, g
 - [Grok relay and userspace networking](labs/grok-relay-and-userspace.md)
 - [Antigravity Kubernetes trial](labs/antigravity-kubernetes.md)
 - [Grok dashboard API](labs/grok-dashboard-api.md): dashboard routes and which the grok CLI login reaches
-- [Rendezvous providers](rendezvous/README.md): how a cloud VM reports its address (ntfy, gitref)
 - [Address discovery without ntfy, and profile end-to-end runs](labs/address-discovery-and-profile-e2e.md)
 
 ## Project records
 
-[Roadmap](../roadmap.md) · [Deferred ideas](IDEAS.md) · [Evidence and provenance](provenance.md)
+[Roadmap](../roadmap.md) · [Deferred ideas](project/IDEAS.md) · [Evidence and provenance](provenance.md)

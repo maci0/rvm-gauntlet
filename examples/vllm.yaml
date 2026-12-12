@@ -1,0 +1,6 @@
+services:
+  vllm:
+    backend: ssh
+    host: worker.example.invalid
+    profile: vllm
+    env_file: ../sortie-example-env/vllm.env

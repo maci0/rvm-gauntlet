@@ -1,6 +1,6 @@
 # Antigravity k0s compatibility
 
-Antigravity has no verified k0s worker join and stays separate from the Grok cluster and its worker network. [VM benchmarks and SSH results](vm-benchmarks.md)
+Antigravity’s k0s worker join remains unverified. It stays separate from the Grok cluster and worker network. [VM benchmarks and SSH results](vm-benchmarks.md)
 
 | Check | Result |
 | --- | --- |

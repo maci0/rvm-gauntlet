@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the toolchains the repository in the current directory pins, with no model involved.
+# Install the current repo's pinned toolchains without a model.
 # Runs as the Grok environment's install command (Builds snapshot the result, so later VMs boot
 # with it) and from run.sh on a cloud VM before gauntlet (a VM booted from an older Build).
 # Idempotent: a tool already on PATH is kept. A repository's own .sortie/install.sh replaces the

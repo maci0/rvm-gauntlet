@@ -59,7 +59,7 @@ func TestDo(t *testing.T) {
 	}
 }
 
-// TestDoVirtualSleep proves backoff uses Policy.Sleep, not real timers: a 1h base
+// TestDoVirtualSleep verifies Policy.Sleep replaces real backoff timers: a 1h base
 // with a recording fake completes instantly. This is the seam github/vm/grok thread
 // cli.App.Sleep through, so a seeded run replays by attempt count.
 func TestDoVirtualSleep(t *testing.T) {

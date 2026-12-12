@@ -1,0 +1,122 @@
+//go:build unix
+
+package cli
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/maci0/sortie/internal/session"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestMonitorLease(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "20261212-120000")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if running, err := startMonitor(path, false); err != nil || running {
+		t.Fatalf("pending: running=%v err=%v", running, err)
+	}
+	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if running, err := startMonitor(path, true); err != nil || !running {
+		t.Fatalf("locked: running=%v err=%v", running, err)
+	}
+}
+
+func TestMonitorInterruptionPreservesRetryBudget(t *testing.T) {
+	f := newFixture(t)
+	f.s.Profile, f.s.Base, f.s.Workdir, f.s.Keep = "custom", "", "", true
+	if err := f.app.Store.Save(f.s); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	launch := "#!/bin/sh\nprintf '.\\n' >> attempts\nprintf '7\\n' > exit-code\n"
+	if err := os.WriteFile(filepath.Join(f.remoteD, "launch.sh"), []byte(launch), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(f.app.Store.Dir, "supervisor", f.s.ID)
+	plan := monitorPlan{Created: f.s.Created, Retries: 2}
+	if err := writeMonitorJSON(path, plan); err != nil {
+		t.Fatal(err)
+	}
+	matches := func() bool { _, err := os.Stat(path); return err == nil }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	sleeps := 0
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error {
+		sleeps++
+		if sleeps == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	if status := runMonitor(ctx, f.app, f.s.ID, path, plan, matches); status != 1 || !matches() {
+		t.Fatalf("interrupted monitor = %d, pending = %v", status, matches())
+	}
+	attempts := filepath.Join(f.remoteD, "attempts")
+	if b, err := os.ReadFile(attempts); err != nil || string(b) != ".\n" {
+		t.Fatalf("attempts before recovery = %q, %v", b, err)
+	}
+	f.app.Sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	if status := runMonitor(t.Context(), f.app, f.s.ID, path, plan, matches); status != 0 || matches() {
+		t.Fatalf("resumed monitor = %d, pending = %v", status, matches())
+	}
+	if b, err := os.ReadFile(attempts); err != nil || string(b) != ".\n.\n" {
+		t.Fatalf("attempts after recovery = %q, %v", b, err)
+	}
+}
+
+func TestSupervisorLinuxStartupOptIn(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses the systemd user registration")
+	}
+	home := t.TempDir()
+	config := filepath.Join(home, "config")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	log := filepath.Join(home, "systemctl-args")
+	t.Setenv("SORTIE_TEST_SYSTEMCTL_LOG", log)
+	stub := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$SORTIE_TEST_SYSTEMCTL_LOG\"\n"
+	if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	a := &App{Store: session.Store{Dir: filepath.Join(home, "state", "sortie")}}
+	path := filepath.Join(config, "systemd", "user", startupUnit)
+	if err := a.monitorStartup(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || !strings.HasPrefix(string(b), startupHeader("linux")) {
+		t.Fatalf("startup unit: %q, %v", b, err)
+	}
+	if err := a.monitorStartup(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("startup unit should be removed: %v", err)
+	}
+	want := "--user enable " + startupUnit + "\n--user disable " + startupUnit + "\n"
+	if b, err := os.ReadFile(log); err != nil || string(b) != want {
+		t.Fatalf("systemctl calls: %q, %v", b, err)
+	}
+	if err := os.WriteFile(path, []byte("user service"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.monitorStartup(t.Context(), false); err == nil {
+		t.Fatal("disabled an unrelated service")
+	}
+}

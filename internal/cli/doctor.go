@@ -2,15 +2,19 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/execctx"
 	"github.com/maci0/sortie/internal/github"
 	"github.com/maci0/sortie/internal/gitrepo"
 	"github.com/maci0/sortie/internal/remote"
@@ -83,11 +87,18 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	// doctor output gets pasted into bug reports.
 	// --profile becomes run's PROFILE, after the other flags.
 	profile := remote.ProfileGauntlet
+	all := false
 	var runArgs []string
+	var host, provider string
+	var backendOpts []string
 	for i := 0; i < len(args); i++ {
 		name, val, hasVal := strings.Cut(args[i], "=")
+		if args[i] == "--all" {
+			all = true
+			continue
+		}
 		if name != "--backend" && name != "--host" && name != "--provider" && name != "--profile" {
-			return usageErrf("doctor takes only --backend, --host, --provider and --profile (see sortie doctor --help)")
+			return usageErrf("doctor takes only --backend, --host, --provider, --profile and --all (see sortie doctor --help)")
 		}
 		if !hasVal {
 			if i++; i >= len(args) {
@@ -95,15 +106,33 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			}
 			val = args[i]
 		}
-		if name == "--profile" {
+		switch {
+		case name == "--profile":
 			profile = val
-		} else {
+		case name == "--host":
+			host = val
+			backendOpts = append(backendOpts, name+"="+val)
+		case name == "--provider":
+			provider = val
+			backendOpts = append(backendOpts, name+"="+val)
+		default:
 			runArgs = append(runArgs, name+"="+val)
 		}
+	}
+	if !all {
+		runArgs = append(runArgs, backendOpts...)
 	}
 	f, err := parseRunFlags(append(runArgs, profile))
 	if err != nil {
 		return err
+	}
+	if all {
+		if host != "" {
+			f.host = host
+		}
+		if provider != "" {
+			f.provider = foldBackendName(textbound.TrimEnvToken(provider))
+		}
 	}
 	// prepare's split: only gauntlet needs the token, microagent config and
 	// git identity; gauntlet and every grok launch need a clean repo.
@@ -160,13 +189,13 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	var grokChecks []check
 	if f.backend == "grok" {
 		grokLoginErr = homeFile(".grok/auth.json")
-		if grokLoginErr == nil {
+		if grokLoginErr == nil && !all {
 			wg.Go(func() { grokChecks = a.grokAgentChecks(ctx) })
 		}
 	}
-	var serverCheck check
+	var serverChecks []check
 	if f.backend == "ssh" && berr == nil {
-		wg.Go(func() { serverCheck = a.probeServer(ctx, b) })
+		wg.Go(func() { serverChecks = a.probeServer(ctx, b, all) })
 	}
 	// Cloud skips HasUsableKey's agent dial; one signer load serves both
 	// the SSH-key and derived-public-key checks.
@@ -298,10 +327,17 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		}
 	case "ssh":
 		if berr == nil {
-			checks = append(checks, serverCheck)
+			checks = append(checks, serverChecks...)
 		}
 	}
 
+	if all {
+		checks = append(checks, a.doctorAll(ctx, f, homeFile, onPath, rerr, terr)...)
+	}
+	return a.reportDoctor(ctx, f.backend, checks)
+}
+
+func (a *App) reportDoctor(ctx context.Context, name string, checks []check) error {
 	type checkResult struct {
 		Name    string  `json:"name"`
 		Status  string  `json:"status"`
@@ -329,7 +365,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 			Backend string        `json:"backend"`
 			OK      bool          `json:"ok"`
 			Checks  []checkResult `json:"checks"`
-		}{f.backend, !failed, results}); err != nil {
+		}{name, !failed, results}); err != nil {
 			return err
 		}
 	} else {
@@ -353,6 +389,110 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 	return nil
 }
 
+// doctorAll checks optional paths without provisioning or contacting cloud APIs.
+func (a *App) doctorAll(ctx context.Context, f runFlags, homeFile, onPath func(string) error, repoErr, tokenErr error) []check {
+	var checks []check
+	warning := func(name string, err error) {
+		checks = append(checks, check{name: name, err: err, warn: true})
+	}
+	if f.backend != "grok" {
+		warning("Grok login file", homeFile(".grok/auth.json"))
+	}
+	if f.backend != "agy" {
+		warning("Antigravity CLI (agy)", onPath("agy"))
+		warning("Antigravity local tmux", onPath("tmux"))
+		warning("Antigravity settings", homeFile(".gemini/antigravity-cli/settings.json"))
+	}
+	if f.backend != "agy" && f.backend != "grok" {
+		_, err := vm.FileKeyPubAndErr()
+		warning("Cloud SSH private key", err)
+	}
+	if f.backend != "provider" {
+		if f.provider == "" {
+			f.provider = foldBackendName(textbound.TrimEnvToken(os.Getenv("SORTIE_PROVIDER")))
+		}
+		_, err := backend.New("provider", f.options())
+		if err == nil {
+			err = onPath(backend.ProviderBinary(f.provider))
+		}
+		warning("External provider executable", err)
+	}
+	if f.backend != "ssh" {
+		ssh, err := backend.New("ssh", f.options())
+		if err != nil {
+			warning("Direct SSH server", err)
+		} else {
+			for _, c := range a.probeServer(ctx, ssh, true) {
+				warning(c.name, c.err)
+			}
+		}
+	}
+	warning("Direct SSH known_hosts", homeFile(".ssh/known_hosts"))
+	warning("ntfy rendezvous", errors.New("launch uses ntfy.sh; reachability and VM publishing are unverified"))
+	if f.profile != "" {
+		if f.backend != "grok" {
+			_, repoErr = gitrepo.CheckCtx(ctx)
+		}
+		_, tokenErr = github.TokenCtx(ctx)
+	}
+	warning("gitref local GitHub repo", repoErr)
+	warning("gitref local GitHub token", tokenErr)
+	warning("gitref rendezvous", errors.New("requires a private GitHub repo and VM push access; both are unverified"))
+	warning("Tailnet rendezvous local Tailscale and MagicDNS", doctorTailnet(ctx))
+	warning("Tailnet rendezvous VM setup", errors.New("requires a Grok TS_AUTHKEY provider secret and access to the VM; both are unverified"))
+	for _, profile := range []string{remote.ProfileK0s, remote.ProfileGHRunner} {
+		env := profileEnvs[profile]
+		values := make(map[string]string, len(env.required))
+		for _, key := range env.required {
+			values[key] = os.Getenv(key)
+		}
+		if len(env.required) > 0 {
+			warning(profile+" worker environment", checkProfileEnv(profile, values))
+		}
+	}
+	if f.host == "" {
+		warning("Worker host prerequisites", errors.New("pass --host to check Linux x86_64, tools and noninteractive sudo on an SSH worker"))
+	}
+	if os.Getenv("SORTIE_NOMAD_MODE") != "external" {
+		_, err := nomadIP("")
+		if err == nil && ((runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64")) {
+			err = errors.New("managed Nomad requires Linux or macOS on amd64 or arm64")
+		}
+		warning("Managed Nomad bind address", err)
+		_, err = nomadIdle()
+		warning("Managed Nomad idle timeout", err)
+	} else {
+		warning("External Nomad worker configuration", checkEnvKey("NOMAD_SERVERS"))
+	}
+	warning("Optional local kubectl", onPath("kubectl"))
+	warning("Optional local Nomad CLI", onPath("nomad"))
+	warning("Optional local Paseo CLI", onPath("paseo"))
+	return checks
+}
+
+func doctorTailnet(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var status struct {
+		BackendState   string
+		CurrentTailnet *struct{ MagicDNSEnabled bool }
+	}
+	var output strings.Builder
+	cmd := execctx.Command(ctx, "tailscale", "status", "--json", "--peers=false")
+	bounded := textbound.NewBoundedWriter(&output, 1<<20)
+	cmd.Stdout = bounded
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("read local tailscale status: %w", err)
+	}
+	if bounded.Err() != nil || json.Unmarshal([]byte(output.String()), &status) != nil {
+		return errors.New("invalid local tailscale status")
+	}
+	if status.BackendState != "Running" || status.CurrentTailnet == nil || !status.CurrentTailnet.MagicDNSEnabled {
+		return errors.New("connect Tailscale and enable MagicDNS on the tailnet")
+	}
+	return nil
+}
+
 // sha256Tool accepts GNU sha256sum (coreutils) or BSD shasum -a 256: the remote
 // probe checks the capability, not the command name. Passing does not make a
 // macOS/arm64 server runnable: setup.sh refuses hosts other than Linux x86_64
@@ -363,26 +503,35 @@ const sha256Tool = `(command -v sha256sum >/dev/null || command -v shasum >/dev/
 // (bash, git, tmux, curl and a SHA-256 tool; jq/xz are checked only when a Zig project needs them).
 // Bounded by probeTimeout like runState, ls and rm, so a server that stalls the SSH handshake (or a
 // remote command that never returns) cannot hang doctor.
-func (a *App) probeServer(ctx context.Context, b backend.Backend) check {
+func (a *App) probeServer(ctx context.Context, b backend.Backend, workers bool) []check {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	s := &session.Session{ID: "doctor"}
 	if err := b.Provision(ctx, s, backend.Env{}); err != nil {
-		return check{name: "server", err: err}
+		return []check{{name: "server", err: err}}
 	}
 	c := check{name: "server " + s.Addr + " reachable, with bash git tmux curl and a SHA-256 tool (sha256sum or shasum)"}
 	v, err := vm.Probe(ctx, connOf(s)) // one attempt: doctor reports reachability, no retry backoff
 	if err != nil {
 		c.err = err
-		return c
+		return []check{c}
 	}
 	defer v.Close()
-	missing, err := v.OutputCtx(ctx, `for t in bash git tmux curl; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; `+sha256Tool)
-	switch {
-	case err != nil:
-		c.err = err
-	case missing != "":
-		c.err = errors.New("missing: " + missing)
+	c.err = doctorRemotePrerequisites(ctx, v, `for t in bash git tmux curl; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; `+sha256Tool)
+	if !workers {
+		return []check{c}
 	}
-	return c
+	const workerProbe = `[ "$(uname -sm)" = "Linux x86_64" ] || printf 'Linux-x86_64 '; for t in sha256sum flock tar; do command -v "$t" >/dev/null || printf '%s ' "$t"; done; [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || printf 'root-or-passwordless-sudo '`
+	return []check{c, {name: "SSH host worker prerequisites (k0s, Nomad, Paseo)", err: doctorRemotePrerequisites(ctx, v, workerProbe), warn: true}}
+}
+
+func doctorRemotePrerequisites(ctx context.Context, v *vm.VM, probe string) error {
+	missing, err := v.OutputCtx(ctx, probe)
+	if err != nil {
+		return err
+	}
+	if missing != "" {
+		return errors.New("missing: " + strings.TrimSpace(missing))
+	}
+	return nil
 }

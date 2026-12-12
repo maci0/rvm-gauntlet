@@ -1,32 +1,26 @@
 # Grok cloud VM
 
-```mermaid
-flowchart LR
-    A["Sortie"]
-    B["Grok Cloud Agent"]
-    D["Cloud VM · tailcat SSH"]
-    C["Rendezvous (ntfy topic or private git ref)"]
-    A -->|request VM| B
-    B -->|start tailcat| D
-    B -->|publish tailcat address| C
-    C -->|poll address| A
-    A -->|SSH over WireGuard| D
-    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
-    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-    class A localTool
-    class B,C service
-    class D machine
-```
+![Sortie requests a VM. The cloud agent starts tailcat and publishes its address through rendezvous. Sortie polls for the address and connects over WireGuard.](../assets/diagrams/backend-grok.svg)
 
 ```sh
 grok login
-sortie run --backend=grok -d shell
+sortie doctor --backend=grok --profile=shell
+sortie run --backend=grok --name desk -d shell
+sortie inspect desk
+sortie ssh desk
 ```
 
-Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses the local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard); see [rendezvous](../rendezvous/README.md). Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
+Use a clean, pushed GitHub branch and an unencrypted SSH file key. Sortie uses your local Grok login to start a Cloud Agent for the repo and branch. The VM starts tailcat with the launcher's public key and posts its WireGuard address to a random ntfy topic, a hidden ref in your private GitHub repository (`--rendezvous=gitref`), or your tailnet (`--rendezvous=tailnet`, needs a `TS_AUTHKEY` runtime secret in the Grok dashboard); see [rendezvous](../rendezvous/README.md). Git ref preflight checks the repository’s visibility for every profile. Sortie reads the address and connects over SSH. Keep secrets out of `--message`, which Grok receives as prompt text.
 
-For a detached session, run the polling script on a host you control, replacing ID with the printed session ID:
+## Keep a detached VM reachable
+
+Use the built-in foreground command on a host that stays online. It accepts multiple IDs or names. Stop it with Ctrl-C before removal.
+
+```sh
+sortie keepalive --interval 10m desk
+```
+
+Use `sortie inspect desk` to check without resuming, `sortie status desk` to allow a resume, or `sortie resume desk` for an explicit request. `--keep` affects release when a workload exits. It cannot keep a sleeping host connected. The repository also includes a polling script. Replace ID with the printed session ID.
 
 ```sh
 scripts/grok-keepalive.sh ID
@@ -34,9 +28,13 @@ scripts/grok-keepalive.sh ID
 
 It calls `sortie status` every 600 seconds by default. Set `SORTIE_KEEPALIVE_SECONDS` to change the interval. Sortie can reopen a finished turn while the VM is needed. The agent holds its own turn with `sleep 3500`; the poll is the safety net for a turn that ended early. In an experiment a managed VM went SSH-down 12-15 minutes after its composer went idle, and a follow-up brought SSH back about 2-3 minutes later, so 600 s stays under the idle window.
 
-The login sortie uses is the `cursor::session` token in `~/.grok/auth.json`, a 60-day JWT that sortie reads on every RPC and never refreshes. After it expires, `sortie status` and `up` fail with 401 until the `grok`/`cursor-agent` CLI refreshes the file or `grok login` runs. A 60-day lifetime needs no refresh code for normal use.
+The login sortie uses is the `cursor::session` token in `~/.grok/auth.json`, a 60-day JWT that sortie reads on every RPC and never refreshes. After it expires, `sortie status` and `sortie run` fail with 401 until the `grok`/`cursor-agent` CLI refreshes the file or `grok login` runs. A 60-day lifetime needs no refresh code for normal use.
 
 A host-side keepalive can also be deterministic: `POST https://api2.cursor.sh/aiserver.v1.BackgroundComposerService/AddAsyncFollowupBackgroundComposer` with `Authorization: Bearer` set to that token and `{"bcId":AGENT,"followup":"Keepalive. Reply ok and end your turn."}`. It starts a turn and refreshes the idle timer; the agent may re-enter its `sleep 3500` loop. Poking every 30 minutes left a hibernation gap; 5-10 minutes keeps SSH reachable. The tokens visible in a running VM (`exec-daemon --trace-auth-token`, `--auth-token`) are OTLP and local-daemon credentials, not composer logins.
+
+## Release and recovery
+
+Save any files with `sortie cp` first. Preview the target with `sortie rm --dry-run desk`. After confirming that the shell VM can be destroyed, run `sortie rm --force desk`. Use `sortie recover --scan` to list untracked agents after a launcher failure.
 
 Reauthenticate with `grok login` if the login expires. Explicit `sortie rm` releases the VM and permanently deletes its conversation. Cloud shell removal needs `--force`.
 

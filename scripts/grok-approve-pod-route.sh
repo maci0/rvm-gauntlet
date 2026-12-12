@@ -23,7 +23,7 @@ address=$(jq -er '
   [.status.addresses[] | select(.type == "InternalIP" and (.address | startswith("100.103.44."))) | .address]
   | select(length == 1) | .[0]' <<< "$record")
 
-# Match node address and name. A replacement may reuse the name.
+# Match address and name because replacements may reuse names.
 route=$(docker exec "$container" headscale nodes list-routes -o json |
   jq -cer --arg node "$node" --arg address "$address" --arg cidr "$cidr" '
     map(select(.given_name == $node and (.ip_addresses | index($address))))

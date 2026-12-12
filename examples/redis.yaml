@@ -1,0 +1,5 @@
+services:
+  redis:
+    backend: ssh
+    host: worker.example.invalid
+    profile: redis

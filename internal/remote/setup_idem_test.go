@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// TestSetupScriptRerun proves setup.sh is safe to run twice: when the run already launched
-// (tmux session live, or exit-code recorded) a rerun exits 0 without starting gauntlet again.
+// TestSetupScriptRerun checks setup.sh replay safety. After launch
+// (live tmux session or recorded exit-code), a rerun exits 0 without starting gauntlet again.
 func TestSetupScriptRerun(t *testing.T) {
 	home := t.TempDir()
 	d := filepath.Join(home, ".sortie", "id9")

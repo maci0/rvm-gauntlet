@@ -4,16 +4,10 @@
 # appended to `nomad agent`. Runs as the login user with passwordless `sudo -n`, or as root;
 # the client itself runs as root, which most task drivers need.
 #
-# No TLS is configured, so client-server RPC is unencrypted and unauthenticated: reach the
-# servers only over a private network such as a tailnet. The client's HTTP API, which has no ACLs
-# here, binds and advertises 127.0.0.1 only (Nomad refuses a loopback bind without the advertise).
-#
-# Env (the session's env file):
-#   NOMAD_SERVERS            required  comma list of host:port
-#   NOMAD_DATACENTER         optional  datacenter
-#   NOMAD_NODE_CLASS         optional  client.node_class
-#   NOMAD_NETWORK_INTERFACE  optional  client.network_interface
-#   NODE_NAME                optional  name
+# Optional TLS uses a worker certificate and verifies the server region and role.
+# The HTTP API always binds to loopback. The session env supplies NOMAD_SERVERS
+# and can set NOMAD_DATACENTER, NOMAD_NODE_CLASS, NOMAD_NETWORK_INTERFACE or NODE_NAME.
+set +x
 set -euo pipefail
 
 # NOMAD_SHA256 is the linux_amd64 line of
@@ -49,6 +43,43 @@ if [ -z "$servers" ]; then
   exit 2
 fi
 
+secure=0
+if [ -n "${NOMAD_CA_B64:-}${NOMAD_CERT_B64:-}${NOMAD_KEY_B64:-}" ]; then
+  if [ -z "${NOMAD_CA_B64:-}" ] || [ -z "${NOMAD_CERT_B64:-}" ] || [ -z "${NOMAD_KEY_B64:-}" ]; then
+    echo "nomad profile: set all of NOMAD_CA_B64, NOMAD_CERT_B64 and NOMAD_KEY_B64" >&2
+    exit 2
+  fi
+  if [ "$#" -ne 0 ]; then
+    echo "nomad profile: agent arguments are unavailable with worker TLS" >&2
+    exit 2
+  fi
+  secure=1
+  for s in "${list[@]}"; do
+    [ -n "$s" ] || continue
+    if [[ ! $s =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2}):([1-9][0-9]{0,4})$ ]]; then
+      echo "nomad profile: TLS requires private IPv4 RPC endpoints" >&2
+      exit 2
+    fi
+    a=$((10#${BASH_REMATCH[1]})) b=$((10#${BASH_REMATCH[2]}))
+    c=$((10#${BASH_REMATCH[3]})) d=$((10#${BASH_REMATCH[4]}))
+    port=$((10#${BASH_REMATCH[5]}))
+    if ! (( b <= 255 && c <= 255 && d <= 255 && port > 0 && port <= 65535 &&
+      (a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) ||
+       (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) )); then
+      echo "nomad profile: TLS requires private IPv4 RPC endpoints" >&2
+      exit 2
+    fi
+  done
+fi
+case ${NOMAD_ACL:-0} in
+  0|1) ;;
+  *) echo "nomad profile: NOMAD_ACL must be 0 or 1" >&2; exit 2 ;;
+esac
+if [[ (${NOMAD_ACL:-0} == 1 || -n ${NOMAD_WORKER_TOKEN:-}) && $secure == 0 ]]; then
+  echo "nomad profile: ACL settings require worker TLS" >&2
+  exit 2
+fi
+
 host_platform=$(uname -sm)
 case "$host_platform" in
   "Linux x86_64") ;;
@@ -62,6 +93,38 @@ uid=$(id -u)
 as_root() { if [ "$uid" -eq 0 ]; then "$@"; else sudo -n "$@"; fi; }
 
 D=$PWD
+if [[ ${BASH_SOURCE[0]} == */profile ]]; then D=${BASH_SOURCE[0]%/*}; fi
+[[ ${D##*/} =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
+umask 077
+if (( secure )); then
+  tls_dir=$D/nomad-tls
+  check session_path "$tls_dir" '0-9A-Za-z./_-'
+  staging=$(mktemp -d "$D/.nomad-tls-XXXXXX")
+  trap 'rm -rf "$staging"' EXIT
+  decode() {
+    if ! printf '%s' "$2" | base64 -d >"$staging/$1" || [ ! -s "$staging/$1" ]; then
+      echo "nomad profile: invalid base64 TLS material" >&2
+      exit 2
+    fi
+  }
+  decode ca.pem "$NOMAD_CA_B64"
+  decode cert.pem "$NOMAD_CERT_B64"
+  decode key.pem "$NOMAD_KEY_B64"
+  if [ -n "${NOMAD_WORKER_TOKEN:-}" ]; then
+    printf '%s' "$NOMAD_WORKER_TOKEN" >"$staging/token"
+  fi
+  unset NOMAD_CA_B64 NOMAD_CERT_B64 NOMAD_KEY_B64 NOMAD_WORKER_TOKEN
+  mkdir -p "$tls_dir"
+  chmod 700 "$tls_dir"
+  mv -f "$staging/"*.pem "$tls_dir/"
+  if [ -f "$staging/token" ]; then
+    mv -f "$staging/token" "$tls_dir/token"
+  else
+    rm -f "$tls_dir/token"
+  fi
+  rmdir "$staging"
+  trap - EXIT
+fi
 dir=$HOME/.sortie/nomad/$NOMAD_VERSION
 if [ ! -x "$dir/nomad" ]; then
   if ! command -v unzip >/dev/null; then
@@ -88,18 +151,33 @@ fi
 data_dir=/var/lib/sortie-nomad/${D##*/}
 {
   echo "data_dir = \"$data_dir\""
+  echo "leave_on_terminate = true"
+  echo "leave_on_interrupt = true"
   [ -z "${NOMAD_DATACENTER:-}" ] || echo "datacenter = \"$NOMAD_DATACENTER\""
   [ -z "${NODE_NAME:-}" ] || echo "name = \"$NODE_NAME\""
   echo "client {"
+  echo "  meta {"
+  echo "    sortie_session_id = \"${D##*/}\""
+  echo "  }"
   echo "  enabled = true"
   echo "  servers = [$servers]"
   [ -z "${NOMAD_NODE_CLASS:-}" ] || echo "  node_class = \"$NOMAD_NODE_CLASS\""
   [ -z "${NOMAD_NETWORK_INTERFACE:-}" ] || echo "  network_interface = \"$NOMAD_NETWORK_INTERFACE\""
   echo "}"
+  printf '%s\n' 'telemetry {
+  prometheus_metrics = true
+  publish_node_metrics = true
+  publish_allocation_metrics = true
+}'
   printf 'addresses {\n  http = "127.0.0.1"\n}\nadvertise {\n  http = "127.0.0.1"\n}\n'
+  if (( secure )); then
+    printf 'tls {\n  http = true\n  rpc = true\n  ca_file = "%s/ca.pem"\n  cert_file = "%s/cert.pem"\n  key_file = "%s/key.pem"\n  verify_server_hostname = true\n  verify_https_client = true\n}\n' "$tls_dir" "$tls_dir" "$tls_dir"
+    if [[ ${NOMAD_ACL:-0} == 1 ]]; then printf 'acl {\n  enabled = true\n}\n'; fi
+  fi
 } >"$D/nomad-client.hcl.tmp"
 mv -f "$D/nomad-client.hcl.tmp" "$D/nomad-client.hcl"
 as_root mkdir -p "$data_dir"
+if (( ! secure )); then rm -rf "$D/nomad-tls"; fi
 
 echo "nomad profile: starting nomad $NOMAD_VERSION client"
 if [ "$uid" -eq 0 ]; then

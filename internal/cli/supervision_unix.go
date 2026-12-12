@@ -1,0 +1,180 @@
+//go:build unix
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+)
+
+const monitorSupported = true
+
+// The child inherits the locked plan to prevent duplicate cleanup on concurrent starts.
+func startMonitor(path string, start bool) (bool, error) {
+	f, err := textbound.OpenNoFollowRegular(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	if err != nil || !start {
+		return false, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	cmd := exec.Command(exe, filepath.Base(path))
+	cmd.Args[0] = monitorName
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.ExtraFiles = []*os.File{f}
+	if err = cmd.Start(); err != nil {
+		return false, err
+	}
+	go cmd.Wait()
+	return true, nil
+}
+
+func monitorMain(ctx context.Context, args []string) int {
+	if len(args) != 1 || !session.ValidID(args[0]) {
+		return 1
+	}
+	a := &App{Store: session.DefaultStore(), Out: io.Discard, Err: io.Discard}
+	id := args[0]
+	path := filepath.Join(a.Store.Dir, "supervisor", id)
+	f := os.NewFile(3, path)
+	if f == nil {
+		return 1
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return 1
+	}
+	matches := func() bool { fi, err := os.Lstat(path); return err == nil && os.SameFile(info, fi) }
+	var p monitorPlan
+	if !matches() || syscall.Flock(3, syscall.LOCK_EX|syscall.LOCK_NB) != nil || json.NewDecoder(f).Decode(&p) != nil {
+		return 1
+	}
+	syscall.CloseOnExec(3)
+	return runMonitor(ctx, a, id, path, p, matches)
+}
+
+func runMonitor(ctx context.Context, a *App, id, path string, p monitorPlan, matches func() bool) int {
+	if p.Retries < 0 || p.Retries > maxRestartRetries {
+		return 1
+	}
+	var l, r string
+	if p.Publish != "" {
+		var err error
+		if l, r, err = ports(p.Publish); err != nil {
+			return 1
+		}
+	}
+	var wait context.Context
+	var cancel context.CancelFunc
+	if p.Deadline.IsZero() {
+		wait, cancel = context.WithCancel(ctx)
+	} else {
+		wait, cancel = context.WithDeadline(ctx, p.Deadline)
+	}
+	var forwarding chan struct{}
+	defer func() {
+		cancel()
+		if forwarding != nil {
+			<-forwarding
+		}
+	}()
+	retriesPath := path + ".retries-" + strconv.FormatInt(p.Created.UnixNano(), 10)
+	retries := 0
+	if p.Retries > 0 {
+		f, err := textbound.OpenNoFollowRegular(retriesPath)
+		if err == nil {
+			err = json.NewDecoder(io.LimitReader(f, 32)).Decode(&retries)
+			f.Close()
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) || retries < 0 || retries > p.Retries {
+			return 1
+		}
+	}
+	for ctx.Err() == nil && matches() {
+		s, err := a.Store.Load(id)
+		var missing session.NotFoundError
+		if errors.As(err, &missing) || err == nil && !s.Created.Equal(p.Created) {
+			break
+		}
+		if err != nil || p.Retries > 0 && (s.Gauntlet() || !s.Runs() || !s.Keep) {
+			return 1
+		}
+		if wait.Err() != nil {
+			if ctx.Err() != nil {
+				return 1
+			}
+			if err = a.control(ctx, s, "stop"); err != nil {
+				return 1
+			}
+			a.record(s, "timed_out", nil)
+		} else {
+			if forwarding == nil && p.Publish != "" {
+				forwarding = make(chan struct{})
+				go func() {
+					defer close(forwarding)
+					_ = a.forwardPort(wait, s, l, r, true)
+				}()
+			}
+			state, err := runState(wait, s)
+			code, codeErr := strconv.Atoi(strings.TrimPrefix(state, "exited "))
+			if err != nil || !strings.HasPrefix(state, "exited ") || codeErr != nil || code < 0 || code > 255 {
+				_ = a.sleep(wait, 2*time.Second)
+				continue
+			}
+			a.record(s, "exited", &code)
+			if retries < p.Retries && code != 0 && code != 130 && code != 143 {
+				delay := min(time.Second<<retries, 30*time.Second)
+				if a.sleep(wait, delay) != nil || !matches() {
+					continue
+				}
+				// Recheck after backoff so a manual restart can take precedence.
+				if current, err := runState(wait, s); err != nil || current != state {
+					continue
+				}
+				retries++
+				// Charge the attempt before SSH so an interrupted supervisor cannot reset its budget.
+				if writeMonitorJSON(retriesPath, retries) != nil {
+					return 1
+				}
+				attempt, stop := context.WithTimeout(wait, time.Minute)
+				err = a.control(attempt, s, "start")
+				stop()
+				if err != nil {
+					a.record(s, "restart_failed", nil)
+				}
+				continue
+			}
+		}
+		if p.Remove && a.remove(ctx, []string{id}) != nil {
+			return 1
+		}
+		break
+	}
+	if ctx.Err() != nil || !matches() || os.Remove(path) != nil {
+		return 1
+	}
+	_ = os.Remove(retriesPath)
+	return 0
+}

@@ -8,11 +8,11 @@ import (
 // commandNames is every spelling dispatch accepts as a command token, aliases included; the
 // unknown-command suggestion searches it.
 var commandNames = []string{
-	"attach", "logs", "ssh", "exec", "status", "wait", "pull", "ls", "list", "rm", "prune", "run",
-	"doctor", "update", "version", "schema", "help",
+	"attach", "logs", "ssh", "exec", "status", "wait", "pull", "ls", "list", "ps", "inspect", "rm", "prune", "run",
+	"profiles", "doctor", "update", "version", "schema", "help",
 }
 
-// unknownCommandErr is the usage error for a token that names no command.
+// unknownCommandErr reports an unknown command token as a usage error.
 func unknownCommandErr(name string) error { return usageError{unknownCommandMsg(name)} }
 
 // unknownCommandMsg is the unknown-command line, plus a suggestion when a command is one or two
@@ -33,6 +33,17 @@ func closestCommand(name string) string {
 	}
 	best, bestDist := "", 3 // beyond two edits is not a typo worth guessing at
 	for _, cmd := range commandNames {
+		if len(name) == len(cmd) {
+			for i := 0; i+1 < len(cmd); i++ {
+				if name[i] == cmd[i] {
+					continue
+				}
+				if name[i] == cmd[i+1] && name[i+1] == cmd[i] && name[i+2:] == cmd[i+2:] {
+					return cmd
+				}
+				break
+			}
+		}
 		if d := editDistance(name, cmd, bestDist-1); d < bestDist {
 			best, bestDist = cmd, d
 		}

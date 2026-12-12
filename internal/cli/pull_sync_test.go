@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestSyncFetchedRefs pins the pull durability docs/recovery.md claims:
+// TestSyncFetchedRefs checks pull durability per docs/recovery.md:
 // after a fetch, syncFetchedRefs syncs the pack and ref files git wrote (a
 // missing pack dir or ref namespace is skipped, not an error), so a power
 // loss cannot roll back an acked pull after rm wiped the machine copy.

@@ -94,13 +94,23 @@ func TestNomadProfileClientConfig(t *testing.T) {
 		t.Errorf("stdout %q, want suffix %q", r.stdout, want)
 	}
 	want := `data_dir = "/var/lib/sortie-nomad/sess1"
+leave_on_terminate = true
+leave_on_interrupt = true
 datacenter = "lab"
 name = "w1"
 client {
+  meta {
+    sortie_session_id = "sess1"
+  }
   enabled = true
   servers = ["10.0.0.1:4647", "nomad.lab:4647"]
   node_class = "preemptible"
   network_interface = "tailscale0"
+}
+telemetry {
+  prometheus_metrics = true
+  publish_node_metrics = true
+  publish_allocation_metrics = true
 }
 addresses {
   http = "127.0.0.1"
@@ -114,5 +124,64 @@ advertise {
 	}
 	if b, err := os.ReadFile(filepath.Join(home, "mkdir")); err != nil || string(b) != "mkdir -p /var/lib/sortie-nomad/sess1\n" {
 		t.Errorf("data dir mkdir %q: %v", b, err)
+	}
+}
+
+func TestNomadProfileTLSValidation(t *testing.T) {
+	const credentials = "NOMAD_CA_B64=Y2E=,NOMAD_CERT_B64=Y2VydA==,NOMAD_KEY_B64=a2V5"
+	for _, tc := range []struct{ name, server, extra, want string }{
+		{"incomplete credentials", "10.0.0.1:4647", "NOMAD_CA_B64=Y2E=", "set all of"},
+		{"public server", "8.8.8.8:4647", credentials, "private IPv4"},
+		{"unverified name", "nomad.example:4647", credentials, "private IPv4"},
+		{"ambiguous address", "10.001.0.1:4647", credentials, "private IPv4"},
+		{"ACL without TLS", "10.0.0.1:4647", "NOMAD_ACL=1", "require worker TLS"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := append([]string{"NOMAD_SERVERS=" + tc.server}, strings.Split(tc.extra, ",")...)
+			r := runProfile(t, "profile_nomad.sh", "", t.TempDir(), env, nil)
+			if r.code != 2 || !strings.Contains(r.stderr, tc.want) {
+				t.Fatalf("exit %d stderr %q, want validation error containing %q", r.code, r.stderr, tc.want)
+			}
+			assertOnlySessionDir(t, r)
+		})
+	}
+}
+
+func TestNomadProfileWritesPrivateTLSFiles(t *testing.T) {
+	machineOnly(t)
+	stub := stubDir(t, map[string]string{
+		"id":    "echo 1000",
+		"uname": "echo 'Linux x86_64'\n",
+		"sudo":  "shift\n[ \"$1\" = mkdir ] && exit 0\nexec \"$@\"\n",
+	})
+	home := t.TempDir()
+	seedBinary(t, home, "nomad", pinnedVersion(t, "profile_nomad.sh", "NOMAD_VERSION"))
+	r := runProfile(t, "profile_nomad.sh", stub, home, []string{
+		"NOMAD_SERVERS=100.64.1.2:4647", "NOMAD_ACL=1",
+		"NOMAD_CA_B64=Y2E=", "NOMAD_CERT_B64=Y2VydA==", "NOMAD_KEY_B64=a2V5",
+		"NOMAD_WORKER_TOKEN=external-node-reader",
+	}, nil)
+	if r.code != 0 {
+		t.Fatalf("exit %d stderr %q", r.code, r.stderr)
+	}
+	config, err := os.ReadFile(filepath.Join(r.d, "nomad-client.hcl"))
+	if err != nil || !strings.Contains(string(config), "verify_server_hostname = true") ||
+		!strings.Contains(string(config), "verify_https_client = true") ||
+		!strings.Contains(string(config), "acl {\n  enabled = true\n}") {
+		t.Fatalf("invalid TLS/ACL config: %q (%v)", config, err)
+	}
+	for name, want := range map[string]string{"ca.pem": "ca", "cert.pem": "cert", "key.pem": "key", "token": "external-node-reader"} {
+		path := filepath.Join(r.d, "nomad-tls", name)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want || info.Mode().Perm() != 0600 {
+			t.Fatalf("wrong data or permissions for %s", name)
+		}
+	}
+	if strings.Contains(r.stdout+r.stderr+string(config), "external-node-reader") {
+		t.Fatal("profile disclosed the worker token")
 	}
 }

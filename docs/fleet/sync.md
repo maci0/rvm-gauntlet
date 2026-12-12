@@ -1,0 +1,41 @@
+# Sync and build caches
+
+`sortie sync ID LOCAL REMOTE` uploads a file or directory over SSH to a saved session. Directory contents go directly under `REMOTE`, including empty directories. The SSH login shell resolves relative paths. Use `~/` for the remote home directory.
+
+```sh
+sortie sync worker ./src '~/src'
+sortie -o json sync worker ./src '~/src'
+```
+
+Sync compares SHA-256 and executable status for each file. It uploads whole files when they differ and preserves remote-only entries. It rejects symlinks, special files and file/directory conflicts. Each changed file is verified before it replaces the destination. A failure can leave earlier files updated. Run the same command again to finish. JSON output includes the resolved session `id` and the number of files `uploaded`.
+
+## Reuse a build cache
+
+Declare remote cache directories in a Compose service's `cache` list. Sortie restores available snapshots before running setup scripts.
+
+```yaml
+services:
+  worker:
+    profile: shell
+    cache:
+      - ~/.cache/my-project/compiler
+```
+
+When the build is done, collect the declared directories from the saved session before removing its machine.
+
+```sh
+sortie cache-save worker
+sortie -o json cache-save worker
+```
+
+Pass explicit paths to override the session's configuration or to collect from a session without declared caches.
+
+```sh
+sortie cache-save worker '~/.cache/my-project/compiler'
+```
+
+Cache paths must name distinct, non-overlapping remote subdirectories. Relative cache paths are home-relative, so `build-cache` and `~/build-cache` use the same snapshot. Missing directories are skipped during collection. Restore skips a destination directory that already exists. JSON output includes the session `id` and the configured or explicit paths that were `saved`.
+
+Snapshots live under the Sortie cache directory in `builds/`, using `$XDG_CACHE_HOME/sortie` when set and the platform's user cache directory otherwise. Snapshots are shared across sessions on the same client and keyed by normalized remote path. Use project- and toolchain-specific paths, and collect only trusted build output that is safe to reuse on another machine. Collection and restore prune superseded snapshots, snapshots at least 30 days old, and entries beyond the newest 32 paths. A snapshot's age is based on when it was saved.
+
+The worker needs a Bash- or Zsh-compatible login shell, GNU `mv` and either `sha256sum` or `shasum`. Cache transfers also use `tar`. Like recursive `cp`, caches support regular files and directories.

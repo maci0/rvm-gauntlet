@@ -1,13 +1,20 @@
 # Roadmap
 
 - [x] Standardize the lab and worker profile on k0s.
-- [x] Bring the Sortie rename and launch profiles onto main.
+- [x] Land the Sortie rename and launch profiles on main.
 - [x] Clarify the CLI and k0s architecture diagrams.
 - [x] Harden log capture, forced removal, and profile shutdown.
 - [x] Add `prune` for provider-confirmed stopped Grok sessions.
 - [x] Add a standalone Geekbench CPU profile.
 - [x] Use a configurable 10-minute keepalive interval.
-- [ ] Test cloud SSH address discovery without ntfy. Keep the current rendezvous until the replacement supports retries and resumed launches. Channels tried and a proposal: [lab report](docs/labs/address-discovery-and-profile-e2e.md).
+- [x] Add [Paseo Bun](docs/profiles/paseo.md) with release discovery and checksum verification.
+- [x] Add [managed Nomad](docs/profiles/nomad.md) startup, manager integration and idle shutdown.
+- [x] Add [fleet controls](docs/fleet/README.md), Compose, transfers, recovery and telemetry correlation.
+- [x] Verify private Git ref exchange on Grok and add opt-in [rendezvous](docs/rendezvous/README.md) selection.
+- [x] Check private GitHub origin and token access before any Git ref launch.
+- [x] Add [backend contexts](docs/setup/README.md), [doctor and cache controls](docs/setup/diagnostics.md), workload health, opt-in fleet reconciliation and managed Nomad controls.
+- [x] Supervise detached deadlines and loopback forwarding on Unix.
+- [ ] Verify Git ref discovery on non-Gauntlet launches and tailnet discovery end to end. Keep the current rendezvous until the replacement supports retries and resumed launches. Channels tried and a proposal: [lab report](docs/labs/address-discovery-and-profile-e2e.md).
 - [x] Verify the built-in k0s and Geekbench profiles end to end on fresh VMs ([results](docs/labs/address-discovery-and-profile-e2e.md)).
 - [x] Use Sortie names for new CNI installs and preserve the configured bridge on enrolled workers.
 - [ ] Rename the existing lab interfaces and CNI config at a maintenance window.

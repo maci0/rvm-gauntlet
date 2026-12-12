@@ -1,0 +1,5 @@
+services:
+  paseo:
+    backend: ssh
+    host: worker.example.invalid
+    profile: paseo

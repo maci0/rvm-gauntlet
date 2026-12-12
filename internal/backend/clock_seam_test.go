@@ -47,7 +47,7 @@ func TestTrustLockVirtualClock(t *testing.T) {
 	}
 }
 
-// TestRPCNowTime pins the rpc clock seam default: nil rpcNow tracks wall
+// TestRPCNowTime checks the default RPC clock: nil rpcNow tracks wall
 // time; a set rpcNow wins byte-for-byte.
 func TestRPCNowTime(t *testing.T) {
 	old := rpcNow

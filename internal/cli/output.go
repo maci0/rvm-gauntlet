@@ -139,19 +139,21 @@ func optional(s string) *string {
 
 // lsItem is one session in `ls -o json`.
 type lsItem struct {
-	ID                string  `json:"id"`
-	Backend           string  `json:"backend"`
-	Machine           string  `json:"machine"`
-	Repo              *string `json:"repo"`
-	Branch            *string `json:"branch"`
-	Profile           string  `json:"profile"`
-	Created           string  `json:"created"`
-	DeployKey         bool    `json:"deploy_key"`
-	SortieVersion     *string `json:"sortie_version"`
-	GauntletVersion   *string `json:"gauntlet_version"`
-	MicroagentVersion *string `json:"microagent_version"`
-	Dir               string  `json:"dir"`  // local checkout pull writes into
-	Host              *string `json:"host"` // host:port over SSH; null for a tailcat relay
+	Name              *string  `json:"name"`
+	Labels            []string `json:"labels"`
+	ID                string   `json:"id"`
+	Backend           string   `json:"backend"`
+	Machine           string   `json:"machine"`
+	Repo              *string  `json:"repo"`
+	Branch            *string  `json:"branch"`
+	Profile           string   `json:"profile"`
+	Created           string   `json:"created"`
+	DeployKey         bool     `json:"deploy_key"`
+	SortieVersion     *string  `json:"sortie_version"`
+	GauntletVersion   *string  `json:"gauntlet_version"`
+	MicroagentVersion *string  `json:"microagent_version"`
+	Dir               string   `json:"dir"`  // local checkout pull writes into
+	Host              *string  `json:"host"` // host:port over SSH; null for a tailcat relay
 }
 
 // pullResult is `pull -o json`: every ref under refs/remotes/sortie-ID after the fetch.

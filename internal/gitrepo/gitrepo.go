@@ -336,7 +336,7 @@ func driverFreeSubcommand(sub string) bool {
 	return false
 }
 
-// TopCtx returns the root of the repo containing the working directory, bounded by ctx.
+// TopCtx finds the working directory's repo root within ctx.
 func TopCtx(ctx context.Context) (string, error) { return GitCtx(ctx, "rev-parse", "--show-toplevel") }
 
 var githubRemote = regexp.MustCompile(`^(?:https://|ssh://)?(?:git@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
@@ -416,7 +416,7 @@ type status struct {
 	dirty       bool
 }
 
-// readStatus reads the branch state and the dirty flag in one git process,
+// readStatus gets branch state and dirty flag in one git process,
 // where rev-parse --abbrev-ref HEAD, rev-parse @{u} and rev-list @{u}..HEAD
 // would be three more (each a process start plus ref resolution). Porcelain
 // v2 always reports branch.ab (status.aheadBehind only affects the long

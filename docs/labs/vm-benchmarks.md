@@ -1,6 +1,6 @@
 # VM limits and benchmarks
 
-Measured 2026-12-09 with Antigravity CLI 1.5.25. Limits are account observations; capacity can vary by image.
+Measured 2026-12-09 with Antigravity CLI 1.5.25. Observed limits are account-specific. Capacity can vary by image.
 
 | Backend | Concurrent environments | vCPU / RAM | Disk total / free at startup |
 | --- | --- | --- | --- |
@@ -13,6 +13,26 @@ On SuperGrok, Grok refused the next launch. Removing the 28 probes restored the 
 On 2026-12-11, an Ultra account reached 544 concurrent Grok agents, including five existing VMs. Sortie verified SSH on 519 VMs with distinct tailcat addresses. The test used detached shell profiles, keepalive polling and batched address lookups. The operator stopped before any refusal, leaving the Ultra cap unknown. Grok publishes Ultra's shared weekly model allowance, but gives no concurrent VM count. [Grok Build plans](https://docs.grok.com/build/agents-window/models-and-pricing#plans)
 
 Antigravity's agent refused tailcat before SSH could connect. Managed commands worked through `agy --remote-agent`; **Overview > Terminal** gives an interactive shell. [Antigravity Kubernetes trial](antigravity-kubernetes.md) · [Launch diagnostics](../provenance.md) · [Remote Agents](https://antigravity.google/docs/remote-agents/#interactive-terminal) · [Antigravity SSH](https://antigravity.google/docs/ssh/).
+
+## Grok Linux VM capabilities
+
+Live observations are from one managed Grok VM on 2026-12-12 (Ubuntu 24.04.5 LTS, x86_64, kernel `6.12.115+`). Other images can differ.
+
+| Capability | Evidence |
+| --- | --- |
+| Root and init | `sudo -n id -u` returned 0. PID 1 was `tini`, so systemd was unavailable as init in this session. |
+| Namespaces and cgroups | Root created transient user, network and mount namespaces with `unshare`. Cgroup v2 was mounted with CPU, cpuset, I/O, memory, hugetlb and PID controllers visible. |
+| FUSE and overlay | The SSH user could open `/dev/fuse` read-write, and the kernel listed OverlayFS. No filesystem mounts were tested. |
+| TUN and Kubernetes | The SSH user could open `/dev/net/tun` read-write. Earlier workers ran kernel-mode Tailscale and routed k0s pod traffic. [k0s trial](grok-tailscale-kubernetes.md) |
+| Docker | The original session had no Docker CLI on PATH. A fresh Grok VM ran `hello-world` with Ubuntu's Docker Engine 29.1.3 and OverlayFS after starting `dockerd` directly under `tini`. Grok documents `fuse-overlayfs` and `iptables-legacy` for more complex setups. [Sortie Docker profile](../profiles/docker.md) · [Running Docker](https://docs.grok.com/build/agents-window/cloud-agent/setup#running-docker) |
+| Desktop and GPU | An X11 socket was present, and Grok documents remote desktop control. The probe found no PCI display controller, `/dev/dri` or `/dev/nvidia*` devices. [Cloud Agent capabilities](https://docs.grok.com/build/agents-window/cloud-agent/capabilities#remote-desktop-control) |
+| Nested virtualization | `/dev/kvm` was absent, and the guest exposed neither `vmx` nor `svm`. KVM acceleration was unavailable. Grok's Linux setup docs give no guarantee across VM profiles. [Cloud environment setup](https://docs.grok.com/build/agents-window/cloud-agent/setup) |
+| eBPF | Kernel BTF was exposed at `/sys/kernel/btf/vmlinux`. No BPF program was loaded to test runtime support. |
+| Direct networking | The live VM showed only loopback and link-local IPv6 addresses. Earlier workers reached UDP STUN servers but had no working internet IPv6 or direct worker-to-worker UDP in that trial. [Network trial](grok-cni-performance.md) |
+
+```sh
+sortie ssh ID 'uname -rm; ls -l /dev/kvm; grep -m1 -Eo "\b(vmx|svm)\b" /proc/cpuinfo || true'
+```
 
 ## Results
 

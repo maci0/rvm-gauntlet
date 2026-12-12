@@ -167,7 +167,7 @@ var (
 // rpcSleepFn/rpcNowTime; tests assign the vars before any concurrent reader.
 var rpcMu sync.Mutex
 
-// rpcNowTime is the rpc clock: the injected rpcNow, else the real wall clock.
+// rpcNowTime uses rpcNow or, if nil, the wall clock.
 func rpcNowTime() time.Time {
 	rpcMu.Lock()
 	now := rpcNow
@@ -212,7 +212,7 @@ type rpcStatusError struct {
 	Code   int
 	Status string // e.g. "404 Not Found"
 	Body   string // trimmed response body, already capped by the caller
-	// Err is a body read/drain failure, when the snippet was cut short.
+	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
 

@@ -9,9 +9,9 @@ import (
 
 // Policy bounds the retries of one operation.
 type Policy struct {
-	// Attempts is the total tries, at least 1.
+	// Attempts counts all tries (minimum 1).
 	Attempts int
-	// Base is the wait before the second try; it doubles each time.
+	// Base delays the second try and doubles on each retry.
 	Base time.Duration
 	// Max caps a single wait. Zero means uncapped (not zero waits).
 	Max time.Duration

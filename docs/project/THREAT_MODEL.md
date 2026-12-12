@@ -4,23 +4,21 @@ Last reviewed: 2026-12-11 (ghrunner in-container installs and the GitHub-side ag
 re-checked 2026-12-12). Scope: this repository, read from code and deployment artifacts. Owner
 and review cadence: not named (§9).
 
-sortie is a single-user Go CLI (`cmd/sortie/main.go` → `internal/cli`). `sortie run PROFILE` checks local
-prerequisites, starts a remote machine (Grok cloud VM, Antigravity environment, a user-owned SSH
-server, or one an external `sortie-provider-<NAME>` executable on `PATH` provisions), and runs a
-launch profile on it over SSH: `gauntlet` (the default: uploads gauntlet, microagent, a per-session
-deploy key and the microagent config, clones the repo, runs gauntlet in tmux), `shell` (machine
-only), a built-in script profile (`k0s`, `nomad`, `ghrunner`, `bench`, `geekbench`, `blender`), or the operator's own script
-(a path containing `/` given as PROFILE). It has no network listener, no multi-user or tenant
-surface, and no authentication of its own: every trust decision is delegated to SSH, TLS to
-GitHub, ntfy.sh, the cloud providers, or the external provider executable, or rests on the secrecy
-of a random value.
+Sortie assumes a trusted single-user host. The Go CLI (`cmd/sortie/main.go` → `internal/cli`) checks local prerequisites for `sortie run PROFILE`, starts a Grok VM, Antigravity environment, user-owned SSH server or machine provisioned by `sortie-provider-<NAME>` on `PATH`, then runs the profile over SSH.
 
-Findings here are threats with locations, not fixes. Vulnerability fixes belong to sec-review, CVE
+- `gauntlet` uploads gauntlet, microagent, a per-session deploy key and the microagent config, clones the repo and runs gauntlet in tmux.
+- `shell` provisions only the machine.
+- Scripts include built-ins (`k0s`, `nomad`, `paseo`, `ghrunner`, `bench`, `geekbench`, `blender`) and operator scripts (PROFILE paths containing `/`).
+
+See §2.3 for optional listeners. The CLI delegates authentication to SSH, TLS to
+GitHub, ntfy.sh, the cloud providers, or the external provider executable. Some operations rely on the secrecy of a random value.
+
+Findings identify threats and locations. Vulnerability fixes belong to sec-review, CVE
 inventory to deps-review.
 
 ## 1. Risk-ranked summary
 
-IDs are stable: code comments and `SECURITY.md` cite them. T1 to T12 are in rank order; T13 to
+Code comments and `SECURITY.md` cite these stable IDs. T1 to T12 are in rank order; T13 to
 T15 rank by their impact column.
 
 | # | Threat | Boundary | Impact / exploitability | Evidence |
@@ -36,8 +34,8 @@ T15 rank by their impact column.
 | T9 | Local session state is shape-validated, not authenticated. A second local user cannot plant a file (unix `openSessionFile` refuses symlinks, non-regular files, modes wider than 0600, and foreign owners), but a same-user writer can craft a well-formed file that later commands dial, wipe, or delete keys for. Gauntlet args, which may contain secrets, are stored in plaintext (0600) and not printed by `ls`. `host_key`, which `dial` prefers over `known_hosts`, is accepted only on a `provider` session (its only writer), so a crafted file naming any other backend is refused rather than dialled. | Local disk → client | Medium-low: same-user attacker | `internal/session/session.go` `validate`, `Load`, `save`, `Resolve`; `internal/session/fileguard_unix.go` `openSessionFile`; `internal/cli/cmds.go` `list` |
 | T10 | Remote downloads trusted by origin or first use, then cached without re-hashing. Zig: URL and SHA-256 come from the same `ziglang.org` index. `toolchains.sh` (cloud VMs, and the Grok environment's install): Go's SHA-256 comes from `go.dev/dl`, Node's from the release's `SHASUMS256.txt`, uv's, bun's and rustup's from a checksum file beside the download on the same host, and uv and bun are the latest release, not a pinned one; shellcheck comes from apt. Profiles: k0s and nomad check a SHA-256 constant from the vendor's checksum file; Geekbench checks a SHA-256 recorded at first download (Primate Labs publishes none) and its `bench` download is byte-pinned (HTTP 200, exact pinned byte count). `blender` downloads nothing: it runs a `blender` binary already on the machine. The ghrunner image is pinned by registry digest, but the runner installs packages with `apt-get` inside the container (no version pins) and downloads Node from `nodejs.org` against a SHA-256 constant whose source signature is not checked (`profile_ghrunner.sh` `NODE_URL`, `NODE_SHA256`, `RUNNER_PACKAGES`). Every cache under `~/.sortie/<tool>/<version>` is reused on an existence check, and the SSH user can write it; k0s and nomad binaries then run as root. | B12 | Medium-low: poisoned index, vendor compromise, or same-user cache tampering executes on later runs | `internal/remote/setup.sh` (Zig block); `internal/remote/toolchains.sh`; `internal/remote/profile_k0s.sh`, `profile_nomad.sh`, `profile_ghrunner.sh`; `internal/remote/profile_bench.py` `install_geekbench`, `curl_fields` |
 | T11 | Resource exhaustion, mostly bounded (§6). Unbounded in bytes or time: interactive `attach` (reconnects until cancelled), `logs` (`tail -F`), streamed `RunCtx` output in `streamCmd`. No cap on sessions or concurrent launches. | All network boundaries | Low: self-inflicted or hostile-server driven | `internal/vm/vm.go` `runCtx`, `Attach`, `Interactive`; `internal/cli/cmds.go` `streamCmd`, `logs` |
-| T12 | Local tools (`git`, `gh`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment. Env vars redirect key, agent socket, config, token, state, cache, and provider-binary locations. Relative `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `MICROAGENT_CONFIG` values are refused. | B1 | Low for interactive use; relevant when automation wraps the CLI | `internal/vm/vm.go` `KeyPathErr`, `AgentSockErr`; `internal/session/session.go` `StateDirErr`; `internal/cli/cli.go` `cacheDir`; `internal/cli/run.go` `checkMicroagentConfig`; `internal/github/github.go` `TokenCtx` |
-| T13 | Script profiles run with root on the machine. k0s and nomad need root or passwordless `sudo -n` and run their agent as root; `bench`/`geekbench` raises `vm.max_map_count` (directly as root, else `sudo -n tee`) for the run and restores it; nomad installs `unzip` with `apt-get` when missing; ghrunner uses root to install podman with `apt-get`, create the `sortie-runner` user and its `/run/user/UID`, then runs the runner and its jobs as that user, with root inside the container (`sudo` works for job code, no Docker); since 2026-12-12 the runner also installs its job packages with `apt-get` inside the container and extracts a Node tarball from `nodejs.org` as root there (`profile_ghrunner.sh` `inner`), with no cgroup limits on machines without systemd. `--image` runs the profile with `docker run --privileged --network host` and the session dir (env file included) bind-mounted, falling back to `sudo -n docker`; the image is whatever the registry serves for the reference. A custom script (a PROFILE path containing `/`) runs any operator script; built-in `blender` runs as the SSH user with `--disable-autoexec` and downloads nothing. On the ssh backend the machine is the operator's own server; on the provider backend it is whatever the provider created. | B9, B12 | Medium-high on the ssh backend (root on a persistent host); by design, chosen by the operator | `internal/remote/launch.sh`; `internal/remote/profile_k0s.sh`, `profile_nomad.sh`; `internal/cli/profile.go` `readProfile` |
+| T12 | Local tools (`git`, `gh`, `agy`, `tmux`) are found via `PATH` and run with the caller's environment. Env vars redirect key, agent socket, config, token, state, cache, and provider-binary locations. Relative `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `MICROAGENT_CONFIG` values are refused. | B1 | Low for interactive use; relevant when automation wraps the CLI | `internal/vm/vm.go` `KeyPathErr`, `AgentSockErr`; `internal/session/session.go` `StateDirErr`; `internal/cli/cli.go` `cacheDir`; `internal/cli/run.go` `checkMicroagentConfig`; `internal/github/github.go` `TokenCtx` |
+| T13 | Script profiles can run with root on the machine. k0s and nomad need root or passwordless `sudo -n` and run their agent as root; `bench`/`geekbench` raises `vm.max_map_count` (directly as root, else `sudo -n tee`) for the run and restores it; nomad installs `unzip` with `apt-get` when missing; ghrunner uses root to install podman with `apt-get`, create the `sortie-runner` user and its `/run/user/UID`, then runs the runner and its jobs as that user, with root inside the container (`sudo` works for job code, no Docker); since 2026-12-12 the runner also installs its job packages with `apt-get` inside the container and extracts a Node tarball from `nodejs.org` as root there (`profile_ghrunner.sh` `inner`), with no cgroup limits on machines without systemd. `--image` runs the profile with `docker run --privileged --network host` and the session dir (env file included) bind-mounted, falling back to `sudo -n docker`; the image is whatever the registry serves for the reference. A custom script (a PROFILE path containing `/`) runs any operator script; built-in `blender` runs as the SSH user with `--disable-autoexec` and downloads nothing. On the ssh backend the machine is the operator's own server; on the provider backend it is whatever the provider created. | B9, B12 | Medium-high on the ssh backend (root on a persistent host); by design, chosen by the operator | `internal/remote/launch.sh`; `internal/remote/profile_k0s.sh`, `profile_nomad.sh`; `internal/cli/profile.go` `readProfile` |
 | T14 | Without a license, `geekbench` (or `bench` with `GEEKBENCH=6`) uploads Geekbench results, including system details, publicly to browser.geekbench.com. With a license, `GEEKBENCH_KEY` and the license email are on the `geekbench6 --unlock` argv while the unlock runs, visible in the machine's process table. | B9 | Low: opt-in, documented in the profile header | `internal/remote/profile_bench.py` `run_geekbench` |
 | T15 | The `provider` backend runs `sortie-provider-<NAME>`, found by `PATH` lookup, as the caller with the caller's environment, and trusts its NDJSON report: the session ID, the public key, and the `--provider-opt` values go to it on stdin, and the address, user, and optional `host_key` it prints are dialed with no other authentication. The name (`--provider` or `SORTIE_PROVIDER`, folded like a backend name) only selects that lookup; it cannot name a path or flag. Whoever answers the lookup chooses the machine that then receives the uploaded secrets, and supplies the host key the session pins. `--provider-opt` is where vendor API tokens naturally go: the value is on the sortie argv (readable by same-user processes) and on the provider's stdin, never in the session file or on the machine. `release` needs the same executable on `PATH`, so a provider removed from `PATH` strands its machine. | B13, B5, B7 | Medium-high; needs a shadowed `PATH` entry or a hostile provider vendor | `internal/backend/provider.go` `lookPath`, `Provision`, `Release`, `parseProviderAddr`, `validProviderHandle`; `internal/cli/cli.go` `parseRunFlags`; `internal/vm/vm.go` `UsablePubKey`, `pinnedHostKey`; `internal/session/session.go` `ValidProviderName`, `ValidHostKey` |
 
@@ -49,13 +47,14 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
 
 - **Global flags:** `-o`/`--output` (`auto`, `text`, `json`), which must precede the command
   (`parseGlobalFlags`); a misplaced one is a usage error naming the global flag, not an unknown
-  flag (`misplacedGlobalOutput`). Under `json`, stdout is one JSON object per command and stderr one
-  error envelope (`internal/cli/output.go` `emit`, `Main`). `internal/cli/schema.go`
+  flag (`misplacedGlobalOutput`). Under `json`, data commands emit a document or a stream of JSON lines. Errors use a stderr envelope (`internal/cli/output.go` `emit`, `Main`). `internal/cli/schema.go`
   `schemaCommands` declares each command's fields and error kinds; `TestSchemaEntries` and
   `TestJSONOutputMatchesSchema` check both directions.
 - **Commands:** `run`, `attach`, `logs`, `ssh`, `status`, `wait`, `pull`, `ls`/`list`, `prune`, `rm`
   (a session ID, a Grok agent ID with `--force`, or `--all`), `doctor`, `update`,
-  `version`/`--version`/`-version`, `schema`, `help`. `doctor` for the `grok`
+  `version`/`--version`/`-version`, `schema`, `help`, `profiles`, `info`, `completion`, `ps`,
+  `inspect`, `rename`, `exec`, `start`, `stop`, `restart`, `resume`, `keepalive`, `port`, `stats`, `top`,
+  `diff`, `cp`, `artifacts`, `export`, `events`, `history`, `recover`, `batch`, `compose`, `config`, `context`, `reconcile`, `health`, `cache`, `drain`, `supervisor` and `nomad`. `doctor` for the `grok`
   backend also enumerates the account's live agents launched by sortie and lists untracked ones
   for `rm --force AGENT` (`internal/cli/doctor.go` `grokAgentChecks`;
   `internal/backend/grok_agents.go` `GrokSortieAgents` via `ListBackgroundComposers`, confirming
@@ -65,7 +64,9 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   probes its tools (`internal/cli/doctor.go` `probeServer`); for the provider backend it only looks
   for `sortie-provider-<NAME>` on `PATH`.
 - **`run` flags:** `--backend`, `--host` (ssh only), `--provider` and `--provider-opt` (provider
-  only), `--message` (cloud only), `--detach`/`-d`, `--keep`,
+  only), `--message` (cloud only), `--detach`/`-d`, `--keep`, `--rendezvous`, `--name`, `--label`/`-l`,
+  `--replicas`, `--parallel`, `--upload`, `--download`, `--workdir`/`-w`, `--pull`, `--publish`/`-p`,
+  `--timeout`, `--ttl`, `--supervise`, `--rm`, `--dry-run`,
   `--env-file`, `-e`/`--env` (gauntlet and script profiles only), `--image`, `-h`/`--help`. PROFILE
   (a built-in name, or a path containing `/` for a custom script) comes after the flags; arguments
   after PROFILE go to the profile, and anything before PROFILE is a usage error. An unknown flag is
@@ -76,9 +77,9 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `--image` is refused for `gauntlet` and `shell`, `--env-file` and `-e` for `shell`; `shell` takes no
   arguments (`internal/cli/cli_test.go` `TestParseRunFlags`). `--provider-opt` takes
   `KEY=VALUE` with no control characters and no whitespace in the key; values are unconstrained and
-  are where a vendor token would go (T15).
-- **Environment:** `SORTIE_BACKEND`, `SORTIE_PROVIDER`, `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`,
-  `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
+  are visible on argv. Keep vendor credentials in provider configuration (T15).
+- **Environment:** `SORTIE_BACKEND`, `SORTIE_HOST`, `SORTIE_PROVIDER`, `SORTIE_NOMAD_MODE`, `SORTIE_NOMAD_IP`, `SORTIE_NOMAD_IDLE`, `SORTIE_SSH_KEY`, `SSH_AUTH_SOCK`,
+  `MICROAGENT_CONFIG`, `GH_TOKEN`/`GITHUB_TOKEN`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
   `LocalAppData` (Windows cache
   fallback, absolute only), `TERM` (falls back to `xterm-256color` when it holds spaces or
   controls, `internal/vm/vm.go` `hasBadTermChars`). Path variables trim ASCII whitespace only;
@@ -87,7 +88,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `~/.ssh/known_hosts` (ssh backend); microagent config (gauntlet profile, no-follow,
   `checkMicroagentConfig`); `~/.grok/auth.json` (`grokToken`, no-follow, 1 MiB decode cap);
   `~/.gemini/antigravity-cli/settings.json` (read and rewritten by `trustAgyWorkspace`); session
-  store; the custom script profile and `--env-file` (`readLocalFile`: no-follow regular file, 1 MiB cap
+  store; `config.yaml` (known YAML fields, no-follow regular file, 1 MiB cap); the custom script profile and `--env-file` (`readLocalFile`: no-follow regular file, 1 MiB cap
   `maxProfileFileBytes`).
 - **Local tools via `PATH`:** `git` (all git calls through `gitrepo.GitCtx` or the
   `SafeConfigArgs` prefix), `gh auth token` (token fallback), `agy` and `tmux` (agy backend),
@@ -140,7 +141,7 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   `--proto '=https' --tlsv1.2` (`internal/remote/setup.sh`).
 - **Profile downloads:** k0s from GitHub releases, nomad from `releases.hashicorp.com`,
   Geekbench from `cdn.geekbench.com` (redirects off that host refused in `install_geekbench`).
-  The shell profiles fetch with `curl --proto '=https' --proto-redir '=https' --tlsv1.2`. The
+  Paseo fetches the latest maci0/paseo-bun release and matching checksum over HTTPS at each start. The release and checksum share a publisher. The cluster profiles fetch with `curl --proto '=https' --proto-redir '=https' --tlsv1.2`. The
   Geekbench tarball is extracted only if every member is a regular file or directory under its
   top-level directory with no `..`.
 - **Container image** named by `--image`, pulled by the machine's docker from its registry.
@@ -150,12 +151,15 @@ The local CLI is the only user-facing surface (`internal/cli/cli.go` `dispatch`,
   in `NODE_IP` and a lowercase DNS name in `NODE_NAME`, which join the single
   `--kubelet-extra-args` string. ghrunner allows only `https://github.com/OWNER[/REPO]` URLs and `[A-Za-z0-9_.,-]` labels, and pipes its token to the container on stdin.
 
-### 2.3 Surfaces that do not exist
+### 2.3 Optional listeners and services
 
-No HTTP or RPC server, webhook, message consumer, cron job, admin or debug endpoint, and no IPC
-beyond the ssh-agent socket and local tool CLIs ships in the binary. The only listener in the tree
-is the test SSH server in `internal/sshtest`. The CLI has no catch-all launch: launching needs
-`run PROFILE` (`TestLaunchNeedsRun`). The `grok` CLI is not invoked; Grok is driven over Connect RPC with the CLI's stored login.
+The Go CLI ships no HTTP or RPC server, webhook, cron job, admin or debug endpoint. `port` and `--publish` open local loopback listeners for SSH forwarding. Anyone who can reach those ports can use the forwarded service. On Unix, a local supervisor can hold a detached run’s published port open after the initiating CLI exits and can stop or clean up workloads on a deadline. `internal/sshtest` is test-only.
+
+Managed Nomad runs a separate, checksum-pinned server binary under the local account. Its HTTP API and gossip bind to loopback. RPC binds to a selected private or loopback address without TLS. Protect the host, network and persistent state. Job submission grants execution on clients. The Nomad supervisor uses a file lock and a detached process. See [Nomad](../profiles/nomad.md). The [Paseo](../profiles/paseo.md) worker binds its daemon to loopback and disables relay.
+
+Review Compose manifests as executable input. They select machines, scripts and files for upload. Opted-in Compose services can also be launched by `reconcile --yes`. Protect `config.yaml`: changing the active context or defaults can redirect new launches. Names and labels are operator-visible metadata. Treat downloaded files, run logs and telemetry as potentially sensitive.
+
+A single launch uses `run PROFILE`. Compose can also launch declared profiles. The CLI has no catch-all launch (`TestLaunchNeedsRun`). The `grok` CLI is not invoked; Grok is driven over Connect RPC with the CLI's stored login.
 The provider backend runs a local executable and adds no listener to the binary.
 
 ## 3. Trust boundaries and data flow
@@ -185,7 +189,7 @@ The provider backend runs a local executable and adds no listener to the binary.
   authentication. The 128-bit random topic (`NewTopicFrom`, `crypto/rand`; a short read is an
   error) is the only protection. The topic is persisted in the 0600 session file before the
   agent launches, reused on a mid-provision rerun, and cleared once the address is recorded
-  (`provisionCloud`). With `--rendezvous=gitref` the address instead crosses the operator's private GitHub repository as the commit message of `refs/sortie/<topic>`, pushed with the VM's own Git credentials and deleted by the CLI after reading; sortie refuses a public repository. With `--rendezvous=tailnet` it is served by the VM over the operator's tailnet, which the VM joins with a Tailscale auth key from a Grok runtime secret (`TS_AUTHKEY`) that sortie never handles; the key stays on the VM until it expires. See T2.
+  (`provisionCloud`). With `--rendezvous=gitref` the address instead crosses the operator's private GitHub repository as the commit message of `refs/sortie/<topic>`, pushed with the VM's own Git credentials and deleted by the CLI after reading; launch preflight verifies private visibility with the launcher’s GitHub token for every cloud profile. The launcher token stays local and the visibility check cannot establish VM push access. With `--rendezvous=tailnet` it is served by the VM over the operator's tailnet, which the VM joins with a Tailscale auth key from a Grok runtime secret (`TS_AUTHKEY`) that sortie never handles; the key stays on the VM until it expires. See T2.
 - **B5 CLI → operator's SSH server, or the machine an external provider made.** Host key verified
   against `~/.ssh/known_hosts`, handshake limited to the recorded key types; unknown or mismatched
   keys fail without retry (`knownHosts`). A session that records a `host_key` pins that key instead
@@ -252,7 +256,7 @@ are idempotency guards, not isolation.
 | Deploy private key | Generated per session (`newDeployKey`, `crypto/rand`) | Uploaded 0600 to `~/.sortie/<id>/deploy_key`; public key registered on GitHub, ID in the session file | File wiped with the session dir; GitHub key deleted by `rm` or rollback |
 | Env file values (join tokens, license keys) | `--env-file` | Uploaded 0600 to `~/.sortie/<id>/env`; exported to gauntlet's or the profile's environment; k0s copies its token to a 0600 token file in the session dir | Wiped with the session dir. sortie puts no value on argv, in the prompt, or in an error message (`parseEnvFile` names only line numbers); what a profile does with a value is the profile's choice (T14) |
 | ntfy topic | `NewTopicFrom` per cloud launch | Session file (0600) until the address is recorded; prompt; Grok boot terminal until restored; ntfy.sh | Not reused after the address is recorded |
-| tailcat address | ntfy message, or gitref commit message | Session file `Addr` | Session file removed by `rm` |
+| tailcat address | ntfy message, gitref commit message or tailnet response | Session file `Addr` | Session file removed by `rm` |
 | Provider options (`--provider-opt`) | `run` argv | Process memory; handed to the provider on `provision` stdin | Not written to the session file, the prompt, or the machine; visible to same-user processes through the sortie argv (T15) |
 | Pinned session host key | The provider's NDJSON report | Session file `HostKey` | Session file removed by `rm`; not secret |
 
@@ -347,7 +351,7 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
 | Secrets only over SSH stdin at 0600 under `umask 077`, synced before rename; never in the prompt, argv, or a log line from sortie; GitHub and Grok tokens never uploaded | Disclosure on B3, B7 | `internal/cli/run.go` `install`; `internal/cli/profile.go` `launchProfile`, `parseEnvFile`; `internal/vm/vm.go` `UploadCtx`, `uploadCmd`; `internal/cli/profile_test.go` `TestCheckEnvFile` |
 | Profile and env files read no-follow, regular file only, capped at 1 MiB, before any machine starts; profile file must start with `#!`; env file must be LF lines of comments, blanks, or `NAME=VALUE` with a shell variable name (the last assignment of a key wins) | Late failure after provisioning; a symlink substituting another file; env lines `launch.sh` and docker would read differently | `internal/cli/profile.go` `readProfile`, `readLocalFile`, `parseEnvFile`, `checkEnvKey` |
 | `--image` restricted to `^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$` at parse and at session load | Image value read as a docker flag | `internal/session/session.go` `ValidImage`, `validate`; `internal/cli/cli.go` `parseRunFlags`; `internal/remote/launch_test.go` `TestLaunchImage` |
-| Built-in profiles: vendor SHA-256 constants checked before first use; https-only curl with https-only redirects; the bench download counted only on HTTP 200 and exactly the pinned 20,873,516 bytes, so an error page or a cut transfer is never a rate; nomad HCL values and k0s kubelet values restricted to safe characters; nomad HTTP API bound and advertised on 127.0.0.1; k0s data and kubelet dirs separate from a default install, and `k0s reset` on `rm`; ghrunner jobs in rootless Podman (crun, seccomp, no effective capabilities) as an unprivileged user, ephemeral by default (`GH_RUNNER_EPHEMERAL=0` keeps taking jobs), token off every argv and environment, job-started hook mounting read-only and clearing the runner home outside `_work` and the workspace between jobs; `bench` raises `vm.max_map_count` for Geekbench and restores it; `blender` downloads nothing and runs with `--disable-autoexec` | Tampered downloads in transit; config injection through env values | `internal/remote/profile_k0s.sh`, `profile_nomad.sh`, `profile_ghrunner.sh`, `profile_bench.py` `curl_fields`, `DOWNLOAD_BYTES`; `internal/remote/profile_ghrunner_test.go`; `internal/remote/profile_bench_test.go` `TestBenchProfileHTTPSRefusesNonAsset` |
+| Pinned profile downloads use SHA-256 constants before first use. Paseo uses the current release checksum; https-only curl with https-only redirects; the bench download counted only on HTTP 200 and exactly the pinned 20,873,516 bytes, so an error page or a cut transfer is never a rate; nomad HCL values and k0s kubelet values restricted to safe characters; nomad HTTP API bound and advertised on 127.0.0.1; k0s data and kubelet dirs separate from a default install, and `k0s reset` on `rm`; ghrunner jobs in rootless Podman (crun, seccomp, no effective capabilities) as an unprivileged user, ephemeral by default (`GH_RUNNER_EPHEMERAL=0` keeps taking jobs), token off every argv and environment, job-started hook mounting read-only and clearing the runner home outside `_work` and the workspace between jobs; `bench` raises `vm.max_map_count` for Geekbench and restores it; `blender` downloads nothing and runs with `--disable-autoexec` | Tampered downloads in transit; config injection through env values | `internal/remote/profile_k0s.sh`, `profile_nomad.sh`, `profile_ghrunner.sh`, `profile_bench.py` `curl_fields`, `DOWNLOAD_BYTES`; `internal/remote/profile_ghrunner_test.go`; `internal/remote/profile_bench_test.go` `TestBenchProfileHTTPSRefusesNonAsset` |
 | Release downloads SHA-256-checked against the release checksum file; URLs https on GitHub hosts at every hop; tag confined to one path component; repo path escaped; 512 MiB asset and 16 MiB checksum caps; cache reused only when its hash matches; cache dirs 0700, two newest tags kept | Corruption, redirect to non-GitHub hosts, path escape (consistency, not authenticity: T1) | `internal/github/github.go` `FetchRelease`, `FetchLatest`, `urlAllowed`, `safeParsedDownloadURL`, `assetClient`, `validReleaseTag`, `repoEscaped`, `pruneReleaseCache` |
 | github.com host key pinned for the deploy-key alias, `IdentitiesOnly=yes` | MITM on B8 from a hostile VM network | `internal/github/github.go` `HostKey`; `internal/remote/setup.sh` |
 | Fresh deploy key per session; lost-create reconcile; delete by ID plus sweep by title on `rm` and rollback; `ls` KEY column | B8 blast radius (lifetime risk remains, T5) | `internal/cli/run.go` `start`, `rollback`; `internal/cli/cmds.go` `removeOne`, `list`; `internal/github/github.go` |
@@ -364,7 +368,7 @@ Packet-level and dependency-CVE classes are out of scope (deps-review).
 | Release workflow: `contents: read` at workflow level, `contents: write` only in the publish and provenance jobs, checkout without persisted credentials, `sha256sum -c checksums.txt` before publish, SLSA provenance for every asset, SBOM | CI credential exposure; half-published or mismatched assets (client-side T1 unchanged) | `.github/workflows/release.yml`; `scripts/make-sbom.py`; `Makefile` `release` |
 
 Single points of failure: TLS to GitHub carries release authenticity and checksum integrity (T1);
-the ntfy topic alone carries cloud-server authenticity (T2); the SSH user's account on the machine
+the default rendezvous relies on the ntfy topic for cloud-server authenticity (T2); the SSH user's account on the machine
 carries every secret placed there (T3); `~/.ssh/known_hosts`, or a provider's reported host key,
 carries SSH-peer authenticity (B5, T15); an external provider's `PATH` lookup decides which
 machine a session is built on (T15).
@@ -383,10 +387,10 @@ Other files depend on these statements; each is checked by the code or test name
   (`AGENTS.md` Rules; §3 secrets flow).
 - A `provider` session that records a `host_key` is verified against it instead of
   `~/.ssh/known_hosts`, and a file naming any other backend is refused
-  (`docs/architecture.md` external providers). Cited by `internal/vm/hostkey_test.go` and
+  (`docs/project/architecture.md` external providers). Cited by `internal/vm/hostkey_test.go` and
   `internal/session/hostkey_backend_test.go`.
 - The provider's `provision` request carries the session ID, the public key, and the option values on
-  stdin, and the session record has no field for an option value (`docs/architecture.md` external
+  stdin, and the session record has no field for an option value (`docs/project/architecture.md` external
   providers). Cited by `internal/backend/provider_test.go` `TestProviderLifecycle`.
 
 ## 8. Abuse cases
@@ -457,7 +461,7 @@ Re-verify the affected rows when any of these change:
 - session validation and storage (`internal/session`), including the `provider` and `host_key`
   fields and what `validate` accepts per backend;
 - external provider binaries and their protocol (`internal/backend/provider.go`,
-  `docs/architecture.md` external providers), and `PATH` resolution of `sortie-provider-<NAME>`;
+  `docs/project/architecture.md` external providers), and `PATH` resolution of `sortie-provider-<NAME>`;
 - secret uploads (`internal/cli/run.go` `install`, `internal/cli/profile.go` `launchProfile`);
 - remote-run and subprocess bounds (`internal/vm/vm.go`, `internal/cli/cmds.go` constants,
   `internal/execctx`);

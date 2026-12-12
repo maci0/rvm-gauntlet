@@ -1,0 +1,197 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+func init() {
+	id := idArg
+	id.Description = "required session ID or name"
+	addCommand((*App).health, "health ID", "Check profile readiness over SSH.", "health worker", "read_only",
+		[]schemaArg{id}, str("id"), str("profile"), str("status"), str("check"), schemaField{Name: "exit_code", Type: "integer", Nullable: true})
+}
+
+type healthResult struct {
+	ID       string `json:"id"`
+	Profile  string `json:"profile"`
+	Status   string `json:"status"`
+	Check    string `json:"check"`
+	ExitCode *int   `json:"exit_code"`
+}
+
+func (a *App) health(ctx context.Context, args []string) error {
+	if len(args) != 1 || args[0] == "" {
+		return usageErrf("health needs one session ID or name")
+	}
+	return a.withTarget(ctx, args, func(s *session.Session) error {
+		result, err := probeHealth(ctx, s)
+		if err != nil {
+			return err
+		}
+		if a.json {
+			return a.emit(result)
+		}
+		if result.ExitCode != nil {
+			_, err = fmt.Fprintf(a.Out, "%s  %s  %s  %s (exit %d)\n", result.ID, result.Profile, result.Status, result.Check, *result.ExitCode)
+		} else {
+			_, err = fmt.Fprintln(a.Out, result.ID, result.Profile, result.Status, result.Check)
+		}
+		return err
+	})
+}
+
+func probeHealth(ctx context.Context, s *session.Session) (healthResult, error) {
+	result := healthResult{ID: s.ID, Profile: s.ProfileName(), Status: "unknown", Check: "ssh"}
+	pctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
+	defer cancel()
+	v, err := vm.Probe(pctx, connOf(s))
+	if err != nil {
+		return result, ctx.Err()
+	}
+	defer v.Close()
+	if !s.Runs() {
+		result.Status = "ready"
+		return result, ctx.Err()
+	}
+
+	result.Check = "workload"
+	cmd := "sh -c " + remote.Quote(healthCommand) + " sh " + qSessionDir(s) + " " + tmuxTarget(s) + " " +
+		remote.Quote(result.Profile) + " " + remote.Quote(s.Image) + " " + remote.Quote("sortie-"+s.ID)
+	raw, err := v.OutputCtx(pctx, cmd)
+	if err == nil {
+		result.setState(raw)
+	}
+	return result, ctx.Err()
+}
+
+func (r *healthResult) setState(raw string) {
+	state, detail, _ := strings.Cut(strings.TrimSpace(raw), " ")
+	switch state + " " + detail {
+	case "ready process", "ready container", "ready loopback",
+		"starting process", "starting container", "starting loopback", "stopped tmux",
+		"unknown process", "unknown tmux", "unknown container", "unknown loopback":
+		r.Status, r.Check = state, detail
+	default:
+		if state != "exited" {
+			return
+		}
+		n, err := strconv.ParseUint(detail, 10, 8)
+		if err != nil {
+			return
+		}
+		code := int(n)
+		r.Status, r.Check, r.ExitCode = "failed", "exit-code", &code
+		if code == 0 {
+			r.Status = "succeeded"
+		}
+	}
+}
+
+// Search only this session's pane or container. Keep process arguments on the guest.
+const healthCommand = `LC_ALL=C; export LC_ALL
+dir=$1 target=$2 profile=$3 image=$4 container=$5
+finished() {
+    [ -f "$dir/exit-code" ] || return 1
+    printf 'exited %s\n' "$(head -c 8 "$dir/exit-code")"
+}
+finished && exit 0
+command -v tmux >/dev/null || { echo "unknown tmux"; exit 0; }
+pane=$(tmux display-message -p -t "$target" '#{pane_pid}' 2>/dev/null)
+case "$pane" in
+    '') finished || echo "stopped tmux"; exit 0 ;;
+    0|*[!0-9]*) echo "unknown tmux"; exit 0 ;;
+esac
+root=$pane
+if [ -n "$image" ]; then
+    root=$(docker inspect --type container --format '{{.State.Pid}}' "$container" 2>/dev/null ||
+        sudo -n docker inspect --type container --format '{{.State.Pid}}' "$container" 2>/dev/null) || {
+        finished || echo "unknown container"; exit 0
+    }
+    case "$root" in
+        0) finished || echo "starting container"; exit 0 ;;
+        ''|*[!0-9]*) echo "unknown container"; exit 0 ;;
+    esac
+fi
+case "$profile" in
+    gauntlet) want='^gauntlet$' ;;
+    bench|geekbench) want='^(profile|python[0-9.]*)$' ;;
+    blender) want='^blender$' ;;
+    ghrunner) want='^Runner.Listener$' ;;
+    k0s) want='^kubelet$' ;;
+    nomad) want='^nomad$' ;;
+    paseo) want='^paseo-bun$' ;;
+    *)
+        if [ -n "$image" ]; then
+            finished || echo "ready container"
+            exit 0
+        fi
+        root=$(head -c 20 "$dir/profile.pid" 2>/dev/null)
+        case "$root" in
+            ''|0|*[!0-9]*) finished || echo "starting process"; exit 0 ;;
+        esac
+        want='.'
+        ;;
+esac
+processes=$(ps -e -o pid= -o ppid= -o stat= -o comm= 2>/dev/null) ||
+    { echo "unknown process"; exit 0; }
+pids=$(printf '%s\n' "$processes" | awk -v pane="$pane" -v root="$root" -v want="$want" -v image="$image" '
+{
+    parent[$1]=$2
+    if ($3 !~ /^Z/ && $4 ~ want) hit[$1]=1
+}
+function under(p, ancestor,    depth) {
+    for (depth=0; p>0 && depth<1024; depth++) {
+        if (p==ancestor) return 1
+        p=parent[p]
+    }
+    return 0
+}
+END {
+    if (image=="" && !under(root,pane)) exit
+    for (p in hit) if (under(p,root)) print p
+}') || { echo "unknown process"; exit 0; }
+if [ -z "$pids" ]; then
+    finished || echo "starting process"
+    exit 0
+fi
+state='ready process'
+case "$profile" in
+    k0s|nomad|paseo)
+        state='unknown loopback'
+        if command -v ss >/dev/null; then
+            sockets=$(ss -H -ltnp 2>/dev/null)
+            if [ "$profile" != paseo ]; then
+                privileged=$(sudo -n ss -H -ltnp 2>/dev/null) && sockets=$privileged
+            fi
+            ports=$(printf '%s\n' "$sockets" | awk -v pids="$pids" '
+                BEGIN {n=split(pids,pid)}
+                $4 ~ /^127[.]0[.]0[.]1:[0-9]+$/ {
+                    for (i=1;i<=n;i++) if (index($0,"pid=" pid[i] ",")) {
+                        sub(/^.*:/,"",$4); print $4; break
+                    }
+                }')
+            if [ "$profile" = paseo ]; then
+                [ -z "$ports" ] || state='ready loopback'
+            elif command -v curl >/dev/null; then
+                case "$profile" in
+                    k0s) port=10248 path=/healthz ;;
+                    nomad) port=4646 path='/v1/agent/health?type=client' ;;
+                esac
+                case " $(printf '%s' "$ports" | tr '\n' ' ') " in
+                    *" $port "*)
+                        state='starting loopback'
+                        if curl -qfsS --noproxy '*' --max-time 2 -o /dev/null "http://127.0.0.1:$port$path"; then
+                            state='ready loopback'
+                        fi ;;
+                esac
+            fi
+        fi ;;
+esac
+finished || printf '%s\n' "$state"`

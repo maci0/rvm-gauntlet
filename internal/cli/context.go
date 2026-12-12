@@ -1,0 +1,107 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/maci0/sortie/internal/session"
+)
+
+func init() {
+	addCommand((*App).contextCommand, "context ls | context show [NAME] | context use NAME",
+		"List, show or select a backend context from config.yaml.", "context use lab", "idempotent",
+		[]schemaArg{
+			{Name: "ACTION", Type: "string", Enum: []string{"ls", "show", "use"}, Description: "list, show or select a backend context"},
+			{Name: "NAME", Type: "string", Description: "required for use, optional for show"},
+		}, str("current_context"), stringsField("contexts"), str("name"), str("backend"), str("host"), str("provider"))
+}
+
+type contextOutput struct {
+	CurrentContext string   `json:"current_context"`
+	Contexts       []string `json:"contexts"`
+	Name           string   `json:"name"`
+	backendDefaults
+}
+
+func (a *App) contextCommand(_ context.Context, args []string) error {
+	action := first(args)
+	var name string
+	switch {
+	case action == "ls" && len(args) == 1, action == "show" && len(args) == 1:
+	case (action == "use" || action == "show") && len(args) == 2:
+		name = args[1]
+		if !session.ValidName(name) {
+			return usageErrf("invalid context name")
+		}
+	default:
+		return usageErrf("expected context ls, context show [NAME] or context use NAME")
+	}
+
+	path, err := configPath()
+	if err != nil {
+		return err
+	}
+	cfg, data, err := loadSortieConfig(path)
+	if err != nil {
+		return err
+	}
+	if name != "" {
+		if _, found := cfg.Contexts[name]; !found {
+			return usageErrf("unknown context %q", name)
+		}
+	}
+	if action == "use" && cfg.CurrentContext != name {
+		if err := saveCurrentContext(path, data, name); err != nil {
+			return err
+		}
+		cfg.CurrentContext = name
+	}
+	if name == "" {
+		name = cfg.CurrentContext
+	}
+	out := contextOutput{
+		CurrentContext:  cfg.CurrentContext,
+		Contexts:        slices.Sorted(maps.Keys(cfg.Contexts)),
+		Name:            name,
+		backendDefaults: cfg.backendForContext(name),
+	}
+	if out.Contexts == nil {
+		out.Contexts = []string{}
+	}
+	out.Backend = cmp.Or(out.Backend, defaultBackend)
+	if out.Backend != "ssh" {
+		out.Host = ""
+	}
+	if out.Backend != "provider" {
+		out.Provider = ""
+	}
+	if a.json {
+		return a.emit(out)
+	}
+	switch action {
+	case "ls":
+		for _, name := range out.Contexts {
+			mark := " "
+			if name == cfg.CurrentContext {
+				mark = "*"
+			}
+			if _, err = fmt.Fprintf(a.Out, "%s %s\n", mark, name); err != nil {
+				return err
+			}
+		}
+	case "show":
+		_, err = fmt.Fprintf(a.Out, "Context: %s\nBackend: %s\n", cmp.Or(out.Name, "(defaults)"), out.Backend)
+		if err == nil && out.Host != "" {
+			_, err = fmt.Fprintf(a.Out, "Host: %s\n", out.Host)
+		}
+		if err == nil && out.Provider != "" {
+			_, err = fmt.Fprintf(a.Out, "Provider: %s\n", out.Provider)
+		}
+	case "use":
+		_, err = fmt.Fprintln(a.Out, name)
+	}
+	return err
+}

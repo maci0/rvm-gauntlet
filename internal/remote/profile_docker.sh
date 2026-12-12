@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (($#)); then
+  echo "usage: sortie run [OPTIONS] docker" >&2
+  exit 2
+fi
+
+root=()
+if ((EUID != 0)); then
+  root=(sudo -n)
+fi
+docker_local=("${root[@]}" env -u DOCKER_CONTEXT docker --host unix:///var/run/docker.sock)
+
+if ! command -v dockerd >/dev/null || ! command -v docker >/dev/null; then
+  command -v apt-get >/dev/null || { echo "docker profile: install Docker Engine first on hosts without apt-get" >&2; exit 1; }
+  "${root[@]}" apt-get -o DPkg::Lock::Timeout=60 update
+  "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y docker.io
+fi
+
+if ! "${docker_local[@]}" info >/dev/null 2>&1; then
+  if [[ -d /run/systemd/system || -x /etc/init.d/docker ]]; then
+    "${root[@]}" service docker start
+  else
+    # Grok runs tini. Ubuntu's docker.io ships only a systemd unit.
+    "${root[@]}" sh -c 'exec nohup flock -n /run/sortie-dockerd.lock dockerd --host unix:///var/run/docker.sock >>/var/log/sortie-dockerd.log 2>&1' </dev/null >/dev/null 2>&1 &
+  fi
+fi
+for ((attempt = 0; attempt < 30; attempt++)); do
+  if ready=$("${docker_local[@]}" info --format 'Docker {{.ServerVersion}} ready ({{.Driver}})' 2>&1); then
+    echo "$ready"
+    exit 0
+  fi
+  sleep 1
+done
+echo "$ready" >&2
+echo "docker profile: the local Docker daemon did not become ready (check /var/log/sortie-dockerd.log for direct starts)" >&2
+exit 1

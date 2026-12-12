@@ -40,7 +40,7 @@ func TestScriptProfileSSH(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(work, "env"), []byte("# join\nGREETING=hi there=x\n\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "env"), []byte("# join\nGREETING=hi there=x\nOTEL_EXPORTER_OTLP_ENDPOINT=https://example.invalid\nOTEL_RESOURCE_ATTRIBUTES=project=demo\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.run("run", "--env-file=env", "--detach", "--backend=ssh", "--host=tester@"+f.s.Addr, "./join.sh", "a b", "c"); err != nil {
@@ -61,6 +61,9 @@ func TestScriptProfileSSH(t *testing.T) {
 	}
 	// $D is unset in the profile's env: the env file cannot shadow launch.sh's variables, and the
 	// vars file is not exported.
+	if !strings.Contains(read("env"), "OTEL_RESOURCE_ATTRIBUTES=project=demo,sortie.session.id="+id+",sortie.backend=ssh,sortie.profile=custom\n") {
+		t.Error("missing session attributes")
+	}
 	if got := read("out"); got != "a b|c|hi there=x||" {
 		t.Errorf("profile saw %q", got)
 	}
@@ -133,6 +136,9 @@ func TestGeekbenchProfileRunsBenchGeekbenchOnly(t *testing.T) {
 		t.Fatalf("sessions = %+v, err = %v", all, err)
 	}
 	d := filepath.Join(filepath.Dir(f.remoteD), all[0].ID)
+	if err := f.run("logs", "--follow=false", all[0].ID); err != nil {
+		t.Fatalf("snapshot before the workload writes its first line: %v", err)
+	}
 	bench, _ := remote.ProfileScript("bench")
 	if got, err := os.ReadFile(filepath.Join(d, "profile")); err != nil || !bytes.Equal(got, bench) {
 		t.Errorf("uploaded profile is not the bench script (err %v)", err)

@@ -1,0 +1,6 @@
+services:
+  jupyter:
+    backend: ssh
+    host: worker.example.invalid
+    profile: jupyter
+    env_file: ../sortie-example-env/jupyter.env

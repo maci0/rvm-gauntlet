@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="790" viewBox="0 0 960 790" role="img" aria-labelledby="title desc">
+<title id="title">Sortie architecture</title>
+<desc id="desc">The CLI manages session JSON, Git and backend selection. Cloud backends report a tailcat address to the SSH client. Remote profiles run on a cloud VM or your TCP SSH server.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="790" rx="20" fill="url(#sky)"/>
+<rect width="960" height="790" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<rect x="18" y="16" width="924" height="235" rx="16" fill="#0b192d" stroke="#68bdff" stroke-opacity="0.38"/>
+<text x="38" y="45" font-size="15" font-weight="700" fill="#68bdff" text-anchor="start">LOCAL WORKSTATION</text>
+<rect x="18" y="304" width="517" height="244" rx="16" fill="#0b192d" stroke="#ffc16a" stroke-opacity="0.38"/>
+<text x="38" y="333" font-size="15" font-weight="700" fill="#ffc16a" text-anchor="start">CLOUD PROVISIONING</text>
+<rect x="18" y="604" width="924" height="168" rx="16" fill="#0b192d" stroke="#52e3b1" stroke-opacity="0.38"/>
+<text x="38" y="633" font-size="15" font-weight="700" fill="#52e3b1" text-anchor="start">REMOTE MACHINES</text>
+<rect x="370.0" y="53.0" width="220" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(385.5 71.5) scale(0.84375)">
+<path d="M5 8l8 8-8 8M15 24h11M17 15Q24 14 27 6m-6 1 6-1 0 6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="91" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Sortie CLI</text>
+<rect x="65.0" y="53.0" width="230" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(80.5 71.5) scale(0.84375)">
+<path d="M7 3h13l6 6v20H7zM19 4v7h6M12 16h9m-9 5h7" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="199" y="91" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Session JSON</text>
+<rect x="665.0" y="53.0" width="230" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(680.5 71.5) scale(0.84375)">
+<path d="M9 11v11m0-1c0-8 14-2 14-10M9 11a4 4 0 1 0-.1 0M9 30a4 4 0 1 0-.1 0M23 11a4 4 0 1 0-.1 0" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="799" y="91" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Git and GitHub</text>
+<path d="M368 85L297 85" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(297 85) rotate(180)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<path d="M592 85L663 85" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(663 85) rotate(0)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<rect x="140.5" y="166.0" width="275" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(156.0 184.5) scale(0.84375)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="297" y="204" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Backend selection</text>
+<rect x="582.0" y="166.0" width="240" height="64" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(597.5 184.5) scale(0.84375)">
+<path d="M3 6h26v20H3zM3 11h26M8 15l4 4-4 4m8-1h6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="721" y="204" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">SSH client</text>
+<path d="M480 119V142H290Q278 142 278 154V164M480 142H690Q702 142 702 154V164" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="480" cy="142" r="4" fill="#68bdff"/>
+<path transform="translate(278 164) rotate(90)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<path transform="translate(702 164) rotate(90)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<rect x="40.0" y="361.0" width="214" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(55.5 379.5) scale(0.84375)">
+<path d="M9 25h14a6 6 0 0 0 1-12A9 9 0 0 0 7 11 7.1 7.1 0 0 0 9 25Z" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="166" y="399" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Grok RPC</text>
+<rect x="297.0" y="361.0" width="222" height="64" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(312.5 379.5) scale(0.84375)">
+<path d="M3 6h26v20H3zM3 11h26M8 15l4 4-4 4m8-1h6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="427" y="389" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Antigravity</text>
+<text x="427" y="412" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Terminal</text>
+<rect x="134.0" y="462.0" width="288" height="70" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(149.5 483.5) scale(0.84375)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="297" y="493" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Rendezvous</text>
+<text x="297" y="516" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Address report</text>
+<path d="M278 232V340H159Q147 340 147 352V359M278 340H396Q408 340 408 352V359" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="278" cy="340" r="4" fill="#ffc16a"/>
+<path transform="translate(147 359) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path transform="translate(408 359) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path d="M147 427L147 446" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path d="M147 446H408V427M278 446V460" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="278" cy="446" r="4" fill="#ffc16a"/>
+<path transform="translate(278 460) rotate(90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path d="M424 497H591Q605 497 605 483V232" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-dasharray="6 6"/>
+<path transform="translate(605 232) rotate(-90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="620" y="424" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="start">Tailcat</text>
+<text x="620" y="445" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="start">address</text>
+<path d="M366 232V261Q366 275 380 275H888Q902 275 902 289V660Q902 674 888 674H859" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(859 674) rotate(180)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<g transform="translate(886 456) rotate(-90)">
+<text x="0" y="0" font-size="17" font-weight="500" fill="#68bdff" text-anchor="middle">Direct SSH backend</text>
+</g>
+<path d="M776 232V638M776 573H260Q246 573 246 587V638" stroke="#52e3b1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="776" cy="573" r="4" fill="#52e3b1"/>
+<path transform="translate(776 638) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<path transform="translate(246 638) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<rect x="69.0" y="641.0" width="240" height="66" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(84.5 660.5) scale(0.84375)">
+<path d="M9 25h14a6 6 0 0 0 1-12A9 9 0 0 0 7 11 7.1 7.1 0 0 0 9 25Z" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="208" y="670" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Cloud VM</text>
+<text x="208" y="693" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">Tailcat SSH</text>
+<rect x="617.0" y="641.0" width="240" height="66" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(632.5 660.5) scale(0.84375)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="756" y="670" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Your server</text>
+<text x="756" y="693" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">TCP SSH</text>
+<rect x="329.0" y="700.0" width="280" height="60" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(344.5 716.5) scale(0.84375)">
+<path d="M11 8l13 8-13 8zM16 2a14 14 0 1 1-.1 0" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="488" y="726" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Launch profile</text>
+<text x="488" y="749" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">Gauntlet, shell or script</text>
+<path d="M189 709V717Q189 730 202 730H327M737 709V717Q737 730 724 730H611" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(327 730) rotate(0)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<path transform="translate(611 730) rotate(180)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+</g>
+</svg>

@@ -1,0 +1,34 @@
+# Choose a backend
+
+The backend determines who supplies the machine, how Sortie connects and what `sortie rm` releases. Set `--backend=NAME` before the profile. Without it, Sortie uses `SORTIE_BACKEND`, the active [context](../setup/README.md), YAML defaults, then Grok.
+
+| Backend | Before launch | Endpoint | After removal |
+| --- | --- | --- | --- |
+| [Grok](grok.md) | Grok login, clean pushed GitHub branch, unencrypted SSH file key | [Cloud rendezvous](../rendezvous/README.md), then tailcat | VM released and conversation permanently deleted |
+| [Antigravity](agy.md) | Signed-in `agy`, local tmux, unencrypted SSH file key | Agent must accept SSH setup. It declined in the recorded trial | Local CLI closes. Check for a held remote conversation |
+| [SSH](ssh.md) | `--host`, verified host key, SSH file key or agent | Direct TCP SSH | Host stays up. Session directory is removed |
+| [Provider](provider.md) | Trusted `sortie-provider-NAME` on PATH, `--provider=NAME`, SSH file key or agent | Provider returns a TCP SSH endpoint and optional host key | Provider receives `release HANDLE` |
+
+## Try a backend
+
+Check the backend **and** intended profile. The default doctor profile is Gauntlet, which has additional GitHub and microagent prerequisites. Doctor can probe existing services without provisioning a VM. Use `doctor --all` to include optional tools and checks for other backends and rendezvous methods. See [diagnostics](../setup/diagnostics.md).
+
+```sh
+sortie help backend ssh
+sortie doctor --backend=ssh --host=user@buildbox --profile=bench
+sortie run --backend=ssh --host=user@buildbox -d --name trial bench
+sortie wait trial
+sortie logs --follow=false trial
+sortie rm --dry-run trial
+```
+
+After saving the results, run `sortie rm trial`. Use the [profile guide](../profiles/README.md) to pick a different workload. A successful launch means the profile started. Use `sortie health ID` for a profile readiness signal over SSH, and check application behavior with the workload’s own client.
+
+## Check a session
+
+- `sortie ps -q -f backend=ssh` lists matching IDs without a fleet-wide probe.
+- `sortie inspect ID` checks state without requesting a new Grok turn. `sortie status ID` can resume a turn.
+- `sortie exec ID -- uname -a` checks SSH independently of the profile.
+- `sortie recover ID` saves a reachable log. See [recovery](../recovery.md) before forced removal.
+
+Keep secrets out of command arguments, labels, provider options and cloud messages. Use a private worker env file for supported profiles. For a cloud shell, copy files out before explicitly authorizing destruction with `sortie rm --force ID`.

@@ -36,6 +36,7 @@ const setupTimeout = 15 * time.Minute
 
 // launch is everything a run needs that can be checked before any machine starts.
 type launch struct {
+	nomadIP           string
 	flags             runFlags
 	info              gitrepo.Info
 	base              string
@@ -75,7 +76,31 @@ func (a *App) run(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	if !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+	if f.dry || f.replicas > 1 {
+		return a.replicate(ctx, f)
+	}
+	return a.runOne(ctx, f)
+}
+
+func (f runFlags) managed() bool {
+	return len(f.downloads) > 0 || f.timeout > 0 || f.autoRemove || f.ttl > 0 || f.publish != ""
+}
+
+func (a *App) runOne(ctx context.Context, f runFlags) error {
+	managed := f.managed()
+	if f.ttl > 0 {
+		f.autoRemove = true
+	}
+
+	if managed {
+		f.keep = true
+	}
+	for _, t := range f.uploads {
+		if _, err := os.Lstat(t.local); err != nil {
+			return err
+		}
+	}
+	if !managed && !f.detach && a.realOut && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		if f.profile == remote.ProfileShell {
 			return withKind(kindTTYRequired, errors.New("opening a shell needs a terminal; start with --detach and connect with sortie ssh ID"))
 		}
@@ -85,10 +110,17 @@ func (a *App) run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	s, err := a.start(ctx, l)
+	launchCtx := ctx
+	if f.ttl > 0 {
+		var cancel context.CancelFunc
+		launchCtx, cancel = context.WithTimeout(ctx, f.ttl)
+		defer cancel()
+	}
+	s, err := a.start(launchCtx, l)
 	if err != nil {
 		return err
 	}
+	a.record(s, "started", nil)
 	switch {
 	case !s.Runs():
 		a.step("machine ready in session %s (connect: sortie ssh %s)", s.ID, s.ID)
@@ -96,6 +128,17 @@ func (a *App) run(ctx context.Context, args []string) error {
 		a.step("profile %s running in session %s (log: sortie logs, detach: Ctrl-b d, stop: sortie rm)", s.Profile, s.ID)
 	default:
 		a.step("gauntlet running in session %s (detach: Ctrl-b d, reattach: sortie attach, stop: sortie rm)", s.ID)
+	}
+	if f.detach && (managed || f.supervise) {
+		if err := a.schedule(launchCtx, s, f); err != nil {
+			return fmt.Errorf("session %s launched but monitor failed: %w", s.ID, err)
+		}
+	} else if managed {
+		if f.ttl > 0 {
+			deadline, _ := launchCtx.Deadline()
+			f.ttl = max(time.Nanosecond, time.Until(deadline))
+		}
+		return a.finishRun(ctx, s, f)
 	}
 	if f.detach {
 		if a.json {
@@ -118,8 +161,16 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if l.backend, err = backend.New(f.backend, f.options()); err != nil {
 		return nil, err
 	}
+	gitRef := f.rendezvous == backend.RendezvousGitRef
+	if gitRef && !l.backend.Cloud() {
+		return nil, usageErrf("--rendezvous=gitref requires a cloud backend")
+	}
 	if f.profile == "" || f.backend == "grok" {
 		if l.info, err = gitrepo.CheckCtx(ctx); err != nil {
+			return nil, err
+		}
+	} else if gitRef {
+		if l.info.Repo, err = gitRefRepo(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -131,6 +182,19 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	case f.backend == "agy":
 		if l.info.Top, err = os.Getwd(); err != nil {
 			return nil, err
+		}
+	}
+	if gitRef {
+		token, err := github.TokenCtx(ctx)
+		if err != nil {
+			return nil, err
+		}
+		l.gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
+		// The address carries a pre-shared key, and public refs are world-readable.
+		if private, err := l.gh.RepoPrivate(ctx, l.info.Repo); err != nil {
+			return nil, fmt.Errorf("--rendezvous=gitref: read %s: %w", l.info.Repo, err)
+		} else if !private {
+			return nil, fmt.Errorf("--rendezvous=gitref needs a private repo; %s is public", l.info.Repo)
 		}
 	}
 	if err := vm.KeyPathErr(); err != nil {
@@ -187,30 +251,27 @@ func (a *App) prepare(ctx context.Context, f runFlags) (*launch, error) {
 	if l.gitEmail == "" {
 		return nil, errors.New("git user.email is not set; commits on the machine need it")
 	}
-	token, err := github.TokenCtx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	l.gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
-	if l.flags.rendezvous == backend.RendezvousGitRef {
-		// The address is a secret (it carries tailcat's pre-shared key); a public repo's refs are
-		// world-readable.
-		if private, err := l.gh.RepoPrivate(ctx, l.info.Repo); err != nil {
-			return nil, fmt.Errorf("--rendezvous=gitref: read %s: %w", l.info.Repo, err)
-		} else if !private {
-			return nil, fmt.Errorf("--rendezvous=gitref needs a private repo; %s is public", l.info.Repo)
+	if l.gh == nil {
+		token, err := github.TokenCtx(ctx)
+		if err != nil {
+			return nil, err
 		}
+		l.gh = github.New(token).WithNow(a.Now).WithSleep(a.Sleep)
 	}
 	cache, err := cacheDir()
 	if err != nil {
 		return nil, err
 	}
-	a.step("fetching latest gauntlet and microagent releases")
+	a.step("fetching gauntlet and microagent releases")
 	// Independent downloads run concurrently.
 	var wg sync.WaitGroup
 	var gErr, mErr error
-	wg.Go(func() { l.gauntlet, l.gauntletTag, l.gauntletSum, gErr = l.gh.FetchLatest(ctx, github.Gauntlet, cache) })
-	wg.Go(func() { l.micro, l.mTag, l.mSum, mErr = l.gh.FetchLatest(ctx, github.Microagent, cache) })
+	wg.Go(func() {
+		l.gauntlet, l.gauntletTag, l.gauntletSum, gErr = l.gh.FetchVersion(ctx, github.Gauntlet, cache, f.versions["gauntlet"])
+	})
+	wg.Go(func() {
+		l.micro, l.mTag, l.mSum, mErr = l.gh.FetchVersion(ctx, github.Microagent, cache, f.versions["microagent"])
+	})
 	wg.Wait()
 	if err := errors.Join(gErr, mErr); err != nil {
 		return nil, err
@@ -309,9 +370,10 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	// atomically, so an ID a concurrent process wins is retried, not clobbered.
 	for range 3600 {
 		s = &session.Session{
-			ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
+			NomadIP: l.nomadIP, Name: l.flags.name, Labels: l.flags.labels, ID: session.NewID(now), Backend: l.flags.backend, Provider: l.flags.provider, Repo: l.info.Repo, Dir: l.info.Top, Branch: l.info.Branch,
 			Base: l.base, Args: l.flags.gauntlet, Keep: l.flags.keep, Profile: l.flags.profile, Image: l.flags.image, Created: now, Rendezvous: l.flags.rendezvous,
 			SortieVersion: a.Version, GauntletVersion: l.gauntletTag, MicroagentVersion: l.mTag,
+			CachePaths: l.flags.caches,
 		}
 		if s.Gauntlet() {
 			s.Workdir = backend.Workdir(l.backend, s)
@@ -331,10 +393,31 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	}
 	defer func() {
 		if err != nil {
-			a.rollback(s, l)
+			a.record(s, "launch_failed", nil)
+			err = errors.Join(launchError(err, s, l), a.rollback(s, l))
 		}
 	}()
 
+	a.record(s, "provisioning", nil)
+	if l.nomadIP != "" {
+		if err := a.ensureNomad(ctx, l.nomadIP); err != nil {
+			return s, err
+		}
+	}
+
+	if len(l.envFile) > 0 {
+		vals, err := parseEnvFile(l.envFile)
+		if err != nil {
+			return s, err
+		}
+		if vals["OTEL_EXPORTER_OTLP_ENDPOINT"] != "" {
+			attrs := vals["OTEL_RESOURCE_ATTRIBUTES"]
+			if attrs != "" {
+				attrs += ","
+			}
+			l.envFile = append(l.envFile, "\nOTEL_RESOURCE_ATTRIBUTES="+attrs+"sortie.session.id="+s.ID+",sortie.backend="+s.Backend+",sortie.profile="+s.ProfileName()+"\n"...)
+		}
+	}
 	var keyPEM []byte
 	if !s.Gauntlet() {
 		a.step("starting a %s machine for profile %s (session %s)", s.Backend, s.Profile, s.ID)
@@ -356,7 +439,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			}
 		}
 		if kerr != nil {
-			fmt.Fprintf(a.Err, "warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", textbound.SingleLine(textbound.RedactHome(kerr.Error())))
+			a.writeErrLocked(fmt.Sprintf("warning: no deploy key (%s); the machine clones and pushes with whatever GitHub access it has (on Grok: a token that expires an hour after boot)\n", launchError(kerr, s, l)))
 			keyPEM = nil
 		} else {
 			s.DeployKeyID = kid
@@ -383,7 +466,7 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 	} else {
 		a.step("connecting and installing gauntlet %s, microagent %s", l.gauntletTag, l.mTag)
 	}
-	v, err := vm.Dial(ctx, connOf(s))
+	v, err := vm.DialAttempts(ctx, connOf(s), l.flags.connectAttempts)
 	if err != nil {
 		return s, err
 	}
@@ -396,18 +479,43 @@ func (a *App) start(ctx context.Context, l *launch) (s *session.Session, err err
 			return s, err
 		}
 	}
+	a.record(s, "setup", nil)
+	for _, t := range l.flags.uploads {
+		if err := copyPath(ctx, v, t, false, true); err != nil {
+			return s, fmt.Errorf("stage input: %w", err)
+		}
+	}
+	if err := a.setupEnvironment(ctx, v, l.flags); err != nil {
+		return s, err
+	}
+	if l.flags.check != nil {
+		defer func() {
+			if err == nil {
+				err = l.flags.check.wait(ctx, v, l.flags.workdir)
+			}
+		}()
+	}
 	if !s.Runs() {
 		return s, ctx.Err()
 	}
 	if !s.Gauntlet() {
-		return s, errors.Join(a.launchProfile(ctx, v, s, l), ctx.Err())
+		if err := a.launchProfile(ctx, v, s, l); err != nil {
+			return s, launchLog(v, s, err)
+		}
+		if s.Profile == remote.ProfileNomad {
+			a.step("waiting for the Nomad worker to register")
+			if err := a.waitNomadWorker(ctx, v, s); err != nil {
+				return s, launchLog(v, s, err)
+			}
+		}
+		return s, ctx.Err()
 	}
 	if err := a.install(ctx, v, s, l, keyPEM); err != nil {
 		return s, err
 	}
 	a.step("preparing the checkout at %s", s.Workdir)
 	setupCtx, setupCancel := context.WithTimeout(ctx, setupTimeout)
-	err = v.RunCtx(setupCtx, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"), nil, a.errWriter(), a.errWriter())
+	err = runLaunchCommand(setupCtx, v, "bash "+remote.Path(sessionDirPath(s)+"/setup.sh"))
 	setupCancel()
 	if err != nil {
 		return s, fmt.Errorf("setup on the machine failed: %w", err)
@@ -457,7 +565,7 @@ func (a *App) install(ctx context.Context, v *vm.VM, s *session.Session, l *laun
 }
 
 // rollback undoes a failed launch on a fresh context, so it also runs after Ctrl-C.
-func (a *App) rollback(s *session.Session, l *launch) {
+func (a *App) rollback(s *session.Session, l *launch) error {
 	a.step("launch failed; cleaning up session %s", s.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
 	defer cancel()
@@ -467,45 +575,63 @@ func (a *App) rollback(s *session.Session, l *launch) {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("wipe session %s on the machine: dial: %w", s.ID, err))
 		} else {
-			if err := v.RunCtx(ctx, wipeCmd(s, false), nil, a.errWriter(), a.errWriter()); err != nil {
+			if err := runLaunchCommand(ctx, v, wipeCmd(s, false)); err != nil {
 				errs = append(errs, fmt.Errorf("wipe session %s on the machine: %w", s.ID, err))
 			}
 			v.Close()
 		}
 	}
 	if err := l.backend.Release(ctx, s); err != nil {
-		errs = append(errs, fmt.Errorf("release %s: %w", s.Agent, err))
+		errs = append(errs, fmt.Errorf("release %s resource %s: %w", s.Backend, s.Agent, err))
 	}
 	if s.DeployKeyID != 0 {
 		if err := l.gh.DeleteDeployKey(ctx, s.Repo, s.DeployKeyID); err != nil {
-			errs = append(errs, fmt.Errorf("deploy key %d: %w", s.DeployKeyID, err))
+			errs = append(errs, fmt.Errorf("delete deploy key %d in %s: %w", s.DeployKeyID, s.Repo, err))
 		}
 	}
 	// Same sweep as rm: catches a key whose ID never reached the session
 	// file (kill between POST and Save). Idempotent.
 	if s.Gauntlet() {
 		if _, err := l.gh.DeleteDeployKeysByTitle(ctx, s.Repo, "sortie "+s.ID); err != nil {
-			errs = append(errs, fmt.Errorf("deploy key sweep: %w", err))
+			errs = append(errs, fmt.Errorf("sweep deploy keys in %s: %w", s.Repo, err))
 		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		fmt.Fprintf(a.Err, "warning: cleanup incomplete, session %s kept so sortie rm can retry: %s\n", s.ID, textbound.SingleLine(textbound.RedactHome(err.Error())))
-		return
+	if s.Rendezvous == backend.RendezvousGitRef && s.Topic != "" {
+		if err := l.gh.DeleteSortieRef(ctx, s.Repo, s.Topic); err != nil {
+			errs = append(errs, fmt.Errorf("delete GitRef in %s: %w (use the topic in the saved session to delete the ref manually)", s.Repo, err))
+		}
 	}
-	if err := a.Store.Remove(s.ID); err != nil {
-		fmt.Fprintf(a.Err, "warning: %s\n", textbound.SingleLine(textbound.RedactHome(err.Error())))
+	if len(errs) == 0 {
+		if err := a.Store.Remove(s.ID); err != nil {
+			errs = append(errs, fmt.Errorf("remove local session: %w", err))
+		} else {
+			return nil
+		}
+	} else if err := a.Store.Save(s); err != nil {
+		errs = append(errs, fmt.Errorf("save cleanup state: %w", err))
 	}
+	for i, err := range errs {
+		errs[i] = launchError(err, s, l)
+	}
+	return fmt.Errorf("cleanup incomplete for session %s (retry with sortie rm %s): %w", s.ID, s.ID, errors.Join(errs...))
 }
 
 // stopRunCmd stops the run: a script profile first, then the tmux session and any container it started.
-// launch.sh records the profile's PID while it runs (no exit-code yet); a Nomad agent takes tmux's SIGHUP
-// as a config reload, and SIGTERM to a sudo-run agent reaches it through sudo. The PID is signalled only
-// while its cmdline names this session's profile: after a reboot or a launch.sh crash it is stale.
+// launch.sh records the profile PID. Match its command line before signalling a possibly stale PID.
+// Nomad needs SIGTERM because it treats tmux's SIGHUP as a config reload.
 func stopRunCmd(s *session.Session) string {
 	target := tmuxTarget(s)
 	d := qSessionDir(s)
-	mark := remote.Quote(strings.TrimPrefix(sessionDirPath(s), "~/") + "/profile")
-	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && pid=$(cat %[1]s/profile.pid 2>/dev/null) && grep -qF -- %[2]s "/proc/$pid/cmdline" 2>/dev/null; then kill -TERM "$pid" 2>/dev/null; fi; `, d, mark) +
+	marker := strings.TrimPrefix(sessionDirPath(s), "~/")
+	matches := "-e " + remote.Quote(marker+"/profile")
+	kill := `kill -TERM "$pid" 2>/dev/null`
+	next := "; "
+	if s.Profile == remote.ProfileNomad && s.Image == "" {
+		matches += " -e " + remote.Quote(marker+"/nomad-client.hcl")
+		kill += ` || { ! grep -qF ` + matches + ` "/proc/$pid/cmdline" 2>/dev/null || sudo -n kill -TERM "$pid"; }`
+		next = " && "
+	}
+	stop := fmt.Sprintf(`if [ ! -e %[1]s/exit-code ] && pid=$(cat %[1]s/profile.pid 2>/dev/null) && grep -qF %[2]s "/proc/$pid/cmdline" 2>/dev/null; then %[3]s; fi`, d, matches, kill) + next +
 		fmt.Sprintf("if tmux has-session -t %s 2>/dev/null; then tmux kill-session -t %s; fi", target, target)
 	if s.Image == "" {
 		return stop

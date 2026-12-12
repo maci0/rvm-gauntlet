@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Runs script profiles (all except gauntlet and shell) after upload of vars, the profile
-# and optional env file to ~/.sortie/<id>. Without arguments, starts itself in tmux
-# session sortie-<id> and returns; safe to rerun. In tmux ("run"), exports the env file
-# in a subshell or passes it to docker run via --env-file when IMAGE is set. Appends
-# profile output to run.log, records exit status and releases cloud VMs unless kept.
+# Run script profiles (all except gauntlet and shell) after uploading vars, profile
+# and optional env file to ~/.sortie/<id>. No args: start self in tmux session
+# sortie-<id> and return (safe to rerun). In tmux ("run"), export the env file
+# in a subshell or, with IMAGE set, pass it to docker run via --env-file.
+# Append output to run.log, record exit status and release cloud VMs unless kept.
 set -euo pipefail
 # shellcheck source=/dev/null # vars is rendered per session by sortie
 . "$(dirname "$0")/vars"
 
 if [ "${1:-}" != run ]; then
-  # A live tmux session or a finished run means this session already launched.
+  # A live tmux session or completed run confirms launch.
   if [ -e "$D/exit-code" ] || { command -v tmux >/dev/null && tmux has-session -t "=sortie-$ID" 2>/dev/null; }; then
     exit 0
   fi
@@ -17,6 +17,7 @@ if [ "${1:-}" != run ]; then
   if [ -n "$IMAGE" ]; then
     command -v docker >/dev/null || { echo "missing on this machine: docker (needed for --image)" >&2; exit 1; }
   fi
+  (umask 077; : >> "$D/run.log")
   if ! tmux new-session -d -s "sortie-$ID" -x 200 -y 50 "$D/launch.sh" run 2>/dev/null; then
     tmux has-session -t "=sortie-$ID" 2>/dev/null || exit 1
   fi
@@ -48,10 +49,13 @@ if [ -n "$IMAGE" ]; then
   docker=(docker)
   docker info >/dev/null 2>&1 || docker=(sudo -n docker)
   # Privileged with host networking: cluster agents manage the host's interfaces and cgroups.
-  "${docker[@]}" run --rm --name "sortie-$ID" --privileged --network host \
-    -v "$D:$D" -w "$D" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
+  pull=()
+  if [ -n "${PULL:-}" ]; then pull=(--pull "$PULL"); fi
+  "${docker[@]}" run "${pull[@]}" --rm --name "sortie-$ID" --privileged --network host \
+    -v "$D:$D" -w "${WORKDIR:-$D}" "${env_args[@]}" "$IMAGE" "$D/profile" "${ARGS[@]}" 2>&1 | tee -a "$D/run.log"
 else
   (
+    cd "${WORKDIR:-$D}" || exit 1
     set -- "$D/profile" "${ARGS[@]}"
     echo "$BASHPID" > "$D/profile.pid" # exec keeps the PID; rm signals it (see stopRunCmd)
     if [ -r "$D/env" ]; then

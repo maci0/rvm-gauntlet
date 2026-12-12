@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// TestRunScriptRerun proves run.sh itself is safe to execute twice: tmux is only
-// the usual launcher, and a direct or repeated invocation (replay after an
-// ambiguous launch) must not run gauntlet a second time. The first run records
-// exit-code; the second must be a no-op that leaves that record untouched.
+// TestRunScriptRerun checks run.sh independently of its usual tmux launcher.
+// Direct retries after ambiguous launches must do nothing, preserving the
+// first exit-code without rerunning gauntlet.
 func TestRunScriptRerun(t *testing.T) {
 	t.Parallel()
 	stub := "#!/bin/bash\necho ran >> \"$HOME/calls\"\nexit 0\n"

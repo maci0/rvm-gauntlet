@@ -54,15 +54,29 @@ type profileEnv struct {
 
 var profileEnvs = map[string]profileEnv{
 	remote.ProfileK0s:       {required: []string{"K0S_TOKEN"}},
-	remote.ProfileNomad:     {required: []string{"NOMAD_SERVERS"}},
 	remote.ProfileGHRunner:  {required: []string{"GH_RUNNER_URL", "GH_RUNNER_TOKEN"}},
 	remote.ProfileBench:     {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
 	remote.ProfileGeekbench: {paired: []string{"GEEKBENCH_LICENSE_EMAIL", "GEEKBENCH_KEY"}},
+	"postgres":              {required: []string{"POSTGRES_PASSWORD"}},
+	"jupyter":               {required: []string{"JUPYTER_TOKEN"}},
+	"vllm":                  {required: []string{"VLLM_MODEL"}},
+	"code-server":           {required: []string{"PASSWORD"}},
+}
+
+var profileHelp = map[string]struct{ args, description string }{
+	"redis":       {"", "Run an installed redis-server on loopback. Set REDIS_PORT to override 6379."},
+	"postgres":    {"", "Run PostgreSQL on loopback. Put postgres and initdb on PATH. Set POSTGRES_PORT to override 5432."},
+	"jupyter":     {"", "Run an installed jupyter-lab on loopback. Set JUPYTER_PORT to override 8888."},
+	"ollama":      {"", "Run an installed Ollama server on loopback. Set OLLAMA_PORT to override 11434."},
+	"vllm":        {"", "Serve a model with an installed vLLM on loopback. Set VLLM_PORT to override 8000."},
+	"ray":         {"SCRIPT.py [ARGS...]", "Run a Python script with local Ray. Requires Linux user namespaces, unshare, ip and Python with Ray installed."},
+	"code-server": {"", "Run an installed code-server on loopback. Set CODE_SERVER_PORT to override 8080."},
+	"playwright":  {"", "Run an installed Playwright browser server on loopback. Set PLAYWRIGHT_PORT to override 3000."},
 }
 
 // parseEnvFile accepts the format both launch.sh and docker run --env-file read the
 // same way: LF lines, each empty, a # comment, or NAME=VALUE with a shell variable name.
-// It returns the effective pairs, the last assignment of a key winning. Values never
+// It returns the last assignment per key. Values never
 // appear in an error: they are secrets.
 func parseEnvFile(b []byte) (map[string]string, error) {
 	if bytes.ContainsAny(b, "\x00\r") {
@@ -181,6 +195,19 @@ func (l *launch) readEnvFile() error {
 		vals[key] = v
 		b = append(b, key+"="+v+"\n"...)
 	}
+	if f.profile == remote.ProfileNomad {
+		ip, err := nomadIP(vals["NOMAD_SERVERS"])
+		if err != nil {
+			return err
+		}
+		if ip != "" {
+			if _, err = nomadIdle(); err != nil {
+				return err
+			}
+			l.nomadIP = ip
+			b = append(b, "NOMAD_SERVERS="+ip+":4647\n"...)
+		}
+	}
 	if err := checkProfileEnv(f.profile, vals); err != nil {
 		return err
 	}
@@ -220,7 +247,7 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 	}
 	vars := remote.Vars{
 		ID: s.ID, Dir: d, Keep: s.Keep, Cloud: l.backend.Cloud(), Release: backend.ReleaseFile,
-		Image: s.Image, Args: args,
+		Image: s.Image, Args: args, Workdir: l.flags.workdir, Pull: l.flags.pull,
 	}
 	uploads := []upload{
 		{d + "/vars", 0o600, vars.Render()},
@@ -236,8 +263,38 @@ func (a *App) launchProfile(ctx context.Context, v *vm.VM, s *session.Session, l
 	a.step("starting profile %s", s.Profile)
 	launchCtx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
-	if err := v.RunCtx(launchCtx, "bash "+remote.Path(d+"/launch.sh"), nil, a.errWriter(), a.errWriter()); err != nil {
+	if err := runLaunchCommand(launchCtx, v, "bash "+remote.Path(d+"/launch.sh")); err != nil {
 		return fmt.Errorf("profile launch on the machine failed: %w", err)
+	}
+	return nil
+}
+
+func (a *App) profiles() error {
+	type profile struct {
+		Name     string   `json:"name"`
+		Required []string `json:"required"`
+		Paired   []string `json:"paired"`
+	}
+	var items []profile
+	for _, name := range launchProfiles() {
+		env := profileEnvs[name]
+		if a.json {
+			items = append(items, profile{name, append([]string{}, env.required...), append([]string{}, env.paired...)})
+			continue
+		}
+		switch {
+		case len(env.required) > 0:
+			fmt.Fprintf(a.Out, "%-12s requires %s\n", name, strings.Join(env.required, ", "))
+		case len(env.paired) > 0:
+			fmt.Fprintf(a.Out, "%-12s optional together: %s\n", name, strings.Join(env.paired, ", "))
+		default:
+			fmt.Fprintln(a.Out, name)
+		}
+	}
+	if a.json {
+		return a.emit(struct {
+			Items []profile `json:"items"`
+		}{items})
 	}
 	return nil
 }

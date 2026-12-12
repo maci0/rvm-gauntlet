@@ -1,0 +1,180 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/textbound"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+func init() {
+	addCommand((*App).sync, "sync ID LOCAL REMOTE", "Upload changed files over SSH, preserving remote-only entries.", "sync worker ./src ~/src", "idempotent", []schemaArg{
+		idArg, {Name: "LOCAL", Type: "path", Description: "local file or directory"},
+		{Name: "REMOTE", Type: "path", Description: "remote destination"},
+	}, str("id"), integer("uploaded"))
+}
+
+func (a *App) sync(ctx context.Context, args []string) error {
+	args = stripDoubleDash(args)
+	if len(args) != 3 || args[0] == "" || args[1] == "" || !validSyncPath(args[2]) {
+		return usageErrf("sync expects ID LOCAL REMOTE with a remote file or subdirectory")
+	}
+	s, err := a.resolve(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	v, err := vm.Dial(ctx, connOf(s))
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	uploaded, err := syncTree(ctx, v, args[1], path.Clean(args[2]))
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return a.emit(map[string]any{"id": s.ID, "uploaded": uploaded})
+	}
+	fmt.Fprintf(a.Out, "%s: uploaded %d files\n", s.ID, uploaded)
+	return nil
+}
+
+func validSyncPath(p string) bool {
+	if p == "" || textbound.HasControl(p) || strings.HasPrefix(p, "~") && !strings.HasPrefix(p, "~/") {
+		return false
+	}
+	for part := range strings.SplitSeq(p, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	p = path.Clean(p)
+	return p != "." && p != "/" && p != "~"
+}
+
+// Check the destination's ancestors before any command can follow a link.
+func syncParents(p string) string {
+	parent := path.Dir(p)
+	var checks []string
+	for parent != "." && parent != "/" && parent != "~" {
+		checks = append(checks, "test ! -L "+remote.Path(parent)+" && ")
+		parent = path.Dir(parent)
+	}
+	// Check root first to avoid traversing rejected links.
+	var out strings.Builder
+	for _, check := range slices.Backward(checks) {
+		out.WriteString(check)
+	}
+	return out.String()
+}
+
+func syncTree(ctx context.Context, v *vm.VM, local, dst string) (int, error) {
+	local = filepath.Clean(local)
+	uploaded := 0
+	err := filepath.WalkDir(local, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(local, file)
+		if err != nil {
+			return err
+		}
+		target := path.Join(dst, filepath.ToSlash(rel))
+		if !validSyncPath(target) {
+			return usageErrf("invalid path in sync source")
+		}
+		switch {
+		case entry.IsDir():
+			err = v.RunCtx(ctx, syncParents(target)+"test ! -L "+remote.Path(target)+" && umask 077 && mkdir -p -- "+remote.Path(target), nil, nil, nil)
+		case entry.Type().IsRegular():
+			var changed bool
+			changed, err = syncUploadFile(ctx, v, file, target)
+			if changed {
+				uploaded++
+			}
+		default:
+			err = usageErrf("sync accepts only regular files and directories")
+		}
+		if err != nil {
+			return fmt.Errorf("sync %s: %w", textbound.DisplayPath(file), err)
+		}
+		return nil
+	})
+	return uploaded, err
+}
+
+const syncDigest = "{ if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; } < "
+
+func syncUploadFile(ctx context.Context, v *vm.VM, local, dst string) (bool, error) {
+	f, err := textbound.OpenNoFollowRegular(local)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return false, err
+	}
+	sum := fmt.Sprintf("%x", h.Sum(nil))
+	mode, executable := os.FileMode(0600), "test ! -x "
+	if info.Mode()&0100 != 0 {
+		mode, executable = 0700, "test -x "
+	}
+	q := remote.Path(dst)
+	guard := syncParents(dst) + "test ! -L " + q + " && { test ! -e " + q + " || test -f " + q + "; }"
+	got, err := v.OutputCtx(ctx, guard+" && { if test -f "+q+" && "+executable+q+"; then "+syncDigest+q+"; fi; }")
+	if err != nil || first(strings.Fields(got)) == sum {
+		return false, err
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	stage := path.Join(path.Dir(dst), ".sortie-sync-"+rand.Text())
+	staged := remote.Path(stage)
+	if err = v.UploadCtx(ctx, syncOperand(stage), mode, f); err != nil {
+		return false, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = v.RunCtx(cleanup, syncParents(stage)+"rm -f -- "+staged, nil, nil, nil)
+	}()
+	got, err = v.OutputCtx(ctx, syncDigest+staged)
+	if err != nil {
+		return false, err
+	}
+	if first(strings.Fields(got)) != sum {
+		return false, fmt.Errorf("staged file checksum mismatch")
+	}
+	if err = v.RunCtx(ctx, guard+" && mv -fT -- "+staged+" "+q, nil, nil, nil); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// UploadCtx uses dirname without an option terminator.
+func syncOperand(p string) string {
+	if strings.HasPrefix(p, "-") {
+		return "./" + p
+	}
+	return p
+}

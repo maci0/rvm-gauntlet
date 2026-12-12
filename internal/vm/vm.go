@@ -1,5 +1,5 @@
-// Package vm connects to a session's machine over SSH: carried in-process over tailcat's WireGuard
-// tunnel for cloud VMs, or over plain TCP to a server you own.
+// Package vm connects over SSH via tailcat's in-process WireGuard tunnel
+// for cloud VMs or plain TCP for your own server.
 package vm
 
 import (
@@ -369,7 +369,7 @@ func knownHosts(addr string) (ssh.HostKeyCallback, []string, error) {
 	}, algos, nil
 }
 
-// VM is a live SSH connection to a session's machine. Close is safe to call concurrently and repeatedly.
+// VM holds a live SSH connection to the session's machine. Concurrent and repeated Close calls are safe.
 type VM struct {
 	tc   io.Closer // the tailcat client the connection is carried in; nil for TransportSSH
 	ssh  *ssh.Client
@@ -411,7 +411,15 @@ func dialSleepFn() func(ctx context.Context, d time.Duration) error {
 
 // Dial connects to the machine Conn describes, retrying while the network or tunnel comes up.
 func Dial(ctx context.Context, s Conn) (*VM, error) {
+	return DialAttempts(ctx, s, 0)
+}
+
+// DialAttempts overrides the retry count for one connection. Zero keeps Dial's default.
+func DialAttempts(ctx context.Context, s Conn, attempts int) (*VM, error) {
 	p := DialRetry
+	if attempts > 0 {
+		p.Attempts = attempts
+	}
 	if p.Sleep == nil {
 		p.Sleep = dialSleepFn()
 	}
@@ -1014,3 +1022,9 @@ func Attach(ctx context.Context, s Conn, cmd string, reconnecting func(err error
 		}
 	}
 }
+
+func (v *VM) DialLoopback(ctx context.Context, addr string) (net.Conn, error) {
+	return v.ssh.DialContext(ctx, "tcp", addr)
+}
+
+func (v *VM) Wait() { _ = v.ssh.Wait() }

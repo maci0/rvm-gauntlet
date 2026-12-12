@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="302" viewBox="0 0 960 302" role="img" aria-labelledby="title desc">
+<title id="title">Geekbench results</title>
+<desc id="desc">The CPU suite writes a session report. Unlicensed runs publish to Geekbench Browser. Licensed runs keep results local.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="302" rx="20" fill="url(#sky)"/>
+<rect width="960" height="302" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<rect x="28.0" y="112.0" width="270" height="78" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(43.5 137.5) scale(0.84375)">
+<path d="M6 6h20v20H6zM12 12h8v8h-8zM11 2v4m10-4v4M11 26v4m10-4v4M2 11h4m-4 10h4m20-10h4m-4 10h4" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="182" y="147" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Geekbench</text>
+<text x="182" y="170" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">CPU suite</text>
+<path d="M299 151H350M350 151V63Q350 49 364 49H606M350 151V239Q350 253 364 253H606" stroke="#91accb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<rect x="610.0" y="12.0" width="320" height="74" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(625.5 35.5) scale(0.84375)">
+<path d="M7 3h13l6 6v20H7zM19 4v7h6M12 16h9m-9 5h7" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="789" y="45" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Session log</text>
+<text x="789" y="68" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">Benchmark report</text>
+<path d="M350 49L608 49" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(608 49) rotate(0)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<rect x="610.0" y="114.0" width="320" height="74" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(625.5 137.5) scale(0.84375)">
+<path d="M16 2a14 14 0 1 1-.1 0M2 16h28M16 2c-9 6-9 22 0 28 9-6 9-22 0-28" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="789" y="147" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Geekbench Browser</text>
+<text x="789" y="170" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Public result</text>
+<path d="M350 151L608 151" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(608 151) rotate(0)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="476" y="139" font-size="17" font-weight="600" fill="#ffc16a" text-anchor="middle">Unlicensed</text>
+<rect x="610.0" y="216.0" width="320" height="74" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(625.5 239.5) scale(0.84375)">
+<path d="M6 14h20v15H6zM10 14V9a6 6 0 0 1 12 0v5M16 20v3" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="789" y="249" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Local result</text>
+<text x="789" y="272" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">Upload disabled</text>
+<path d="M350 253L608 253" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(608 253) rotate(0)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<text x="476" y="241" font-size="17" font-weight="600" fill="#52e3b1" text-anchor="middle">Licensed</text>
+</g>
+</svg>

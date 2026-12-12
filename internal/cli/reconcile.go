@@ -1,0 +1,385 @@
+package cli
+
+import (
+	"context"
+	"crypto/sha256"
+	"flag"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/backend"
+	"github.com/maci0/sortie/internal/session"
+)
+
+func init() {
+	addCommand((*App).reconcile, "reconcile [OPTIONS]", "Preview replacement of workers opted in through Compose. Use --yes to launch and --watch to repeat.", "reconcile --file sortie.yaml --yes --watch", "non_idempotent",
+		[]schemaArg{
+			{Name: "--file", Type: "path", Description: "manifest path (default sortie.yaml)"},
+			templateArg, parallelArg, dryArg,
+			{Name: "--yes", Type: "boolean", Description: "launch missing or replacement workers"},
+			{Name: "--watch", Type: "boolean", Description: "repeat until interrupted, requires --yes"},
+			{Name: "--interval", Type: "duration", Description: "time between passes (default 1m)"},
+		}, resultsField)
+}
+
+func (a *App) reconcile(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("reconcile", flag.ContinueOnError)
+	file := fs.String("file", "sortie.yaml", "manifest")
+	template := fs.String("template", "", "saved manifest")
+	limit := fs.Int("parallel", 4, "concurrency")
+	yes := fs.Bool("yes", false, "confirm")
+	dry := fs.Bool("dry-run", false, "preview")
+	watch := fs.Bool("watch", false, "repeat")
+	interval := fs.Duration("interval", time.Minute, "time between passes")
+	if help, err := a.parseFlagsErr(fs, args); help || err != nil {
+		return err
+	}
+	preview := !*yes || *dry
+	if fs.NArg() != 0 || *limit < 1 || *limit > 32 || *interval <= 0 || (*watch && preview) {
+		return usageErrf("reconcile needs 1-32 workers, a positive interval and --yes for --watch")
+	}
+	fileSet := false
+	fs.Visit(func(f *flag.Flag) { fileSet = fileSet || f.Name == "file" })
+	if err := a.composeSource(file, *template, fileSet); err != nil {
+		return err
+	}
+	cfg, err := readCompose(*file)
+	if err != nil {
+		return err
+	}
+	for {
+		err := a.reconcileProject(ctx, cfg, *limit, preview)
+		if err != nil || !*watch {
+			return err
+		}
+		if err := a.sleep(ctx, *interval); err != nil {
+			return err
+		}
+	}
+}
+
+func composeMember(j job, s *session.Session) bool {
+	if !slices.Contains(s.Labels, j.run.labels[0]) {
+		return false
+	}
+	for _, label := range s.Labels {
+		if slot, ok := strings.CutPrefix(label, "compose-slot="); ok {
+			return slot == j.run.name
+		}
+	}
+	return s.Name == j.run.name
+}
+
+func composeSessionJob(j job, s *session.Session) job {
+	j.id = s.ID
+	j.run.name = s.Name
+	for _, label := range s.Labels {
+		if strings.HasPrefix(label, "compose-replaces=") {
+			j.downloads = slices.Clone(j.downloads)
+			for i := range j.downloads {
+				j.downloads[i].local += "." + s.ID
+			}
+			break
+		}
+	}
+	return j
+}
+
+func reconcileHead(j job, all []*session.Session) (head *session.Session, ambiguous bool) {
+	replaced := map[string]bool{}
+	for _, s := range all {
+		if composeMember(j, s) {
+			for _, label := range s.Labels {
+				if predecessor, ok := strings.CutPrefix(label, "compose-replaces="); ok {
+					replaced[predecessor] = true
+				}
+			}
+		}
+	}
+	haveMembers := false
+	for _, s := range all {
+		if !composeMember(j, s) {
+			continue
+		}
+		haveMembers = true
+		if replaced[s.ID] {
+			continue
+		}
+		if head != nil {
+			return nil, true
+		}
+		head = s
+	}
+	return head, haveMembers && head == nil
+}
+
+func replacement(j job, s *session.Session) job {
+	// Competing passes choose the same name. SaveNew claims it before provisioning.
+	key := sha256.Sum256([]byte(j.run.labels[0] + "\x00" + j.run.name + "\x00" + s.ID))
+	j.run.name = fmt.Sprintf("replacement-%x", key[:20])
+	j.run.labels = append(slices.Clone(j.run.labels), "compose-replaces="+s.ID)
+	return j
+}
+
+func reconcileState(ctx context.Context, s *session.Session) (replace bool, reason string) {
+	if s.Addr != "" && s.Runs() {
+		st, err := runState(ctx, s)
+		if err == nil {
+			if st == "running" {
+				return false, "running"
+			}
+			if raw, ok := strings.CutPrefix(st, "exited "); ok {
+				code, err := strconv.Atoi(raw)
+				if err == nil && code >= 0 && code <= 255 {
+					return true, st
+				}
+			}
+		}
+	}
+	if s.Agent != "" && (s.Backend == "provider" || s.Backend == "grok") {
+		b, err := backendFor(s)
+		if err == nil {
+			ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			defer cancel()
+			if g, ok := b.(interface {
+				Prunable(context.Context, *session.Session) (bool, error)
+			}); ok {
+				if gone, err := g.Prunable(ctx, s); err == nil && gone {
+					return true, "machine released"
+				}
+			} else if st, err := backend.StatusErrOf(ctx, b, s); err == nil && st == backend.Stopped {
+				return true, "provider reports stopped"
+			}
+		}
+	}
+	return false, "held: worker state unconfirmed"
+}
+
+func (a *App) reconcileProject(ctx context.Context, cfg composeSpec, parallel int, preview bool) error {
+	st, err := a.readFleetState(cfg)
+	if err != nil {
+		return err
+	}
+	jobs, err := cfg.reconcileJobs(st)
+	if err != nil {
+		return err
+	}
+	if !preview {
+		active := slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return !cfg.active(st, j) })
+		if err := a.preflightFleet(ctx, active, true); err != nil {
+			return err
+		}
+		unlock, err := a.lockFleet(cfg)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		st, err = a.readFleetState(cfg)
+		if err != nil {
+			return err
+		}
+		jobs, err = cfg.reconcileJobs(st)
+		if err != nil {
+			return err
+		}
+	}
+	return a.reconcilePass(ctx, cfg, st, jobs, parallel, preview)
+}
+
+func (cfg composeSpec) reconcileJobs(st fleetState) ([]job, error) {
+	jobs, err := cfg.jobs(st)
+	if err != nil {
+		return nil, err
+	}
+	jobs = slices.DeleteFunc(jobs, func(j job) bool { return !j.reconcile })
+	if len(jobs) == 0 {
+		return nil, usageErrf("no services opt in with reconcile: true")
+	}
+	return jobs, nil
+}
+
+type workerObservation struct {
+	job
+	head      *session.Session
+	replace   bool
+	ambiguous bool
+	reason    string
+}
+
+func (a *App) reconcilePass(ctx context.Context, cfg composeSpec, st fleetState, jobs []job, parallel int, preview bool) error {
+	active := slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return !cfg.active(st, j) })
+	if err := a.preflightFleet(ctx, active, true); err != nil {
+		return err
+	}
+	all, err := a.Store.List()
+	if err != nil {
+		return err
+	}
+	names := make(map[string]bool, len(all))
+	for _, s := range all {
+		names[s.Name] = true
+	}
+
+	observed := make([]workerObservation, 0, len(active))
+	idle := map[string][]string{}
+	startedChanged := false
+	current := st.current(all)
+	for _, j := range active {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		head, ambiguous := reconcileHead(j, current)
+		w := workerObservation{job: j, head: head, ambiguous: ambiguous}
+		if head != nil {
+			startedChanged = startedChanged || !st.Started[j.run.name]
+			st.Started[j.run.name] = true
+			w.replace, w.reason = reconcileState(ctx, head)
+		}
+		if w.reason == "exited 0" {
+			idle[j.service] = append(idle[j.service], head.ID)
+		} else {
+			idle[j.service] = append(idle[j.service], "")
+		}
+		observed = append(observed, w)
+	}
+
+	idleChanged := false
+	idling := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(idle)) {
+		wait := cfg.Pools[name].IdleAfter
+		if wait <= 0 {
+			continue
+		}
+		old := st.Idle[name]
+		ids := idle[name]
+		if slices.Contains(ids, "") {
+			delete(st.Idle, name)
+			idleChanged = idleChanged || !old.Since.IsZero()
+			continue
+		}
+		idling[name] = true
+		workers := strings.Join(ids, ",")
+		now := a.now()
+		if old.Workers != workers || old.Since.After(now) {
+			st.Idle[name] = idleObservation{Since: now, Workers: workers}
+			idleChanged = true
+		} else if now.Sub(old.Since) >= wait {
+			st.High[name] = max(st.High[name], cfg.count(st, name))
+			st.Desired[name] = 0
+			st.AutoZero[name] = true
+			delete(st.Idle, name)
+			idleChanged = true
+		}
+	}
+
+	results := make([]outcome, len(observed))
+	var pending, remove []job
+	var indexes []int
+	budget := cfg.launchBudget(all)
+	for i, w := range observed {
+		j := w.job
+		r := &results[i]
+		r.Target = j.run.name
+		if w.head != nil {
+			r.ID = w.head.ID
+		}
+		switch {
+		case w.ambiguous:
+			r.Output = "held: conflicting worker records"
+			continue
+		case idling[j.service]:
+			r.Output = "held: waiting for idle interval"
+			if st.AutoZero[j.service] {
+				st.rememberRetirement(j, w.head, all)
+				r.Output = "idle pool: scale to zero"
+			}
+			continue
+		case cfg.Pools[j.service].IdleAfter > 0 && w.reason == "exited 0":
+			r.Output = "held: idle worker"
+			continue
+		case w.head == nil:
+			r.Output = "create missing worker"
+			j = restoreSlot(j, all)
+		default:
+			r.Output = w.reason
+			if !w.replace {
+				continue
+			}
+			j = replacement(j, w.head)
+			r.Output = fmt.Sprintf("replace with %s (%s)", j.run.name, w.reason)
+		}
+		if names[j.run.name] {
+			r.Output = "held: session name occupied"
+			continue
+		}
+		slot := w.run.name
+		replacing := w.head != nil || st.Started[slot]
+		count := st.Attempts[slot]
+		if replacing {
+			historical := 0
+			for _, s := range all {
+				if composeMember(w.job, s) && slices.ContainsFunc(s.Labels, func(l string) bool { return strings.HasPrefix(l, "compose-replaces=") }) {
+					historical++
+				}
+			}
+			count = max(count, historical)
+			if count >= cfg.Pools[j.service].replacements() {
+				r.Output = "held: replacement limit"
+				continue
+			}
+		}
+		if len(pending) >= budget {
+			r.Output = "held: provisioning limit"
+			continue
+		}
+		if replacing {
+			st.Attempts[slot] = count + 1
+		}
+		st.Started[slot] = true
+		pending = append(pending, j)
+		indexes = append(indexes, i)
+	}
+	for _, j := range jobs {
+		if !st.AutoZero[j.service] || cfg.active(st, j) {
+			continue
+		}
+		id := st.Retire[j.run.name]
+		for _, s := range all {
+			if s.ID == id && composeMember(j, s) {
+				remove = append(remove, composeSessionJob(j, s))
+			}
+		}
+	}
+
+	launches, err := a.prepareFleet(ctx, pending, preview)
+	if err != nil {
+		return err
+	}
+	if !preview && (idleChanged || startedChanged || len(pending)+len(remove) > 0) {
+		for _, j := range active {
+			st.High[j.service] = max(st.High[j.service], j.index)
+		}
+		rememberFleetSessions(cfg, &st, all)
+		if err := a.saveFleetState(cfg, st); err != nil {
+			return err
+		}
+	}
+	parallel = min(parallel, cfg.Provisioning.MaxParallel)
+	if !preview {
+		for i, result := range a.runFleet(ctx, pending, "run", nil, parallel, false, launches) {
+			r := &results[indexes[i]]
+			if result.Code == 0 {
+				r.ID = result.ID
+				r.Output = "launched " + result.Target
+			} else {
+				r.Code, r.Output = result.Code, result.Output
+			}
+		}
+	}
+	results = append(results, a.runFleet(ctx, remove, "idle-rm", nil, parallel, preview, nil)...)
+	return a.fleetResults(ctx, results)
+}

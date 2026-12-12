@@ -165,7 +165,7 @@ func isASCIIHost(host string) bool {
 
 func (sshServer) Cloud() bool { return false }
 
-// Workdir is a fresh clone per session, so runs on one server never share a checkout.
+// Workdir isolates sessions on one server with a fresh clone per session.
 func (sshServer) Workdir() string { return remote.SessionDir + "/{repo}" }
 
 // Provision only records how to reach the server; it must already accept your key.
@@ -174,7 +174,7 @@ func (b sshServer) Provision(_ context.Context, s *session.Session, _ Env) error
 	return nil
 }
 
-// Status reports whether the server answers over SSH; the run itself is reported by sortie status.
+// Status checks SSH reachability. sortie status reports the run.
 func (sshServer) Status(ctx context.Context, s *session.Session) Status {
 	st, _ := (sshServer{}).StatusErr(ctx, s)
 	return st

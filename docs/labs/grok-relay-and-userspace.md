@@ -2,7 +2,7 @@
 
 ## Placement and relay options
 
-The four tested workers preferred Ashburn in Tailscale `netcheck`, and Cloudflare traces returned `IAD`. Cursor classifies the observed `3.41.214.64/26` egress block as `anyrun-aws-use1-prod-96n7`; AWS maps it to `us-east-1`. This identifies the egress region and a nearby relay location; the provider exposed no VM data center, availability zone, or placement guarantee. [Cursor egress ranges](https://cursor.com/docs/ips.json) · [AWS IP ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html)
+All four tested workers preferred Ashburn in Tailscale `netcheck`, and Cloudflare traces returned `IAD`. Cursor classifies the observed `3.41.214.64/26` egress block as `anyrun-aws-use1-prod-96n7`; AWS maps it to `us-east-1`. This identifies the egress region and a nearby relay location; the provider exposed no VM data center, availability zone, or placement guarantee. [Cursor egress ranges](https://cursor.com/docs/ips.json) · [AWS IP ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html)
 
 Eight TCP connects per worker and endpoint gave indistinguishable medians of 0.63–0.68 ms across public AWS us-east-1, AWS us-east-2, and Hetzner Ashburn endpoints, so connect times cannot establish physical placement. Three 20 MiB HTTPS range downloads per worker from the Ashburn speed-test endpoint had medians of 1.34 and 1.58 Gbps. Short cached HTTPS downloads do not predict relay capacity, but the workers can receive well above 23 Mbps on this path.
 

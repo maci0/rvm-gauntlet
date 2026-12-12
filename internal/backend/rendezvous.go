@@ -101,7 +101,7 @@ func (g GitRefRendezvous) WaitAddress(ctx context.Context, topic string, timeout
 const (
 	tailscaleVersion = "1.106.5"
 	tailscaleSHA256  = "260dac5f494b7cac5f15afcf52231295e225d7d4200d3cee5af8ba53bc6ccf60"
-	// TailnetPort is the tailnet HTTP port the VM serves "tailcat=<address>" on.
+	// TailnetPort serves "tailcat=<address>" over HTTP on the VM's tailnet.
 	TailnetPort = 8467
 	// tailnetBodyMax caps the bytes read from the served text.
 	tailnetBodyMax = 4096

@@ -10,7 +10,7 @@
 
 Unit tests need no other services, code generation or network access.
 
-Supported platforms (what CI and releases are judged against): local runs on Linux and macOS, amd64 and arm64 (README Install); remote machines (`~/.sortie/<id>/`, `setup.sh`) on Linux x86_64 only, since the gauntlet/microagent/Zig assets fetched there are linux/amd64 and setup refuses anything else. A Windows binary is cross-compiled and vetted in CI (`make cross`) but is not a supported local platform: no terminal/SSH-agent semantics are claimed there.
+CI and release support covers Linux and macOS on amd64 and arm64 locally (README Install). Remote machines (`~/.sortie/<id>/`, `setup.sh`) require Linux x86_64. Setup fetches linux/amd64 gauntlet/microagent/Zig assets and rejects other platforms. CI cross-compiles and vets Windows (`make cross`) without claiming local support or terminal/SSH-agent semantics.
 
 ## Build and test
 
@@ -45,4 +45,4 @@ Run `make check` (this host), plus `make cross` if you touched GOOS-specific cod
 
 ## Layout
 
-See [docs/architecture.md](docs/architecture.md) for packages and how to add a backend.
+See [docs/project/architecture.md](docs/project/architecture.md) for packages and how to add a backend.

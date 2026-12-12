@@ -141,8 +141,10 @@ func TestFlagParseErrorPrintedOnce(t *testing.T) {
 
 // Every per-command help path prints the same header and a Usage line on stdout.
 func TestPerCommandHelpConsistent(t *testing.T) {
-	cmds := []string{"attach", "logs", "status", "pull", "ssh", "wait", "ls", "list", "rm", "doctor", "update", "run", "version"}
-	for _, cmd := range cmds {
+	for _, cmd := range commandNames {
+		if cmd == "help" {
+			continue
+		}
 		for _, args := range [][]string{{cmd, "--help"}, {cmd, "-h"}, {"help", cmd}} {
 			app := &App{Version: "test", Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Store: session.Store{Dir: t.TempDir()}}
 			if err := app.dispatch(context.Background(), args); err != nil {

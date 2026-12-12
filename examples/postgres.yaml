@@ -1,0 +1,6 @@
+services:
+  postgres:
+    backend: ssh
+    host: worker.example.invalid
+    profile: postgres
+    env_file: ../sortie-example-env/postgres.env

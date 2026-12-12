@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="744" viewBox="0 0 960 744" role="img" aria-labelledby="title desc">
+<title id="title">k0s over Tailscale</title>
+<desc id="desc">Local clients use the k0s controller and Tailscale gateway. Workers connect directly to the gateway over UDP, exchange encrypted traffic via an EC2 relay and use Headscale for control. Keepalive calls the Grok session API.</desc>
+<defs>
+  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#112744"/><stop offset="1" stop-color="#091325"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#8fb8ee" opacity=".13"/></pattern>
+</defs>
+<rect width="960" height="744" rx="20" fill="url(#sky)"/>
+<rect width="960" height="744" rx="20" fill="url(#dots)"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<rect x="18" y="16" width="924" height="294" rx="16" fill="#0b192d" stroke="#68bdff" stroke-opacity="0.38"/>
+<text x="38" y="45" font-size="15" font-weight="700" fill="#68bdff" text-anchor="start">LOCAL CONTROL HOST</text>
+<rect x="75.0" y="62.0" width="310" height="70" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(90.5 83.5) scale(0.84375)">
+<path d="M3 6h26v20H3zM3 11h26M8 15l4 4-4 4m8-1h6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="249" y="103" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">kubectl and HTTP clients</text>
+<rect x="62.0" y="205.0" width="336" height="76" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(77.5 229.5) scale(0.84375)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="249" y="239" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">k0s controller</text>
+<text x="249" y="262" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">API 26443 · Konnectivity 28132</text>
+<rect x="417.0" y="205.0" width="236" height="76" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(432.5 229.5) scale(0.84375)">
+<path d="M16 2a14 14 0 1 1-.1 0M2 16h28M16 2c-9 6-9 22 0 28 9-6 9-22 0-28" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="554" y="249" font-size="17" font-weight="600" fill="#f4f9ff" text-anchor="middle">Tailscale gateway</text>
+<rect x="684.0" y="205.0" width="236" height="76" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(699.5 229.5) scale(0.84375)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="821" y="239" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Headscale</text>
+<text x="821" y="262" font-size="15" font-weight="500" fill="#68bdff" text-anchor="middle">Loopback TCP 17080</text>
+<rect x="684.0" y="62.0" width="236" height="70" rx="13" fill="#102039" stroke="#68bdff" stroke-opacity="0.68"/>
+<g transform="translate(699.5 83.5) scale(0.84375)">
+<path d="M11 8l13 8-13 8zM16 2a14 14 0 1 1-.1 0" stroke="#68bdff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="821" y="103" font-size="17" font-weight="600" fill="#f4f9ff" text-anchor="middle">Keepalive service</text>
+<path d="M230 134L230 203" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(230 203) rotate(90)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<path d="M387 97H519Q535 97 535 113V203" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(535 203) rotate(90)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<path d="M399 243L416 243" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path d="M921 97H950V388H927" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(927 388) rotate(180)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<rect x="651.0" y="351.0" width="274" height="74" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(666.5 374.5) scale(0.84375)">
+<path d="M9 25h14a6 6 0 0 0 1-12A9 9 0 0 0 7 11 7.1 7.1 0 0 0 9 25Z" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="807" y="384" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Grok session API</text>
+<text x="807" y="407" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">Authenticated follow-up</text>
+<rect x="18" y="464" width="924" height="168" rx="16" fill="#0b192d" stroke="#52e3b1" stroke-opacity="0.38"/>
+<text x="38" y="493" font-size="15" font-weight="700" fill="#52e3b1" text-anchor="start">GROK WORKERS</text>
+<rect x="65.0" y="517.0" width="266" height="74" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(80.5 540.5) scale(0.84375)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="217" y="550" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">k0s worker C</text>
+<text x="217" y="573" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">Pod bridge · 10.244.1.0/24</text>
+<rect x="629.0" y="517.0" width="266" height="74" rx="13" fill="#102039" stroke="#52e3b1" stroke-opacity="0.68"/>
+<g transform="translate(644.5 540.5) scale(0.84375)">
+<path d="M4 5h24v9H4zM4 18h24v9H4zM8 9.5h1m4 0h1M8 22.5h1m4 0h1" stroke="#52e3b1" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="781" y="550" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">k0s worker D</text>
+<text x="781" y="573" font-size="15" font-weight="500" fill="#52e3b1" text-anchor="middle">Pod bridge · 10.244.0.0/24</text>
+<path d="M535 283V357H198V515M535 357H576V448H762V515" stroke="#52e3b1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(535 283) rotate(-90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<path transform="translate(198 515) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<path transform="translate(762 515) rotate(90)" d="M0 0l-10-5v10z" fill="#52e3b1"/>
+<circle cx="535" cy="357" r="4" fill="#52e3b1"/>
+<text x="359" y="344" font-size="17" font-weight="500" fill="#52e3b1" text-anchor="middle">Direct UDP</text>
+<rect x="304.0" y="649.0" width="352" height="76" rx="13" fill="#102039" stroke="#ffc16a" stroke-opacity="0.68"/>
+<g transform="translate(319.5 673.5) scale(0.84375)">
+<path d="M12 3h8v7h-8zM3 22h9v7H3zm17 0h9v7h-9zM16 10v6m-9 6v-6h18v6" stroke="#ffc16a" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g>
+<text x="499" y="683" font-size="18" font-weight="600" fill="#f4f9ff" text-anchor="middle">Tailscale peer relay</text>
+<text x="499" y="706" font-size="15" font-weight="500" fill="#ffc16a" text-anchor="middle">AWS us-east-1 · EC2 · UDP 40000</text>
+<path d="M198 593V687H302M762 593V687H658" stroke="#ffc16a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<path transform="translate(302 687) rotate(0)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path transform="translate(658 687) rotate(180)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path transform="translate(198 593) rotate(-90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<path transform="translate(762 593) rotate(-90)" d="M0 0l-10-5v10z" fill="#ffc16a"/>
+<text x="765" y="719" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">Encrypted worker traffic</text>
+<text x="195" y="719" font-size="16" font-weight="500" fill="#ffc16a" text-anchor="middle">Encrypted worker traffic</text>
+<path d="M333 554H627M480 647V407H606V330H802V283" stroke="#68bdff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-dasharray="6 6"/>
+<circle cx="480" cy="554" r="4" fill="#68bdff"/>
+<path transform="translate(802 283) rotate(-90)" d="M0 0l-10-5v10z" fill="#68bdff"/>
+<text x="413" y="540" font-size="16" font-weight="500" fill="#68bdff" text-anchor="middle">Tailcat control</text>
+</g>
+</svg>

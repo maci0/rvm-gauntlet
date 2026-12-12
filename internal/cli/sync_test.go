@@ -1,0 +1,188 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/maci0/sortie/internal/vm"
+)
+
+func requireSyncTools(t *testing.T) {
+	t.Helper()
+	if err := exec.Command("mv", "--version").Run(); err != nil {
+		t.Skip("GNU mv is required")
+	}
+}
+
+func TestSyncOnlyUploadsChangedFiles(t *testing.T) {
+	requireSyncTools(t)
+	app, s, out := streamCmdFixture(t)
+	if err := app.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	v, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	local := t.TempDir()
+	if err := os.Mkdir(filepath.Join(local, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(local, "file 'quoted'")
+	write := func(contents string, mode fs.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(contents), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(file, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first", 0600)
+	sync := func(want int) {
+		t.Helper()
+		out.Reset()
+		if err := app.dispatch(t.Context(), []string{"-o", "json", "sync", s.ID, local, "~/with spaces"}); err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			ID       string
+			Uploaded int
+		}
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.ID != s.ID || result.Uploaded != want {
+			t.Fatalf("sync = %s, want %s with %d uploads", out, s.ID, want)
+		}
+	}
+	sync(1)
+	if err := v.RunCtx(t.Context(), `test -d "$HOME/with spaces/empty" && touch "$HOME/with spaces/remote-only"`, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sync(0)
+	write("other", 0600)
+	sync(1)
+	write("other", 0700)
+	sync(1)
+	sync(0)
+	got, err := v.OutputCtx(t.Context(), `test -f "$HOME/with spaces/remote-only" && test -x "$HOME/with spaces/file 'quoted'" && cat "$HOME/with spaces/file 'quoted'"`)
+	if err != nil || got != "other" {
+		t.Fatalf("remote state = %q, %v", got, err)
+	}
+	if err := v.RunCtx(t.Context(), `ln -s "$HOME/with spaces" "$HOME/linked"`, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syncTree(t.Context(), v, file, "~/linked/new"); err == nil {
+		t.Fatal("sync followed a remote parent symlink")
+	}
+}
+
+func TestBuildCacheSaveBySessionAndRestoreAcrossMachines(t *testing.T) {
+	requireSyncTools(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	app, s, out := streamCmdFixture(t)
+	s.CachePaths = []string{"build cache", "~/missing"}
+	if err := app.Store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	source, err := vm.Dial(t.Context(), connOf(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	if err := source.RunCtx(t.Context(), `mkdir "$HOME/build cache" && printf '%s' compiled > "$HOME/build cache/object"`, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.dispatch(t.Context(), []string{"-o", "json", "cache-save", s.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		ID    string
+		Saved []string
+	}
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.ID != s.ID || len(result.Saved) != 1 || result.Saved[0] != "build cache" {
+		t.Fatalf("cache-save = %s", out)
+	}
+
+	_, targetSession, _ := streamCmdFixture(t)
+	target, err := vm.Dial(t.Context(), connOf(targetSession))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	for _, want := range []string{"compiled", "new"} {
+		if err := app.restoreCaches(t.Context(), target, []string{"~/build cache", "missing"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.OutputCtx(t.Context(), `test ! -e "$HOME/missing" && cat "$HOME/build cache/object"`)
+		if err != nil || got != want {
+			t.Fatalf("restored cache = %q, %v; want %q", got, err, want)
+		}
+		if err := target.RunCtx(t.Context(), `printf '%s' new > "$HOME/build cache/object"`, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBuildCacheRetention(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	now := time.Now()
+	put := func(key, suffix string, timestamp time.Time) string {
+		t.Helper()
+		name := buildCacheKey(key) + "-" + suffix + ".tar"
+		if err := root.WriteFile(name, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		full := filepath.Join(dir, name)
+		if err := os.Chtimes(full, timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	expired := put("expired", "old", now.Add(-buildCacheAge))
+	superseded := put("0", "old", now.Add(-time.Hour))
+	const pending = ".pending-interrupted"
+	if err := root.WriteFile(pending, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stale := now.Add(-buildCacheAge - time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, pending), stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	for i := range buildCacheLimit + 1 {
+		put(fmt.Sprint(i), "new", now.Add(-time.Duration(i)*time.Second))
+	}
+	latest, err := pruneBuildCaches(t.Context(), root, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(latest) != buildCacheLimit || latest[buildCacheKey(fmt.Sprint(buildCacheLimit))] != "" {
+		t.Fatalf("wrong number of retained snapshots: %d", len(latest))
+	}
+	for _, name := range []string{expired, superseded, pending} {
+		if _, err := root.Lstat(name); !os.IsNotExist(err) {
+			t.Fatalf("%s was not pruned: %v", name, err)
+		}
+	}
+}
+
+func TestValidateCaches(t *testing.T) {
+	for _, paths := range [][]string{{""}, {"/"}, {"~/."}, {"../x"}, {"a/../b"}, {"cache\n"}, {"a", "~/a"}, {"a/b", "a"}} {
+		if err := validateCaches(paths); err == nil {
+			t.Errorf("accepted %q", paths)
+		}
+	}
+	if err := validateCaches([]string{"~/compiler cache", "/var/tmp/build", "dependency-cache"}); err != nil {
+		t.Fatal(err)
+	}
+}

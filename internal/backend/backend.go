@@ -1,8 +1,8 @@
-// Package backend provides the machines sessions run on. A backend makes a machine reachable over SSH
-// (Provision), reports on it (Status) and gives it back (Release); everything else runs over SSH and is
-// backend-independent.
+// Package backend provides session machines. Provision establishes SSH access,
+// Status reports machine state and Release returns the machine. All other
+// operations use backend-independent SSH.
 //
-// Backends register by name in init; adding one is a new file with a Register call.
+// Add a backend in a new file and Register it by name in init.
 package backend
 
 import (
@@ -16,7 +16,7 @@ import (
 	"github.com/maci0/sortie/internal/session"
 )
 
-// Status is a machine's state as far as a session cares.
+// Status is the machine state visible to a session.
 type Status string
 
 const (
@@ -40,10 +40,10 @@ func (s Status) Valid() bool {
 	return false
 }
 
-// Env is what a backend may use while provisioning.
+// Env holds inputs a backend may use during provisioning.
 type Env struct {
 	PubKey string // authorized_keys line the machine's SSH server must accept
-	// Message is extra instructions for a cloud agent (--message), checked by ValidateMessage; may be empty.
+	// Message holds optional cloud agent instructions (--message), checked by ValidateMessage.
 	Message string
 	// BootTailcat lets grok start tailcat from the repo's cloud environment at VM boot (bootTailcat).
 	// A func so only the grok path pays its store scan, once. True only when no other launch for the
@@ -69,7 +69,7 @@ type Backend interface {
 	// Cloud reports whether the machine is a disposable VM held by a cloud agent. Cloud machines get a
 	// release file that ends the agent's turn; a server you own does not.
 	Cloud() bool
-	// Workdir is where the repo is checked out on the machine; {id} and {repo} are substituted.
+	// Workdir gives the remote checkout path after {id} and {repo} substitution.
 	Workdir() string
 	// Provision makes a machine reachable and records how in s.Transport, s.Addr and s.User. It may
 	// record s.Agent before failing, so Release can clean up.

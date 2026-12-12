@@ -15,9 +15,13 @@ printf 'GH_RUNNER_URL=https://github.com/OWNER/REPO\nGH_RUNNER_TOKEN=%s\n' \
 sortie run -d --env-file=gh.env ghrunner
 ```
 
-For an organization, use `https://github.com/ORG` and `orgs/ORG/actions/runners/registration-token`. `GH_RUNNER_LABELS` adds labels to `self-hosted,Linux,X64,sortie`. Arguments after `--` go to the runner's `config.sh` (e.g. `--runnergroup NAME`). The token reaches the container on stdin, never an argv, and no process the job can see holds it.
+For an organization, use `https://github.com/ORG` and `orgs/ORG/actions/runners/registration-token`. `GH_RUNNER_LABELS` adds labels to `self-hosted,Linux,X64,sortie`. Arguments after `ghrunner` go to the runner's `config.sh` (e.g. `--runnergroup NAME`). The token reaches the container on stdin, never an argv, and no process the job can see holds it.
 
-The runner is named `sortie-ID`. By default it takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm`, and a job-started hook deletes what one job left in the runner's home outside `_work`. `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
+## Check registration and cleanup
+
+Use `sortie logs --follow=false --tail 40 ID` for registration progress. Confirm the runner is online in the repository or organization before dispatching a matching workflow. A detached launch can succeed before registration finishes. Use a fresh registration token for a new launch. A restart reuses the uploaded environment, including an expired token.
+
+By default, runner `sortie-ID` takes one job, deregisters and exits; with `GH_RUNNER_EPHEMERAL=0` it takes jobs until `sortie rm`, and a job-started hook deletes what one job left in the runner's home outside `_work`. `sortie rm` stops it gracefully; a runner that is still registered (any non-ephemeral one, or an ephemeral one that took no job) stays listed offline on GitHub until you delete it there:
 
 ```sh
 gh api -X DELETE repos/OWNER/REPO/actions/runners/$(gh api repos/OWNER/REPO/actions/runners --jq '.runners[]|select(.name=="sortie-ID").id')

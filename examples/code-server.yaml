@@ -1,0 +1,6 @@
+services:
+  code-server:
+    backend: ssh
+    host: worker.example.invalid
+    profile: code-server
+    env_file: ../sortie-example-env/code-server.env

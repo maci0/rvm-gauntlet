@@ -1,0 +1,213 @@
+package cli
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/textbound"
+	"gopkg.in/yaml.v3"
+)
+
+type poolPolicy struct {
+	Min             int
+	Max             *int
+	IdleAfter       time.Duration `yaml:"idle_after"`
+	MaxReplacements *int          `yaml:"max_replacements"`
+}
+
+func (p poolPolicy) max() int {
+	if p.Max != nil {
+		return *p.Max
+	}
+	return 256
+}
+
+func (p poolPolicy) replacements() int {
+	if p.MaxReplacements != nil {
+		return *p.MaxReplacements
+	}
+	return 3
+}
+
+type provisionPolicy struct {
+	MaxPerPass  int `yaml:"max_per_pass"`
+	MaxParallel int `yaml:"max_parallel"`
+	MaxSessions int `yaml:"max_sessions"`
+}
+
+type composeSpec struct {
+	Services     map[string]service
+	Pools        map[string]poolPolicy
+	Provisioning provisionPolicy
+	project      string
+	source       []byte
+}
+
+func readCompose(file string) (composeSpec, error) {
+	var cfg composeSpec
+	b, err := readLocalFile(file)
+	if err != nil {
+		return cfg, err
+	}
+	d := yaml.NewDecoder(bytes.NewReader(b))
+	d.KnownFields(true)
+	if d.Decode(&cfg) != nil || len(cfg.Services) == 0 || d.Decode(new(any)) != io.EOF {
+		return cfg, usageErrf("invalid compose file: expected one services mapping with known fields")
+	}
+	for name, p := range cfg.Pools {
+		s, ok := cfg.Services[name]
+		if !ok || p.Min < 0 || p.max() < p.Min || p.max() > 256 || p.replacements() < 0 || p.replacements() > 256 || p.IdleAfter < 0 ||
+			(p.IdleAfter > 0 && (p.Min != 0 || !s.Reconcile)) || (s.Replicas != 0 && (s.Replicas < p.Min || s.Replicas > p.max())) {
+			return cfg, usageErrf("%s: invalid pool limits, replicas or idle policy", name)
+		}
+	}
+	p := &cfg.Provisioning
+	if p.MaxPerPass < 0 || p.MaxPerPass > 256 || p.MaxParallel < 0 || p.MaxParallel > 32 || p.MaxSessions < 0 || p.MaxSessions > 256 {
+		return cfg, usageErrf("invalid provisioning limits")
+	}
+	if p.MaxPerPass == 0 {
+		p.MaxPerPass = 256
+	}
+	if p.MaxParallel == 0 {
+		p.MaxParallel = 32
+	}
+	if p.MaxSessions == 0 {
+		p.MaxSessions = 256
+	}
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.project = fmt.Sprintf("compose=%x", sha256.Sum256([]byte(abs)))
+	cfg.source = b
+	return cfg, nil
+}
+
+type idleObservation struct {
+	Since   time.Time
+	Workers string
+}
+
+type fleetState struct {
+	Desired  map[string]int
+	High     map[string]int
+	Attempts map[string]int
+	Idle     map[string]idleObservation
+	Retire   map[string]string
+	Sessions map[string]bool
+	Started  map[string]bool
+	AutoZero map[string]bool
+	Retired  map[string]bool
+}
+
+func (cfg composeSpec) count(state fleetState, name string) int {
+	p := cfg.Pools[name]
+	if n, ok := state.Desired[name]; ok {
+		return min(p.max(), max(p.Min, n))
+	}
+	return min(p.max(), max(1, p.Min, cfg.Services[name].Replicas))
+}
+
+func (cfg composeSpec) active(state fleetState, j job) bool {
+	return j.index <= cfg.count(state, j.service)
+}
+
+func (a *App) fleetStatePath(cfg composeSpec) string {
+	return filepath.Join(a.Store.Dir, "fleets", cfg.project)
+}
+
+func (a *App) readFleetState(cfg composeSpec) (fleetState, error) {
+	st := newFleetState()
+	f, err := textbound.OpenNoFollowRegular(a.fleetStatePath(cfg) + ".json")
+	if errors.Is(err, os.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxProfileFileBytes+1))
+	if err != nil {
+		return st, err
+	}
+	if len(b) > maxProfileFileBytes || json.Unmarshal(b, &st) != nil ||
+		st.Desired == nil || st.High == nil || st.Attempts == nil || st.Idle == nil || st.Retire == nil || st.Sessions == nil || st.Started == nil || st.AutoZero == nil || st.Retired == nil {
+		return st, errors.New("invalid Compose state")
+	}
+	for _, counts := range []map[string]int{st.Desired, st.High, st.Attempts} {
+		for _, n := range counts {
+			if n < 0 || n > 256 {
+				return st, errors.New("invalid Compose count")
+			}
+		}
+	}
+	return st, nil
+}
+
+func newFleetState() fleetState {
+	return fleetState{
+		Desired: map[string]int{}, High: map[string]int{}, Attempts: map[string]int{},
+		Idle: map[string]idleObservation{}, Retire: map[string]string{}, Sessions: map[string]bool{}, Started: map[string]bool{}, AutoZero: map[string]bool{}, Retired: map[string]bool{},
+	}
+}
+
+func (a *App) saveFleetState(cfg composeSpec, st fleetState) error {
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return publishFleetFile(a.fleetStatePath(cfg)+".json", b, false)
+}
+
+func (a *App) lockFleet(cfg composeSpec) (func(), error) {
+	p := a.fleetStatePath(cfg) + ".lock"
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(p, 0700); err != nil {
+		return nil, fmt.Errorf("lock Compose project: %w", err)
+	}
+	return func() { _ = os.Remove(p) }, nil
+}
+
+func publishFleetFile(p string, b []byte, exclusive bool) error {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".compose-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if exclusive {
+		return os.Link(f.Name(), p)
+	}
+	return os.Rename(f.Name(), p)
+}
+
+func (st *fleetState) rememberRetirement(j job, head *session.Session, all []*session.Session) {
+	st.Retire[j.run.name] = head.ID
+	for _, s := range all {
+		if s.ID != head.ID && composeMember(j, s) {
+			st.Retired[s.ID] = true
+		}
+	}
+}
+
+func (st fleetState) current(all []*session.Session) []*session.Session {
+	return slices.DeleteFunc(slices.Clone(all), func(s *session.Session) bool { return st.Retired[s.ID] })
+}

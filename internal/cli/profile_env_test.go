@@ -13,6 +13,7 @@ import (
 // A profile's required and paired env keys are checked here, before
 // any machine starts; the script's own check only runs on the machine, after provisioning.
 func TestReadProfileChecksProfileEnv(t *testing.T) {
+	t.Setenv("SORTIE_NOMAD_MODE", "external")
 	for _, tc := range []struct {
 		profile string
 		env     string
@@ -62,7 +63,7 @@ func TestReadProfileChecksProfileEnv(t *testing.T) {
 	}
 }
 
-// TestEnvValuesLastWins pins the env-file read to what launch.sh exports: a repeated key keeps the
+// TestEnvValuesLastWins checks env-file reads match launch.sh exports: a repeated key keeps the
 // last assignment, so the check and the machine agree on the value.
 func TestEnvValuesLastWins(t *testing.T) {
 	got, err := parseEnvFile([]byte("# c\nA=1\nB=\nA=2\n"))

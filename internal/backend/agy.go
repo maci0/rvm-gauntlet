@@ -38,7 +38,7 @@ const (
 	maxAgyLogBytes = 1 << 20
 	// tmuxTimeout bounds one local tmux call; without it a hung tmux blocks status/ls forever.
 	tmuxTimeout = 10 * time.Second
-	// agyWaitS is a 9-minute sleep, the longest single wait measured to work on Antigravity.
+	// agyWaitS is 9 minutes, the longest verified single sleep on Antigravity.
 	agyWaitS = 540
 	agyModel = "gemini-4-neon-low"
 	// maxTmuxOutputBytes caps one tmux call's discarded output, so a runaway
@@ -276,7 +276,7 @@ func trustAgyWorkspace(dir string) error {
 	if err != nil {
 		return fmt.Errorf("agy settings %s: marshal: %w", disp, textbound.RedactFSErr(err))
 	}
-	// Whitespace is normalized at the array level only; item bytes stay verbatim.
+	// Normalize only array whitespace. Preserve item bytes.
 	settings["trustedWorkspaces"] = joined
 	out, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {

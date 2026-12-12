@@ -76,7 +76,7 @@ forwarding_rules() {
 }
 
 forwarding_rules iptables
-# The VM image's Docker firewall can also drop forwarding in legacy iptables.
+# The VM's Docker firewall can also drop forwarding in legacy iptables.
 if iptables-legacy -S FORWARD 2>/dev/null | grep '^-P FORWARD DROP' >/dev/null; then
   forwarding_rules iptables-legacy
 fi

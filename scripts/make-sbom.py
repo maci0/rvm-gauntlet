@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Emit a CycloneDX SBOM (JSON) and THIRD-PARTY-LICENSES.txt for the modules compiled into sortie.
 
-Stdlib only: modules from `go list -deps` unioned over PLATFORMS (a
-host-only listing omits darwin-only modules and claims linux-only ones
-for every binary), SHA-256 hashes decoded from go.sum h1: entries (the
-inventory the build verified), license from each module's
-LICENSE/LICENCE/COPYING file (license_file picks it for both outputs).
+Stdlib only. Union `go list -deps` across PLATFORMS. A host-only list
+misses darwin-only modules and assigns linux-only ones to every binary.
+Decode verified SHA-256 hashes from go.sum h1: entries. For both outputs,
+license_file selects each module's LICENSE/LICENCE/COPYING file.
 No network, no timestamp: identical go.mod/go.sum yield identical bytes.
 Usage: make-sbom.py <output.json> <licenses.txt> <version>
 """

@@ -46,7 +46,7 @@ type pollStatusError struct {
 	Status     string // e.g. "429 Too Many Requests"
 	Body       string // trimmed response body, already capped by the caller
 	RetryAfter time.Duration
-	// Err is a body read/drain failure, when the snippet was cut short.
+	// Err records the body read/drain failure that cut the snippet short.
 	Err error
 }
 

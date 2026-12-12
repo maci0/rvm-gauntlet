@@ -1,22 +1,22 @@
 # Interactive shell
 
-```mermaid
-flowchart LR
-    A["sortie run shell"]
-    B["Machine"]
-    C["Interactive shell"]
-    A -->|select backend| B
-    B -->|connect over SSH| C
-    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-    class A localTool
-    class B,C machine
-```
+![sortie run shell selects a backend and opens an interactive shell over SSH.](../assets/diagrams/profiles-shell.svg)
 
 ```sh
 sortie run shell
 ```
 
-Sortie opens an SSH shell on the selected backend’s machine. The profile starts no background workload and produces no run log or exit marker. Use `-d` (`--detach`) to provision without attaching, then `sortie ssh ID` to reconnect or `sortie ssh ID hostname` to run one command.
+Sortie opens an SSH shell on the selected backend’s machine. It starts no background workload and creates no run log or exit marker. Use `-d` (`--detach`) to provision without attaching, then `sortie ssh ID` to reconnect or `sortie ssh ID hostname` to run one command.
 
 Exiting the shell leaves the session available. For a detached Grok VM, use the [keepalive](../backend/grok.md). Copy out needed files before releasing a cloud shell with `sortie rm --force ID`.
+
+## Detached access
+
+```sh
+sortie run --backend=ssh --host=user@buildbox -d --name desk shell
+sortie exec desk -- uname -a
+sortie ssh desk
+sortie rm desk
+```
+
+This example uses an existing server. Removal leaves it running. The shell profile takes no positional arguments, env file or container image. Use `sortie exec` for one command, `sortie cp` for files or a [custom script](custom.md) for a job with logs and an exit status.

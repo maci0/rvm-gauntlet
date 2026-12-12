@@ -1,54 +1,15 @@
 # Architecture
 
-Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach, logs, pull and rm share the same SSH code.
+Sortie ships one Go binary. Backends establish SSH access. Upload, setup, attach, logs, pull and rm share SSH code.
 
-```mermaid
-flowchart LR
-  subgraph local["Local workstation"]
-    cli["Sortie CLI"]
-    state["Session JSON"]
-    git["Git and GitHub"]
-    backends["Backend selection"]
-    ssh["SSH client"]
-    cli --> state
-    cli --> git
-    cli --> backends
-    cli --> ssh
-  end
-  subgraph cloud["Cloud provisioning"]
-    grok["Grok RPC"]
-    agy["Antigravity terminal"]
-    address["address report (rendezvous)"]
-    grok --> address
-    agy --> address
-  end
-  subgraph hosts["Remote machines"]
-    tailcat["Cloud VM<br/>Tailcat SSH"]
-    owned["Your server<br/>TCP SSH"]
-    profile["Gauntlet, shell, or script profile"]
-    tailcat --> profile
-    owned --> profile
-  end
-  backends --> grok
-  backends --> agy
-  backends -->|"Direct SSH backend"| owned
-  address -. "Tailcat address" .-> ssh
-  ssh --> tailcat
-  ssh --> owned
-  classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-  classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
-  classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-  class cli,state,git,backends,ssh localTool
-  class grok,agy,address service
-  class tailcat,owned,profile machine
-```
+![The CLI manages session JSON, Git and backend selection. Cloud backends report a tailcat address to the SSH client. Remote profiles run on a cloud VM or your TCP SSH server.](../assets/diagrams/architecture.svg)
 
 ## Packages
 
 | Package | Owns |
 |---|---|
 | `cmd/sortie` | `main`; the version string is the `-ldflags "-X main.version=..."` stamp, else the module version `go install ...@vX.Y.Z` embeds (README Install), else `dev` |
-| `internal/cli` | command dispatch, `up` flag parsing, launch with rollback, every subcommand; `-o json` output, the error envelope and its kinds (`output.go`), and the clispec capability document (`schema.go`) |
+| `internal/cli` | command dispatch, `run` flags and launch rollback. `addCommand` registers dispatch, help and schema together in `commands.go`. `output.go` defines JSON output and errors, and `schema.go` defines the clispec capability document |
 | `internal/backend` | the `Backend` interface and registry; `grok`, `agy`, `provider`, `ssh`; the cloud agent prompt. Sits above `vm`/`session`/`ntfy` (it dials and waits for addresses), below `cli` |
 | `internal/vm` | SSH client: dial over tailcat (cloud) or TCP with known_hosts or a per-session pinned `HostKey` (`provider` only), keepalive, uploads, PTY attach with reconnect. Takes a `Conn` projection (transport/ID/addr/user/host_key), never a session record, so it imports no `session` package |
 | `internal/remote` | the embedded scripts that run on the machine (`setup.sh`, `run.sh`, `toolchains.sh`, `launch.sh`, the `profile_*` launch profiles) and the per-session `vars` file |
@@ -76,6 +37,7 @@ Direct requires in `go.mod`. The default is no new dependency; each one, and eac
 | `golang.org/x/text` | NFC normalization for paths, Antigravity trust records, and deploy-key titles. Full case folding for backend names. | `unicode/norm`, `cases` |
 | `golang.org/x/net` | IDNA/punycode for ssh host validation (`idna.Lookup` in `internal/backend/ssh.go`); hand-rolled IDNA is unsafe. | `idna` only |
 | `golang.org/x/vuln` | Tool-only pinned `govulncheck` (see `internal/tools` above); nightly `make vuln`, not per-push. | not compiled |
+| `gopkg.in/yaml.v3` | Decode Compose manifests and backend contexts into typed mappings. Go’s standard library has no YAML decoder. | `internal/cli/fleet.go`, `internal/cli/config.go` |
 | `golang.org/x/sys` | Windows-only directory sync (`windows.FlushFileBuffers` in `internal/textbound/syncdir_windows.go`); stdlib has no dir sync on Windows. | `windows` only (windows/amd64) |
 
 Supply chain: every module exact-pinned in `go.mod`, hashes verified against `sum.golang.org` in committed `go.sum`. The Makefile pins `GOPROXY`/`GOSUMDB`, empties `GOPRIVATE`/`GONOPROXY`/`GONOSUMDB`, re-derives `GOMODCACHE` (an ambient pre-seeded module cache is trusted without a `go.sum` re-hash), and forces `-mod=readonly`/`GOWORK=off`. Dependabot bumps `gomod` and `github-actions` weekly (`.github/dependabot.yml`). Workflows pin actions by full SHA, except the SLSA provenance reusable workflow, tag-pinned `v2.1.0` (full SHA in the workflow comment; the generator self-verifies and fails on a SHA pin). Releases ship a CycloneDX SBOM (`scripts/make-sbom.py`: `go list -deps` unioned over all release targets plus `go.sum` hashes; fails on an unclassified license or missing hash), `THIRD-PARTY-LICENSES.txt` (same script and license-file pick), `checksums.txt` covering the binaries, SBOM, `LICENSE` and `THIRD-PARTY-LICENSES.txt` (checked with `sha256sum -c` before publish), and SLSA provenance for every asset except the provenance file itself (subjects include `checksums.txt`). `update` verifies SHA-256 before replacing the binary, not the provenance. The full module graph (`go list -m all`, ~670 modules) is mostly `tailscale.com` test/tooling deps (e.g. golangci-lint), not shipped; the SBOM and license inventory cover only the compiled set.
@@ -84,7 +46,7 @@ Known pins to watch: `tailscale.com` is pre-release (`v1.105.0-pre.…`) exactly
 
 ## Adding a backend
 
-Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `up` options (`host`). First add `"NAME"` to session's known-backend list (`knownBackends`): session validates stored files against it, and `Register` panics on unlisted names.
+Write `internal/backend/NAME.go` with a type that implements `Backend` and an `init` that calls `Register("NAME", factory)`. The factory gets the `run` backend options (including `host`). First add `"NAME"` to session's known-backend list (`knownBackends`): session validates stored files against it, and `Register` panics on unlisted names.
 
 - `Provision` must set `s.Transport`, `s.Addr` and `s.User`; a replay on a session that records a handle and address must not provision a second machine. Cloud backends also set `s.Topic` before launch (persisted via `Env.Persist`, cleared once the address arrives), so a mid-provision rerun waits on the topic the running agent posts to, not a fresh one nobody posts to. Set `s.Agent` before anything can fail, so `Release` can clean up.
 - `Cloud` returns true when the machine is disposable and its agent watches for `ReleaseFile` (`~/.sortie-release`, created by `run.sh` or `launch.sh` on exit unless `--keep`, or by `rm`'s wipe on a cloud VM); `provisionCloud` does the prompt and address wait for such backends.
@@ -106,45 +68,41 @@ Sessions provisioned by `provider` use `TransportSSH` (plain TCP SSH, no tailcat
 
 ## Launch
 
-```mermaid
-flowchart TD
-  A["Validate inputs and prepare required artifacts"] --> B["Save session"]
-  B --> C{"Gauntlet profile?"}
-  C -->|Yes| D["Try to add deploy key"]
-  C -->|No| E["Provision with selected backend"]
-  D --> E
-  E --> F["Save provider address and dial SSH"]
-  F --> G{"Launch profile"}
-  G -->|Shell| S["Return session or open shell"]
-  G -->|Gauntlet| H["Upload files and run setup.sh"]
-  G -->|Script| P["Upload profile and run launch.sh in tmux"]
-  H --> I["Return session or attach to tmux"]
-  P --> I
-  B -. "Setup error or cancellation" .-> R["Roll back session resources"]
-  P -.-> R
-  D -.-> R
-  E -.-> R
-  F -.-> R
-  H -.-> R
-  classDef setup fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-  classDef success fill:#e6f5ec,stroke:#448263,color:#15392a
-  classDef danger fill:#fff1ef,stroke:#b45d53,color:#5e2722
-  classDef choice fill:#fff4dc,stroke:#ac7626,color:#412d10
-  class A,B,D,E,F,H,P setup
-  class C,G choice
-  class S,I success
-  class R danger
-```
+![Sortie validates inputs, saves a session, prepares a managed Nomad leader or Gauntlet deploy key when needed, provisions the machine and connects over SSH. Shell, Gauntlet and script launches have distinct outcomes. Setup errors or cancellation trigger rollback.](../assets/diagrams/launch.svg)
 
-For the k0s deployment, see the [worker architecture and network paths](labs/grok-tailscale-kubernetes.md#architecture).
+For the k0s deployment, see the [worker architecture and network paths](../labs/grok-tailscale-kubernetes.md#architecture).
+
+## Discovery and session control
+
+[Backends](../backend/README.md) either provide a direct SSH endpoint or wait for a [rendezvous](../rendezvous/README.md). Cloud sessions record the selected channel. An empty value selects ntfy. Git ref discovery resolves the GitHub origin, loads a local GitHub token and verifies private visibility before provisioning any cloud profile. Tailnet discovery serves only the address over MagicDNS. SSH to cloud VMs still uses tailcat.
+
+Launch settings resolve per field from explicit flags or Compose service fields, environment, the active context, then YAML defaults. `context use` saves the selection in `config.yaml`. Existing sessions resolve the backend from session state. See [contexts](../setup/README.md).
+
+`config validate` and `config view` read local settings. `compose config` validates a manifest and previews its launch plan without provisioning. See [local configuration](../setup/README.md#local-configuration-commands) and the [example manifests](../../examples/README.md).
+
+Fleet commands resolve names to numeric IDs. The event journal records observations, including repeated waits. Compose labels group sessions by manifest path and service. Collection records protect declared downloads during teardown. [Fleet workflows](../fleet/README.md) describes these controls, file staging and loopback forwarding. [Reconcile](../fleet/reconcile.md) previews or replaces unhealthy or missing workers that opt in. `health` probes the session over SSH and checks profile processes, containers, required loopback listeners or a recorded exit code. [Doctor and cache commands](../setup/diagnostics.md) check launch prerequisites and manage local release binaries.
+
+## Detached workload supervision
+
+On Unix, `-d` with `--ttl`, `--timeout` or `--publish` starts a local monitor for one workload. `-d --supervise` opts in without those settings. TTL runs from launch and requests safe removal on completion or expiry. A workload timeout runs from workload startup and requests a stop on expiry, retaining the session for recovery. When both are set, the earlier deadline determines cleanup. Published ports bind to loopback and forward over SSH. Monitor plans live in the session store’s `supervisor/` directory. Use `sortie supervisor status` to inspect them and `sortie supervisor start` to restart pending monitors after interruption. Deadlines and forwarding depend on the launcher staying online. Explicit `--rm` and `--download` require a foreground workload.
+
+## Managed Nomad
+
+A [Nomad worker](../profiles/nomad.md) without external servers uses a local single-server cluster by default. The launcher saves the session with the managed address in `nomad_ip`, then serializes server startup, verifies the server release and waits for a leader. It supplies `NOMAD_SERVERS` over SSH. A detached supervisor holds a lease until the agent exits. It rechecks sessions, nodes and jobs under the startup lock before idle shutdown. A failed state read blocks automatic shutdown. Server state persists under the session store’s `nomad/` directory.
+
+The server binds HTTP and gossip to loopback and RPC to the selected trusted address. Use `sortie nomad status` and `sortie nomad logs` to inspect the server. `sortie nomad stop` requires that Sortie verify there are no saved managed workers, live clients or unfinished jobs. `sortie drain ID` requests allocation migration from a verified worker while leaving the machine running. A manager catalog can opt into `sortie nomad start`. External servers and other profiles bypass managed startup.
+
+The [job and node commands](../nomad/README.md) use the managed server's API. Job commands use the default namespace. Node commands take Nomad node IDs.
 
 ## On the machine
 
 `~/.sortie/ID/` holds `vars`, `setup.sh`, `run.sh`, `toolchains.sh`, `bin/{gauntlet,microagent}` (plus a `zig` symlink for Zig projects), `microagent.toml` (mode 600, passed as `MICROAGENT_CONFIG`), `deploy_key` (only when one was created), `env` (with `--env-file`, mode 600, exported by `run.sh` into gauntlet's environment as `launch.sh` does) and `known_hosts` (github.com pinned), `run.log` and, once gauntlet ends, `exit-code`. The checkout uses the deploy key through `core.sshCommand` under host alias `sortie-github`, which no cloud VM URL rewrite matches, and sets `commit.gpgsign` and `tag.gpgsign` to false, overriding the cloud VM's global signing with the provider's key. `rm` deletes the directory after saving the log and checking for unpushed work.
 
-A script profile (every profile but `gauntlet` and `shell`) uploads `vars`, `launch.sh`, `profile` (the built-in `internal/remote/profile_NAME.*` or `--profile-file`, run through its `#!` line; `geekbench` uploads `profile_bench.py`, started with `--geekbench-only`) and, with `--env-file`, `env` (mode 600, NAME=VALUE lines parsed locally by `parseEnvFile` and checked against the profile's keys by `checkProfileEnv`). `launch.sh` starts itself in tmux session `sortie-ID`; there it exports `env` in a subshell (or passes it to `docker run --env-file` when `--image` is set), tees the profile's output into `run.log`, and records `exit-code` like `run.sh`. A script profile has no checkout, so `rm` saves `run.log` and wipes the directory without the unpushed-work check.
+A script profile (every profile but `gauntlet` and `shell`) uploads `vars`, `launch.sh`, `profile` (the built-in `internal/remote/profile_NAME.*` or the local script path given as PROFILE, run through its `#!` line; `geekbench` uploads `profile_bench.py`, started with `--geekbench-only`) and, for `--env-file`, `-e` or automatic Nomad configuration, `env` (mode 600, NAME=VALUE lines parsed locally by `parseEnvFile` and checked against the profile's keys by `checkProfileEnv`). `launch.sh` starts itself in tmux session `sortie-ID`; there it exports `env` in a subshell (or passes it to `docker run --env-file` when `--image` is set), tees the profile's output into `run.log`, and records `exit-code` like `run.sh`. A script profile has no checkout, so `rm` saves `run.log` and wipes the directory without the unpushed-work check.
 
 Remote commands run through the user's login shell, which may be zsh: quote anything zsh expands, such as a tmux target starting with `=`.
+
+[Paseo Bun](../profiles/paseo.md) resolves the latest stable maci0/paseo-bun CLI archive at each start. It verifies the release checksum on installation and reuses the version-and-digest cache. The daemon runs in the foreground with relay disabled. Use `sortie port` to reach it through SSH.
 
 ## Cloud agents
 
@@ -158,4 +116,4 @@ After address discovery or launch failure, Sortie removes the boot terminal and 
 
 The environment is shared per repo. If another launch still awaits its address (`cli.soleLaunch`), the new launch skips terminal setup and strips the other launch’s terminal. This prevents the new VM from posting its address to the other topic. The other agent starts tailcat itself. A script-level flock ensures the boot terminal and the agent’s step 1 start only one server.
 
-The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` through the rendezvous provider (`internal/backend/rendezvous.go`, `--rendezvous`; see [rendezvous/](rendezvous/README.md)) (8 tries with increasing waits, since providers share rate-limited egress IPs), then loop on `sleep N` and report RELEASE on `~/.sortie-release`, or once tailcat has run `orphanAfter` (20 min) with no machine connected. The server runs from a key saved with `genkey --fixed-region` under a shell loop that restarts it, so a crashed server returns on the same address. Before holding, the agent carries out `--message` (prompt text, validated by `backend.ValidateMessage`). The agent installs nothing: on a cloud VM `run.sh` runs `toolchains.sh` before gauntlet and sources `~/.profile`. `toolchains.sh` runs the repository's `.sortie/install.sh` if present, else installs what the repository pins and is missing (Go from `go.mod`, uv and `uv sync --frozen`, Node from `.nvmrc`/`.node-version`, bun, rustup, shellcheck), each download checked against its publisher's checksum list, and puts `~/.local/bin` and `~/.cargo/bin` on PATH in `~/.profile`. A failed install is reported and gauntlet starts anyway. N is 3500 s on Grok and 540 s on Antigravity. The agent re-runs the loop at once when a sleep returns or times out, so Grok moving a foreground command to the background after ~54 min is safe. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.
+The prompt asks the agent to download tailcat (pinned version and SHA-256), serve SSH for your public key only, post `tailcat=<address>` through the rendezvous provider (`internal/backend/rendezvous.go`, `--rendezvous`; see [rendezvous/](../rendezvous/README.md)) (8 tries with increasing waits, since providers share rate-limited egress IPs), then loop on `sleep N` and report RELEASE on `~/.sortie-release`, or once tailcat has run `orphanAfter` (20 min) with no machine connected. The server runs from a key saved with `genkey --fixed-region` under a shell loop that restarts it, so a crashed server returns on the same address. Before holding, the agent carries out `--message` (prompt text, validated by `backend.ValidateMessage`). The agent installs nothing: on a cloud VM `run.sh` runs `toolchains.sh` before gauntlet and sources `~/.profile`. `toolchains.sh` runs the repository's `.sortie/install.sh` if present, else installs what the repository pins and is missing (Go from `go.mod`, uv and `uv sync --frozen`, Node from `.nvmrc`/`.node-version`, bun, rustup, shellcheck), each download checked against its publisher's checksum list, and puts `~/.local/bin` and `~/.cargo/bin` on PATH in `~/.profile`. A failed install is reported and gauntlet starts anyway. N is 3500 s on Grok and 540 s on Antigravity. The agent re-runs the loop at once when a sleep returns or times out, so Grok moving a foreground command to the background after ~54 min is safe. The tailcat address is the server's WireGuard key, so the SSH host key is not checked again.

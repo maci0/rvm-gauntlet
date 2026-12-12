@@ -25,7 +25,7 @@ func TestBuildVersion(t *testing.T) {
 	}
 }
 
-// TestModuleVersionLocalBuild pins the local-build half of the fallback: a test
+// TestModuleVersionLocalBuild verifies the local build fallback: a test
 // binary of a worktree module carries "(devel)", never a release version.
 func TestModuleVersionLocalBuild(t *testing.T) {
 	t.Parallel()

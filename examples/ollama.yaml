@@ -1,0 +1,5 @@
+services:
+  ollama:
+    backend: ssh
+    host: worker.example.invalid
+    profile: ollama

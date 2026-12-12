@@ -1,7 +1,6 @@
-// Package textbound bounds untrusted text for display and error messages,
-// renders local paths and filesystem errors for shareable text
-// (DisplayPath/RedactFSErr) without leaking a username-bearing $HOME, and
-// resolves $HOME (HomeDir) for every layer above it.
+// Package textbound limits untrusted display and error text. DisplayPath and
+// RedactFSErr format local paths and filesystem errors for sharing without exposing
+// usernames in $HOME. HomeDir resolves $HOME for all higher layers.
 package textbound
 
 import (

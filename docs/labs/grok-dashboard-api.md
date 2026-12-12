@@ -1,6 +1,6 @@
 # Grok dashboard API
 
-Every API route the Grok dashboard (`grok.com/dashboard`) can call, and whether the grok CLI's own login reaches it directly. Captured 2026-12-12 (dashboard build of that day; grok CLI agent-host 2.0.15). Undocumented: any of it can change without notice.
+All Grok dashboard (`grok.com/dashboard`) API routes and whether the grok CLI login reaches each directly. Captured 2026-12-12 (dashboard build of that day; grok CLI agent-host 2.0.15). These undocumented routes may change without notice.
 
 ## Method
 

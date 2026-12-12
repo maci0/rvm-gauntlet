@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail a release tag whose CHANGELOG section is missing or has no content.
+"""Reject release tags with missing or empty CHANGELOG sections.
 
 Usage: check_changelog.py <version> [changelog]   (default CHANGELOG.md)
 

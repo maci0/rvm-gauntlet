@@ -1,0 +1,6 @@
+services:
+  devcontainer:
+    backend: ssh
+    host: worker.example.invalid
+    profile: devcontainer
+    workdir: /srv/project

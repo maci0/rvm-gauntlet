@@ -24,7 +24,7 @@ func runJSON(t *testing.T, st session.Store, args ...string) (string, string, in
 	return out.String(), errb.String(), code
 }
 
-// schemaFor returns the schema entry of the named command.
+// schemaFor returns the named command's schema entry.
 func schemaFor(t *testing.T, name string) schemaCommand {
 	t.Helper()
 	for _, c := range schemaCommands {
@@ -113,11 +113,9 @@ func TestErrorEnvelope(t *testing.T) {
 
 // Every command dispatch knows has a schema entry, and the entries follow clispec's rules.
 func TestSchemaEntries(t *testing.T) {
-	want := []string{"help", "rm", "update", "wait"} // FlagSet commands and help have no cmdUsage entry
+	want := []string{"help", "logs", "rm", "update", "wait"} // FlagSet commands and help have no cmdUsage entry
 	for name := range cmdUsage {
-		if name != "list" { // an alias of ls
-			want = append(want, name)
-		}
+		want = append(want, name)
 	}
 	slices.Sort(want)
 	var got []string
@@ -128,6 +126,14 @@ func TestSchemaEntries(t *testing.T) {
 	}
 	for _, c := range schemaCommands {
 		got = append(got, c.Name)
+		aliases, _ := c.Extensions["x-aliases"].([]string)
+		got = append(got, aliases...)
+		for _, alias := range aliases {
+			out, _, code := runJSON(t, session.Store{Dir: t.TempDir()}, "schema", alias)
+			if code != 0 || !strings.Contains(out, `"name":"`+c.Name+`"`) {
+				t.Errorf("schema %s: expected %s", alias, c.Name)
+			}
+		}
 		// Main reports these for any command: a bad flag or argument, a failed
 		// stdout write, an interrupt, any other failure.
 		for _, k := range []string{kindUsage, kindIO, kindInterrupted, kindInternal} {
@@ -139,6 +145,10 @@ func TestSchemaEntries(t *testing.T) {
 		case "data":
 			if c.Cardinality == "" || len(c.OutputFields) == 0 || c.MediaType != "" {
 				t.Errorf("%s: data needs cardinality and output_fields, no media_type", c.Name)
+			}
+		case "stream":
+			if c.Cardinality != "" || len(c.OutputFields) == 0 || c.MediaType != "" {
+				t.Errorf("%s: stream needs record fields only", c.Name)
 			}
 		case "opaque":
 			if c.MediaType == "" || c.Cardinality != "" || len(c.OutputFields) != 0 {
@@ -177,6 +187,27 @@ func TestSchemaEntries(t *testing.T) {
 	for code := range maps.Values(kinds) {
 		if code == exitUpdateAvailable {
 			t.Errorf("outcome code %d is also an error code", code)
+		}
+	}
+}
+
+func TestProfilesJSON(t *testing.T) {
+	out, stderr, code := runJSON(t, session.Store{}, "-o", "json", "profiles")
+	var doc struct{ Items []map[string]json.RawMessage }
+	if code != 0 || stderr != "" || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Items) != len(launchProfiles()) {
+		t.Fatalf("profiles: %d %s %s", code, out, stderr)
+	}
+	fields := fieldNames(schemaFor(t, "profiles").OutputFields[0].Items.Fields)
+	for i, name := range launchProfiles() {
+		row := doc.Items[i]
+		if !slices.Equal(keys(row), fields) || string(row["name"]) != `"`+name+`"` {
+			t.Fatalf("bad profile %s: %s", name, out)
+		}
+		for key, want := range map[string][]string{"required": profileEnvs[name].required, "paired": profileEnvs[name].paired} {
+			var got []string
+			if json.Unmarshal(row[key], &got) != nil || got == nil || !slices.Equal(got, want) {
+				t.Errorf("%s %s = %s", name, key, row[key])
+			}
 		}
 	}
 }

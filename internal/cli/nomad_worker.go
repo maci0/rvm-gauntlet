@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/maci0/sortie/internal/remote"
+	"github.com/maci0/sortie/internal/retry"
+	"github.com/maci0/sortie/internal/session"
+	"github.com/maci0/sortie/internal/vm"
+)
+
+func (a *App) waitNomadWorker(ctx context.Context, v *vm.VM, s *session.Session) error {
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Minute)
+	defer cancel()
+	sleep := a.Sleep
+	if sleep == nil {
+		sleep = retry.Sleep
+	}
+	var security nomadSecurity
+	if s.NomadIP != "" {
+		var err error
+		security, err = readNomadSecurity(filepath.Join(a.Store.Dir, "nomad"))
+		if err != nil {
+			return err
+		}
+	}
+	secureManaged := security.TLSDir != ""
+	cmd := nomadWorkerProbe(s)
+	if secureManaged {
+		cmd = nomadWorkerCommand(s, ":")
+	}
+	for {
+		out, err := v.OutputCtx(ctx, cmd)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nomadRegistrationError(err)
+			}
+			return fmt.Errorf("check Nomad worker registration over SSH: %w", err)
+		}
+		if code, exited := strings.CutPrefix(out, "exited "); exited {
+			return fmt.Errorf("Nomad worker exited before registration (status %s)", code)
+		}
+		if secureManaged {
+			ready, err := a.secureNomadWorkerReady(ctx, s, security)
+			if err != nil {
+				return fmt.Errorf("verify managed Nomad worker: %w", err)
+			}
+			if ready {
+				return nil
+			}
+		} else if nomadWorkerReady(out, s.ID) {
+			return nil
+		}
+		if err := sleep(ctx, 2*time.Second); err != nil {
+			return nomadRegistrationError(err)
+		}
+	}
+}
+
+func nomadRegistrationError(err error) error {
+	return fmt.Errorf("Nomad worker did not register; check NOMAD_SERVERS reachability on the Nomad RPC port (usually 4647): %w", err)
+}
+
+func nomadWorkerProbe(s *session.Session) string {
+	bin := `"$HOME/.sortie/nomad/` + nomadVersion + `/nomad"`
+	probe := bin + " node status -self -json -address=" + nomadHTTP
+	tlsDir := remote.Path(sessionDirPath(s) + "/nomad-tls")
+	probe = "if [ -r " + tlsDir + "/ca.pem ]; then unset NOMAD_TOKEN; " +
+		"d=" + tlsDir + `; if [ -r "$d/token" ]; then NOMAD_TOKEN=$(cat "$d/token"); export NOMAD_TOKEN; fi; ` +
+		`unset NOMAD_SKIP_VERIFY NOMAD_CAPATH NOMAD_TLS_SERVER_NAME; ` + bin +
+		` node status -self -json -address=` + nomadHTTPS +
+		` -ca-cert="$d/ca.pem" -client-cert="$d/cert.pem" -client-key="$d/key.pem"; else ` + probe + "; fi"
+	if s.Image != "" {
+		args := " exec " + remote.Quote("sortie-"+s.ID) + " sh -c " + remote.Quote(probe)
+		// Match launch.sh's choice of Docker client.
+		probe = "if timeout 3 docker info >/dev/null 2>&1; then timeout 8 docker" + args +
+			"; else timeout 8 sudo -n docker" + args + "; fi"
+	} else {
+		probe = "timeout 5 sh -c " + remote.Quote(probe)
+	}
+	return nomadWorkerCommand(s, probe)
+}
+
+func nomadWorkerCommand(s *session.Session, probe string) string {
+	dir := remote.Path(sessionDirPath(s))
+	return "if [ -f " + dir + "/exit-code ]; then printf 'exited '; head -c 8 " + dir +
+		"/exit-code; else { " + probe + "; } 2>/dev/null || true; fi"
+}
+
+func nomadWorkerReady(out, id string) bool {
+	var node struct {
+		ID, Status string
+		Meta       map[string]string
+	}
+	// A worker on a shared machine can find a different agent on port 4646.
+	return json.Unmarshal([]byte(out), &node) == nil && node.ID != "" &&
+		node.Status == "ready" && node.Meta["sortie_session_id"] == id
+}

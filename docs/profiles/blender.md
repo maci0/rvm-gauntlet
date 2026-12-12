@@ -6,29 +6,9 @@ For a first run, follow the [eight-frame example](#end-to-end-example-render-eig
 
 ## Where the frames go
 
-```mermaid
-flowchart LR
-    host["Launching host · Sortie CLI"]
-    a["render-a · tmux + Blender · frames 1–50"]
-    b["render-b · tmux + Blender · frames 51–100"]
-    scene["Shared storage · shot.blend and assets"]
-    out["Shared storage · renders/shot/"]
-    host -->|SSH: launch, logs, wait| a
-    host -->|SSH: launch, logs, wait| b
-    scene -->|read scene and assets| a
-    scene -->|read scene and assets| b
-    a -->|write PNGs 1–50| out
-    b -->|write PNGs 51–100| out
-    out -->|read via shared mount| host
-    classDef localTool fill:#eff6ff,stroke:#4f78b4,color:#162b4a
-    classDef service fill:#fff4dc,stroke:#ac7626,color:#412d10
-    classDef machine fill:#e6f5ec,stroke:#448263,color:#15392a
-    class host localTool
-    class scene,out service
-    class a,b machine
-```
+![Sortie launches render-a and render-b over SSH. Both read shared scene assets, render disjoint PNG ranges, and write to the shared mount read by the launcher.](../assets/diagrams/profiles-blender.svg)
 
-Blender writes the main render as numbered PNGs. Sortie carries commands and logs over SSH. You supply the storage and file transfers.
+Blender writes the main render as numbered PNGs. Sortie carries commands and logs over SSH. Choose shared storage or copy inputs and outputs with `sortie cp`, managed transfers or rsync.
 
 | Output location | How to collect the sequence |
 | --- | --- |
@@ -44,6 +24,18 @@ mkdir -p ./renders/shot
 rsync -a render-a:/shared/renders/shot/ ./renders/shot/
 ```
 
+## Render one scene with managed transfers
+
+For a self-contained scene, choose fresh worker paths and a new local destination. This example stages a file, runs Blender, then downloads the output directory. Keep the launcher running.
+
+```sh
+sortie run --backend=ssh --host=render-a --name preview \
+  --upload ./shot.blend:/tmp/preview.blend --download /tmp/preview-frames:./preview-frames \
+  blender /tmp/preview.blend /tmp/preview-frames 1 8
+```
+
+Verify the eight local PNGs before `sortie rm preview`. The staged paths under `/tmp` survive session removal on this SSH host. Clean them up separately. For [batch launches](../fleet/README.md#batches), assign distinct ranges explicitly. Identical replicas would render the same frames.
+
 ## Render an existing scene on shared storage
 
 Install Sortie on the launcher. Each worker needs tmux and the same Blender version on its login PATH. Mount the scene, its external assets and the output share at the same absolute paths on both workers. Give the SSH user write access to a separate output directory per job to avoid overwriting earlier frames.
@@ -57,7 +49,7 @@ sortie run --backend=ssh --host=render-a -d blender /shared/shot.blend /shared/r
 sortie run --backend=ssh --host=render-b -d blender /shared/shot.blend /shared/renders/shot 51 100
 ```
 
-The four arguments after `--` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. For one frame, use its number twice.
+The four arguments after `blender` are the absolute scene path, absolute output directory, first frame and last frame. Frame numbers are inclusive integers from 1 to 1048574. For one frame, use its number twice.
 
 Save the two printed session IDs. Use `sortie logs ID` for Blender output and `sortie wait ID` for each worker’s exit status. From a machine with the share mounted, check for missing or empty frames:
 

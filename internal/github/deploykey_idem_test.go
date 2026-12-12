@@ -68,7 +68,7 @@ func testClient(t *testing.T, h http.Handler) *Client {
 	return &Client{token: "tok", http: srv.Client(), retryPolicy: &retry.Policy{Attempts: 1}}
 }
 
-// TestAddDeployKeyIdempotent proves re-execution safety: running the create twice with the
+// TestAddDeployKeyIdempotent checks safe retries: running the create twice with the
 // same keypair (the session's logical operation) yields one GitHub key and one id, including
 // when the first POST created the key server-side but its response was lost.
 func TestAddDeployKeyIdempotent(t *testing.T) {
