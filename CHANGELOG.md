@@ -2,7 +2,7 @@
 
 Sortie follows [Semantic Versioning](https://semver.org/). During 0.x, minor releases may break interfaces. List every released interface break under “Breaking”. Record changes under `## Unreleased`. The release commit renames that section to match the embedded version and `vX.Y.Z` tag. `.github/workflows/release.yml` refuses tags without a matching section.
 
-## Unreleased
+## 0.19.0
 
 ### Added
 
