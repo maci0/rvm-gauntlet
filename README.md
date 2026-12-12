@@ -9,7 +9,7 @@ Sortie runs workloads on remote machines over SSH. Choose a [backend](docs/backe
 
 ![Sortie selects a backend, launches a profile on a machine and inspects the session over SSH.](docs/assets/diagrams/overview.svg)
 
-[Agent skill](skills/sortie/SKILL.md) · [Backend contexts](docs/setup/README.md) · [Fleet operations](docs/fleet/README.md) · [Diagnostics](docs/setup/diagnostics.md)
+[Quickstart](#getting-started) · [Sortiefile and sortie.yaml](#save-a-project-in-sortieyaml) · [Documentation](docs/README.md) · [Agent skill](skills/sortie/SKILL.md) · [Backend contexts](docs/setup/README.md) · [Fleet operations](docs/fleet/README.md) · [Diagnostics](docs/setup/diagnostics.md)
 
 ```sh
 sortie run shell                      # a fresh VM, your terminal attached to it
@@ -35,22 +35,6 @@ sortie --help
 ```
 
 To use this checkout, run `go install ./cmd/sortie` from the repository root instead. Use this option if the published binary lacks `sortie skill install`.
-
-### Open the dashboard (optional)
-
-Run `sortie manager` on Linux or macOS with Git and [Bun](https://bun.sh) installed. Sortie checks GitHub for the latest [Sortie Manager](https://github.com/maci0/sortie-manager) release, caches its source and locked dependencies by tag, and checks the release’s exact Bun version.
-
-The browser opens when the local server is ready. If opening fails, use the private login link printed in the terminal. Keep the link private and press Ctrl-C to stop the server. Set `SORTIE_MANAGER_PORT` to change the default port (7777).
-
-### Install the agent skill (optional)
-
-Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline for your account. It directs agents to the installed CLI’s help and schema.
-
-```sh
-sortie skill install
-```
-
-The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root instead. Reinstalling an identical file is safe. The installer refuses to overwrite local edits.
 
 ### Check your backend
 
@@ -80,7 +64,33 @@ sortie rm first
 
 Removal leaves the SSH server running. For other workloads, run `sortie profiles` and `sortie help profile NAME`. Collect outputs before removal.
 
+### Save a project in sortie.yaml
+
+Use `sortie run` for one launch. To repeat a launch or manage several services together, run `sortie compose init` in the project directory. Choose a profile and backend, then preview the generated `sortie.yaml` with `sortie config`.
+
+Prefer the name `Sortiefile`? Pass it explicitly, as in `sortie compose --file Sortiefile config`. See the [Compose guide](docs/fleet/README.md#compose) for YAML fields, launch, downloads and cleanup.
+
+### Open the dashboard (optional)
+
+Run `sortie manager` on Linux or macOS with Git and [Bun](https://bun.sh) installed. Sortie checks GitHub for the latest [Sortie Manager](https://github.com/maci0/sortie-manager) release, caches its source and locked dependencies by tag, and checks the release’s exact Bun version.
+
+The browser opens when the local server is ready. If opening fails, use the private login link printed in the terminal. Keep the link private and press Ctrl-C to stop the server. Set `SORTIE_MANAGER_PORT` to change the default port (7777).
+
+### Install the agent skill (optional)
+
+Install the bundled [Sortie skill](skills/sortie/SKILL.md) offline for your account. It directs agents to the installed CLI’s help and schema.
+
+```sh
+sortie skill install
+```
+
+The installer writes `~/.agents/skills/sortie/SKILL.md` and prints its path. For one project, run `sortie skill install .agents/skills` from its root instead. Reinstalling an identical file is safe. The installer refuses to overwrite local edits.
+
 ## Usage
+
+[Commands](#commands) · [Run options](#run-options) · [Selection and recovery](#selection-and-recovery) · [Scripting](#scripting) · [Profiles](#profiles) · [Backends](#backends)
+
+### Commands
 
 See the [generated command reference](docs/cli.md), [example manifests](examples/README.md), [reproducible workers](docs/fleet/environments.md), [Nomad jobs](docs/nomad/README.md) and [supervisor setup](docs/sessions/supervision.md).
 
@@ -148,7 +158,9 @@ sortie help [COMMAND]                show help for the whole CLI or one command
 sortie help TYPE NAME                describe a profile, backend or rendezvous
 ```
 
-`run` options (before PROFILE; ARGS after PROFILE go to the profile verbatim):
+### Run options
+
+Put options before `PROFILE`. Sortie passes everything after `PROFILE` to the profile verbatim.
 
 ```
 PROFILE              see sortie profiles for built-ins and required environment keys.

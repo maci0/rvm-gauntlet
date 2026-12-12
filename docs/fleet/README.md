@@ -1,5 +1,72 @@
 # Fleet workflows
 
+## Compose
+
+![compose up -d launches labeled replicas from sortie.yaml. compose wait downloads declared outputs and records a SHA-256 receipt. compose down removes a session with declared downloads only when that receipt matches the local outputs.](../assets/diagrams/fleet-compose.svg)
+
+### Create a sortie.yaml project
+
+Compose reads `sortie.yaml` in the current directory by default. Run [`sortie compose init`](watch.md) to generate it, or save the example below to run two benchmarks on [Grok](../backend/grok.md). Review manifests before use. They can run scripts and upload files. Relative paths resolve from the directory where you run Sortie.
+
+```yaml
+services:
+  renderer:
+    profile: bench
+    backend: grok
+    replicas: 2
+    labels:
+      project: film
+```
+
+### Launch and collect results
+
+Preview the project with `sortie config`. Once you’ve checked the plan, launch the replicas and wait for completion.
+
+```sh
+sortie config
+sortie compose up -d
+sortie compose ps
+sortie compose logs
+sortie compose wait
+```
+
+Compose runs detached and keeps the machines. The service timeout starts at `compose wait`, which also collects declared downloads. Save any other results before removal. Review the targets before confirming.
+
+```sh
+sortie compose --dry-run down
+sortie compose --yes down
+```
+
+For declared downloads, `down` requires a successful collection record and verifies the output tree, including nested file contents.
+
+### Use a custom Sortiefile
+
+A file named `Sortiefile` uses the same YAML format. Supply `--file PATH` on each command. The project label depends on the absolute manifest path, so keep the path and service names unchanged until cleanup.
+
+```sh
+sortie compose --file Sortiefile config
+sortie compose --file Sortiefile up -d
+sortie compose --file Sortiefile wait
+sortie compose --file Sortiefile --dry-run down
+sortie compose --file Sortiefile --yes down
+```
+
+Put `--file` before the action except for [rolling updates](rolling.md), which take options after `rolling-update`.
+
+### Manifest fields
+
+Each key under `services` names a service. The optional top-level [`pools` and `provisioning`](reconcile.md) sections control fleet size and provisioning limits.
+
+| Service settings | YAML keys |
+| --- | --- |
+| [Machine and connection](../backend/README.md) | `backend`, `host`, `provider`, `connect_attempts` |
+| [Workload](../profiles/README.md) | `profile`, `args`, `image`, `env_file`, `workdir` |
+| Identity and scale | `labels`, `replicas` |
+| [Transfers](#transfers-and-cleanup) | `upload` and `download` take lists of path mappings as in `run`. With multiple replicas, downloads go into separate subdirectories. |
+| [Environment and readiness](environments.md) | `setup`, `cache`, `versions`, `lock`, `healthcheck` |
+| [Profile verification](locks.md) | `profile_lock` |
+| Lifecycle and [opt-in replacement](reconcile.md) | `timeout`, `ttl`, `restart`, `reconcile` |
+
 ## Identify a machine
 
 ```sh
@@ -49,34 +116,6 @@ sortie batch --label role=worker --yes rm
 ```
 
 Replica names gain a one-based suffix. Batches select an exact label, run at most four workers by default and report each exit code. Commands also include logs, start, stop and restart. Logs and stats are snapshots. Output is bounded to 256 KiB per target. An overflow or partial failure fails the batch. Successful sessions remain available after a partial launch failure. A removal preview lists targets only. Actual removal still checks connectivity and unpushed work.
-
-## Compose
-
-![compose up -d launches labeled replicas from sortie.yaml. compose wait downloads declared outputs and records a SHA-256 receipt. compose down removes a session with declared downloads only when that receipt matches the local outputs.](../assets/diagrams/fleet-compose.svg)
-
-Save a trusted manifest as `sortie.yaml`. Paths resolve from the invoking directory. Review a manifest before use because it can launch scripts and upload files.
-
-```yaml
-services:
-  renderer:
-    profile: bench
-    backend: grok
-    replicas: 2
-    labels:
-      project: film
-```
-
-```sh
-sortie config
-sortie compose up -d
-sortie compose ps
-sortie compose logs
-sortie compose wait
-sortie compose --dry-run down
-sortie compose --yes down
-```
-
-Use `--file PATH` before the action for another manifest. Services accept backend, host, provider, profile, image, args, env_file, labels, replicas, upload, download and timeout. See [reproducible workers](environments.md) for setup scripts, health checks, caches and version pins. Upload and download take lists of path mappings as in `run`. Replicas download into separate subdirectories. The project label derives from the absolute manifest path. Keep the same manifest path and service names until cleanup. Compose keeps machines and runs detached. The timeout starts at `compose wait`. For declared downloads, `down` requires a successful collection record and verifies the output tree, including nested file contents. See [reconciliation](reconcile.md) for opt-in worker replacement.
 
 ## Telemetry
 
