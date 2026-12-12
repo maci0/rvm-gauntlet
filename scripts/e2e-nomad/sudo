@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# -ge 1 && $1 == -n ]] || exit 2
+shift
+if [[ $# == 3 && $1 == mkdir && $2 == -p && $3 =~ ^/var/lib/sortie-nomad/([a-zA-Z0-9_-]+)$ ]]; then
+  exec mkdir -p "$HOME/data/${BASH_REMATCH[1]}"
+fi
+[[ $# == 3 && $1 == "$HOME/.sortie/nomad/2.1.1/nomad" && $2 == agent ]] || exit 2
+prefix="-config=$HOME/.sortie/"
+[[ $3 == "$prefix"* ]] || exit 2
+session=${3#"$prefix"}
+[[ $session =~ ^([a-zA-Z0-9_-]+)/nomad-client\.hcl$ ]] || exit 2
+printf '%s\n' "$$" > "$HOME/nomad.pid"
+exec "$@" -config="$HOME/unprivileged.hcl" -data-dir="$HOME/data/${BASH_REMATCH[1]}"

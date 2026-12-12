@@ -10,6 +10,7 @@ import platform
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -40,16 +41,21 @@ def until(description: str, check: Callable[[], T], timeout: float = 60) -> T:
     raise RuntimeError(f"timed out waiting for {description}")
 
 
-def api(path: str, method: str = "GET", body: object = None) -> Any:
-    conn = http.client.HTTPConnection(IP, 4646, timeout=2)
+def api(path: str, method: str = "GET", body: object = None, *,
+        tls: ssl.SSLContext | None = None, token: str = "", status: int = 200) -> Any:
+    conn = (http.client.HTTPSConnection(IP, 4646, context=tls, timeout=2)
+            if tls is not None else http.client.HTTPConnection(IP, 4646, timeout=2))
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Nomad-Token"] = token
     try:
         conn.request(method, "/v1/" + path, None if body is None else json.dumps(body),
-                     {"Content-Type": "application/json"})
+                     headers)
         response = conn.getresponse()
         data = response.read()
-        if response.status != 200:
+        if response.status != status:
             raise RuntimeError(f"{method} {path}: HTTP {response.status}: {data!r}")
-        return json.loads(data)
+        return json.loads(data) if status == 200 and data else None
     finally:
         conn.close()
 
@@ -152,7 +158,7 @@ plugin "raw_exec" {{
     return workers
 
 
-def submit(job: str, count: int, markers: Path) -> None:
+def submit(job: str, count: int, markers: Path, request: Callable[..., Any] = api) -> None:
     task = {
         "Name": "marker", "Driver": "raw_exec",
         "Config": {"command": "/bin/sh", "args": [
@@ -163,7 +169,7 @@ def submit(job: str, count: int, markers: Path) -> None:
         ]},
         "Resources": {"CPU": 50, "MemoryMB": 32},
     }
-    api("jobs", "POST", {"Job": {
+    request("jobs", "POST", {"Job": {
         "ID": job, "Name": job, "Type": "batch", "Datacenters": ["dc1"],
         "TaskGroups": [{
             "Name": "workers", "Count": count, "Tasks": [task],
@@ -173,8 +179,9 @@ def submit(job: str, count: int, markers: Path) -> None:
     }})
 
 
-def allocations(job: str, count: int, status: str) -> list[dict[str, Any]]:
-    allocs = api(f"job/{job}/allocations")
+def allocations(job: str, count: int, status: str,
+                request: Callable[..., Any] = api) -> list[dict[str, Any]]:
+    allocs = request(f"job/{job}/allocations")
     if len(allocs) == count and all(a["ClientStatus"] == status for a in allocs):
         return allocs
     return []
@@ -259,14 +266,7 @@ def read_marker(path: Path) -> str:
         return ""
 
 
-def main() -> None:
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: run.py SORTIE NOMAD_ZIP")
-    if sys.platform != "linux" or platform.machine() not in CHECKSUMS or os.geteuid() == 0:
-        raise SystemExit("run as a regular user on Linux amd64 or arm64")
-    if not __debug__:
-        raise SystemExit("run with Python assertions enabled")
-    sortie, archive = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+def check_ports() -> None:
     # Check availability before starting processes or querying the API.
     with ExitStack() as stack:
         for port, kind in ((4646, socket.SOCK_STREAM), (4647, socket.SOCK_STREAM),
@@ -280,6 +280,17 @@ def main() -> None:
                     sock.listen()
             except OSError as err:
                 raise SystemExit(f"cannot reserve {IP}:{port}: {err}") from err
+
+
+def main() -> None:
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: run.py SORTIE NOMAD_ZIP")
+    if sys.platform != "linux" or platform.machine() not in CHECKSUMS or os.geteuid() == 0:
+        raise SystemExit("run as a regular user on Linux amd64 or arm64")
+    if not __debug__:
+        raise SystemExit("run with Python assertions enabled")
+    sortie, archive = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+    check_ports()
     with tempfile.TemporaryDirectory(prefix="sortie-nomad-e2e-", dir="/tmp") as temp:
         root = Path(temp)
         try:

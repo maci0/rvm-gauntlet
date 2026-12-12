@@ -1,6 +1,8 @@
 # Local SSH end-to-end tests
 
-Run from the checkout:
+Related checks cover [providers](provider.md), [Nomad](nomad.md), [service profiles](services.md) and [login startup](login.md).
+
+Run from the checkout.
 
 ```sh
 scripts/e2e/ssh.sh
