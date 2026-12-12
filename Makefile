@@ -148,7 +148,7 @@ PKG ?=
 # running the whole suite (that is `make test`).
 RUN ?=
 
-.PHONY: build check cross fmt help race test test-one release vuln
+.PHONY: build check check-docs cross fmt help race test test-one release vuln
 
 # Bare `make` lists the targets instead of building, so a fresh clone
 # discovers them; as the only go-less goal it works before Go is installed.
@@ -160,7 +160,8 @@ help:
 	@echo "make test       run all tests uncached (TMPDIR outside the tree, see TEST_TMP)"
 	@echo "make test-one   one package/test: make test-one PKG=./internal/ntfy RUN=TestWaitAddress"
 	@echo "make race       tests under -race (needs a C compiler; nightly CI, not part of check)"
-	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, workflow-shell, py-compile, tests, test-collection, SBOM LF, makefile-pins, changelog self-check"
+	@echo "make check      full CI gate (timed): gofmt -s, go vet, go fix -diff, mod tidy, shellcheck, workflow-shell, py-compile, docs, tests, test-collection, SBOM LF, makefile-pins, changelog self-check"
+	@echo "make check-docs check local links, diagram SVGs and generated CLI reference"
 	@echo "make cross      vet+build the CI cross matrix (release targets + windows/amd64)"
 	@echo "make vuln       reachable-vuln scan (pinned govulncheck; nightly CI, not in check)"
 	@echo "make release    build dist/ binaries for VERSION (as CI does on a tag): make release VERSION=0.1.0"
@@ -185,7 +186,7 @@ test:
 	@command -v python3 >/dev/null || { echo "make test: python3 not found on PATH; the timing/skip summary runs python3 (see CONTRIBUTING.md Prerequisites), install it and re-run" >&2; exit 1; }
 	mkdir -p $(SCRATCH) $(TEST_TMP)
 	@start=$$(python3 -c 'import time; print(int(time.monotonic()))'); \
-	TMPDIR=$(TEST_TMP) go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
+	TMPDIR=$(TEST_TMP) SORTIE_GENERATE_REFERENCE=0 go test -v -count=1 ./... > $(SCRATCH)/test-output.txt 2>&1; ec=$$?; \
 	cat $(SCRATCH)/test-output.txt; \
 	echo "--- gate timing ---"; \
 	if [ $$ec -ne 0 ]; then echo "test: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (FAILED) (go test -v -count=1 ./...)"; else echo "test: $$(( $$(python3 -c 'import time; print(int(time.monotonic()))') - start ))s (go test -v -count=1 ./...)"; fi; \
@@ -299,6 +300,8 @@ check:
 	( gate_run workflow-shell env PYTHONWARNINGS=error python3 scripts/check_workflow_shell.py ) & pids="$$pids workflow-shell:$$!"; \
 	( gate_run shellcheck-unassigned shellcheck --norc -S style --enable=check-unassigned-uppercase,require-double-brackets scripts/*.sh ) & pids="$$pids shellcheck-unassigned:$$!"; \
 	( gate_run py-compile env PYTHONWARNINGS=error python3 -m py_compile scripts/*.py internal/remote/*.py ) & pids="$$pids py-compile:$$!"; \
+	( gate_run docs env PYTHONWARNINGS=error python3 scripts/check_docs.py ) & pids="$$pids docs:$$!"; \
+	( gate_run docs-test env PYTHONWARNINGS=error python3 scripts/check_docs_test.py ) & pids="$$pids docs-test:$$!"; \
 	gate_wait "$$pids" || exit 1; \
 	$(MAKE) test || exit 1; \
 	pids=""; clver=$$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$$/\1/p' CHANGELOG.md | head -n 1); \
@@ -362,6 +365,11 @@ release: check
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { echo "make release: python3 is older than 3.10 (scripts/make-sbom.py requires 3.10+; see CONTRIBUTING.md Prerequisites); install a newer python3 and re-run" >&2; exit 1; }
 	PYTHONWARNINGS=error python3 scripts/make-sbom.py dist/sortie_$(VERSION).cdx.json dist/THIRD-PARTY-LICENSES.txt $(VERSION)
 	cd dist && if command -v sha256sum >/dev/null; then sha256sum $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; else shasum -a 256 $$(printf '%s\n' LICENSE THIRD-PARTY-LICENSES.txt sortie_* | LC_ALL=C sort) > checksums.txt; fi
+
+check-docs:
+	PYTHONWARNINGS=error python3 scripts/check_docs.py
+	PYTHONWARNINGS=error python3 scripts/check_docs_test.py
+	SORTIE_GENERATE_REFERENCE=0 go test -count=1 -run '^TestCommandReference$$' ./internal/cli
 
 .PHONY: reference
 reference:

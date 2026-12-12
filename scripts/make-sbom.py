@@ -144,6 +144,7 @@ def main() -> int:
     out_path, licenses_path, version = sys.argv[1], sys.argv[2], sys.argv[3]
     hashes = go_sum_hashes()
     components = []
+    purls: list[str] = []
     texts = [LICENSES_HEADER]
     for path, (ver, mod_dir) in sorted(compiled_modules().items()):
         lic_path = license_file(mod_dir)
@@ -155,12 +156,14 @@ def main() -> int:
         texts.append(b"=== %s %s ===\n%s\n\n" % (path.encode(), ver.encode(), text))
         spdx = classify(text.decode("utf-8", errors="replace"))
         lic = ({"id": spdx} if spdx else {"name": "NOASSERTION"})
+        purl = "pkg:golang/%s@%s" % (path, ver)
+        purls.append(purl)
         comp = {
             "type": "library",
-            "bom-ref": "pkg:golang/%s@%s" % (path, ver),
+            "bom-ref": purl,
             "name": path,
             "version": ver,
-            "purl": "pkg:golang/%s@%s" % (path, ver),
+            "purl": purl,
             "licenses": [{"license": lic}],
         }
         digest = hashes.get((path, ver))
@@ -187,7 +190,7 @@ def main() -> int:
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
         "serialNumber": "urn:uuid:" + str(uuid.uuid5(
-            uuid.NAMESPACE_URL, MAIN + "@" + version + ":" + ",".join(c["purl"] for c in components))),
+            uuid.NAMESPACE_URL, MAIN + "@" + version + ":" + ",".join(purls))),
         "version": 1,
         "metadata": {"component": {
             "type": "application", "bom-ref": root_ref, "name": MAIN, "version": version,
@@ -195,7 +198,7 @@ def main() -> int:
         "components": components,
         "dependencies": [{
             "ref": root_ref,
-            "dependsOn": sorted(c["purl"] for c in components),
+            "dependsOn": sorted(purls),
         }],
     }
     with open(out_path, "w", encoding="utf-8", newline="\n") as fh:

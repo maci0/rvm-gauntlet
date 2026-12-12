@@ -39,11 +39,12 @@ _DECL = re.compile(
 # A *_test.go file is in scope for a GOOS if every build constraint on it
 # evaluates true for that GOOS; unknown tags (custom, `tools`) read false,
 # since no gate builds them.
+GATED_ARCH = "amd64"
 GOOSES = ("linux", "darwin", "windows")
 
 
 def _tag_value(tag: str, goos: str) -> bool:
-    if tag == goos:
+    if tag in (goos, GATED_ARCH):
         return True
     if tag == "unix":
         return goos != "windows"
@@ -249,7 +250,7 @@ def _collected() -> set[str]:
     def _collect_one(job: tuple[str, str]) -> set[str]:
         pkg, goos = job
         e = dict(env)
-        e.update(GOOS=goos, GOARCH="amd64")
+        e.update(GOOS=goos, GOARCH=GATED_ARCH)
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "x.test")
             r = subprocess.run(

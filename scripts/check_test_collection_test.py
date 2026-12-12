@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location(
     "check_test_collection", os.path.join(ROOT, "scripts", "check_test_collection.py")
 )
+assert _spec and _spec.loader
 _guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_guard)
 
@@ -60,7 +61,14 @@ def test_declared_keys_are_qualified() -> None:
     assert hits, "internal/cli FuzzReleaseTag declaration missing from _declared()"
 
 
+def test_gated_architecture() -> None:
+    assert _guard._eval_expr("linux && amd64", "linux")
+    assert not _guard._eval_expr("linux && amd64", "darwin")
+    assert not _guard._eval_expr("linux && !amd64", "linux")
+
+
 if __name__ == "__main__":
+    test_gated_architecture()
     test_qualified_distinguishes_same_name_in_two_packages()
     test_qualified_matches_nm_dash_mangling()
     test_guard_has_no_bare_key_paths_left()
