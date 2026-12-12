@@ -77,8 +77,13 @@ func TestRayProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := stubDir(t, map[string]string{
-		"unshare": `for flag in --user --map-current-user --net --pid --fork --kill-child --mount-proc; do
+		"unshare": `for flag in --user --map-current-user --net --pid --fork --kill-child --mount-proc --keep-caps; do
   test "$1" = "$flag" || exit 5
+  shift
+done
+exec "$@"`,
+		"setpriv": `for flag in --ambient-caps=-all --inh-caps=-all --bounding-set=-all; do
+  test "$1" = "$flag" || exit 6
   shift
 done
 exec "$@"`,

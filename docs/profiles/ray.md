@@ -1,6 +1,6 @@
 # Ray
 
-Run a Python script with a local Ray runtime. The Linux worker needs util-linux `unshare`, iproute2 `ip`, Python with Ray installed, and permission to create unprivileged user, PID and network namespaces. The isolated network contains only loopback. Stage input files and dependencies on the worker before launching.
+Run a Python script with a local Ray runtime. The Linux worker needs util-linux `unshare` with `--keep-caps` and `setpriv`, iproute2 `ip`, Python with Ray installed, and permission to create unprivileged user, PID and network namespaces. The isolated network contains only loopback. Stage input files and dependencies on the worker before launching.
 
 ```sh
 sortie run --backend=ssh --host=worker --workdir=/srv/jobs -d --name ray-job ray task.py input.json
