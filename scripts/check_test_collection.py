@@ -134,9 +134,7 @@ def _constraints_and_decls(path: str) -> tuple[list[str], list[str]]:
     return constraints, _DECL.findall(text)
 
 
-# _pkg_by_dir and _decls memoize the two pure inputs of the guard: one run
-# reads the tree once and runs `go list` once, where _declared and
-# _collected would each re-walk every _test.go file and re-list the module.
+# Share the package inventory and test declarations across checks.
 _pkg_by_dir: dict[str, str] | None = None
 _decls: list[tuple[str, str | None, list[str], list[str]]] | None = None
 
@@ -145,23 +143,20 @@ def _pkg_import_paths() -> dict[str, str]:
     global _pkg_by_dir
     if _pkg_by_dir is not None:
         return _pkg_by_dir
-    # Map each directory (relative to ROOT), the only stable key for a
-    # declared test, to its import path, which matches the nm symbols.
-    pkgs = subprocess.run(
-        ["go", "list", "-f", "{{.ImportPath}}|{{.Dir}}", "./..."],
-        capture_output=True, text=True, cwd=ROOT, timeout=300,
-    )
-    if pkgs.returncode != 0:
-        raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
+    # A host-only listing misses directories containing only cross-target tests.
     out: dict[str, str] = {}
     root_real = os.path.realpath(ROOT)
-    for line in pkgs.stdout.splitlines():
-        if "|" not in line:
-            continue
-        pkg, d = line.split("|", 1)
-        # realpath both sides: `go list` reports the symlink-resolved Dir
-        # while os.walk(ROOT) walks the logical path.
-        out[os.path.relpath(os.path.realpath(d.strip()), root_real)] = pkg.strip()
+    for goos in GOOSES:
+        pkgs = subprocess.run(
+            ["go", "list", "-f", "{{.ImportPath}}|{{.Dir}}", "./..."],
+            capture_output=True, text=True, cwd=ROOT, timeout=300,
+            env=dict(os.environ, CGO_ENABLED="0", GOOS=goos, GOARCH=GATED_ARCH),
+        )
+        if pkgs.returncode != 0:
+            raise SystemExit(f"check_test_collection: go list failed for {goos}:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
+        for line in pkgs.stdout.splitlines():
+            pkg, directory = line.split("|", 1)
+            out[os.path.relpath(os.path.realpath(directory), root_real)] = pkg
     _pkg_by_dir = out
     return out
 
@@ -235,19 +230,12 @@ def _collected() -> set[str]:
     # gated `go test`.
     env = dict(os.environ)
     env["CGO_ENABLED"] = "0"
-    pkgs = subprocess.run(
-        ["go", "list", "-f", "{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}", "./..."],
-        capture_output=True, text=True, cwd=ROOT, env=env, timeout=300,
-    )
-    if pkgs.returncode != 0:
-        raise SystemExit(f"check_test_collection: go list failed:\n{(pkgs.stderr or pkgs.stdout)[-4000:]}")
-    pkglist = [ln.strip() for ln in pkgs.stdout.splitlines() if ln.strip()]
     needed = _needed_gooses()
     # Compile only (pkg, GOOS) pairs some declared test admits, in
     # parallel (the Go build cache is concurrency-safe; serially ~37s for
     # 36 compiles). A failed linux leg aborts (the host build must work);
     # other failed legs are printed as skips, never read as success.
-    jobs = [(pkg, goos) for pkg in pkglist for goos in sorted(needed.get(pkg, set()))]
+    jobs = [(pkg, goos) for pkg, targets in needed.items() for goos in sorted(targets)]
     skipped: list[str] = []
 
     def _collect_one(job: tuple[str, str]) -> set[str]:

@@ -52,6 +52,8 @@ def test_declared_keys_are_qualified() -> None:
     assert declared, "no declarations found"
     for key in declared:
         assert "." in key, f"unqualified declared key: {key}"
+    for pkg, name in (("e2e", "TestLocalSSH"), ("e2e", "TestLocalProvider"), ("e2e-nomad", "TestSecureSSHWorker")):
+        assert _guard._qualified(f"github.com/maci0/sortie/scripts/{pkg}", name) in declared
     # The live cross-package collision.
     hits = [
         k
