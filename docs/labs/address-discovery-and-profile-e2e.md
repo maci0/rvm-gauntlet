@@ -34,3 +34,16 @@ Fresh Grok VMs, `sortie run -d --backend=grok geekbench`, unlicensed.
 
 - Before the fix: Geekbench 6.7.1 exited 255 in Object Detection after 234,923 `munmap(): Cannot allocate memory` lines, with 15 GB free, at `vm.max_map_count` 65530. At 262144 it finished, but the profile refused the run: unlicensed Geekbench prints only its browser.geekbench.com URL, never scores, and that page sits behind a Cloudflare challenge.
 - After the fix (caadaac, [Geekbench profile](../profiles/geekbench.md)), session 20261211-171833: exit 0, `raised vm.max_map_count from 65530 to 262144 for Geekbench`, no `munmap` errors, empty `errors` with `result_url` https://browser.geekbench.com/v6/cpu/19585974, and the limit back at 65530 after the run.
+
+## Grok secrets API
+
+Captured on 2026-12-12 from the Grok dashboard (`grok.com/dashboard/cloud-agents/secrets/personal`, which proxies `grok.com/dashboard/api/background-composer/<kebab-name>`), then replayed against `https://api2.cursor.sh/aiserver.v1.DashboardService/<Method>` with the grok CLI's own bearer token (`backend.rpc`), as JSON Connect calls. All four returned 200; the probe secrets were revoked and the final list was empty. None of these methods is in the grok CLI binary (agent-host 2.0.15), and `BackgroundComposerService/ListBackgroundComposerSecrets` returns 404.
+
+| Method | Request body | Response |
+|---|---|---|
+| `ListBackgroundComposerSecrets` | `{"teamScope":false,"owner":{"user":true},"surface":1}` | `{"secrets":[{"id","name","createdAt","level":"BACKGROUND_COMPOSER_SECRET_LEVEL_INJECTED_SECRET","owner","surface":"BACKGROUND_COMPOSER_SECRET_SURFACE_CLOUD_AGENT"}]}`, `{}` when none; values never returned |
+| `CreateBackgroundComposerSecretBatch` | `{"secrets":[{"name","value","level":2}],"teamScope":false,"owner":{"user":true},"scopedToRepos":[]}` | `{"results":[{"name","status":"STATUS_CREATED"}]}` |
+| `UpdateBackgroundComposerSecret` | `{"id","name","teamScope":false,"owner":{"user":true},"scopedToRepos":[],"value","level":2}` | `{}` |
+| `RevokeBackgroundComposerSecret` | `{"id","name","teamScope":false,"owner":{"user":true}}` | `{}` |
+
+`level` 2 is the dashboard's "Runtime secret" (listed as `..._INJECTED_SECRET`); the other dashboard types were not captured. Empty `scopedToRepos` means all repositories. Undocumented API: it can change without notice.
